@@ -1,0 +1,23 @@
+{
+  "_config_reference": "Settings of the addon telegram with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "telegram": {
+    "_whitelist": "List of objects. Who may ask by Telegram: per entry the Telegram identifier (digits, as text in quotes) and a name. Required; add new colleagues with vbkb telegram-look-up and vbkb release.",
+    "whitelist": [],
+    "_deadline_s": "Whole number (at least 1). Time limit per call to Telegram in seconds.",
+    "deadline_s": 30,
+    "language": {
+      "_max_duration_s": "Whole number (at least 1). Longest voice message in seconds that is evaluated; longer ones get the notice “too long”, without download.",
+      "max_duration_s": 40,
+      "_language": "Text. Language of the speech recognition (fixed, no automatic detection).",
+      "language": "de",
+      "_model": "Text. Model of the speech recognition.",
+      "model": "large-v3-turbo",
+      "_beam": "Whole number (at least 1). Search width of the speech recognition.",
+      "beam": 5,
+      "_pause_detect": "Switch (true or false). Pause detection of the speech recognition (against invented text during silence).",
+      "pause_detect": true
+    },
+    "_attachment_mb": "Whole number (at least 1). Largest file in MB (1 MB = 1,000,000 bytes) that goes with an answer as the original; larger ones are not sent (Telegram accepts at most 50 MB from bots).",
+    "attachment_mb": 50
+  }
+}

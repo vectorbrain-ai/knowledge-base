@@ -1,0 +1,1957 @@
+"""Tests for `tasks.reader`: per file format read the beginning or the whole text.
+
+External programs (pdftotext, Tesseract, LibreOffice) are mostly replaced by `Programs` at the
+place `processes.run_with_deadline`; a few cases run with the real program if it is on the
+machine. PDF, Word and Excel files are created in the test with the real libraries; `.msg` is
+read by the reader through olefile, which gets a rebuilt store in the test (olefile cannot
+write).
+"""
+
+import email.message
+import email.policy
+import io
+import logging
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+import types
+import zlib
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import docx
+import openpyxl
+import pypdfium2
+import pytest
+import xlwt
+from openpyxl.styles import PatternFill
+
+from tests.environment import locations as test_locations
+from tests.environment.fake_clock import FakeClock
+from tests.environment.replace_program import Answer, ReplaceProgram
+from vbkb import domain
+from vbkb.base import checksum, clock, files, processes
+from vbkb.config import settings
+from vbkb.render import wording
+from vbkb.storage import text_cache
+from vbkb.tasks import reader
+
+BEGINNING = text_cache.BEGINNING
+FULL = text_cache.FULL
+DEPTHS = (BEGINNING, FULL)
+ONLY_WINDOWS = pytest.mark.skipif(os.name != "nt", reason="Windows-Verhalten")
+
+TEXT = "Leistungsverzeichnis Abschnitt mit Aufbau und Wasserhaltung"
+A4 = (595, 842)
+A0 = (2384, 3370)  # 33.1 × 46.8 inch
+FAILED_START = 0xC0000143
+CRASH = 0xC0000409
+
+
+@pytest.fixture(autouse=True)
+def _fresh_libreoffice(monkeypatch):
+    """Every test starts like a fresh process: own profile number 0, nothing proven."""
+    monkeypatch.setattr(reader, "_soffice", reader._SofficeState())
+
+
+# --- Helpers ---------------------------------------------------------------------------------
+
+
+class Programs:
+    """Replacement for `processes.run_with_deadline`: one behavior per program (name without
+    extension), every call recorded. The defaults do what the real program would do."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        folder.mkdir()
+        self.calls: list[dict] = []
+        self._lock = threading.Lock()
+        self.behavior = {
+            "pdftotext": self.pdftotext,
+            "tesseract": self.tesseract,
+            "soffice": self.soffice,
+        }
+
+    def path(self, name: str, extension: str = ".exe") -> Path:
+        program = self.folder / f"{name}{extension}"
+        program.touch(exist_ok=True)
+        return program
+
+    def config(self) -> dict:
+        return {"machine": {n: str(self.path(n)) for n in ("pdftotext", "tesseract", "soffice")}}
+
+    def __call__(self, command, *, deadline_s, input_=None, work_dir=None, environment=None):
+        command = [os.fspath(part) for part in command]
+        name = Path(command[0]).stem
+        call = {"name": name, "command": command, "deadline_s": deadline_s, "folder": work_dir}
+        with self._lock:
+            self.calls.append(call)
+        return self.behavior[name](command, None if work_dir is None else Path(work_dir))
+
+    def from_(self, name: str) -> list[dict]:
+        return [a for a in self.calls if a["name"] == name]
+
+    @staticmethod
+    def pdftotext(command, _folder):
+        document = pypdfium2.PdfDocument(Path(command[-2]).read_bytes())
+        text = "".join(page.get_textpage().get_text_range() + "\f" for page in document)
+        document.close()
+        return processes.Result(0, text.encode("utf-8"), b"")
+
+    @staticmethod
+    def tesseract(command, _folder):
+        image = Path(command[command.index("stdout") - 1])
+        return processes.Result(0, f"Erkannt {image.stem}\n".encode(), b"")
+
+    @staticmethod
+    def soffice(command, folder):
+        source = Path(command[-1])
+        (folder / f"{source.stem}.txt").write_bytes("\ufeffText aus LibreOffice\n".encode())
+        return processes.Result(0, b"", b"")
+
+
+def _values(tmp_path: Path, **config) -> settings.Settings:
+    """Fresh locations including config; every call gets its own locations."""
+    number = 0
+    while (tmp_path / f"locations{number}").exists():
+        number += 1
+    test = test_locations.fresh_locations(
+        tmp_path / f"locations{number}", config=config, example=False
+    )
+    return settings.for_round(settings.start(test.config))
+
+
+def _mix(*parts: dict) -> dict:
+    result: dict = {}
+    for part in parts:
+        for key, value in part.items():
+            if isinstance(value, dict):
+                result[key] = _mix(result.get(key, {}), value)
+            else:
+                result[key] = value
+    return result
+
+
+@pytest.fixture
+def environment(tmp_path, monkeypatch):
+    """`environment(**config)` → (settings, programs); the programs are put in place."""
+    programs = Programs(tmp_path / "bin")
+    monkeypatch.setattr(processes, "run_with_deadline", programs)
+
+    def build(**config):
+        return _values(tmp_path, **_mix(programs.config(), config)), programs
+
+    return build
+
+
+def _file(tmp_path: Path, name: str, content: str | bytes) -> Path:
+    path = tmp_path / "case" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+    return path
+
+
+GRAY_SQUARE = (20, 20, bytes([180]) * 400)  # width, height, gray pixels
+
+
+def _page(
+    text: str = "",
+    image: bool = False,
+    size: tuple[int, int] = A4,
+    *,
+    drawing: bool = False,
+    scan: tuple[int, int, bytes] | None = None,
+    font_size: int = 11,
+) -> dict:
+    """One page: `text` at the top left, `image` a gray square, `drawing` a rectangle and a line
+    (vector graphic), `scan` a gray image (width, height, pixels) over the whole page."""
+    return {
+        "text": text,
+        "image": image,
+        "size": size,
+        "drawing": drawing,
+        "scan": scan,
+        "font_size": font_size,
+    }
+
+
+def _pdf_bytes(pages: tuple[dict, ...]) -> bytes:
+    """A PDF written by hand, without a PDF library: Helvetica text, gray images, paths."""
+    objects = [b"", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+
+    def add(body: bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    def stream(head: bytes, data: bytes) -> bytes:
+        return b"<< %s /Length %d >>\nstream\n%s\nendstream" % (head, len(data), data)
+
+    kids = []
+    for fact in pages:
+        width, height = fact["size"]
+        content, images = [], []
+        for pixels, placed in (
+            (GRAY_SQUARE if fact["image"] else None, (250, 250, 50, height - 350)),
+            (fact["scan"], (width, height, 0, 0)),
+        ):
+            if pixels is None:
+                continue
+            pixel_width, pixel_height, gray = pixels
+            head = b"/Type /XObject /Subtype /Image /Width %d /Height %d " % (
+                pixel_width,
+                pixel_height,
+            )
+            head += b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"
+            images.append(add(stream(head, zlib.compress(gray))))
+            content.append(b"q %d 0 0 %d %d %d cm /Im%d Do Q" % (*placed, len(images)))
+        if fact["drawing"]:
+            content.append(b"50 %d 250 250 re S 50 %d m 300 %d l S" % (height - 350, 100, 350))
+        if fact["text"]:
+            text = fact["text"].encode("latin-1")
+            text = text.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+            size = fact["font_size"]
+            content.append(b"BT /F1 %d Tf 50 %d Td (%s) Tj ET" % (size, height - 72, text))
+        contents = add(stream(b"", b"\n".join(content)))
+        xobjects = b" ".join(b"/Im%d %d 0 R" % (n, i) for n, i in enumerate(images, 1))
+        kids.append(
+            add(
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R "
+                b"/Resources << /Font << /F1 3 0 R >> /XObject << %s >> >> >>"
+                % (width, height, contents, xobjects)
+            )
+        )
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
+        b" ".join(b"%d 0 R" % k for k in kids),
+        len(kids),
+    )
+    out = bytearray(b"%PDF-1.7\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)
+
+
+def _pdf(tmp_path: Path, name: str, *pages: dict) -> Path:
+    path = tmp_path / "case" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_pdf_bytes(pages))
+    return path
+
+
+def _scan(tmp_path: Path, name: str, pages: int) -> Path:
+    return _pdf(tmp_path, name, *[_page(image=True) for _ in range(pages)])
+
+
+def _reader_folder(values) -> Path:
+    return values.start.work_dir / "running" / "reader"
+
+
+def _content(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+
+# --- Truncation and extensions ---------------------------------------------------------------
+
+
+def test_text_truncation():
+    assert reader.truncate("abcdef", 3) == ("abc", True)
+    assert reader.truncate("abc", 3) == ("abc", False)
+    assert reader.truncate(None, 3) == ("", False)
+
+
+def test_extensions_with_reader():
+    for extension in ("pdf", "msg", "eml", "docx", "xlsx", "xlsm", "xls", "txt", "csv", "doc"):
+        assert reader.has_reader(extension), extension
+    for extension in ("PDF", "DOCX"):
+        assert reader.has_reader(extension), extension
+    for extension in ("jpg", "png", "dwg", "mp4", "p20", "zip", "pptx", "x83", "d81", ""):
+        assert not reader.has_reader(extension), extension
+
+
+def test_mails_are_never_read_in_full():
+    """Mails get no full text (deep scan 2); everything else with a reader is also read in full."""
+    for extension in ("msg", "eml", "pptx", "jpg", "zip"):
+        assert not reader.has_reader(extension, FULL), extension
+    for extension in ("pdf", "docx", "xlsx", "xlsm", "xls", "doc", "txt", "csv"):
+        assert reader.has_reader(extension, FULL), extension
+
+
+def test_default_deep_scan_extensions_have_a_reader():
+    """Deep scan 2: default pdf, docx, xlsx, xlsm; none of them may be without a reader."""
+    assert all(
+        reader.has_reader(extension, FULL)
+        for extension in ("pdf", "docx", "xlsx", "xlsm", "txt", "md")
+    )
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_unknown_extension_gives_name_only(tmp_path, environment, depth):
+    values, programs = environment()
+    was_read = reader.read(_file(tmp_path, "Plan.dwg", b"AC1027"), depth=depth, values=values)
+    assert was_read.text == "" and not was_read.truncated
+    assert was_read.kind == "dwg"
+    assert was_read.warning == "no text extractor for .dwg"
+    assert programs.calls == []
+
+
+def test_unknown_depth_is_a_programming_error(tmp_path, environment):
+    values, _ = environment()
+    with pytest.raises(ValueError):
+        reader.read(_file(tmp_path, "a.txt", "x"), depth="flat", values=values)
+
+
+@pytest.mark.parametrize("name", ["leer.pdf", "leer.docx", "leer.xlsx", "leer.doc", "leer.msg"])
+def test_empty_file_is_no_error(tmp_path, environment, name):
+    values, programs = environment()
+    was_read = reader.read(_file(tmp_path, name, b""), depth=BEGINNING, values=values)
+    assert was_read.text == ""
+    assert programs.calls == []
+
+
+def test_office_lock_file_is_not_read(tmp_path, environment):
+    values, programs = environment()
+    was_read = reader.read(
+        _file(tmp_path, "~$Brief.doc", b"\x00" * 162), depth=BEGINNING, values=values
+    )
+    assert was_read.text == ""
+    assert "lock file" in was_read.warning
+    assert programs.calls == []
+
+
+# --- PDF -------------------------------------------------------------------------------------
+
+
+def test_text_pdf(tmp_path, environment):
+    values, programs = environment(read={"text_truncate": 30})
+    path = _pdf(tmp_path, "LV.pdf", _page(TEXT))
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.kind == "text-pdf" and was_read.text_source == "pdftotext"
+    assert was_read.text == TEXT[:30] and was_read.truncated
+    assert was_read.ocr_pages == () and was_read.ocr_mode is None
+    assert programs.from_("tesseract") == []
+
+
+def test_deep_text_pdf_not_truncated(tmp_path, environment):
+    values, _ = environment(read={"text_truncate": 30})
+    path = _pdf(tmp_path, "LV.pdf", _page(TEXT))
+    was_read = reader.read(path, depth=FULL, values=values)
+    assert was_read.text.startswith(TEXT) and not was_read.truncated
+    assert was_read.ocr_mode == "alle-seiten"
+
+
+def test_scan_pdf_falls_back_to_ocr(tmp_path, environment):
+    values, programs = environment()
+    was_read = reader.read(_scan(tmp_path, "Scan.pdf", 1), depth=BEGINNING, values=values)
+    assert was_read.kind == "scan-pdf" and was_read.text_source == "ocr"
+    assert was_read.ocr_pages == (1,)
+    assert was_read.text == "===== Page 1 =====\nErkannt page_1\n"
+    assert not was_read.truncated
+    assert len(programs.from_("tesseract")) == 1
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_large_format_scan_gets_no_ocr(tmp_path, environment, depth):
+    values, programs = environment()
+    path = _pdf(tmp_path, "Bewehrung.pdf", _page(image=True, size=A0))
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "scan-plan" and was_read.text_source == "kein-ocr-grossformat"
+    assert was_read.text == ""
+    assert was_read.dimension_inch == (33.1, 46.8)
+    assert was_read.warning == "großformatiger Scan (33.1×46.8 Zoll) - kein OCR"
+    assert programs.from_("tesseract") == []
+
+
+def test_beginning_reads_at_most_the_ocr_pages_full_reads_all(tmp_path, environment):
+    values, programs = environment(read={"ocr_pages": 2})
+    path = _scan(tmp_path, "Scan.pdf", 5)
+    beginning = reader.read(path, depth=BEGINNING, values=values)
+    assert beginning.ocr_pages == (1, 2) and beginning.truncated
+    assert len(programs.from_("tesseract")) == 2
+    full = reader.read(path, depth=FULL, values=values)
+    assert full.ocr_pages == (1, 2, 3, 4, 5) and not full.truncated
+    assert "===== Page 5 =====\nErkannt page_5" in full.text
+    assert len(programs.from_("tesseract")) == 7
+
+
+def test_scan_with_more_pages_than_read_counts_as_truncated(tmp_path, environment):
+    values, _ = environment()
+    assert reader.read(_scan(tmp_path, "drei.pdf", 3), depth=BEGINNING, values=values).truncated
+    assert not reader.read(_scan(tmp_path, "eine.pdf", 1), depth=BEGINNING, values=values).truncated
+
+
+def test_pure_scan_does_not_render_a_later_large_format_page(tmp_path, environment, monkeypatch):
+    values, programs = environment()
+    path = _pdf(tmp_path, "Scan.pdf", _page(image=True), _page(image=True, size=A0))
+    rendered: list[int] = []
+    real = reader._page_image
+
+    def remember(path, number, image):
+        rendered.append(number)
+        return real(path, number, image)
+
+    monkeypatch.setattr(reader, "_page_image", remember)
+    was_read = reader.read(path, depth=FULL, values=values)
+    assert was_read.kind == "scan-pdf"
+    assert rendered == [1] and was_read.ocr_pages == (1,)
+    assert was_read.warning == "Seite 2 großformatiger Scan (33.1×46.8 Zoll) - kein OCR"
+    assert len(programs.from_("tesseract")) == 1
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_scanned_page_in_a_typed_pdf_is_read_by_ocr(tmp_path, environment, depth):
+    values, programs = environment()
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), _page(image=True))
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "text-pdf" and was_read.text_source == "pdftotext"
+    assert was_read.ocr_pages == (2,)
+    assert was_read.text.startswith(TEXT)
+    assert "===== Page 2 =====\nErkannt page_2" in was_read.text
+    assert len(programs.from_("tesseract")) == 1
+
+
+def test_empty_page_without_image_costs_no_ocr(tmp_path, environment):
+    values, programs = environment()
+    typed = _pdf(tmp_path, "getippt.pdf", _page(TEXT), _page())
+    assert reader.read(typed, depth=FULL, values=values).ocr_pages == ()
+    empty = _pdf(tmp_path, "leer.pdf", _page())
+    was_read = reader.read(empty, depth=FULL, values=values)
+    assert was_read.kind == "scan-pdf" and was_read.text == "" and was_read.ocr_pages == ()
+    assert programs.from_("tesseract") == []
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_page_with_only_a_drawing_is_recognized(tmp_path, environment, depth):
+    """Golden Master (a filing plan PDF, plans as vector graphics): a page without
+    a text layer and without an embedded image, but with a drawing, is not empty — it is
+    recognized like a scan, also in the typed PDF."""
+    values, programs = environment()
+    path = _pdf(tmp_path, "Gezeichnet.pdf", _page(drawing=True))
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "scan-pdf" and was_read.ocr_pages == (1,)
+    typed = _pdf(tmp_path, "Brief.pdf", _page(TEXT), _page(drawing=True))
+    assert reader.read(typed, depth=depth, values=values).ocr_pages == (2,)
+    assert len(programs.from_("tesseract")) == 2
+
+
+def test_large_format_scan_page_in_a_typed_pdf_gets_a_note(tmp_path, environment):
+    values, programs = environment()
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), _page(image=True, size=A0))
+    was_read = reader.read(path, depth=FULL, values=values)
+    assert was_read.kind == "text-pdf" and was_read.ocr_pages == ()
+    assert was_read.warning == "Seite 2 großformatiger Scan (33.1×46.8 Zoll) - kein OCR"
+    assert programs.from_("tesseract") == []
+
+
+def test_typed_pdf_beginning_reads_at_most_the_ocr_pages(tmp_path, environment):
+    values, _ = environment(read={"ocr_pages": 2})
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), *[_page(image=True) for _ in range(3)])
+    beginning = reader.read(path, depth=BEGINNING, values=values)
+    assert beginning.ocr_pages == (2, 3) and beginning.truncated
+    full = reader.read(path, depth=FULL, values=values)
+    assert full.ocr_pages == (2, 3, 4) and not full.truncated
+
+
+def test_scan_threshold_counts_spaces_in_the_text(tmp_path, environment):
+    """Golden Master: a CAD plan with only the footer „Making plans simpler“ (20 characters
+    with the spaces, 18 without) is a `text-pdf`; line and page breaks at the edge do not
+    count."""
+    values, programs = environment()
+    path = _pdf(tmp_path, "Plan.pdf", _page("Making plans simpler", image=True, size=A0))
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.kind == "text-pdf" and was_read.text.startswith("Making plans simpler")
+    tight = _pdf(tmp_path, "Knapp.pdf", _page("Making plans simple", image=True, size=A0))
+    assert reader.read(tight, depth=BEGINNING, values=values).kind == "scan-plan"
+    assert programs.from_("tesseract") == []
+
+
+def test_scan_threshold_counts_whitespace_between_words_once(tmp_path, environment):
+    """Golden Master: isometric drawings whose text layer has only seven „℄“ on lines with
+    blank lines in between (25 characters including line breaks, 13 as words with one space each)
+    are large-format scans without text."""
+    values, programs = environment()
+    text = "℄ ℄\r\n\r\n℄\r\n\r\n℄\r\n\r\n℄\r\n\r\n℄ ℄\r\n\r\n\f"
+    programs.behavior["pdftotext"] = lambda command, folder: processes.Result(
+        0, text.encode("utf-8"), b""
+    )
+    path = _pdf(tmp_path, "Isometrie.pdf", _page(image=True, size=A0))
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.kind == "scan-plan" and was_read.text == ""
+
+
+def test_scan_threshold_decides_between_plan_and_text_pdf(tmp_path, environment):
+    path = _pdf(tmp_path, "Plan.pdf", _page("Plan 1", image=True, size=A0))
+    values, _ = environment()
+    assert reader.read(path, depth=BEGINNING, values=values).kind == "scan-plan"
+    values, _ = environment(read={"scan_threshold_char": 5})
+    assert reader.read(path, depth=BEGINNING, values=values).kind == "text-pdf"
+
+
+def test_pdf_library_never_runs_while_tesseract_runs_in_parallel(
+    tmp_path, environment, monkeypatch
+):
+    values, programs = environment()
+    paths = [_scan(tmp_path, f"Scan{n}.pdf", 2) for n in range(3)]
+    counter = {"active": 0, "at_most": 0}
+    counter_lock = threading.Lock()
+
+    class Counted(pypdfium2.PdfDocument):
+        def __init__(self, *args, **kwargs):
+            with counter_lock:
+                counter["active"] += 1
+                counter["at_most"] = max(counter["at_most"], counter["active"])
+            super().__init__(*args, **kwargs)
+            time.sleep(0.02)
+
+        def close(self):
+            super().close()
+            with counter_lock:
+                counter["active"] -= 1
+
+    monkeypatch.setattr(pypdfium2, "PdfDocument", Counted)
+    programs.behavior["pdftotext"] = lambda command, folder: processes.Result(0, b"\f\f", b"")
+    meet = threading.Barrier(3, timeout=10)
+
+    def tesseract(command, folder):
+        meet.wait()  # only possible if three Tesseract calls run at the same time
+        return Programs.tesseract(command, folder)
+
+    programs.behavior["tesseract"] = tesseract
+    results: dict[int, reader.WasRead] = {}
+
+    def read(number):
+        results[number] = reader.read(paths[number], depth=BEGINNING, values=values)
+
+    threads = [threading.Thread(target=read, args=(n,)) for n in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert counter["at_most"] == 1
+    assert all(results[n].ocr_pages == (1, 2) for n in range(3))
+
+
+def test_at_most_one_page_image_on_disk(tmp_path, environment):
+    values, programs = environment()
+    image_per_call: list[int] = []
+
+    def tesseract(command, folder):
+        image = Path(command[command.index("stdout") - 1])
+        image_per_call.append(len(list(image.parent.glob("*.pgm"))))
+        return Programs.tesseract(command, folder)
+
+    programs.behavior["tesseract"] = tesseract
+    was_read = reader.read(_scan(tmp_path, "Scan.pdf", 6), depth=FULL, values=values)
+    assert was_read.ocr_pages == (1, 2, 3, 4, 5, 6)
+    assert image_per_call == [1] * 6
+    assert _content(_reader_folder(values)) == []
+
+
+def test_page_image_is_a_gray_pgm_with_its_resolution_named(tmp_path, environment):
+    """A PGM carries no resolution; without `--dpi` Tesseract guesses it and splits tables
+    differently than from a PNG with 300 dpi — with it the text is the same."""
+    values, programs = environment()
+    seen: list[tuple[bytes, list[str]]] = []
+
+    def tesseract(command, folder):
+        image = Path(command[command.index("stdout") - 1])
+        seen.append((image.read_bytes(), command))
+        return Programs.tesseract(command, folder)
+
+    programs.behavior["tesseract"] = tesseract
+    reader.read(_scan(tmp_path, "Scan.pdf", 1), depth=BEGINNING, values=values)
+    ((image, command),) = seen
+    head = b"P5\n2480 3509\n255\n"  # A4 at 300 dpi
+    assert image.startswith(head) and len(image) == len(head) + 2480 * 3509  # one byte per pixel
+    assert command[1:3] == ["--dpi", "300"]
+
+
+def test_pdftotext_and_tesseract_take_deadline_and_language_from_the_config(tmp_path, environment):
+    values, programs = environment()
+    reader.read(_scan(tmp_path, "Scan.pdf", 1), depth=BEGINNING, values=values)
+    assert programs.from_("pdftotext")[0]["deadline_s"] == 600
+    tesseract = programs.from_("tesseract")[0]
+    assert tesseract["deadline_s"] == 600
+    assert tesseract["command"][-2:] == ["-l", "eng"]
+
+    tessdata = tmp_path / "tessdata"
+    config = {"read": {"ocr_language": "deu+pol", "deadline_text_s": 120}}
+    values, programs = environment(machine={"tessdata": str(tessdata)}, **config)
+    reader.read(_scan(tmp_path, "Scan2.pdf", 1), depth=BEGINNING, values=values)
+    assert programs.from_("pdftotext")[-1]["deadline_s"] == 120
+    tesseract = programs.from_("tesseract")[-1]
+    assert tesseract["deadline_s"] == 120
+    assert tesseract["command"][-2:] == ["-l", "deu+pol"]
+    assert tesseract["command"][3:5] == ["--tessdata-dir", str(tessdata)]
+
+
+def test_pdftotext_gets_the_path_without_long_path_prefix(tmp_path, environment):
+    values, programs = environment()
+    path = _pdf(tmp_path, "LV.pdf", _page(TEXT))
+    programs.behavior["pdftotext"] = lambda command, folder: processes.Result(
+        0, b"Leistungsverzeichnis \xff Aufbau und Wasserhaltung\f", b""
+    )
+    was_read = reader.read(Path(files.long(path)), depth=BEGINNING, values=values)
+    command = programs.from_("pdftotext")[0]["command"]
+    assert command[-2] == str(path) and not command[-2].startswith("\\\\?\\")
+    assert command[1:3] == ["-enc", "UTF-8"] and command[-1] == "-"
+    assert "\ufffd" in was_read.text
+
+
+def _long_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "case"
+    while len(str(folder)) < 280:
+        folder = folder / ("Unterordner_mit_langem_Namen_" + "x" * 20)
+    os.makedirs(files.long(folder))
+    return folder
+
+
+@ONLY_WINDOWS
+def test_pdftotext_gets_a_short_copy_for_a_long_path(tmp_path, environment):
+    """pdftotext does not open a path of 260 characters or more; it reads a copy in the work dir,
+    which disappears afterwards."""
+    values, programs = environment()
+    path = _long_folder(tmp_path) / "Prüfbericht.pdf"
+    shutil.copyfile(_pdf(tmp_path, "LV.pdf", _page(TEXT)), files.long(path))
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    rel_path = programs.from_("pdftotext")[0]["command"][-2]
+    assert files.program_suitable(rel_path)
+    assert Path(rel_path).parent.parent == _reader_folder(values)
+    assert TEXT in was_read.text and was_read.text_source == "pdftotext"
+    assert _content(_reader_folder(values)) == []
+
+
+@ONLY_WINDOWS
+def test_pdftotext_gets_a_copy_for_characters_outside_the_charset(tmp_path, environment):
+    values, programs = environment()
+    path = _pdf(tmp_path, "Gdańsk.pdf", _page(TEXT))
+    was_read = reader.read(path, depth=FULL, values=values)
+    rel_path = programs.from_("pdftotext")[0]["command"][-2]
+    assert rel_path != str(path) and files.program_suitable(rel_path)
+    assert TEXT in was_read.text
+
+
+def test_pdftotext_nonzero_return_is_an_error(tmp_path, environment):
+    values, programs = environment()
+    programs.behavior["pdftotext"] = lambda command, folder: processes.Result(
+        1, b"", b"Syntax Error: Couldn't read xref table"
+    )
+    with pytest.raises(reader.ToolError) as error:
+        reader.read(_pdf(tmp_path, "kaputt.pdf", _page(TEXT)), depth=BEGINNING, values=values)
+    assert isinstance(error.value, domain.UnitError)
+    assert error.value.return_value == 1
+    assert "return value 1" in str(error.value) and "xref" in str(error.value)
+    assert programs.from_("tesseract") == []
+
+
+def test_time_limit_is_a_timeout(tmp_path, environment):
+    values, programs = environment()
+
+    def stuck(command, folder):
+        raise processes.Timeout(command, 600)
+
+    programs.behavior["pdftotext"] = stuck
+    with pytest.raises(domain.Timeout):
+        reader.read(_pdf(tmp_path, "LV.pdf", _page(TEXT)), depth=BEGINNING, values=values)
+    programs.behavior["pdftotext"] = Programs.pdftotext
+    programs.behavior["tesseract"] = stuck
+    with pytest.raises(domain.Timeout):
+        reader.read(_scan(tmp_path, "Scan.pdf", 1), depth=BEGINNING, values=values)
+
+
+def test_missing_program_is_environment(tmp_path, environment):
+    values, _ = environment(machine={"pdftotext": str(tmp_path / "missing" / "pdftotext.exe")})
+    with pytest.raises(domain.Environment, match="pdftotext"):
+        reader.read(_pdf(tmp_path, "LV.pdf", _page(TEXT)), depth=BEGINNING, values=values)
+    values, _ = environment(machine={"tesseract": ""})
+    with pytest.raises(domain.Environment, match="on the computer"):
+        reader.read(_scan(tmp_path, "Scan.pdf", 1), depth=BEGINNING, values=values)
+
+
+def test_program_vanishing_at_start_is_environment(tmp_path, environment):
+    values, programs = environment()
+
+    def rel_path(command, folder):
+        raise FileNotFoundError(2, "Das System kann die Datei nicht finden", command[0])
+
+    programs.behavior["pdftotext"] = rel_path
+    with pytest.raises(domain.Environment):
+        reader.read(_pdf(tmp_path, "LV.pdf", _page(TEXT)), depth=BEGINNING, values=values)
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext nicht auf dem Rechner")
+def test_real_pdftotext_reads_a_text_pdf_under_a_long_path(tmp_path):
+    values = _values(tmp_path)
+    folder = tmp_path / ("Ordner mit langem Namen " * 3).strip() / "Unterlagen"
+    path = _pdf(folder, "Leistungsverzeichnis.pdf", _page(TEXT))
+    was_read = reader.read(Path(files.long(path)), depth=FULL, values=values)
+    assert was_read.kind == "text-pdf"
+    assert TEXT in was_read.text
+
+
+def _real_tesseract() -> tuple[str, str] | None:
+    """Program and an existing language (deu before eng)."""
+    for candidate in (shutil.which("tesseract"), r"C:\Program Files\Tesseract-OCR\tesseract.exe"):
+        if candidate and os.path.isfile(candidate):
+            for language in ("deu", "eng"):
+                if (Path(candidate).parent / "tessdata" / f"{language}.traineddata").is_file():
+                    return candidate, language
+    return None
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext nicht auf dem Rechner")
+@pytest.mark.skipif(_real_tesseract() is None, reason="Tesseract nicht auf dem Rechner")
+def test_real_text_recognition_of_a_scan(tmp_path):
+    program, language = _real_tesseract()
+    values = _values(tmp_path, machine={"tesseract": program}, read={"ocr_language": language})
+    template = pypdfium2.PdfDocument(_pdf_bytes((_page("Abschnitt Wasserhaltung", font_size=36),)))
+    bitmap = template[0].render(
+        scale=150 / 72, grayscale=True, force_bitmap_format=pypdfium2.raw.FPDFBitmap_Gray
+    )
+    width, height, stride = bitmap.width, bitmap.height, bitmap.stride
+    buffer = bytes(bitmap.buffer)
+    gray = b"".join(buffer[y * stride : y * stride + width] for y in range(height))
+    template.close()
+    path = _pdf(tmp_path, "Scan.pdf", _page(scan=(width, height, gray)))
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.kind == "scan-pdf" and was_read.ocr_pages == (1,)
+    assert "Abschnitt" in was_read.text
+
+
+# --- Word (docx) -----------------------------------------------------------------------------
+
+
+def _docx(tmp_path: Path, name: str = "Vertrag.docx") -> Path:
+    document = docx.Document()
+    document.add_paragraph("Bauvertrag zwischen den Parteien")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Position"
+    table.cell(0, 1).text = "Menge"
+    table.cell(1, 0).text = "Aufbau"
+    table.cell(1, 1).text = "120 m²"
+    document.add_paragraph("Ende des Vertrags")
+    path = tmp_path / "case" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document.save(path)
+    return path
+
+
+def test_docx_full(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(_docx(tmp_path), depth=FULL, values=values)
+    assert was_read.kind == "docx" and was_read.text_source == "python-docx"
+    assert was_read.text == (
+        "Bauvertrag zwischen den Parteien\nPosition\tMenge\nAufbau\t120 m²\nEnde des Vertrags"
+    )
+    assert not was_read.truncated
+
+
+def test_docx_beginning_truncated_without_deep_marker(tmp_path, environment):
+    values, _ = environment(read={"text_truncate": 20})
+    was_read = reader.read(_docx(tmp_path), depth=BEGINNING, values=values)
+    assert was_read.text == "Bauvertrag zwischen " and was_read.truncated
+    assert was_read.ocr_mode is None
+
+
+# --- Excel (xlsx, xlsm, xls) -----------------------------------------------------------------
+
+
+def _xlsx(tmp_path: Path, name: str = "Kalkulation.xlsx") -> Path:
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Kalkulation"
+    sheet.append(["Position", "Menge", "Datum"])
+    sheet.append(["Aufbau", 12.0, datetime(2024, 5, 13)])
+    sheet.append([None, None, None])
+    sheet.append(["Summe", "=B2*2", None])
+    second = workbook.create_sheet("Leer")
+    second["A1"].fill = PatternFill("solid", fgColor="FFFF00")
+    third = workbook.create_sheet("Notizen")
+    third["B2"] = "Rückfrage Auftraggeber"
+    path = tmp_path / "case" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    workbook.save(path)
+    return path
+
+
+XLSX_TEXT = (
+    "=== Blatt: Kalkulation ===\n"
+    "Position\tMenge\tDatum\n"
+    "Aufbau\t12\t2024-05-13 00:00:00\n"
+    "Summe\n"
+    "=== Blatt: Notizen ===\n"
+    "\tRückfrage Auftraggeber"
+)
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_xlsx_sheets_and_rows(tmp_path, environment, depth):
+    """Only rows with content, sheet name as head, the last saved value (a formula that was never
+    calculated in Excel has none)."""
+    values, _ = environment()
+    was_read = reader.read(_xlsx(tmp_path), depth=depth, values=values)
+    assert was_read.kind == "xlsx" and was_read.text_source == "openpyxl"
+    assert was_read.text == XLSX_TEXT
+    assert was_read.warning is None
+
+
+def test_xlsm_like_xlsx(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(_xlsx(tmp_path, "Makros.xlsm"), depth=BEGINNING, values=values)
+    assert was_read.kind == "xlsx" and was_read.text == XLSX_TEXT
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_xlsx_row_limit_comes_from_the_config(tmp_path, environment, depth):
+    path = _xlsx(tmp_path)  # four rows with content
+    values, _ = environment(read={"xlsx_max_lines": 4})
+    assert reader.read(path, depth=depth, values=values).kind == "xlsx"
+    values, _ = environment(read={"xlsx_max_lines": 3})
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "xlsx-massendaten" and was_read.text == ""
+    assert was_read.warning == "bulk data table (4 rows with content) - not dumped; only noted"
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_xlsx_bulk_data_gives_only_a_note(tmp_path, environment, depth):
+    workbook = openpyxl.Workbook(write_only=True)
+    sheet = workbook.create_sheet("Messwerte")
+    for line in range(50_000):
+        sheet.append([line, line * 0.5])
+    path = tmp_path / "case" / "Messwerte.xlsx"
+    path.parent.mkdir(parents=True)
+    workbook.save(path)
+    values, _ = environment()
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "xlsx-massendaten" and was_read.text == ""
+    assert "(50000 rows with content)" in was_read.warning
+
+
+def test_formatted_empty_rows_are_not_bulk_data(tmp_path, environment):
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "Vorlage"
+    for line in range(1, 10_001):
+        sheet.cell(row=line, column=1).fill = PatternFill("solid", fgColor="DDDDDD")
+    sheet["A1"] = "Kalkulation"
+    sheet["A2"] = "Pos 1"
+    sheet["A3"] = "Pos 2"
+    path = tmp_path / "case" / "Vorlage.xlsx"
+    path.parent.mkdir(parents=True)
+    workbook.save(path)
+    values, _ = environment()
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.kind == "xlsx"
+    assert was_read.text == "=== Blatt: Vorlage ===\nKalkulation\nPos 1\nPos 2"
+
+
+def test_table_counts_all_rows_across_the_sheets(tmp_path, environment):
+    """The collection is capped, the total over all sheets stays complete."""
+    workbook = openpyxl.Workbook()
+    workbook.active.title = "Eins"
+    for line in range(6):
+        workbook.active.append([f"a{line}"])
+    second = workbook.create_sheet("Zwei")
+    for line in range(4):
+        second.append([f"b{line}"])
+    path = tmp_path / "case" / "Zwei.xlsx"
+    path.parent.mkdir(parents=True)
+    workbook.save(path)
+    values, _ = environment(read={"xlsx_max_lines": 3})
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert "(10 rows with content)" in was_read.warning
+
+
+def _xls(tmp_path: Path, name: str = "Alt.xls", lines: int = 0) -> Path:
+    workbook = xlwt.Workbook()
+    sheet = workbook.add_sheet("Aufmass")
+    date = xlwt.easyxf(num_format_str="YYYY-MM-DD")
+    time_of_day = xlwt.easyxf(num_format_str="HH:MM:SS")
+    sheet.write(0, 0, "Position")
+    sheet.write(0, 1, "Menge")
+    sheet.write(0, 2, "Datum")
+    sheet.write(0, 3, "Beginn")
+    sheet.write(1, 0, "Aufbau")
+    sheet.write(1, 1, 12.0)
+    sheet.write(1, 2, 45425.0, date)
+    sheet.write(1, 3, 0.5, time_of_day)
+    sheet.write(3, 0, "", xlwt.easyxf("pattern: pattern solid;"))
+    sheet.write(4, 1, 2.5)
+    second = workbook.add_sheet("Liste")
+    for line in range(lines):
+        second.write(line, 0, f"Zeile {line}")
+    path = tmp_path / "case" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    workbook.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_xls_sheets_date_and_integer_as_with_xlsx(tmp_path, environment, depth):
+    values, _ = environment()
+    path = _xls(tmp_path, lines=2)
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "xls" and was_read.text_source == "xlrd"
+    assert was_read.text == (
+        "=== Blatt: Aufmass ===\n"
+        "Position\tMenge\tDatum\tBeginn\n"
+        "Aufbau\t12\t2024-05-13 00:00:00\t12:00:00\n"
+        "\t2.5\n"
+        "=== Blatt: Liste ===\n"
+        "Zeile 0\n"
+        "Zeile 1"
+    )
+    os.replace(path, path.with_name("umbenannt.xls"))  # the file is released
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_xls_bulk_data_gives_only_a_note(tmp_path, environment, depth):
+    values, _ = environment(read={"xlsx_max_lines": 5})
+    was_read = reader.read(_xls(tmp_path, lines=3), depth=depth, values=values)
+    assert was_read.kind == "xls-massendaten" and was_read.text == ""
+    assert was_read.warning == "bulk data table (6 rows with content) - not dumped; only noted"
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_xls_that_is_really_xlsx_is_read_by_openpyxl(tmp_path, environment, depth):
+    """An XLSX under the extension .xls (for example a short name `B-4-K-~1.XLS`) is recognized by
+    the reader from its content; the type stays that of the extension."""
+    values, _ = environment()
+    was_read = reader.read(_xlsx(tmp_path, "B-4-K-~1.XLS"), depth=depth, values=values)
+    assert was_read.kind == "xls" and was_read.text_source == "openpyxl"
+    assert was_read.text == XLSX_TEXT
+
+
+# --- Plain text (txt, csv) -------------------------------------------------------------------
+
+
+def test_txt_utf8_with_charset(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(
+        _file(tmp_path, "Notiz.txt", "Größe: 3 m²\r\nMaß"), depth=BEGINNING, values=values
+    )
+    assert was_read.kind == "txt" and was_read.text_source == "klartext-utf-8"
+    assert was_read.text == "Größe: 3 m²\nMaß"
+
+
+def test_txt_cp1252_umlauts(tmp_path, environment):
+    values, _ = environment()
+    path = _file(tmp_path, "Alt.txt", "Prüfbericht Größe Maß".encode("cp1252"))
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.text == "Prüfbericht Größe Maß"
+    assert was_read.text_source == "klartext-cp1252"
+
+
+def test_txt_with_bom(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(
+        _file(tmp_path, "Bom.txt", b"\xef\xbb\xbfHallo"), depth=BEGINNING, values=values
+    )
+    assert was_read.text == "Hallo"
+    path = _file(tmp_path, "Utf16.txt", "Grüße".encode("utf-16"))
+    assert reader.read(path, depth=BEGINNING, values=values).text == "Grüße"
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_csv_as_plain_text(tmp_path, environment, depth):
+    values, _ = environment()
+    was_read = reader.read(_file(tmp_path, "Liste.csv", "a;b\n1;2\n"), depth=depth, values=values)
+    assert was_read.kind == "csv" and was_read.text == "a;b\n1;2\n"
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_markdown_as_plain_text(tmp_path, environment, depth):
+    """Notes in Markdown (the usual case of a mobile upload from free folders) are read like
+    .txt."""
+    values, _ = environment()
+    path = _file(tmp_path, "Notiz.md", "# Rezept\n- Mehl\n")
+    was_read = reader.read(path, depth=depth, values=values)
+    assert was_read.kind == "md" and was_read.text == "# Rezept\n- Mehl\n"
+    assert was_read.text_source == "klartext-utf-8"
+
+
+def test_plain_text_beginning_truncated_full_not(tmp_path, environment):
+    values, _ = environment(read={"text_truncate": 10})
+    path = _file(tmp_path, "Lang.txt", "x" * 100)
+    beginning = reader.read(path, depth=BEGINNING, values=values)
+    assert beginning.text == "x" * 10 and beginning.truncated
+    full = reader.read(path, depth=FULL, values=values)
+    assert full.text == "x" * 100 and not full.truncated
+
+
+def test_plain_text_reads_at_most_a_head_of_fixed_size(tmp_path, environment, monkeypatch):
+    values, _ = environment(read={"plain_text_max_bytes": 1000})
+    path = _file(tmp_path, "Riesig.csv", "y" * 100_000)
+    was_read_bytes: list[int] = []
+
+    class Transcript:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def read(self, size=-1):
+            data = self.stream.read(size)
+            was_read_bytes.append(len(data))
+            return data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.stream.close()
+
+    monkeypatch.setattr(reader, "open", lambda *a, **k: Transcript(open(*a, **k)), raising=False)
+    full = reader.read(path, depth=FULL, values=values)
+    beginning = reader.read(path, depth=BEGINNING, values=values)
+    assert full.text == "y" * 1000 and full.truncated
+    assert beginning.text == "y" * 1000 and beginning.truncated
+    assert was_read_bytes == [1001, 1001]
+
+
+def test_plain_text_head_cuts_no_character_in_two(tmp_path, environment):
+    values, _ = environment(read={"plain_text_max_bytes": 1001})
+    was_read = reader.read(_file(tmp_path, "Umlaute.txt", "ä" * 1000), depth=FULL, values=values)
+    assert was_read.text == "ä" * 500 and was_read.text_source == "klartext-utf-8"
+    assert was_read.truncated
+
+
+# --- Extensions without reader ---------------------------------------------------------------
+
+
+def test_p20_has_no_reader(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(_file(tmp_path, "Berechnung.p20", "GGU"), depth=BEGINNING, values=values)
+    assert was_read.kind == "p20" and was_read.text == ""
+    assert was_read.warning == "no text extractor for .p20"
+
+
+# --- Mails -----------------------------------------------------------------------------------
+
+DATE_MAIL = datetime(2024, 5, 13, 8, 15, tzinfo=UTC).astimezone().replace(tzinfo=None)
+ATTACHMENT = b"%PDF-1.4 Plan"
+
+
+def _eml(tmp_path: Path, *, html: bool = False) -> Path:
+    message = email.message.EmailMessage(policy=email.policy.default)
+    message["Subject"] = "Angebot Abschnitt"
+    message["From"] = "Erika Muster <erika@example.org>"
+    message["Date"] = "Mon, 13 May 2024 10:15:00 +0200"
+    if html:
+        message.set_content(
+            "<html><body><p>Guten Tag,</p><p>anbei der <b>Plan</b>.</p>"
+            "<script>var x;</script></body></html>",
+            subtype="html",
+        )
+    else:
+        message.set_content("Guten Tag,\nanbei der Plan.\n")
+    message.add_attachment(ATTACHMENT, maintype="application", subtype="pdf", filename="Plan.pdf")
+    return _file(tmp_path, "Angebot.eml", message.as_bytes())
+
+
+def test_eml(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(_eml(tmp_path), depth=BEGINNING, values=values)
+    assert was_read.kind == "eml"
+    assert was_read.subject == "Angebot Abschnitt"
+    assert was_read.sender == "Erika Muster <erika@example.org>"
+    assert was_read.date_mail == DATE_MAIL
+    assert was_read.text == "Guten Tag,\nanbei der Plan.\n"
+    assert was_read.attachments == (
+        domain.Attachment(name="Plan.pdf", checksum=checksum.from_bytes(ATTACHMENT)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "marker", "warning", "plan_warning", "attachment"),
+    [
+        (
+            "en",
+            "===== Page 1 =====",
+            "page 2 large-format scan (33.1×46.8 inch) - no OCR",
+            "large-format scan (33.1×46.8 inch) - no OCR",
+            "Attachment",
+        ),
+        (
+            "es",
+            "===== Page 1 =====",
+            "página 2: escaneo de gran formato (33.1×46.8 pulgadas) - sin OCR",
+            "escaneo de gran formato (33.1×46.8 pulgadas) - sin OCR",
+            "Adjunto",
+        ),
+    ],
+)
+def test_marker_warnings_and_attachment_name_in_the_set_language(
+    tmp_path, environment, language, marker, warning, plan_warning, attachment
+):
+    """Large-format warnings and the name of an unnamed attachment come from the
+    language file of the set language; the page marker stays fixed English (it goes to the AI)."""
+    values, _ = environment()
+    wording.use(language)
+    path = _pdf(tmp_path, "Scan.pdf", _page(image=True), _page(image=True, size=A0))
+    was_read = reader.read(path, depth=FULL, values=values)
+    assert was_read.text.startswith(f"{marker}\n")
+    assert was_read.warning == warning
+    plan = reader.read(
+        _pdf(tmp_path, "Plan.pdf", _page(image=True, size=A0)), depth=BEGINNING, values=values
+    )
+    assert plan.warning == plan_warning
+    message = email.message.EmailMessage(policy=email.policy.default)
+    message["Subject"] = "Ohne Namen"
+    message.set_content("Text\n")
+    message.add_attachment(ATTACHMENT, maintype="application", subtype="pdf")
+    mail = reader.read(
+        _file(tmp_path, "Post.eml", message.as_bytes()), depth=BEGINNING, values=values
+    )
+    assert [a.name for a in mail.attachments] == [attachment]
+
+
+def test_eml_html_only_without_markup(tmp_path, environment):
+    values, _ = environment()
+    was_read = reader.read(_eml(tmp_path, html=True), depth=BEGINNING, values=values)
+    assert was_read.text == "Guten Tag,\nanbei der Plan."
+    assert "<" not in was_read.text and "var x" not in was_read.text
+
+
+class _OleStorage:
+    """Rebuild of `olefile.OleFileIO` over a directory path → content."""
+
+    def __init__(self, streams: dict[str, bytes]) -> None:
+        self.streams = streams
+        self.closed = False
+
+    def exists(self, name: str) -> bool:
+        return name in self.streams
+
+    def openstream(self, name: str):
+        return io.BytesIO(self.streams[name])
+
+    def listdir(self, streams=True, storages=False):
+        find = set()
+        for rel_path in self.streams:
+            parts = rel_path.split("/")
+            if storages:
+                find.update(tuple(parts[: n + 1]) for n in range(len(parts) - 1))
+            if streams:
+                find.add(tuple(parts))
+        return [list(parts) for parts in sorted(find)]
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _mapi(pid: int, text: str) -> tuple[str, bytes]:
+    return f"__substg1.0_{pid:04X}001F", text.encode("utf-16-le")
+
+
+def _properties(**times: datetime) -> bytes:
+    """Head (32 bytes) and one entry per time: identifier, flags, FILETIME."""
+    numbers = {"sent": 0x0039, "delivered": 0x0E06}
+    data = bytes(32)
+    for name, value in times.items():
+        filetime = int((value - datetime(1601, 1, 1, tzinfo=UTC)).total_seconds() * 10_000_000)
+        data += struct.pack("<IIQ", (numbers[name] << 16) | 0x0040, 6, filetime)
+    return data
+
+
+def _msg_storage(**further: bytes) -> dict[str, bytes]:
+    attachment = "__attach_version1.0_#00000000"
+    return dict(
+        [
+            _mapi(0x0037, "Angebot Abschnitt"),
+            _mapi(0x0C1A, "Erika Muster"),
+            _mapi(0x5D01, "erika@example.org"),
+            _mapi(0x1000, "Guten Tag,\nanbei der Plan.\n"),
+            (
+                "__properties_version1.0",
+                _properties(sent=datetime(2024, 5, 13, 8, 15, tzinfo=UTC)),
+            ),
+            (f"{attachment}/__substg1.0_3707001F", "Plan.pdf".encode("utf-16-le")),
+            (f"{attachment}/__substg1.0_37010102", ATTACHMENT),
+            (f"{attachment}/__properties_version1.0", bytes(8)),
+        ],
+        **further,
+    )
+
+
+def _olefile(monkeypatch, streams: dict[str, bytes]) -> list[_OleStorage]:
+    opened: list[_OleStorage] = []
+
+    def open_(stream):
+        assert stream.read(1) is not None
+        storage = _OleStorage(streams)
+        opened.append(storage)
+        return storage
+
+    monkeypatch.setitem(sys.modules, "olefile", types.SimpleNamespace(OleFileIO=open_))
+    return opened
+
+
+def test_msg(tmp_path, environment, monkeypatch):
+    values, _ = environment()
+    opened = _olefile(monkeypatch, _msg_storage())
+    was_read = reader.read(_file(tmp_path, "Angebot.msg", b"OLE"), depth=BEGINNING, values=values)
+    assert was_read.kind == "msg"
+    assert was_read.subject == "Angebot Abschnitt"
+    assert was_read.sender == "Erika Muster <erika@example.org>"
+    assert was_read.date_mail == DATE_MAIL
+    assert was_read.text == "Guten Tag,\nanbei der Plan.\n"
+    assert was_read.attachments == (
+        domain.Attachment(name="Plan.pdf", checksum=checksum.from_bytes(ATTACHMENT)),
+    )
+    assert opened[0].closed
+
+
+def test_eml_gives_the_same_fields_as_msg(tmp_path, environment, monkeypatch):
+    values, _ = environment()
+    eml = reader.read(_eml(tmp_path), depth=BEGINNING, values=values)
+    _olefile(monkeypatch, _msg_storage())
+    msg = reader.read(_file(tmp_path, "Angebot.msg", b"OLE"), depth=BEGINNING, values=values)
+    for field in ("subject", "sender", "date_mail", "text", "attachments", "truncated", "warning"):
+        assert getattr(eml, field) == getattr(msg, field), field
+    assert reader.has_reader("eml") and reader.has_reader("msg")
+
+
+def test_msg_html_only_and_delivery_time(tmp_path, environment, monkeypatch):
+    values, _ = environment()
+    streams = _msg_storage()
+    del streams[_mapi(0x1000, "")[0]]
+    streams["__substg1.0_10130102"] = b"<html><body><p>Guten Tag</p></body></html>"
+    streams["__properties_version1.0"] = _properties(
+        delivered=datetime(2024, 5, 13, 8, 15, tzinfo=UTC)
+    )
+    _olefile(monkeypatch, streams)
+    was_read = reader.read(_file(tmp_path, "Html.msg", b"OLE"), depth=BEGINNING, values=values)
+    assert was_read.text == "Guten Tag"
+    assert was_read.date_mail == DATE_MAIL
+
+
+def test_broken_msg_is_an_oserror(tmp_path, environment):
+    """olefile reports "not an OLE2 structured storage file" as `OSError`; whether that is due to
+    the file or to the machine, the caller decides."""
+    values, _ = environment()
+    with pytest.raises(OSError):
+        reader.read(
+            _file(tmp_path, "kaputt.msg", b"kein OLE" * 100), depth=BEGINNING, values=values
+        )
+
+
+# --- Attachments of a mail as content --------------------------------------------------------
+
+LOGO = b"\x89PNG Logo"
+
+
+def _mail(
+    subject: str,
+    attachments: list[tuple[str, bytes]] = (),
+    *,
+    html: str | None = None,
+    images: list[tuple[str, bytes, str]] = (),
+    mails: list[tuple[str | None, email.message.EmailMessage]] = (),
+    date: str | None = "Mon, 13 May 2024 10:15:00 +0200",
+) -> email.message.EmailMessage:
+    """A mail with file attachments, images with Content-ID (name, data, ID) and attached mails
+    (file name or `None`, mail)."""
+    message = email.message.EmailMessage(policy=email.policy.default)
+    message["Subject"] = subject
+    message["From"] = "Erika Muster <erika@example.org>"
+    if date:
+        message["Date"] = date
+    message.set_content("Guten Tag,\nanbei die Unterlagen.\n")
+    if html is not None:
+        message.add_alternative(html, subtype="html")
+    for name, data, identifier in images:
+        message.add_attachment(data, maintype="image", subtype="png", filename=name, cid=identifier)
+    for name, data in attachments:
+        message.add_attachment(data, maintype="application", subtype="pdf", filename=name)
+    for name, inside in mails:
+        message.add_attachment(inside, filename=name) if name else message.add_attachment(inside)
+    return message
+
+
+def _mail_file(tmp_path: Path, name: str, message: email.message.EmailMessage) -> Path:
+    return _file(tmp_path, name, message.as_bytes())
+
+
+def _rel_paths(was_read: reader.WasRead) -> list[str]:
+    return [m.path for m in was_read.content]
+
+
+def test_eml_content_is_the_attachments(tmp_path, environment):
+    values, _ = environment()
+    message = _mail("Unterlagen", [("Eins.pdf", b"%PDF eins"), ("Zwei.pdf", b"%PDF zwei")])
+    was_read = reader.read(
+        _mail_file(tmp_path, "Post.eml", message), depth=BEGINNING, values=values
+    )
+    assert was_read.content == (
+        text_cache.ArchiveContent(
+            path="Eins.pdf",
+            size=9,
+            date=DATE_MAIL,
+            checksum=checksum.from_bytes(b"%PDF eins"),
+        ),
+        text_cache.ArchiveContent(
+            path="Zwei.pdf",
+            size=9,
+            date=DATE_MAIL,
+            checksum=checksum.from_bytes(b"%PDF zwei"),
+        ),
+    )
+    assert [a.name for a in was_read.attachments] == ["Eins.pdf", "Zwei.pdf"]
+
+
+def test_eml_without_mail_date_takes_the_file_date(tmp_path, environment):
+    values, _ = environment()
+    path = _mail_file(tmp_path, "Post.eml", _mail("Unterlagen", [("Eins.pdf", b"1")], date=None))
+    stamp = datetime(2029, 2, 3, 4, 5, 6).timestamp()
+    os.utime(path, (stamp, stamp))
+    (member,) = reader.read(path, depth=BEGINNING, values=values).content
+    assert member.date == datetime(2029, 2, 3, 4, 5, 6)
+
+
+def test_eml_embedded_image_is_no_content(tmp_path, environment):
+    """An image with Content-ID that the HTML text uses as `cid:` is no attachment; one with a
+    Content-ID that the text does not use is. The list `attachments` stays as it was."""
+    values, _ = environment()
+    message = _mail(
+        "Gruß",
+        [("Brief.pdf", b"%PDF brief")],
+        html='<p>Gruß</p><img src="cid:logo123@example.org">',
+        images=[
+            ("logo.png", LOGO, "<logo123@example.org>"),
+            ("foto.png", b"\x89PNG Foto", "<foto@example.org>"),
+        ],
+    )
+    was_read = reader.read(
+        _mail_file(tmp_path, "Gruss.eml", message), depth=BEGINNING, values=values
+    )
+    assert _rel_paths(was_read) == ["foto.png", "Brief.pdf"]
+    assert [a.name for a in was_read.attachments] == ["logo.png", "foto.png", "Brief.pdf"]
+
+
+def test_eml_embedded_mail_is_resolved(tmp_path, environment):
+    values, _ = environment()
+    inside = _mail("Weitergeleitet", [("Liste.pdf", b"%PDF liste")])
+    depth = _mail("Ganz innen", [("Tief.pdf", b"%PDF tief")])
+    middle = _mail("Mitte", [("Mitte.pdf", b"%PDF mitte")], mails=[(None, depth)])
+    message = _mail(
+        "Oben", [("Oben.pdf", b"%PDF oben")], mails=[("Alt.eml", inside), (None, middle)]
+    )
+    was_read = reader.read(
+        _mail_file(tmp_path, "Oben.eml", message), depth=BEGINNING, values=values
+    )
+    assert _rel_paths(was_read) == [
+        "Oben.pdf",
+        "Alt.eml/Liste.pdf",
+        "Mitte/Mitte.pdf",
+        "Mitte/Ganz innen/Tief.pdf",
+    ]
+    flat = reader.read(
+        _mail_file(tmp_path, "Oben.eml", message),
+        depth=BEGINNING,
+        values=_values(tmp_path, features={"archives": {"depth": 2}}),
+    )
+    assert _rel_paths(flat) == ["Oben.pdf", "Alt.eml/Liste.pdf", "Mitte/Mitte.pdf"]
+    assert "too deeply" in flat.warning
+
+
+def test_eml_equal_names_are_made_unique(tmp_path, environment):
+    values, _ = environment()
+    message = _mail(
+        "Doppelt",
+        [("Name.pdf", b"1"), ("Name.pdf", b"2"), ("Name (2).pdf", b"3"), ("Name.pdf", b"4")],
+    )
+    was_read = reader.read(_mail_file(tmp_path, "D.eml", message), depth=BEGINNING, values=values)
+    assert _rel_paths(was_read) == ["Name.pdf", "Name (2).pdf", "Name (2) (2).pdf", "Name (3).pdf"]
+
+
+def test_attachments_are_fetched_as_listed(tmp_path, environment):
+    values, _ = environment()
+    inside = _mail("Innen", [("Liste.pdf", b"%PDF liste")])
+    message = _mail("Oben", [("Name.pdf", b"1"), ("Name.pdf", b"2")], mails=[("Alt.eml", inside)])
+    path = _mail_file(tmp_path, "Oben.eml", message)
+    target = tmp_path / "target"
+    target.mkdir()
+    fetched = reader.attachment_fetch(
+        path, ["Name (2).pdf", "Alt.eml/Liste.pdf", "fehlt.pdf"], target, values=values
+    )
+    assert set(fetched) == {"Name (2).pdf", "Alt.eml/Liste.pdf"}
+    assert fetched["Name (2).pdf"].read_bytes() == b"2"
+    assert fetched["Name (2).pdf"].suffix == ".pdf"
+    assert fetched["Alt.eml/Liste.pdf"].read_bytes() == b"%PDF liste"
+    assert fetched["Alt.eml/Liste.pdf"].name == "Liste.pdf"
+    assert all(target in p.parents for p in fetched.values())
+
+
+def _msg_attachment(number: int, folder: str = "", **streams: bytes) -> dict[str, bytes]:
+    front = f"{folder}/" if folder else ""
+    attachment = f"{front}__attach_version1.0_#{number:08X}"
+    return {f"{attachment}/{name}": data for name, data in streams.items()} | {
+        f"{attachment}/__properties_version1.0": bytes(8)
+    }
+
+
+def _text(text: str) -> bytes:
+    return text.encode("utf-16-le")
+
+
+def test_msg_content_without_logo_with_embedded_mail(tmp_path, environment, monkeypatch):
+    """The same rules as for `.eml`: a logo with Content-ID in the HTML is dropped, the embedded
+    mail is resolved, equal names are made unique."""
+    values, _ = environment()
+    inside = "__attach_version1.0_#00000003/__substg1.0_3701000D"
+    streams = (
+        _msg_storage()
+        | {"__substg1.0_1013001F": _text('<p>Hallo</p><img src="cid:bild1">')}
+        | _msg_attachment(
+            1,
+            __substg1_0_3707001F=_text("logo.png"),
+            __substg1_0_37010102=LOGO,
+            __substg1_0_3712001F=_text("bild1"),
+        )
+        | _msg_attachment(2, __substg1_0_3707001F=_text("Plan.pdf"), __substg1_0_37010102=b"two")
+        | _msg_attachment(3, __substg1_0_3001001F=_text("Weitergeleitet"))
+        | {f"{inside}/__substg1.0_0037001F": _text("Betreff innen")}
+        | _msg_attachment(
+            0, inside, __substg1_0_3707001F=_text("Innen.pdf"), __substg1_0_37010102=b"i"
+        )
+    )
+    streams = {
+        rel_path.replace("__substg1_0_", "__substg1.0_"): data for rel_path, data in streams.items()
+    }
+    _olefile(monkeypatch, streams)
+    path = _file(tmp_path, "Post.msg", b"OLE")
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert _rel_paths(was_read) == ["Plan.pdf", "Plan (2).pdf", "Weitergeleitet/Innen.pdf"]
+    assert {m.date for m in was_read.content} == {DATE_MAIL}
+    assert was_read.content[1].checksum == checksum.from_bytes(b"two")
+    assert [a.name for a in was_read.attachments] == ["Plan.pdf", "logo.png", "Plan.pdf"]
+    target = tmp_path / "target"
+    target.mkdir()
+    fetched = reader.attachment_fetch(
+        path, ["Plan (2).pdf", "Weitergeleitet/Innen.pdf"], target, values=values
+    )
+    assert fetched["Plan (2).pdf"].read_bytes() == b"two"
+    assert fetched["Weitergeleitet/Innen.pdf"].read_bytes() == b"i"
+
+
+def _hidden(number: int) -> dict[str, bytes]:
+    """Property stream of an attachment (head 8 bytes) with "hidden" (0x7FFE, Boolean) = 1."""
+    entry = struct.pack("<IIQ", (0x7FFE << 16) | 0x000B, 6, 1)
+    return {f"__attach_version1.0_#{number:08X}/__properties_version1.0": bytes(8) + entry}
+
+
+def test_msg_without_html_hidden_image_is_no_attachment(tmp_path, environment, monkeypatch):
+    """Outlook often writes only RTF, no HTML text; a signature image is then recognized by Outlook
+    marking it as hidden and it having a Content-ID. A hidden attachment without Content-ID stays
+    an attachment."""
+    values, _ = environment()
+    streams = (
+        _msg_storage()
+        | _msg_attachment(
+            1,
+            __substg1_0_3707001F=_text("image001.png"),
+            __substg1_0_37010102=LOGO,
+            __substg1_0_3712001F=_text("image001.png@01DC013A.FF9C8150"),
+        )
+        | _hidden(1)
+        | _msg_attachment(
+            2, __substg1_0_3707001F=_text("Berechnung.pdf"), __substg1_0_37010102=b"s"
+        )
+        | _msg_attachment(3, __substg1_0_3707001F=_text("Liste.pdf"), __substg1_0_37010102=b"l")
+        | _hidden(3)
+    )
+    streams = {
+        rel_path.replace("__substg1_0_", "__substg1.0_"): data for rel_path, data in streams.items()
+    }
+    _olefile(monkeypatch, streams)
+    was_read = reader.read(_file(tmp_path, "Post.msg", b"OLE"), depth=BEGINNING, values=values)
+    assert _rel_paths(was_read) == ["Plan.pdf", "Berechnung.pdf", "Liste.pdf"]
+
+
+# --- Old Word (doc) via LibreOffice ----------------------------------------------------------
+
+
+def _doc(tmp_path: Path, name: str = "Brief.doc") -> Path:
+    return _file(tmp_path, name, b"\xd0\xcf\x11\xe0" + bytes(508))
+
+
+def _profile(values, number: int = 0) -> Path:
+    name = "_soffice_profile" if number == 0 else f"_soffice_profile_{number}"
+    return _reader_folder(values) / name
+
+
+def _profile_argument(call: dict) -> str | None:
+    return next((t for t in call["command"] if t.startswith("-env:UserInstallation=")), None)
+
+
+def _screenplay(programs: Programs, *answers):
+    """Answers in order: 'text' (file, return 0), 'leer' (return 0 without a file), a number (return
+    value without a file) or an exception."""
+    open_ = list(answers)
+
+    def soffice(command, folder):
+        answer = open_.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        if answer == "text":
+            return Programs.soffice(command, folder)
+        return processes.Result(0 if answer == "empty" else answer, b"", b"")
+
+    programs.behavior["soffice"] = soffice
+    return open_
+
+
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_doc_via_libreoffice(tmp_path, environment, depth):
+    values, programs = environment()
+    was_read = reader.read(_doc(tmp_path), depth=depth, values=values)
+    assert was_read.kind == "doc" and was_read.text_source == "libreoffice"
+    assert was_read.text == "Text aus LibreOffice\n"  # without BOM
+
+
+def test_soffice_call_own_profile_utf8_and_time_limit(tmp_path, environment):
+    values, programs = environment()
+    path = _doc(tmp_path)
+    reader.read(Path(files.long(path)), depth=BEGINNING, values=values)
+    (call,) = programs.from_("soffice")
+    command = call["command"]
+    assert _profile_argument(call) == f"-env:UserInstallation={_profile(values).as_uri()}"
+    assert "--headless" in command
+    assert command[command.index("--convert-to") + 1] == "txt:Text (encoded):UTF8"
+    assert command[command.index("--outdir") + 1] == str(call["folder"])
+    assert command[-1] == str(path)
+    assert call["deadline_s"] == 180
+
+
+def test_doc_profile_lives_fixed_in_the_work_dir_and_output_is_cleared(tmp_path, environment):
+    values, programs = environment()
+    reader.read(_doc(tmp_path, "Eins.doc"), depth=BEGINNING, values=values)
+    reader.read(_doc(tmp_path, "Zwei.doc"), depth=BEGINNING, values=values)
+    profile = {_profile_argument(a) for a in programs.from_("soffice")}
+    assert profile == {f"-env:UserInstallation={_profile(values).as_uri()}"}
+    assert _content(_reader_folder(values)) == ["_soffice_profile"]
+
+
+def test_doc_gets_a_short_copy_for_an_unsuitable_path(tmp_path, environment, monkeypatch):
+    """If LibreOffice cannot open the path (too long, foreign characters), it converts a copy in its
+    own folder; that disappears with the output."""
+    values, programs = environment()
+    path = _doc(tmp_path, "Brief Ä.doc")
+    monkeypatch.setattr(
+        files, "program_suitable", lambda rel_path: Path(rel_path).name != path.name
+    )
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    (call,) = programs.from_("soffice")
+    assert Path(call["command"][-1]).parent == Path(call["folder"])
+    assert was_read.text == "Text aus LibreOffice\n"
+    assert _content(_reader_folder(values)) == ["_soffice_profile"]
+
+
+def test_doc_profile_without_update_check(tmp_path, environment):
+    values, _ = environment()
+    reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    template = (_profile(values) / "user" / "registrymodifications.xcu").read_text(encoding="utf-8")
+    assert "UpdateCheck" in template
+    assert '<prop oor:name="AutoCheckEnabled" oor:op="fuse"><value>false</value></prop>' in template
+
+
+def test_doc_template_does_not_overwrite_a_used_profile(tmp_path, environment):
+    values, _ = environment()
+    maintained = _profile(values) / "user" / "registrymodifications.xcu"
+    maintained.parent.mkdir(parents=True)
+    maintained.write_text("von LibreOffice gepflegt", encoding="utf-8")
+    reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert maintained.read_text(encoding="utf-8") == "von LibreOffice gepflegt"
+
+
+def test_doc_without_libreoffice_leaves_a_named_gap(tmp_path, environment):
+    values, programs = environment(machine={"soffice": ""})
+    path = _doc(tmp_path)
+    assert reader.doc_convert(path, values) is None
+    with pytest.raises(domain.Environment) as error:
+        reader.read(path, depth=BEGINNING, values=values)
+    assert str(error.value).startswith("no text extractor for .doc - LibreOffice not available")
+    values, _ = environment(machine={"soffice": str(tmp_path / "missing" / "soffice.exe")})
+    assert reader.doc_convert(path, values) is None
+    assert programs.from_("soffice") == []
+
+
+def test_soffice_as_program_name_is_found_via_the_search_path(tmp_path, monkeypatch):
+    replace = ReplaceProgram(tmp_path / "replace", name="soffice")
+    replace.preset(Answer(files={"Brief.txt": "\ufeffAus dem Suchpfad\n"}))
+    replace.on_path(monkeypatch)
+    values = _values(tmp_path, machine={"soffice": "soffice"})
+    was_read = reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert was_read.text == "Aus dem Suchpfad\n"
+    assert len(replace.calls()) == 1
+
+
+def test_doc_starts_via_soffice_com_if_present(tmp_path, environment):
+    values, programs = environment()
+    com = programs.path("soffice", ".com")
+    reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert programs.from_("soffice")[0]["command"][0] == str(com)
+
+
+def test_doc_second_attempt_after_failed_start(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, FAILED_START, "text")
+    assert (
+        reader.read(_doc(tmp_path), depth=BEGINNING, values=values).text == "Text aus LibreOffice\n"
+    )
+    assert len(programs.from_("soffice")) == 2
+
+
+def test_doc_two_failed_starts_are_an_error_and_discard_the_profile(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, FAILED_START, CRASH)
+    with pytest.raises(reader.ToolError) as error:
+        reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert "0xC0000409" in str(error.value) and error.value.return_value == CRASH
+    assert _content(_reader_folder(values)) == []  # renamed and cleared away
+    _screenplay(programs, "text")
+    reader.read(_doc(tmp_path, "Neu.doc"), depth=BEGINNING, values=values)
+    assert _profile_argument(programs.from_("soffice")[-1]).endswith("/_soffice_profile")
+
+
+def test_doc_never_two_libreoffice_at_the_same_time(tmp_path, environment):
+    values, programs = environment()
+    counter = {"active": 0, "at_most": 0}
+    lock = threading.Lock()
+
+    def soffice(command, folder):
+        with lock:
+            counter["active"] += 1
+            counter["at_most"] = max(counter["at_most"], counter["active"])
+        time.sleep(0.05)
+        with lock:
+            counter["active"] -= 1
+        return Programs.soffice(command, folder)
+
+    programs.behavior["soffice"] = soffice
+    paths = [_doc(tmp_path, f"Brief{n}.doc") for n in range(4)]
+    texts: list[str] = []
+    threads = [
+        threading.Thread(
+            target=lambda p=p: texts.append(reader.read(p, depth=BEGINNING, values=values).text)
+        )
+        for p in paths
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert counter["at_most"] == 1 and len(texts) == 4
+
+
+def test_doc_return_zero_without_file_second_attempt_on_the_same_profile(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, "empty", "text")
+    assert (
+        reader.read(_doc(tmp_path), depth=BEGINNING, values=values).text == "Text aus LibreOffice\n"
+    )
+    first, second = programs.from_("soffice")
+    assert _profile_argument(first) == _profile_argument(second) is not None
+
+
+def test_doc_falls_back_to_the_default_profile_and_stays_there(tmp_path, environment, caplog):
+    values, programs = environment()
+    _screenplay(programs, "empty", "empty", "text", "text")
+    caplog.set_level(logging.WARNING, logger="vbkb")
+    assert reader.read(_doc(tmp_path, "Eins.doc"), depth=BEGINNING, values=values).text
+    assert reader.read(_doc(tmp_path, "Zwei.doc"), depth=BEGINNING, values=values).text
+    profile = [_profile_argument(a) for a in programs.from_("soffice")]
+    assert profile[:2] != [None, None] and profile[2:] == [None, None]
+    assert len(programs.from_("soffice")) == 4  # no double failed attempt per file
+    warnings = [r for r in caplog.records if "default profile" in r.getMessage()]
+    assert len(warnings) == 1
+
+
+def test_doc_proven_profile_no_fallback_for_a_broken_file(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, "text", "empty", "empty")
+    reader.read(_doc(tmp_path, "Gut.doc"), depth=BEGINNING, values=values)
+    with pytest.raises(domain.UnitError, match="no output file"):
+        reader.read(_doc(tmp_path, "Kaputt.doc"), depth=BEGINNING, values=values)
+    assert all(_profile_argument(a) is not None for a in programs.from_("soffice"))
+    assert len(programs.from_("soffice")) == 3
+
+
+def test_doc_libreoffice_present_but_nothing_is_an_error_not_a_gap(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, "empty", "empty", "empty", "empty")
+    with pytest.raises(domain.UnitError, match="no output file") as error:
+        reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert "not available" not in str(error.value)
+    assert not isinstance(error.value, domain.Environment)
+
+
+def test_doc_other_return_is_an_error_of_the_file(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, 1)
+    with pytest.raises(reader.ToolError, match="return value 1"):
+        reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert len(programs.from_("soffice")) == 1
+
+
+def test_doc_after_timeout_fresh_profile(tmp_path, environment):
+    values, programs = environment()
+    use = []
+
+    def soffice(command, folder):
+        profile = Path(files.for_program(_profile(values)))
+        use.append((profile / "user" / "use").exists())
+        (profile / "user" / "use").write_text("x")
+        if len(use) == 1:
+            raise processes.Timeout(command, 180)
+        return Programs.soffice(command, folder)
+
+    programs.behavior["soffice"] = soffice
+    with pytest.raises(domain.Timeout):
+        reader.read(_doc(tmp_path, "Haengt.doc"), depth=BEGINNING, values=values)
+    assert reader.read(_doc(tmp_path, "Danach.doc"), depth=BEGINNING, values=values).text
+    assert use == [False, False]
+    assert _content(_reader_folder(values)) == ["_soffice_profile"]
+
+
+def test_doc_held_discarded_profile_is_skipped(tmp_path, environment, monkeypatch):
+    values, programs = environment()
+    _screenplay(programs, processes.Timeout(["soffice"], 180), "text", "text")
+    real = os.rename
+
+    def rename(source, target, *args, **kwargs):
+        if os.fspath(source).endswith("_soffice_profile"):
+            raise PermissionError(13, "Der Prozess kann nicht auf die Datei zugreifen", source)
+        return real(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rename", rename)
+    with pytest.raises(domain.Timeout):
+        reader.read(_doc(tmp_path, "Haengt.doc"), depth=BEGINNING, values=values)
+    reader.read(_doc(tmp_path, "Zwei.doc"), depth=BEGINNING, values=values)
+    reader.read(_doc(tmp_path, "Drei.doc"), depth=BEGINNING, values=values)
+    profile = [_profile_argument(a) for a in programs.from_("soffice")]
+    new = f"-env:UserInstallation={_profile(values, 1).as_uri()}"
+    assert profile[1:] == [new, new]
+
+
+def _lock_create(values) -> Path:
+    lock = _profile(values) / "user" / ".lock"
+    lock.parent.mkdir(parents=True)
+    lock.write_text("verwaist")
+    return lock
+
+
+def test_doc_after_crash_no_waiting_for_the_lock(tmp_path, environment, monkeypatch):
+    values, programs = environment()
+    fake_clock = FakeClock(datetime(2030, 1, 1))
+    fake_clock.insert(monkeypatch, clock)
+    _lock_create(values)
+    _screenplay(programs, CRASH, "text")
+    assert reader.read(_doc(tmp_path), depth=BEGINNING, values=values).text
+    assert fake_clock.pauses == []
+
+
+def test_doc_waits_for_the_profile_to_be_released(tmp_path, environment, monkeypatch):
+    values, programs = environment()
+    lock = _lock_create(values)
+    pauses: list[float] = []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        if len(pauses) == 3:
+            lock.unlink()
+
+    monkeypatch.setattr(clock, "sleep", sleep)
+    locked_on_start: list[bool] = []
+    open_ = _screenplay(programs, "empty", "text")
+    inside = programs.behavior["soffice"]
+
+    def soffice(command, folder):
+        locked_on_start.append(lock.exists())
+        return inside(command, folder)
+
+    programs.behavior["soffice"] = soffice
+    assert reader.read(_doc(tmp_path), depth=BEGINNING, values=values).text
+    assert len(pauses) == 3 and locked_on_start == [True, False] and open_ == []
+
+
+def test_doc_does_not_wait_forever_for_an_orphaned_lock(tmp_path, environment, monkeypatch):
+    values, programs = environment()
+    fake_clock = FakeClock(datetime(2030, 1, 1))
+    fake_clock.insert(monkeypatch, clock)
+    _lock_create(values)
+    _screenplay(programs, "empty", "text")
+    assert reader.read(_doc(tmp_path), depth=BEGINNING, values=values).text
+    assert 0 < sum(fake_clock.pauses) <= 30
+
+
+def test_soffice_timeout_moves_on_and_cleans_up(tmp_path, environment):
+    values, programs = environment()
+    _screenplay(programs, processes.Timeout(["soffice"], 180))
+    with pytest.raises(domain.Timeout):
+        reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    assert _content(_reader_folder(values)) == []
+
+
+@ONLY_WINDOWS
+def test_doc_text_survives_a_held_output(tmp_path, environment, caplog):
+    """If a trailing `soffice.bin` still holds something in the output folder, the text already
+    converted is not lost; the rest stays behind (warning)."""
+    values, programs = environment()
+    held = []
+
+    def soffice(command, folder):
+        result = Programs.soffice(command, folder)
+        held.append(open(folder / "follow_up.tmp", "w"))
+        return result
+
+    programs.behavior["soffice"] = soffice
+    caplog.set_level(logging.WARNING, logger="vbkb")
+    try:
+        was_read = reader.read(_doc(tmp_path), depth=BEGINNING, values=values)
+    finally:
+        for file in held:
+            file.close()
+    assert was_read.text == "Text aus LibreOffice\n"
+    assert any("not cleaned up" in r.getMessage() for r in caplog.records)
+
+
+def _real_libreoffice() -> str | None:
+    for candidate in (
+        shutil.which("soffice"),
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+    ):
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+@pytest.mark.skipif(_real_libreoffice() is None, reason="LibreOffice nicht auf dem Rechner")
+def test_real_libreoffice_reads_a_doc(tmp_path):
+    source = tmp_path / "source" / "Brief.txt"
+    source.parent.mkdir()
+    source.write_text("Sehr geehrte Damen und Herren, anbei das Angebot.", encoding="utf-8")
+    profile = (tmp_path / "create_profile").as_uri()
+    doc = tmp_path / "case" / "Brief.doc"
+    for _ in range(3):  # a fresh profile often does not convert yet on the first start
+        subprocess.run(
+            [
+                _real_libreoffice(),
+                f"-env:UserInstallation={profile}",
+                "--headless",
+                "--convert-to",
+                "doc",
+                "--outdir",
+                str(doc.parent),
+                str(source),
+            ],
+            check=True,
+            timeout=300,
+            capture_output=True,
+        )
+        if doc.is_file():
+            break
+    values = _values(tmp_path, machine={"soffice": _real_libreoffice()})
+    was_read = reader.read(doc, depth=BEGINNING, values=values)
+    assert "anbei das Angebot" in was_read.text
+    assert _content(_reader_folder(values)) == ["_soffice_profile"]
+
+
+# --- Libraries -------------------------------------------------------------------------------
+
+
+def test_missing_library_is_environment(tmp_path, environment, monkeypatch):
+    values, _ = environment()
+    path = _docx(tmp_path)
+    monkeypatch.setitem(sys.modules, "docx", None)
+    with pytest.raises(domain.Environment, match="on this computer"):
+        reader.read(path, depth=BEGINNING, values=values)
+
+
+class _Blocked:
+    """Finder that makes a library fail like a blocked DLL."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def find_spec(self, name, path=None, target=None):
+        if name == self.name or name.startswith(self.name + "."):
+            raise ImportError(
+                f"DLL load failed while importing {name}: Eine Anwendungssteuerungsrichtlinie "
+                "hat diese Datei blockiert."
+            )
+        return None
+
+
+def test_blocked_library_is_environment(tmp_path, environment, monkeypatch):
+    values, _ = environment()
+    path = _xlsx(tmp_path)
+    for name in [m for m in sys.modules if m == "openpyxl" or m.startswith("openpyxl.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, "meta_path", [_Blocked("openpyxl"), *sys.meta_path])
+    with pytest.raises(domain.Environment) as error:
+        reader.read(path, depth=BEGINNING, values=values)
+    assert "on this computer" in str(error.value) and "Anwendungssteuerungsrichtlinie" in str(
+        error.value
+    )
+
+
+def test_after_a_failed_import_the_next_one_works(tmp_path, monkeypatch):
+    addon = tmp_path / "addons" / "half_addon"
+    addon.mkdir(parents=True)
+    (addon / "__init__.py").write_text(
+        "from half_addon import part\nfrom half_addon import core\n", encoding="utf-8"
+    )
+    (addon / "part.py").write_text("VALUE = 1\n", encoding="utf-8")
+    mark = tmp_path / "blocked"
+    mark.touch()
+    (addon / "core.py").write_text(
+        f"import os\nif os.path.exists({str(mark)!r}):\n    raise ImportError('DLL blockiert')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path / "addons"))
+    with pytest.raises(domain.Environment):
+        reader._library("half_addon")
+    assert not [m for m in sys.modules if m.startswith("half_addon")]
+    mark.unlink()
+    module = reader._library("half_addon")
+    assert module.part.VALUE == 1
+    for name in [m for m in sys.modules if m.startswith("half_addon")]:
+        monkeypatch.delitem(sys.modules, name)
+
+
+def test_reading_touches_libraries_only_when_needed():
+    """The reader loads no reading library on import, only when reading."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import vbkb.tasks.reader; "
+            "print(sorted(m for m in ('pypdfium2', 'docx', 'openpyxl', 'xlrd', 'olefile') "
+            "if m in sys.modules))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert result.stdout.strip() == "[]"
+
+
+def test_mail_times_without_zone_and_fraction(tmp_path, environment):
+    """The mail time comes in local time without zone, the way the text cache stores it."""
+    values, _ = environment()
+    was_read = reader.read(_eml(tmp_path), depth=BEGINNING, values=values)
+    assert was_read.date_mail.tzinfo is None and was_read.date_mail.microsecond == 0
+    assert was_read.date_mail - DATE_MAIL == timedelta(0)

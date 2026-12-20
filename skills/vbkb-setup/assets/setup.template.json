@@ -1,0 +1,48 @@
+{
+  "_purpose": "Settings of this computer for your AI agent and vbkb. The skill vbkb-setup writes them here and the vbkb skills read them from here. The file lies in the config folder and is backed up with it. When the setup runs again, it takes the values from here instead of asking. Fields starting with _ are explanations.",
+
+  "machine_type": "",
+  "_explain_machine_type": "\"scan\" for the one scan machine, \"workstation\" for every computer people work on.",
+
+  "ai_agent": "",
+  "_explain_ai_agent": "\"opencode\" (default) or \"claude\": the AI agent this computer works with (\"claude\" = Claude Code with a Claude subscription). On a workstation independent of the scan machine.",
+
+  "opencode_config": "",
+  "_explain_opencode_config": "Only with opencode: the config folder opencode reported for itself (where opencode.json and AGENTS.md live).",
+
+  "memory": "",
+  "_explain_memory": "The memory on this computer: the folder the scan machine writes (dossier folders, Web, _Requests, Skills). On the scan machine the same as machine.memory in the config.",
+
+  "distributor": "",
+  "_explain_distributor": "Folder the workstations take their skills from at every start. Normally <memory>\\Skills.",
+
+  "inbox_moved": false,
+  "_explain_inbox_moved": "Only in the template: true if the scan machine keeps its inbox outside the memory (machine.exchange). Then the workstation asks for it.",
+
+  "inbox": "",
+  "_explain_inbox": "Inbox for requests to the scan machine on this computer. Empty = <memory>\\_Requests.",
+
+  "sources": [],
+  "_explain_sources": "The data sources of the knowledge base, one entry per volume: {\"type\": case type, \"name\": name of a further volume of free folders or \"\", \"purpose\": what it is for in one sentence, \"scan_machine_path\": its path on the scan machine (only in the template, a hint), \"path\": its path on this computer}. The same share can have another drive letter on every computer.",
+
+  "personal_memory": "",
+  "_explain_personal_memory": "Workstation: the user's own memory, a folder where the AI keeps its notes. An existing one is used as it is.",
+
+  "input": "",
+  "_explain_input": "Workstation: what the user brings along (templates, a mail to answer). Your AI agent reads, the order is the user's.",
+
+  "output": "",
+  "_explain_output": "Workstation: the documents your AI agent makes for the user, ordered like the memory (<dossier folder>\\<case>\\).",
+
+  "scripts": "",
+  "_explain_scripts": "Workstation: scripts that will be needed again.",
+
+  "temp": "",
+  "_explain_temp": "Workstation: throwaway area, one subfolder per task with its logs. Never in the backed-up area.",
+
+  "code_dir": "",
+  "_explain_code_dir": "Scan machine: the code folder of vbkb (with vbkb.cmd or vbkb.sh). Empty on workstations.",
+
+  "setup_state": "",
+  "_explain_setup_state": "Where the setup stands: \"\" while asking, \"written\" before the restart, \"done\" after the check."
+}

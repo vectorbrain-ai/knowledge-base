@@ -1,0 +1,415 @@
+# Ingest run (sweep, poll, single case)
+
+## Purpose
+
+Ingest turns folders on the file store ("volumes" of each source type) into machine text in memory:
+
+- one **manifest** per case (`<work_dir>/manifests/<dossier ID>.jsonl`),
+- text-cache entries per content (`<work_dir>/texts/beginning/<checksum>.json`),
+- per case a **dossier** in memory: `_Parts/` (`key.json`, state, inventory), `_Notes.md`, `_Document_Index.md`, `_Project.md` (page), later `_Project.html` (web page),
+- for **free folders** (folders with no case, see below), a mirrored folder with a document index. There is no dossier, no key and no page.
+
+The AI does not run during ingest. Ingest only reads files (beginning of the text, limited OCR) and keeps the non-AI parts of the dossier up to date. AI parts are written later by the AI round (see [ai-round.md](ai-round.md)). Full text belongs to [deep-scan.md](deep-scan.md).
+
+Three run kinds share one code path in `vbkb/flows/run.py`:
+
+| Run | Run type (system log) | Who starts it | Reads |
+|---|---|---|---|
+| sweep | `"sweep"` (`time_rule.RUN_TYPE_SWEEP`) | service in the quiet window, or `vbkb run --sweep` | every due case; cleans up; writes folder directory |
+| poll | `"poll"` (`run.RUN_TYPE_POLL`) | service in every other round, or `vbkb run --poll` | only new, changed and active cases |
+| single case | `"case"` (`run.RUN_TYPE_CASE`) | `vbkb run --case <no>` | exactly one case, always, with "once more" |
+
+Inbox requests also ingest a case under the same lock (`vbkb/flows/requests.py`, method `ingest`, uses `run.lock_file` and `run.find`). See [requests.md](requests.md).
+
+## Entry points
+
+| Entry | Code | Process |
+|---|---|---|
+| `vbkb run --case NO` | `cli.run_from_hand` → `run.case(config, search)` | `domain.Process.HAND` |
+| `vbkb run --sweep [--all] [--one]` | `cli._sweep_or_poll` → `run.sweep` → `run._from_hand` → `run.traverse` | `HAND` |
+| `vbkb run --poll [--one]` | `run.poll` → `_from_hand` → `traverse` | `HAND` |
+| service round | `vbkb/flows/service.py` `read()` → `run.traverse(round_, run_type=…, process=domain.Process.SERVICE, meanwhile=checkmark)` | `SERVICE` |
+
+CLI rules (`vbkb/cli/__init__.py`, `run_from_hand`): `--case`, `--sweep`, `--poll` are mutually exclusive, and one of them is required. `--all` is allowed only with `--sweep`. `--one` is allowed only with `--sweep`/`--poll`. Any other combination is an argument error (exit 2). Exit codes:
+- `--case`: 0 only for `Outcome.WAS_READ`.
+- sweep/poll: 0 only for `Outcome.FINISHED`. The `failed` and `overlooked` lines are printed indented.
+- everything else: 1.
+
+Service choice (`service.py` `read`): if `time_rule.sweep_due(now, quiet window, last_sweep)`, the round runs a sweep. A sweep is due when the time is in the quiet window and the last *complete* sweep is older than `SWEEP_INTERVAL` = 20 h. Complete means a `RUN_FINISH` with run type `sweep` and empty text. Otherwise the round first reads a piece of full text and then runs a poll. A `FAILED`/`IMPOSSIBLE` iteration raises a fault with trigger `ROUND`, and `FINISHED` closes that fault (see [faults-and-alerts.md](faults-and-alerts.md), [service.md](service.md)).
+
+Result types: `run.Result` (single case) and `run.Iteration` (sweep/poll). `run.Outcome` has these values:
+- `was_read`, `finished`
+- `occupied`: lock held
+- `unknown`, `ambiguous`: search input
+- `overlooked`: not assignable
+- `failed`, `impossible`: config/locations/start check
+
+## Main flow
+
+```mermaid
+flowchart TD
+    A["CLI vbkb run / service round"] --> B{"by hand?"}
+    B -- yes --> C["settings.start + module_directory.for_round + start_check.require"]
+    C -- "RunImpossible" --> X1["Outcome.IMPOSSIBLE (nothing in ledger)"]
+    C --> D
+    B -- "service (start check already done)" --> D["locks.take(work_dir/running/ingest.lock)"]
+    D -- "held by other" --> X2["Outcome.OCCUPIED (nothing done)"]
+    D --> E["processes.awake_held; ledger RUN_BEGIN"]
+    E --> F{"run type"}
+    F -- sweep --> G["clean_up.in_sweep (by-product)"]
+    G --> H
+    F -- poll --> H["_candidates: walk volumes, name rule, collection folders, blocklist"]
+    F -- "case" --> H2["run.find(search): number / folder name / dossier ID"]
+    H --> I["_Cycle.selection: starting_at_year, only_known, duplicate units, poll filter"]
+    I --> J["dossier_assignment.assign (all at once)"]
+    H2 --> J
+    J --> K["case_read.list_files per case"]
+    K --> L{"case_read.due? (skipped with --all / --case)"}
+    L -- "not due" --> M["skip"]
+    L -- due --> N["sort: newest file first"]
+    N --> O["case_read.read per case (attempt type case)"]
+    O --> P["afterwards: quote_search, web_output, folder_directory (sweep)"]
+    P --> Q["ledger RUN_FINISH (text = reason if not ok)"]
+    Q --> R["release lock"]
+```
+
+### Sweep and poll (`run.traverse` → `_Cycle.locked` → `_Cycle.work`)
+
+1. `traverse` checks that the run type is `sweep` or `poll`. Any other value raises `ValueError`.
+2. It takes `lock_file(work_dir)` = `<work_dir>/running/ingest.lock` with `locks.take`, which does not wait. If another holder has it, the result is `Iteration(outcome=OCCUPIED)` with notice `run.skipped`, and nothing is written to the ledger.
+3. Under `processes.awake_held()` (the machine stays awake on Windows):
+   1. Open the ledger and create the identifier `run_identifier(run_type)` = `<run type>-<YYYYMMDD>T<HHMMSS>-<6 hex>`.
+   2. Write the event `RUN_BEGIN` with process and run type.
+4. **Sweep only:** `clean_up.in_sweep(round_)` runs inside `log.by_product` (log name `"clean-up"`), so a failure here does not end the run. If the result is not empty, `cleaned_up` is set.
+5. `manifest.stock(work_dir)` loads all manifests, cached per file id/mtime/size.
+6. `_Cycle.selection` (candidates are described below):
+   - A candidate under a collection folder is dropped when `from_itself` is false (its year is before `starting_at_year`).
+   - It is also dropped under `only_known` when `_Known` says unknown. Known means a manifest or a dossier key (`dossier_key.read_all`, read at most once per run) names the same type plus folder name or number.
+   - For a source with no dossier folder (units/free folders), a second folder with the same case-folded name is skipped with the log line `"FREE FOLDER DUPLICATE: … — skipped."`.
+   - The poll keeps only what `_in_poll` accepts: no manifest, a manifest `folder_time` different from the folder time, or `time_rule.is_active(entry.newest, now, times.active_days)`.
+   - The order comes from `_order`: `name_rule.sort` by source rank, highest number first, with collection-folder cases last.
+7. `_Cycle.due_items`:
+   1. `dossier_assignment.assign` runs once for all candidates.
+   2. An assignment with no dossier is added to `overlooked` as `"<type> <folder name>: <reason>"`.
+   3. `meanwhile` is called before each case is listed.
+   4. `case_read.list_files` runs. A `domain.Environment` here sends the case to `overlooked` (`run.read_error`).
+   5. Without `--all`, `case_read.due()` must return a reason. If the reason is `WITHOUT_RESULT`, it counts only in the sweep (`Reason.only_in_sweep`).
+   6. Cases are sorted by newest file date, descending. Cases with no files go last (`_newest_initially` avoids local-time conversion).
+8. Loop over the due cases (only the first one with `--one`): call `meanwhile`, then `_Cycle.read`, then `case_read.read`.
+   - `Environment`: the case goes to `failed` and a warning is logged.
+   - Any other `Exception`: the case goes to `failed` and an error with traceback is logged.
+   - `was_read=False` (case given up at this state): the case goes to `failed` with `run.twice_failed`.
+   - Otherwise the case goes to `was_read`.
+9. `_Cycle.afterwards` (by-products, each in `log.by_product`):
+   - If anything was read: `quote_search.search(round_, [WasRead(dossier_id, new)])`.
+   - Web output: `web_output.maintain(round_, book=…, process=dossier_ids)` if any dossier was read. If nothing was read but the clean-up changed something, `web_output.overview_write` runs instead. See [rendering.md](rendering.md).
+   - Sweep only: `folder_directory.maintain(round_)`.
+10. Write `RUN_FINISH`. The text is `None` when the outcome is `FINISHED`. Otherwise it is the notice. Inside the lock, `RunImpossible` becomes `IMPOSSIBLE` and any other exception becomes `FAILED` (`run.failed`, traceback in `error`).
+11. The lock is released in `finally`. A run writes no heartbeat and starts no daemons (that is the tick's job, see [service.md](service.md)).
+
+### Single case (`run.case` → `_locked` → `_one`)
+
+1. `settings.start(config)` → `module_directory.for_round` → `locations.compose` → `start_check.require`. A failure raises `RunImpossible`. The result is `Outcome.IMPOSSIBLE`, and nothing goes to the lock or the ledger. Text: `impossible_text`; a failed start check uses catalog key `run.start_check_failed`.
+2. Take the lock. If it is held: `OCCUPIED` with notice `run.case.occupied` and nothing else.
+3. Write `RUN_BEGIN` (process `HAND`, run type `case`).
+4. `run.find(round_, location, search)`:
+   - `name_rule.find` over all `_candidates`, by number, folder name or last path member.
+   - Otherwise, if `search` matches `dossier_key.DOSSIER_ID` (12 hex characters), the dossier key gives type plus folder name.
+   - Locked and excluded folders do not exist for `find`. `starting_at_year`/`only_known` do not apply.
+   - No hit gives `UNKNOWN`. More than one hit gives `AMBIGUOUS` (`Result.hit` = folder names).
+5. `dossier_assignment.assign([folder])`. With no dossier the result is `OVERLOOKED`.
+6. `case_read.list_files`. An `Environment` gives `FAILED` (`run.case.read_error`).
+7. `ledger.once_more_enter(book, dossier_id, who="von Hand")` (`FROM_HAND`). This resets the two-attempt tally for the dossier.
+8. `case_read.read`, always, even if the case is unchanged.
+   - An exception gives `FAILED` with traceback.
+   - `was_read=False` gives `FAILED` (`run.case.twice_failed`).
+   - Otherwise `WAS_READ` (`run.case.was_read`, `Result.dossier` = dossier path).
+9. Write `RUN_FINISH` (text `None` only for `WAS_READ`). The lock is released.
+
+No quote search, web output or folder directory runs after a single-case run.
+
+```mermaid
+sequenceDiagram
+    participant S as "service round / CLI"
+    participant R as "flows/run.py"
+    participant L as "ledger.sqlite"
+    participant A as "dossier_assignment"
+    participant C as "case_read"
+    participant P as "read_pipeline"
+    participant M as "manifests/ + texts/"
+    S->>R: traverse(run_type, meanwhile)
+    R->>R: locks.take(running/ingest.lock)
+    R->>L: RUN_BEGIN
+    R->>A: assign(all candidate folders)
+    A-->>R: Assignment (dossier ID, path, marker)
+    loop each due case, newest first
+        R->>S: meanwhile() (checkmark)
+        R->>C: read(assignment, items)
+        C->>L: attempt type "case" (tally, open/close)
+        C->>P: check_totals + read(jobs)
+        P->>M: text_cache.read / store
+        P->>L: attempt type "read" per content
+        C->>C: document index, inventory, page (dossier_publish)
+        C->>M: manifest.write (last, atomic)
+    end
+    R->>L: RUN_FINISH (text or null)
+```
+
+## Finding cases on the volumes (`run._candidates`, `_Walk`)
+
+- The sources are `location.sources` (composed from `storage.sources`). Each source has `volumes`, and only volumes whose `type` equals the source type are walked.
+- Per volume, `name_rule.checker(type, volume.path, storage.sources, storage.blocklist)` filters locked folders (blocklist entries `type`/`rel_path`/`identifier`) and excluded folders (source `exclude`). Filtered folders are skipped together with everything below them.
+- For each top folder (`file_store.subfolder`), `_Walk.top`:
+  - Source `only_text` makes every folder a unit (free folder) of that source.
+  - `name_rule.collection_folder(name, rule)` checks the first `collection_folder` rule whose `pattern` matches the start of the name (case-insensitive, empty patterns skipped). `starting_at_year` works only if the pattern has a named group `year`. On a match, the walk descends `depth` levels (checker applied). The candidates are the folders at that level, and their folder name is the relative path `a/b`. A collection folder that cannot be listed yields nothing for this run (warning `"Collection folder passed over"`).
+  - Otherwise `name_rule.classify`:
+    - `CASE` (number pattern hit, or `without_number = "as_case"`) gives a case. Number and name come from `name_rule.split`.
+    - `FREE_FOLDER` (`without_number = "general"`) is credited to the source whose `dossier_folder` is empty and whose volumes contain this volume. Without such a source it is ignored.
+    - `WITHOUT_NUMBER` is silent. Only the night reconcile reports it (see [reconcile.md](reconcile.md)).
+- Each candidate is a `_Candidate(case=domain.Case, folder=dossier_assignment.Folder(type, folder_name, path, identifier), time=folder time, collect)`.
+
+Example from the demo data: `demo/projects/P-2026-014 …` is a case of the projects source with number `P-2026-014`.
+
+## Assignment to dossiers (`vbkb/tasks/dossier_assignment.py`)
+
+`assign(folders, round_, book)` runs once per run, before anything is read or created:
+
+- **Known:** a manifest names type and folder name (`manifest.to_rel_path`), and the dossier exists under the remembered `header.dossier` name. No key is read.
+- **Unknown:** all dossier keys are read once (`dossier_key.read_all`), and `key_rule.distribute` decides between `KNOWN`, existing-by-key (path, or identifier with number check), `NEW` and `OVERLOOKED`. `OVERLOOKED` means the key is already taken by another folder (`assignment.key_taken`). If the keys are unreadable, every unknown folder is overlooked (`assignment.keys_unreadable`). Duplicate keys (copied dossier) produce a warning, and the first dossier wins.
+- **Marker** (`_Run.marker`): the dossier folder must be named after the file-store folder by the bracket rule (`key_rule.fits` / `key_rule.dossier_name`) and must lie under the dossier folder of its type.
+  - If it does not fit, the folder is renamed once, and only if its key carries this dossier ID (`Marker.CATCH_UP`).
+  - If the rename fails, `Marker.FAILED` is set, the case is still read, and the next run retries.
+  - Existing dossiers are processed before new ones, so a name freed in the same run can be reused.
+- **New:** `dossier_key.new_dossier_id()` gives 12 hex characters, and the name is the first free name (`Marker.NEW`, `new=True`). The dossier is created only while reading.
+- **Free folder** (source without `dossier_folder`): `Marker.FREE_FOLDER`. The path is `<memory>/<dossier_folder or type>/<folder name>` (`dossier_sheets.unit`). The ID comes from the manifest, otherwise from the last `case` attempt in the ledger for this folder name that has no manifest, otherwise a new one.
+- `key(assignment, round_)` builds the `dossier_key.Key` (dossier_id, number, type, path, folder_name, folder_identifier) that `case_read` writes.
+
+## Reading a case (`vbkb/tasks/case_read.py`)
+
+- `list_files(folder, round_)` calls `file_store.file_list`. It uses the blocks/excludes of the volume the folder actually lies on, falling back to the folder type. It ignores `read.ignore_file_names` (default `thumbs.db`, case-insensitive) plus `_Notes.md`. Office lock files `~$…` and symlinks are always missing (symlinks are never followed). Blocked/excluded subfolders are not entered and are missing with everything below. An unreadable folder raises `domain.Environment`.
+- `state(items)` is SHA-256 over folder time plus `(rel_path, date, size)` per file. It is the attempt unit `domain.AttemptCase(folder_name, state)`.
+- `due(assignment, items, round_)` calls `change.due`, which returns `Reason.MANIFEST_MISSING`, `FOLDER_CHANGE` (other path/folder time/file set/date/size), `RATING_DEVIATES` or `WITHOUT_RESULT`. The rating is computed by `change.rating(round_.value)` over `read.core_documents`, `features.archives.enabled`, the `read.*` lists and the checksum of `dossier.page`. Its keys are `manifest.RATING_FIELDS`.
+- `read(...)`:
+  - `attempt.tally(kind=CASE, …)`. If `abandon` is set (`tally_rule.LIMIT` = 2 unsuccessful attempts at the same state since the last "once more"), the case is not touched and `was_read=False`.
+  - Otherwise the work runs inside `attempt.attempt(...)`: `_Read(...).execute()`.
+  - `features` defaults to `from_round(round_)`: `Sidecar` if `features.sidecar.enabled`, parties if `features.parties.enabled`.
+
+`_Read.execute` order:
+
+1. Read the old manifest (for checksum reuse).
+2. Dossier: `scaffold()` creates only what is missing: dossier folder, `_Parts/key.json`, state in `_Parts`, `_Notes.md` template, subfolders with placeholder `_Folder.md`. If the existing key carries another dossier ID, it raises `domain.UnitError` and nothing is written. Free folder: `dossier_sheets.free_folder_create`.
+3. `file_read`:
+   1. `read_pipeline.check_totals`.
+   2. Series proposal (`series_rule.proposal`, with thresholds `read.threshold_series*`).
+   3. Read the samples, then `series_rule.decide`.
+   4. Read all remaining files and archives. Series members outside the sample are not read and appear in the manifest with their name only.
+   5. `_classify` builds the manifest lines, `without_result`, `not_readable` and texts.
+4. Extras, each in `log.by_product`, so they never cost the case:
+   - `occurrences` (parties, `parties_occurrences.find`, stored in the manifest; see [data-and-storage.md](data-and-storage.md))
+   - `document_index`, which writes `_Document_Index.md`. Keywords come from the AI cache only if `deep_scan` is enabled.
+   - for dossiers, `sidecar` (list of logs and images, file `features.sidecar.file_name`).
+5. Dossiers only: `publish`, through the gate `dossier_publish.change` (below). It sets state `type`, `num`, `name`, `folder_path`, `count_documents`, `still_not_incorporated` and the text block `inventory`. A failure here fails the case.
+6. `manifest_build`, then `manifest.write(work_dir, new)`. This is **last and atomic**. If the run aborts before it, there is no new manifest and the next run reads the case again.
+
+`still_not_incorporated` is the day of the newest core document (`read.core_documents`) whose checksum is not in state `base`. It is set only for a dossier that is already filled.
+
+## Read pipeline (`vbkb/tasks/read_pipeline.py`)
+
+```mermaid
+flowchart TD
+    A["check_totals: per file"] --> B{"(rel_path, date, size) in old manifest?"}
+    B -- yes --> C["adopt checksum"]
+    B -- no --> D["file_store.checksum_read (full read)"]
+    D -- Environment --> W["Without (not in ledger)"]
+    C --> E["read(jobs): dedupe by checksum"]
+    D --> E
+    E --> F{"text_cache.read(beginning, checksum)?"}
+    F -- hit --> G["WasRead from_cache=True, no ledger line"]
+    F -- miss --> H["attempt.tallies"]
+    H -- abandon --> I["Without(abandon=type)"]
+    H -- suspicion --> J["read one by one"]
+    H -- normal --> K["ThreadPool(machine.worker)"]
+    J --> L["reader.read in attempt type read"]
+    K --> L
+    L -- ok --> M["text_cache.store + WasRead"]
+    L -- error --> N["_classify: Environment / Timeout / UnitError -> Without"]
+    E --> O["containers (archives, mails if archives on): one after another"]
+    O --> P["archives.content / mail reader -> members -> same path per member"]
+```
+
+- `Job(rel_path, path, checksum)`. Identical contents are read once, and duplicates get a copy of the result under their own path.
+- Workers: `values.worker()` from `machine.worker` (in the deep scan `machine.worker_depth`). `_parallel` keeps the input order. A base exception (crash) stops new work and propagates.
+- Every read is wrapped in `attempt.attempt(kind=READ, unit=AttemptFile(rel_path, checksum))`. The tally counts by content across paths and cases.
+- `_classify(error, path)`:
+  - `Environment`/`Timeout` pass through.
+  - A `reader.ToolError` with an exit code from outside (`FROM_OUTSIDE_FINISH`, negative) becomes `Environment`.
+  - `PermissionError`, `FileNotFoundError`, `TimeoutError` and `ConnectionError` become `Environment` ("access failed").
+  - A file that is not readable right now becomes `Environment` ("file not reachable").
+  - Everything else becomes `UnitError` (an error of the file).
+- `Without.warning` texts: `"took too long — …"`, `"… — not remembered, stays open for the next run"`, `"could not be read — …"`, `"unreadable — given up after N unsuccessful attempts (type)"`.
+- In `case_read._result_line`:
+  - Environment/timeout/first error: the file goes under `without_result`. An archive member is listed under its archive's path.
+  - First `ERROR`: the file is also marked "not readable".
+  - Abandoned: a line with a warning, "not readable", and no `without_result` entry.
+  - A file whose checksum could not be formed has no line at all.
+
+### Containers (archives and mails)
+
+- `_Engine.is_archive`: only at depth `beginning`. Extension in `archives.EXTENSIONS` = `zip, rar, 7z, tar, tgz, gz`, or, if `archives` is enabled, an extension in `read.mail_extensions` (default `msg`, `eml`). With `archives` off, a mail is a plain file.
+- Archives with `features.archives.enabled` off get an entry with warning `"feature archive off — content not read"` and text source `"baustein-aus"`. It is never cached.
+- Nesting beyond `features.archives.depth` (default 3) gets `"nested too deeply, content not captured"`, text source `"zu-tief"`.
+- `archives.content` returns the table of contents (path, size, date, checksum; kind `archive`).
+  - ZIP and TAR (`tar`, `tgz`, `gz`) are read in-process (`zipfile`/`tarfile`; text source `zipfile`/`tarfile`). Directories are not listed. ZIP member names without the UTF-8 flag are decoded as UTF-8, else CP850/CP1252 (more umlauts wins).
+  - RAR, 7z and ZIP with rare methods go through `machine.tar` (text source `tar`): unpacked completely into a work folder, checksums formed there; deadline `features.archives.deadline_s` (default 1800). Symlinks and hardlinks are left out (warning `archives.links`). A missing program is `Environment`, an exceeded deadline `Timeout`.
+  - A broken archive gets an empty table of contents plus warning `archives.not_readable`. Encrypted ZIP members are dropped (warning `archives.encrypted`).
+  - Members are stored without their folder part, each in a subfolder of its own (empty/`.`/`..` name becomes `file`).
+- Members are read like loose files under `<archive> › <path>` (`ARCHIVE_SEPARATOR = " › "`). A member that is itself an archive is opened recursively (level + 1, limit `features.archives.depth`). Only members that are missing in the cache, are not given up and have a reader are extracted (`_Fetch`, in one batch) into `<work_dir>/running/archives/tasks_<pid>_<hex>/h<n>/`. This folder is removed afterwards. Mail attachments are fetched with `reader.attachment_fetch`.
+
+### Readers (`vbkb/tasks/reader.py`)
+
+- `read(path, depth, values)` dispatches by extension, after these checks in order: Office lock file, no reader, empty file. Beginning extensions: `EXTENSION_BEGINNING` = pdf, docx, xlsx, xlsm, xls, doc, txt, csv, md, msg, eml. Full depth (`EXTENSION_FULL`) excludes mails. Kind = extension (`text-pdf` for PDF, `xlsm` becomes `xlsx`).
+- Mails (`.eml` via `email`, `.msg` via olefile) yield subject, sender, mail date and attachment list (name, checksum) into the manifest entry, plus the attachments as container content.
+- Special text sources (literal values):
+  - `"lock_file"` (Office `~$` file)
+  - `"ohne-leser"` (no reader: name only, warning `"no text extractor for .<ext>"`)
+  - `"leere-datei"` (empty file)
+  - `"kein-ocr-grossformat"` (scan whose first page exceeds `read.ocr_max_edge_inch`; kind `scan-plan`)
+  - kind `"ohne-endung"` for a file without an extension
+- PDF:
+  - Text comes from `pdftotext` (`machine.pdftotext`).
+  - If the whole text is below `read.scan_threshold_char` (default 20 real characters), the file is a scan: OCR of the first `read.ocr_pages` pages (default 2; pypdfium2 renders a gray PGM at 300 dpi, Tesseract with `--dpi 300` `machine.tesseract` and optional `machine.tessdata`, language `read.ocr_language`, default `eng`), kind `scan-pdf`, source `ocr`. Each OCR page starts with `===== Page N =====`. Only pages with an image or vector drawing are recognized.
+  - A single page larger than `read.ocr_max_edge_inch` (default 17) is skipped with a warning.
+  - In a text PDF, pages below the threshold that contain an image or drawing are OCR'd, at most `read.ocr_pages` of them at beginning depth (`truncated` if more).
+- Word `.docx` uses python-docx. `.doc` uses LibreOffice (`machine.soffice`, deadline `read.deadline_soffice_s`, never two at once, profile under `<work_dir>/running/reader/_soffice_profile`). Excel uses openpyxl/xlrd (`read.xlsx_max_lines`). Excel values are the last saved ones (no formulas). Plain text (txt, csv, md; text source `klartext-<charset>`) is capped by `read.plain_text_max_bytes`; at beginning depth only as many bytes as the truncation needs are read.
+- Truncation: `read.text_truncate` (beginning, default 4000) or `read.depth_truncate` (full). External tools use deadline `read.deadline_text_s`.
+
+## Clean-up (sweep only, `vbkb/tasks/clean_up.py`)
+
+`in_sweep(round_)` reads every dossier key and applies blocklist/excludes. There is no "list changed" flag, and the poll never cleans up.
+
+- **Dossier fully locked/excluded** (`_exclude`):
+  - Deleted: `_Document_Index.md`, `_Project.html`, the sidecar list, all deep-scan analyses, and empty subfolders.
+  - The state gets `excluded = <today>` through `dossier_publish.change`, which rebuilds the page.
+  - Kept: page, `_Parts`, notes and parties.
+  - The manifest is deleted **last**, so an aborted clean-up resumes in the next sweep.
+- **Free again** (`_release`): the `excluded` mark is removed, and the case is then read like any other.
+- **Analysis clean-up** (`analysis_clean_up`): analyses whose original is gone or lies in a blocked subfolder are deleted. Hand-made analyses stay. Nothing happens if the case folder is unreachable. Empty blocked subfolders of the dossier are removed.
+- **Free folders** (`_units`): for each manifest without `dossier`, if the folder is locked or is missing on a reachable volume (`_on_server` is `False`), its mirror folder and manifest are deleted.
+- A vanished **case** folder is never cleaned up, because a rename or move gets a new path. Unreachable volumes remove nothing.
+
+## Folder directory (sweep only, `vbkb/tasks/folder_directory.py`)
+
+`maintain(round_)` rebuilds the directory of all folders (no files) of the case volumes and writes it through `web_folder.folder_directory_write`, atomically and only if it changed. Rules:
+- Only sources with a `dossier_folder` (case sources) and volumes of the source's own type are walked. Free-folder sources are skipped.
+- The walk goes down to each recognized case (a folder with a number in its name counts as recognized at any depth).
+- Unrecognized folders are listed down to `features.folder_directory.depth` (default 4).
+- Collection folders are listed with all years.
+- Locked/excluded folders are left out.
+
+`features.folder_directory.enabled` is on by default (fallback of the workstation navigation). If it is off, the directory is removed. `maintain` returns `Outcome` `WRITTEN`/`UNCHANGED`/`REMOVE` (was removed)/`DISABLED` (off, nothing there)/`UNREACHABLE` (a volume or folder is not reachable: the old directory stays).
+
+## Publishing the dossier (`vbkb/tasks/dossier_publish.py`)
+
+- `change(dossier, calculate, dossier_id, values)` is the **only gate** from parts to the page `_Project.md`.
+  - It runs under the dossier lock `_Parts/.lock` (`dossier_parts.change`; short lock, re-entrant).
+  - `_belongs` checks `key.json` first. Another dossier ID raises `UnitError`, and nothing is written.
+  - `calculate(parts)` returns a `dossier_parts.Change` (state fields, text blocks). `None` means no change.
+  - The page is rebuilt from the parts plus the page shape (`dossier.page`, `page_shape.shape`) and written only if its text changed.
+  - If the page shape is invalid, the parts are written, the old page stays, and a warning is logged.
+  - All writes are all-or-nothing.
+- Page references are listed only for sheets that exist: `_Notes.md`, `_Document_Index.md`, `_Parties.md`, then the caller's lists (sidecar file), then `refs`.
+- `values(round_, lists=…)` reads `dossier.field_type`, `dossier.web_folder`, `dossier.list_columns` and the locations.
+- `web_page(...)` writes `_Project.html` from the manifest, page, parties and AI-cache keywords. Ingest does not call it directly, because the manifest is written after publishing. `web_output.maintain` calls it after the run. There is no web page without a manifest, and none for an `excluded` dossier. See [rendering.md](rendering.md).
+
+`vbkb/tasks/dossier_session.py` and `vbkb/storage/working_copy.py` (`<work_dir>/running/session/<dossier ID>/`, `core_documents.md`) belong to the AI round. They write AI parts through the same `dossier_publish` gate and are not called by ingest. See [ai-round.md](ai-round.md).
+
+## Locks, files and ledger
+
+| Item | Path / name | Notes |
+|---|---|---|
+| Ingest lock | `<work_dir>/running/ingest.lock` | `locks.take`, no waiting (also refused if the same process holds it). OS file lock, released by the OS on crash. Content `<pid> <time>` is for diagnosis (`locks.holder`). Also taken by inbox requests. |
+| Dossier lock | `<dossier>/_Parts/.lock` | short lock, 10 s deadline (`locks.SHORT_DEADLINE_S`) |
+| Manifest | `<work_dir>/manifests/<dossier ID>.jsonl` | JSONL lines: `header`, `folder`, `file`, `without_result`, `series`, `series_reject`, `duplicate`, optional `occurrences`, `end` with the line count. An invalid manifest counts as missing; an unreadable one raises `OSError`. Holds no file text and no folder identifier. |
+| Text cache | `<work_dir>/texts/beginning/<sha256>.json` (`full/` for the deep scan) | text only, never errors. Atomic write. A failed store only logs a warning. No reader version: improving a reader means deleting entries by hand. |
+| Scratch | `<work_dir>/running/reader/`, `<work_dir>/running/archives/` | removed after use; everything under `running/` may go when no process runs |
+| Ledger | `<machine.log_folder>/ledger.sqlite` | events `RUN_BEGIN`/`RUN_FINISH` (process, run, run_type, text), attempts `case` and `read`, `once_more` lines. See [data-and-storage.md](data-and-storage.md). |
+| Dossier files | `_Parts/` (`key.json`, `state.json`, `inventory.md`), `_Notes.md`, `_Document_Index.md`, `_Project.md` | |
+
+Attempt semantics (`vbkb/rules/tally_rule.py`):
+- `ERROR`, `TIMEOUT` and an attempt left open by another run (crash) count as unsuccessful. A crash does not count if a fault was detected after it and before the unit was tried again. A crash at a unit also sets `suspicion` (read one by one). `ENVIRONMENT` never counts.
+- For cases, an open attempt never counts, because the file attempt carries the crash.
+- Counting is per run and only after the last `once_more` of the dossier. At `LIMIT = 2` the unit is given up.
+
+## Settings that steer ingest
+
+- Sources and walk:
+  - `storage.sources[]`: `type`, `dossier_folder`, `number_pattern`, `order`, `without_number` (`omit`/`as_case`/`general`), `only_text`, `exclude`, `collection_folder[]` (`pattern`, `depth`, `only_known`, `starting_at_year`)
+  - `storage.blocklist[]` (`type`, `rel_path`, `identifier`)
+  - volumes via locations (see [config-and-addons.md](config-and-addons.md))
+- `times.active_days` (default 75): the poll's active window. Quiet window `times.quiet_window_start`/`_end` (22/4), `rest_days` (5, 6 = Sat, Sun) and `holiday` decide when the sweep runs.
+- Machine: `machine.worker` (0 = all cores; `machine.worker_depth` 0 = same as worker), `machine.tessdata`, `machine.pdftotext`, `machine.tesseract`, `machine.soffice`, `machine.tar`, `machine.work_dir`, `machine.memory`, `machine.log_folder`.
+- `read.*` lists:
+  - `ignore_file_names` (default `thumbs.db`), `mail_extensions` (default `msg`, `eml`)
+  - `own_tasks_extensions` (not used by ingest, but part of the rating), `core_documents`, `series_folder`, `series_file_word`, `never_series_file_word`, `always_ingest`
+  - `protocol_folder`, `image_folder`, `phases`
+- `read.*` limits:
+  - `text_truncate` (4000), `ocr_pages` (2), `ocr_language` (`eng`), `ocr_max_edge_inch` (17), `scan_threshold_char` (20)
+  - `xlsx_max_lines` (5000), `plain_text_max_bytes` (20 MB), `deadline_text_s` (600), `deadline_soffice_s` (180)
+  - `threshold_series`, `threshold_series_folder`, `series_sample`, `series_similar`, `series_outlier_share`
+  - `index_group_starting_at`, `index_group_names`
+- Features:
+  - `features.archives.enabled`/`depth`/`deadline_s`
+  - `features.sidecar.*`
+  - `features.parties.*`
+  - `features.folder_directory.enabled`/`depth`
+- Rating: a change of `read.core_documents`, `features.archives.enabled`, the `read.*` lists or `dossier.page` makes **every** case due (`RATING_DEVIATES`).
+
+## Failure behavior
+
+| Situation | Effect |
+|---|---|
+| Config/locations/start check fail (by hand) | `IMPOSSIBLE`. No lock, no ledger line. |
+| Lock held | `OCCUPIED`. Nothing written, no attempt, no "once more". |
+| Clean-up, quote search, web output, folder directory fail | logged as a by-product failure. The run still ends `FINISHED`. |
+| Keys unreadable | unknown folders are `overlooked` and retried next run |
+| Case folder not listable | `overlooked` (sweep/poll) or `FAILED` (single case). No attempt. |
+| Case fails (exception) | `failed` list and a `case` attempt with error. The next case continues. After 2 failures at the same state the case is not touched until the state changes or "once more" is entered. |
+| One file fails | that file only goes to `without_result` (retried only in the sweep). The rest of the case is written. |
+| Extras (index, sidecar, occurrences) fail | warning only |
+| `dossier_publish` fails | case fails, no manifest written |
+| Abort (Ctrl+C, crash) | propagates. `RUN_BEGIN` stays without `RUN_FINISH`. Lock and awake state are released. A missing manifest means the case is re-read next time. |
+
+## Where to change what
+
+| File | Responsibility |
+|---|---|
+| `vbkb/flows/run.py` | run kinds, lock, selection, poll filter, ordering, `find`, volume walk, by-products, system-log events |
+| `vbkb/cli/__init__.py` (`run_from_hand`, `_sweep_or_poll`) | CLI flags, exit codes, printing |
+| `vbkb/flows/service.py` (`read`) | sweep vs poll in the service round |
+| `vbkb/rules/time_rule.py` | quiet window, `SWEEP_INTERVAL`, `is_active`, `last_sweep` |
+| `vbkb/rules/name_rule.py` | number patterns, classify, collection folders, checker (blocklist/exclude), find, sort |
+| `vbkb/rules/change.py` | due reasons, rating imprint, duplicates |
+| `vbkb/tasks/dossier_assignment.py`, `vbkb/rules/key_rule.py` | folder → dossier ID, bracket naming, renames, free-folder IDs |
+| `vbkb/tasks/case_read.py` | per-case pass: scaffold, read, extras, publish, manifest |
+| `vbkb/tasks/read_pipeline.py` | checksums, cache, tally, parallelism, error classification, containers |
+| `vbkb/tasks/reader.py` | per-format text extraction, OCR, LibreOffice, mails |
+| `vbkb/tasks/archives.py` | archive table of contents and extraction |
+| `vbkb/rules/series_rule.py` | series detection and sampling |
+| `vbkb/tasks/clean_up.py` | sweep clean-up |
+| `vbkb/tasks/folder_directory.py` | folder directory |
+| `vbkb/tasks/dossier_publish.py` | gate for parts → page, web page |
+| `vbkb/storage/manifest.py`, `text_cache.py` | formats and atomic I/O |
+| `vbkb/render/wording/*.py` | all human texts (`run.*`, `assignment.*`, `heartbeat.*`) |
+
+## Related docs
+
+- [overview.md](overview.md): the whole system
+- [service.md](service.md): service round, tick, daemons
+- [requests.md](requests.md): inbox requests that ingest one case
+- [deep-scan.md](deep-scan.md): full text (`texts/full`)
+- [ai-round.md](ai-round.md): AI fill of dossiers (`dossier_session`, `working_copy`)
+- [rendering.md](rendering.md): page, document index, web pages
+- [data-and-storage.md](data-and-storage.md): manifest, ledger, dossier layout
+- [config-and-addons.md](config-and-addons.md): settings and locations
+- [faults-and-alerts.md](faults-and-alerts.md): faults raised by a failed round
+- [reconcile.md](reconcile.md): night reconcile (reports folders without a number)

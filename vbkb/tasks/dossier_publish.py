@@ -1,0 +1,306 @@
+"""Publishing: change the parts of the dossier and always build the page `_Project.md` entirely
+from them.
+
+The only way a change of the parts reaches the page (gate). Everything happens under the
+dossier lock and in one go: calculation is against the parts as they currently lie on disk; if
+writing a part or the page fails, everything afterwards lies byte for byte as before. The page is
+written only if its text changes.
+
+Before every write the key of the dossier is checked: if it carries another dossier ID, it
+belongs to another folder and nothing is written (error on the case). If the page shape of the
+round is faulty, no page is built; the old one stays, the parts are written.
+
+References stand only on sheets that exist: notes, document index, parties, then the lists
+named by the caller (logs and images), then the `refs` of the state.
+
+Next to `_Project.md` stands `_Project.html`, built from the manifest, the page and the parties as
+they lie on disk, and the keywords of the files from the AI cache. `web_page` writes it, separate
+from the change of the parts: the manifest comes last in the run, a web page in the same go would
+be at the old state. Without a manifest no web page is created. Dossiers and free folders
+without a dossier get one the same way.
+"""
+
+import dataclasses
+import os
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+from vbkb import domain
+from vbkb.base import files, log
+from vbkb.config import page_shape, settings
+from vbkb.render import case_page, web_pages
+from vbkb.storage import (
+    ai_cache,
+    dossier_key,
+    dossier_parts,
+    dossier_sheets,
+    human_task,
+    ledger,
+    manifest,
+    web_folder,
+)
+
+FURTHER = "further"
+# The names of the pages that a web page of the dossier refers to; the overview pages are written
+# by `web_output` under the same names.
+NAMES = web_pages.Names(
+    start_page="index.html",
+    activity="Activity.html",
+    case_page=dossier_sheets.WEB_PAGE,
+    state=web_folder.STATE,
+)
+
+_log = log.logger(__name__)
+_fixed = dataclasses.dataclass(frozen=True, kw_only=True)
+
+
+@_fixed
+class Values:
+    """What the page needs from the round: page shape, name of the first header field and the
+    names of further sheets of the dossier (`_<…>.md`) that are referred to if they exist.
+    For the web page also the locations (without them none is created), the name of the web folder
+    and the header fields of the list columns (`dossier.list_columns`), which also stand in its
+    header row."""
+
+    shape: page_shape.PageShape
+    field_type: str
+    lists: tuple[str, ...] = ()
+    memory: Path | None = None
+    work_dir: Path | None = None
+    web_folder: str = "Web"
+    log_folder: Path | None = None
+    header_fields: tuple[str, ...] = ()
+
+
+def values(round_: settings.Settings, *, lists: Iterable[str] = ()) -> Values:
+    """The values of the round; `lists` are the sheets of the building blocks (such as the list of
+    logs and images) whose names the caller knows."""
+    return Values(
+        shape=page_shape.shape(round_),
+        field_type=round_.value("dossier.field_type"),
+        lists=tuple(lists),
+        memory=round_.start.memory,
+        work_dir=round_.start.work_dir,
+        web_folder=round_.value("dossier.web_folder"),
+        log_folder=round_.start.log_folder,
+        header_fields=tuple(column["field"] for column in round_.value("dossier.list_columns")),
+    )
+
+
+def change(
+    dossier: Path,
+    calculate: Callable[[dossier_parts.Parts], dossier_parts.Change | None],
+    *,
+    dossier_id: str,
+    values: Values,
+    names: Iterable[str] = (),
+) -> dossier_parts.Parts:
+    """Changes the parts of the dossier and then builds the page, all in one go.
+
+    `calculate` gets the parts under the lock (state, header, the snippets of the page and those
+    from `names`) and returns the change (`None`: nothing, not even a new page). If the dossier
+    carries the key of another dossier ID: `terms.UnitError`. Result: the parts afterwards.
+    """
+
+    def under_lock(parts: dossier_parts.Parts) -> dossier_parts.Change | None:
+        _belongs(dossier, dossier_id)
+        return calculate(parts)
+
+    return dossier_parts.change(
+        dossier,
+        under_lock,
+        names=[*_page_parts(values.shape), *names],
+        afterwards=lambda parts: _page_write(dossier, parts, values),
+    )
+
+
+def maintain(dossier: Path, *, dossier_id: str, values: Values) -> None:
+    """Builds the page from the parts as they are and writes it if its text changes."""
+    change(dossier, lambda _: dossier_parts.Change(), dossier_id=dossier_id, values=values)
+
+
+def web_page(
+    dossier: Path,
+    *,
+    dossier_id: str,
+    values: Values,
+    back_refs: Sequence[tuple[str, str]] = (),
+) -> bool:
+    """Rewrites `_Project.html` of the dossier or free folder if its text changes (`True`).
+
+    It is built from the manifest, `_Project.md` and `_Parties.md` as they lie, with the keywords
+    of the files from the AI cache; without a manifest there is no page
+    (`False`). `back_refs`: pairs (title, page in the web folder) for free folders. If the dossier
+    carries the key of another dossier ID: `terms.UnitError`.
+    """
+    _belongs(dossier, dossier_id)
+    return _web_page_write(
+        dossier, dossier_id, dossier_parts.state_read(dossier), values, back_refs
+    )
+
+
+def entry_render(field: page_shape.Field, entry: Any) -> str:
+    """An entry of a list field of an AI part as the page shows it, as one line without label
+    and bullet (for the reason of an update that removed entries); empty if the page does not
+    show it."""
+    without = dataclasses.replace(field, caption="")
+    return case_page.field_render({field.name: [entry]}, [without]).removeprefix("- ")
+
+
+def parties_blocks(
+    entries: Iterable[Any], fields: Sequence[page_shape.Field], without_role: str
+) -> list[str]:
+    """The parties per role combination: heading (`without_role` if none), below it each entry in
+    the presentation of the case page; the role (first field of the type `values`) appears only in
+    the heading."""
+    role = next((f for f in fields if f.type == "values"), None)
+    remaining = [f for f in fields if f is not role]
+    groups: dict[str, list[str]] = {}
+    for entry in entries:
+        roles = entry.get(role.name) if role is not None else None
+        roles = [r for r in roles if isinstance(r, str) and r] if isinstance(roles, list) else []
+        title = ", ".join(roles) or without_role
+        groups.setdefault(title, []).append(case_page.field_render(entry, remaining))
+    blocks: list[str] = []
+    for title, texts in groups.items():
+        blocks.append(f"## {title}")
+        blocks += [t for t in texts if t]
+    return blocks
+
+
+# --- Web page ------------------------------------------------------------------------------------
+
+
+def _web_page_write(
+    dossier: Path,
+    dossier_id: str,
+    state: dict | None,
+    values: Values,
+    back_refs: Sequence[tuple[str, str]],
+) -> bool:
+    if values.work_dir is None or values.memory is None:
+        return False
+    if state and state.get("excluded"):
+        return False  # an excluded dossier carries no machine text, not even a web page
+    case = manifest.read(values.work_dir, dossier_id)
+    if case is None:
+        return False
+    without_result = {entry.rel_path for entry in case.without_result}
+    loose = {file.checksum for file in case.files if file.archive is None}
+    with_text = {
+        file.checksum
+        for file in case.files
+        if file.text_source is not None and file.rel_path not in without_result
+    }
+    header = case.header
+    state = state or {}
+    try:
+        depth = len(Path(dossier).relative_to(values.memory).parts)
+    except ValueError:
+        depth = 2
+    text = web_pages.dossier_page(
+        names=NAMES,
+        kind=state.get("type") or header.type,
+        num=state.get("num") if state else header.number,
+        name=state.get("name") or Path(header.folder_name).name,
+        folder_path=os.fspath(state.get("folder_path") or header.folder_path),
+        files=case.files,
+        series_list=case.series_list,
+        loose=loose,
+        with_text=with_text,
+        keywords=_keywords(values, case.files),
+        case_page=files.read_text(dossier_sheets.page(dossier)),
+        parties=files.read_text(Path(dossier) / dossier_sheets.PARTIES),
+        depth=depth,
+        web_folder=values.web_folder,
+        back_refs=back_refs,
+        header_fields=values.header_fields,
+        parties_title=_parties_title(values.shape),
+    )
+    return dossier_sheets.write(dossier, dossier_sheets.WEB_PAGE, text)
+
+
+def _parties_title(shape: page_shape.PageShape) -> str | None:
+    """The title of the section of the page shape whose part is `parties`; otherwise `None`."""
+    for section in shape.sections:
+        if any(snippet.part == "parties" for snippet in section.snippet):
+            return section.title
+    return None
+
+
+def _keywords(values: Values, files_: Iterable[domain.ManifestEntry]) -> dict[str, tuple[str, ...]]:
+    """The keywords of the contents of this case from the AI cache (a content without keywords
+    with an empty list: it counts as done); without a log folder none."""
+    if values.log_folder is None:
+        return {}
+    cache = ai_cache.keywords_load(ledger.open_ledger(values.log_folder))
+    return {
+        file.checksum: cache[file.checksum].keywords for file in files_ if file.checksum in cache
+    }
+
+
+# --- Page ----------------------------------------------------------------------------------------
+
+
+def _page_parts(shape: page_shape.PageShape) -> list[str]:
+    """The JSON parts the page consists of; with a faulty shape only the header (the names in it
+    are then perhaps not valid part names)."""
+    if not shape.valid:
+        return [dossier_parts.HEADER]
+    return [
+        dossier_parts.HEADER,
+        *(part.part for source in page_shape.WITH_SNIPPETS for part in shape.snippet(source)),
+    ]
+
+
+def _page_write(dossier: Path, parts: dossier_parts.Parts, values: Values) -> None:
+    if parts.state is None:
+        return
+    if not values.shape.valid:
+        _log.warning(
+            "Page shape invalid — page of %s not rebuilt: %s",
+            Path(dossier).name,
+            "; ".join(values.shape.error),
+        )
+        return
+    text = case_page.page(
+        shape=values.shape,
+        state=parts.state,
+        header=parts.parts.get(dossier_parts.HEADER),
+        parts=parts.parts,
+        texts={
+            dossier_parts.INVENTORY: parts.inventory,
+            dossier_parts.EDIT: parts.edit,
+            FURTHER: human_task.further_read(dossier),
+        },
+        refs=_existing_one_sheets(dossier, values.lists),
+        field_type=values.field_type,
+    )
+    dossier_sheets.write(dossier, dossier_sheets.PAGE, text)
+
+
+def _existing_one_sheets(dossier: Path, lists: Iterable[str]) -> list[str]:
+    """Reference targets (name without extension) of the sheets that lie in the dossier, in fixed
+    order."""
+    sheets = (
+        human_task.NOTES,
+        dossier_sheets.DOCUMENT_INDEX,
+        dossier_sheets.PARTIES,
+        *lists,
+    )
+    return [
+        Path(sheet).stem
+        for sheet in dict.fromkeys(sheets)
+        if os.path.isfile(files.long(Path(dossier) / sheet))
+    ]
+
+
+def _belongs(dossier: Path, dossier_id: str) -> None:
+    """Checks before writing that the dossier belongs to this dossier ID; without a key it belongs
+    to the folder that claims it."""
+    key = dossier_key.read(dossier)
+    if key is not None and key.dossier_id != dossier_id:
+        raise domain.UnitError(
+            f"the dossier {Path(dossier).name} belongs to another folder ({key.folder_name})"
+        )

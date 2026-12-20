@@ -1,0 +1,780 @@
+{
+  "_config_reference": "All settings of the config with default and explanation, generated from the registry; do not edit by hand. Put into the config only what differs from the default. `base` names the file with the values for the whole company (a name without a path lies next to the config); learned terms are under `supplement` and are appended to their list.",
+  "_language": "Selection (allowed: de, en, en_gb, es). Language of everything shown (pages, mails, commands); one language per installation.",
+  "language": "en",
+  "company": {
+    "_name": "Text. Your own company name in pages and AI jobs, so the AI does not mistake your own letterhead for the client.",
+    "name": "",
+    "_page_title": "Text. Heading of the start page in the web folder. Empty = the text in the configured language.",
+    "page_title": "",
+    "_tag": "Text. Placed first in the tags of all generated files; also the prefix of the names of the company skills.",
+    "tag": ""
+  },
+  "machine": {
+    "_memory": "Path (environment variables like %NAME% are resolved). Root of the company memory (dossiers, web pages, inbox); required.",
+    "memory": "",
+    "_volumes": "List of objects (fields under _parts.volume). For each case type the path to its source on this computer; only the type of the folders without a case may have several.",
+    "volumes": [],
+    "_work_dir": "Path (environment variables like %NAME% are resolved). Working data (manifests, texts, locks); local, never in the memory, never next to the program or the config; required.",
+    "work_dir": "",
+    "_exchange": "Path (environment variables like %NAME% are resolved). Inbox for requests and heartbeats; empty = in the memory.",
+    "exchange": "",
+    "_log_folder": "Path (environment variables like %NAME% are resolved). Local folder for the ledger and the logs of the runs; required.",
+    "log_folder": "",
+    "_log_max_mb": "Whole number. At this size a log file is rotated and compressed; 0 = never.",
+    "log_max_mb": 20,
+    "_log_archive": "Path (environment variables like %NAME% are resolved). Where rotated logs are kept, never deleted; empty = in the log folder.",
+    "log_archive": "",
+    "_secrets_file": "Path (environment variables like %NAME% are resolved). Location of the file with passwords and keys.",
+    "secrets_file": "",
+    "_tesseract": "Path (environment variables like %NAME% are resolved). Program for text recognition (OCR) of scanned pages.",
+    "tesseract": "tesseract",
+    "_tessdata": "Path (environment variables like %NAME% are resolved). Folder of the OCR language data; empty = the bundled one.",
+    "tessdata": "",
+    "_pdftotext": "Path (environment variables like %NAME% are resolved). Program that extracts text from PDFs.",
+    "pdftotext": "pdftotext",
+    "_soffice": "Path (environment variables like %NAME% are resolved). Program for old Word files; empty = these remain a named gap.",
+    "soffice": "",
+    "_tar": "Path (environment variables like %NAME% are resolved). Program for opening archives (libarchive: `tar.exe` under Windows, `bsdtar` under Linux).",
+    "tar": "%SYSTEMROOT%\\System32\\tar.exe",
+    "_worker": "Whole number. Parallel readers when ingesting; 0 = all cores.",
+    "worker": 0,
+    "_worker_depth": "Whole number. Parallel readers in the deep scan; 0 = same as when ingesting.",
+    "worker_depth": 0
+  },
+  "storage": {
+    "_sources": "List of objects (fields under _parts.source). One source per case type with its naming rule; without a source nothing is captured.",
+    "sources": [],
+    "_blocklist": "List of objects (fields under _parts.lock). Folders that are never ingested; entries are made by a person only.",
+    "blocklist": []
+  },
+  "times": {
+    "_quiet_window_start": "Whole number (0 to 23). Hour (0–23) from which work is done at night.",
+    "quiet_window_start": 22,
+    "_quiet_window_end": "Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays.",
+    "quiet_window_end": 4,
+    "_rest_days": "List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday).",
+    "rest_days": [
+      5,
+      6
+    ],
+    "_holiday": "List of days (YYYY-MM-DD). Days (YYYY-MM-DD) that are quiet windows all day, like rest days.",
+    "holiday": [],
+    "_tick_s": "Whole number (at least 1). Seconds between two rounds of the service; also the tick of the daemons and of the heartbeat (valid for 3 ticks, outage alarm after 6 ticks).",
+    "tick_s": 300,
+    "_daemon_stuck_min": "Whole number (at least 1). Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is stuck and the scan computer reports a fault.",
+    "daemon_stuck_min": 60,
+    "_active_days": "Whole number (at least 1). Cases with a change within this many days count as active.",
+    "active_days": 75,
+    "_overview_days": "Whole number (at least 1). Period of the activity log on the start page, in days.",
+    "overview_days": 30,
+    "_incident_days": "Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page.",
+    "incident_days": 7
+  },
+  "reconcile": {
+    "_report_keep": "Whole number (at least 1). This many of the newest reconcile reports are kept; older ones are deleted.",
+    "report_keep": 14,
+    "_old_starting_at_days": "Whole number (at least 0). Reconcile findings that have existed for this many days are shown collapsed on the start page.",
+    "old_starting_at_days": 30
+  },
+  "suspicion": {
+    "_last": "Whole number (at least 1). This many of the latest read attempts are considered, no matter when they were; while there are fewer, nothing is checked.",
+    "last": 1000,
+    "_share_percent": "Number (0 to 100). More failed attempts among the latest reads than this share in percent trigger the warning “Suspected encryption”.",
+    "share_percent": 2.0
+  },
+  "ai": {
+    "_connector": "Text. Name of the AI connector among the addons; empty = AI switched off.",
+    "connector": "opencode",
+    "_quota": "Text. Name of the quota calculator among the addons, which decides when the AI may start; default budget = a dollar limit per day and month.",
+    "quota": "budget",
+    "_legacy_prepare": "Switch (true or false). Prepare dormant cases on its own; off = only requests and maintenance.",
+    "legacy_prepare": false,
+    "_deadline_s": "Whole number (at least 1). Time limit per AI session in seconds.",
+    "deadline_s": 7200,
+    "_core_document_max_kb": "Whole number (at least 1). Size of the core document excerpts per session in KB.",
+    "core_document_max_kb": 150,
+    "_skill_initial_fill": "Text. Skill the AI follows to write a dossier for the first time; `{tag}` = company tag. Default: from the language file.",
+    "skill_initial_fill": "{tag}-initial-fill",
+    "_skill_refresh": "Text. Skill the AI follows to update a dossier; `{tag}` = company tag. Default: from the language file.",
+    "skill_refresh": "{tag}-refresh",
+    "_new_check_min": "Whole number (at least 1). Minutes after which to ask again when a decline gives no time.",
+    "new_check_min": 30,
+    "calibration": {
+      "example": {
+        "_always_ingest": "List of texts. Example words for `read.always_ingest` in the calibration job; empty = the first three.",
+        "always_ingest": [],
+        "_series_folder": "List of texts. Example words for `read.series_folder` in the calibration job; empty = the first three.",
+        "series_folder": [],
+        "_never_series_file_word": "List of texts. Example words for `read.never_series_file_word` in the calibration job; empty = the first three.",
+        "never_series_file_word": [],
+        "_series_file_word": "List of texts. Example words for `read.series_file_word` in the calibration job; empty = the first three.",
+        "series_file_word": [],
+        "_core_documents": "List of texts. Example words for `read.core_documents` in the calibration job; empty = the first three.",
+        "core_documents": [],
+        "_protocol_folder": "List of texts. Example words for `read.protocol_folder` in the calibration job; empty = the first three.",
+        "protocol_folder": [],
+        "_image_folder": "List of texts. Example words for `read.image_folder` in the calibration job; empty = the first three.",
+        "image_folder": [],
+        "_own_tasks_extensions": "List of texts. Example words for `read.own_tasks_extensions` in the calibration job; empty = the first three.",
+        "own_tasks_extensions": [],
+        "_mail_extensions": "List of texts. Example words for `read.mail_extensions` in the calibration job; empty = the first three.",
+        "mail_extensions": [],
+        "_ignore_file_names": "List of texts. Example words for `read.ignore_file_names` in the calibration job; empty = the first three.",
+        "ignore_file_names": []
+      }
+    }
+  },
+  "read": {
+    "_always_ingest": "List of texts. Folders whose documents are never grouped into series.",
+    "always_ingest": [],
+    "_series_folder": "List of texts. Word parts of the names of folders with bulk data.",
+    "series_folder": [],
+    "_never_series_file_word": "List of texts. Words in a file name that never make a file part of a series.",
+    "never_series_file_word": [],
+    "_series_file_word": "List of texts. Words in a file name that point to a series.",
+    "series_file_word": [],
+    "_core_documents": "List of texts. Terms of the core documents in order of rank; the dossier is built from them.",
+    "core_documents": [],
+    "_protocol_folder": "List of texts. Word parts of the names of protocol folders (for the sidecar).",
+    "protocol_folder": [],
+    "_image_folder": "List of texts. Full names of the image folders (for the sidecar).",
+    "image_folder": [],
+    "_own_tasks_extensions": "List of texts. Extensions of your own products; these files are not read for the parties.",
+    "own_tasks_extensions": [],
+    "_mail_extensions": "List of texts. Extensions of mails: never a series, excerpt with header lines.",
+    "mail_extensions": [
+      "msg",
+      "eml"
+    ],
+    "_ignore_file_names": "List of texts. File names that are never captured (case does not matter).",
+    "ignore_file_names": [
+      "thumbs.db"
+    ],
+    "_own_tasks_folder": "Text. Folder name of your own products; nothing there is read for the parties.",
+    "own_tasks_folder": "",
+    "_own_tasks_files": "Text. File names of your own products; they are not read for the parties.",
+    "own_tasks_files": "",
+    "_phases": "List of objects (fields under _parts.phase). Abbreviations and word parts that mark a phase in the file inventory.",
+    "phases": [],
+    "_threshold_series": "Whole number. From this many similar files in a folder on, they are a series.",
+    "threshold_series": 8,
+    "_threshold_series_folder": "Whole number. In a series folder, a series from this many on.",
+    "threshold_series_folder": 3,
+    "_series_sample": "Whole number. Members per sample of a series.",
+    "series_sample": 3,
+    "_series_similar": "Number. Minimum similarity of the sample for “same form”; 0 = never reject.",
+    "series_similar": 0.6,
+    "_series_outlier_share": "Number. Above this share of series files, single files in the folder are outliers.",
+    "series_outlier_share": 0.5,
+    "_ocr_language": "Text. Language(s) of the text recognition, such as deu or deu+pol.",
+    "ocr_language": "eng",
+    "_ocr_pages": "Whole number. This many pages of a scan are recognized.",
+    "ocr_pages": 2,
+    "_ocr_max_edge_inch": "Number. Scans with a longer edge (inches) are drawings, no OCR.",
+    "ocr_max_edge_inch": 17,
+    "_scan_threshold_char": "Whole number. Fewer real characters per page means a scan, then OCR.",
+    "scan_threshold_char": 20,
+    "_text_truncate": "Whole number. Characters per document when ingesting.",
+    "text_truncate": 4000,
+    "_depth_truncate": "Whole number. Characters per document in the full text.",
+    "depth_truncate": 10000000,
+    "_xlsx_max_lines": "Whole number. Rows with content per workbook; above that only a bulk data note.",
+    "xlsx_max_lines": 5000,
+    "_plain_text_max_bytes": "Whole number. Largest plain text file read, in bytes.",
+    "plain_text_max_bytes": 20000000,
+    "_deadline_text_s": "Whole number. Time limit per PDF extract or text recognition in seconds.",
+    "deadline_text_s": 600,
+    "_deadline_soffice_s": "Whole number. Time limit per conversion of old Word files in seconds.",
+    "deadline_soffice_s": 180,
+    "_index_group_starting_at": "Whole number. From this many similar files on, group them in the document index.",
+    "index_group_starting_at": 5,
+    "_index_group_names": "Whole number. Name this many files per group in the document index.",
+    "index_group_names": 5
+  },
+  "dossier": {
+    "_page": "List of objects (fields under _parts.section). Sections of the case page in order; the list replaces the default completely. Default: from the language file.",
+    "page": [
+      {
+        "title": "Edited by the scan computer",
+        "source": "script",
+        "script": "edit"
+      },
+      {
+        "title": "A. Key data",
+        "source": "facts",
+        "snippet": [
+          {
+            "part": "key_data",
+            "instruction": "Key data of the case: project, scope, numbers, dates and amounts.",
+            "fields": [
+              {
+                "name": "project",
+                "type": "text",
+                "caption": "Project",
+                "instruction": "Name of the project, from the folder name and the documents."
+              },
+              {
+                "name": "scope",
+                "type": "text",
+                "caption": "Scope",
+                "instruction": "What our own company delivers and does in this case, in one sentence."
+              },
+              {
+                "name": "numbers",
+                "type": "entries",
+                "caption": "Numbers",
+                "instruction": "Numbers of the case: whose number it is and what it reads.",
+                "subfields": [
+                  {
+                    "name": "whose",
+                    "type": "text"
+                  },
+                  {
+                    "name": "number",
+                    "type": "text"
+                  }
+                ]
+              },
+              {
+                "name": "dates",
+                "type": "entries",
+                "caption": "Dates",
+                "instruction": "Dates of the case (validity of the quote, delivery, handover), one occasion per line with date or period.",
+                "subfields": [
+                  {
+                    "name": "what",
+                    "type": "text"
+                  },
+                  {
+                    "name": "date",
+                    "type": "date"
+                  },
+                  {
+                    "name": "period",
+                    "type": "period"
+                  },
+                  {
+                    "name": "moved_from",
+                    "type": "date"
+                  }
+                ]
+              },
+              {
+                "name": "amounts",
+                "type": "entries",
+                "caption": "Amounts",
+                "instruction": "Every version of the quote, the order, additions and the final invoice, each with its sum; instalments not one by one.",
+                "subfields": [
+                  {
+                    "name": "what",
+                    "type": "text"
+                  },
+                  {
+                    "name": "date",
+                    "type": "date"
+                  },
+                  {
+                    "name": "sum",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "part": "place",
+            "instruction": "Where the work of the case is carried out, if it has a place.",
+            "fields": [
+              {
+                "name": "location",
+                "type": "text",
+                "caption": "Location"
+              },
+              {
+                "name": "postcode",
+                "type": "text",
+                "caption": "ZIP code"
+              },
+              {
+                "name": "address",
+                "type": "text",
+                "caption": "Address",
+                "instruction": "Street and house number or description."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "B. What it is about",
+        "source": "ai",
+        "snippet": [
+          {
+            "part": "about_what",
+            "instruction": "What the case is about, in one to three sentences.",
+            "fields": [
+              {
+                "name": "summary",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "C. Parties",
+        "source": "facts",
+        "snippet": [
+          {
+            "part": "parties",
+            "update": false,
+            "instruction": "Short version: who takes part in the case in which role, the most important first. The full list with sources is on the parties page and is not copied here.",
+            "fields": [
+              {
+                "name": "parties",
+                "type": "entries",
+                "subfields": [
+                  {
+                    "name": "roles",
+                    "type": "values",
+                    "caption": "Role",
+                    "value_list": "roles"
+                  },
+                  {
+                    "name": "company",
+                    "type": "text",
+                    "caption": "Company"
+                  },
+                  {
+                    "name": "note",
+                    "type": "text",
+                    "caption": "Note",
+                    "instruction": "Short note on the entry, if needed."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "D. File & folder inventory",
+        "source": "script",
+        "script": "inventory"
+      },
+      {
+        "title": "E. Status / Open points",
+        "source": "ai",
+        "snippet": [
+          {
+            "part": "status",
+            "instruction": "Current state of the case and the open points.",
+            "fields": [
+              {
+                "name": "state",
+                "type": "texts",
+                "caption": "State"
+              },
+              {
+                "name": "open_points",
+                "type": "texts",
+                "caption": "Open points"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "F. Links",
+        "source": "ai",
+        "links": true,
+        "snippet": [
+          {
+            "part": "links",
+            "instruction": "Relations to other cases (follow-up and related cases, the quote of a project and vice versa) and cross-references such as shared identifiers or project numbers of other parties, one line each with a short reason. No documents - they are all in the document index.",
+            "fields": [
+              {
+                "name": "links",
+                "type": "entries",
+                "subfields": [
+                  {
+                    "name": "case",
+                    "type": "case",
+                    "caption": "Case"
+                  },
+                  {
+                    "name": "identifier",
+                    "type": "text",
+                    "caption": "Identifier",
+                    "instruction": "Shared identifier or project number of another party."
+                  },
+                  {
+                    "name": "reason",
+                    "type": "text",
+                    "caption": "Reason",
+                    "instruction": "Short reason for the relation."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Further",
+        "source": "script",
+        "script": "further"
+      }
+    ],
+    "_header_fields": "List of objects (fields under _parts.field). Fields in the header of every dossier, filled by the AI (text, value, date).",
+    "header_fields": [],
+    "_value_lists": "List of objects (fields under _parts.value_list). Named lists of allowed terms for fields of the types value and values. Default: from the language file.",
+    "value_lists": [
+      {
+        "name": "roles",
+        "values": [
+          "Client",
+          "Own company"
+        ]
+      }
+    ],
+    "_required_facts": "List of objects (fields under _parts.required_facts). Per case type, terms that must appear in the key facts.",
+    "required_facts": [],
+    "_misc": "Text. Name of the field added to every snippet; empty = none.",
+    "misc": "misc",
+    "_misc_caption": "Text. Caption of the misc field. Default: from the language file.",
+    "misc_caption": "Misc",
+    "_tags": "List of texts. Tags in the header of every dossier, after the company tag.",
+    "tags": [
+      "case"
+    ],
+    "_list_columns": "List of objects (fields under _parts.list_column). Extra columns of the web lists, taken from the dossier header.",
+    "list_columns": [],
+    "_web_folder": "Text. Folder of the web pages in the memory.",
+    "web_folder": "Web",
+    "_field_type": "Text. Name of the header field holding the case type; the skills depend on it, change only together.",
+    "field_type": "type"
+  },
+  "features": {
+    "archives": {
+      "_enabled": "Switch (true or false). Look inside ZIP, RAR, 7z and TAR archives and into mail attachments.",
+      "enabled": true,
+      "_depth": "Whole number. How deep nested archives are opened.",
+      "depth": 3,
+      "_deadline_s": "Whole number. Time limit per archive in seconds.",
+      "deadline_s": 1800
+    },
+    "sidecar": {
+      "_enabled": "Switch (true or false). Per case, a list of the protocol and image files in the dossier, without content.",
+      "enabled": false,
+      "_file_name": "Text. File name of the list in the dossier.",
+      "file_name": "_Logs_and_Images.md",
+      "_title": "Text. Heading of the list. Empty = the text in the configured language.",
+      "title": "",
+      "_name_logs": "Text. Heading of the logs. Empty = the text in the configured language.",
+      "name_logs": "",
+      "_name_images": "Text. Heading of the images. Empty = the text in the configured language.",
+      "name_images": "",
+      "_group_folder": "Text. Part of the name of a protocol folder whose files are grouped by identifier.",
+      "group_folder": "",
+      "_identifier_pattern": "Regular expression (empty = none). Finds the identifier in the file name (group 1 or the whole match).",
+      "identifier_pattern": "",
+      "_name_identifier": "Text. Word for files without an identifier in a group. Empty = the text in the configured language.",
+      "name_identifier": ""
+    },
+    "deep_scan": {
+      "_enabled": "Switch (true or false). Full text of a case on request.",
+      "enabled": true,
+      "_extensions": "List of texts. File types (extensions; case and dot do not matter) that are read in depth.",
+      "extensions": [
+        "pdf",
+        "docx",
+        "xlsx",
+        "xlsm",
+        "txt",
+        "md"
+      ]
+    },
+    "full_text": {
+      "_enabled": "Switch (true or false). Full text in advance at night: first active cases, then folders without a case (needs the deep scan; for folders without a case a source with `only_text`).",
+      "enabled": true,
+      "_budget_min": "Whole number (at least 0). Minutes per night round for the full text; 0 = only on request.",
+      "budget_min": 60,
+      "_precedence": "List of texts. Folders without a case that are read first.",
+      "precedence": []
+    },
+    "folder_directory": {
+      "_enabled": "Switch (true or false). Write a directory of all folders at night as a fallback for searching.",
+      "enabled": true,
+      "_depth": "Whole number (at least 1). Depth up to which unrecognized folders are listed in the directory.",
+      "depth": 4
+    },
+    "parties": {
+      "_enabled": "Switch (true or false). Per case, collect the occurrences of possible parties for the dossier.",
+      "enabled": false,
+      "_context_char": "Whole number (at least 0). Characters before and after an occurrence that are taken along.",
+      "context_char": 400,
+      "_postal_code_pattern": "Regular expression (empty = none). Expression for the postal code as the anchor of an occurrence; empty = mail addresses only. Default: from the language file.",
+      "postal_code_pattern": "\\d{5}(?:-\\d{4})?",
+      "_template": "Text. Template of the list of parties for the AI: path with `{tag}`, relative to the working folder, above it or in the user profile; empty = none (the parties fail).",
+      "template": "",
+      "_case_genitive": "Text. Word for the case in the AI job, as it reads after “of the” (default `case`).",
+      "case_genitive": "case",
+      "_fields": "List of objects (fields under _parts.field). Fields per party in the list; the role is the first field of type values. Default: from the language file.",
+      "fields": [
+        {
+          "name": "role",
+          "type": "values",
+          "value_list": "roles",
+          "instruction": "Role(s) in the case.",
+          "caption": "Role"
+        },
+        {
+          "name": "company",
+          "type": "text",
+          "instruction": "Name of the company or person.",
+          "caption": "Company"
+        }
+      ]
+    },
+    "facts": {
+      "_appointment_types": "List of texts. Allowed types of appointments; empty = all.",
+      "appointment_types": [],
+      "_roles": "List of texts. Allowed roles; empty = all.",
+      "roles": [],
+      "_document_type": "List of texts. Allowed document types; empty = all.",
+      "document_type": [],
+      "_amount_type": "List of texts. Allowed types of amounts; empty = all.",
+      "amount_type": [],
+      "_single_role": "List of texts. Roles that only one company can have.",
+      "single_role": [],
+      "_own_roles": "List of texts. Roles that mean your own company. Default: from the language file.",
+      "own_roles": [
+        "Own company"
+      ],
+      "_legal_forms": "List of texts. Words that do not count when comparing company names. Default: from the language file.",
+      "legal_forms": [
+        "public limited company",
+        "limited liability partnership",
+        "limited",
+        "ltd",
+        "plc",
+        "llp",
+        "lp",
+        "llc",
+        "incorporated",
+        "inc",
+        "corporation",
+        "corp",
+        "co",
+        "and"
+      ],
+      "_similar": "Number (0 to 1). From this value on, two company names count as the same company.",
+      "similar": 0.85,
+      "_without_fingerprint": "List of texts. Types whose facts do not change the fingerprint of the facts list. Default: from the language file.",
+      "without_fingerprint": [
+        "Misc"
+      ],
+      "_case": "Text. Word for the case in the AI job, as it reads after “of the” (default `case of a company`).",
+      "case": "case of a company",
+      "_reference": "Text. What the AI names for each fact in the field `reference`; empty = no reference.",
+      "reference": "",
+      "_hints": "List of texts. Extra hints for the AI when reading the facts and the key facts.",
+      "hints": [],
+      "_hint_dossier": "List of texts. Extra hints for the AI in the dossier job.",
+      "hint_dossier": [],
+      "_keywords": "List of texts. Words around which excerpts are taken for the AI. Default: from the language file.",
+      "keywords": [
+        "Deadline",
+        "Appointment",
+        "Total",
+        "Amount",
+        "Date"
+      ],
+      "_total_from": "List of texts. Document types whose total is looked up again when it is missing. Default: from the language file.",
+      "total_from": [
+        "Own quote"
+      ],
+      "_months": "List of texts. Month names by which dates are recognized in the text. Default: from the language file.",
+      "months": [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December"
+      ],
+      "_date_patterns": "List of regular expressions for a date. Date forms in the text besides YYYY-MM-DD, each a regular expression with the groups `day`, `year` and `month` (number) or `month_name`; `{month_name}` stands for the month names and their abbreviations. Default: from the language file.",
+      "date_patterns": [
+        "(?<![\\d.])(?P<day>\\d{1,2})(?:st|nd|rd|th)?(?:\\s+day\\s+of)?\\s+(?P<month_name>{month_name})\\b\\.?,?\\s+(?P<year>\\d{4})(?!\\d)",
+        "(?<![\\w.])(?P<month_name>{month_name})\\b\\.?\\s+(?P<day>\\d{1,2})(?:st|nd|rd|th)?,?\\s+(?P<year>\\d{4})(?!\\d)",
+        "(?<![\\d/])(?P<month>\\d{1,2})/(?P<day>\\d{1,2})/(?P<year>\\d{4})(?![\\d/])"
+      ]
+    },
+    "quote_search": {
+      "_enabled": "Switch (true or false). For a case of type `to`, find the predecessor of type `from` and link to it.",
+      "enabled": false,
+      "_from": "Text. Case type of the predecessor.",
+      "from": "",
+      "_to": "Text. Case type of the successor.",
+      "to": "",
+      "_coverage": "Number (0 to 1). Minimum coverage (0–1) of shared files for a predecessor.",
+      "coverage": 0.8,
+      "_min_rarely": "Whole number (at least 0). Minimum number of rare shared files.",
+      "min_rarely": 5,
+      "_rarely_limit": "Whole number (at least 0). Files in this many cases or more are common files; 0 = all.",
+      "rarely_limit": 5
+    },
+    "notices": {
+      "_enabled": "Switch (true or false). Feedback on requests on the notice board of the workstations.",
+      "enabled": false,
+      "_folder": "Path (environment variables like %NAME% are resolved). Folder of the notice board; empty = in the inbox.",
+      "folder": "",
+      "_sender": "Text. Sender name of the entries. Empty = the text in the configured language.",
+      "sender": "",
+      "_retain_days": "Whole number (at least 0). For this many days results stay on the notice board.",
+      "retain_days": 7
+    },
+    "alert": {
+      "_enabled": "Switch (true or false). Mail faults of the scan computer to the recipients.",
+      "enabled": false,
+      "_recipient": "List of texts. Mail addresses of the recipients.",
+      "recipient": [],
+      "_logout": "Switch (true or false). Report “AI logged out” immediately.",
+      "logout": true,
+      "_halted_starting_at_h": "Whole number (at least 0). Report “AI halted” only once the AI has been idle for this many hours at a stretch; 0 = never.",
+      "halted_starting_at_h": 72,
+      "_ai_from": "Switch (true or false). Report “AI switched off” (three failed dossiers in a row) immediately.",
+      "ai_from": true,
+      "_quota": "Switch (true or false). Report “Quota calculator faulty” immediately.",
+      "quota": true,
+      "_precheck_starting_at_min": "Whole number (at least 0). Report a failed start check only once it has lasted this many minutes at a stretch (a restart of the file store stays silent).",
+      "precheck_starting_at_min": 60,
+      "_retry_h": "Whole number (at least 0). Reminder every this many hours while the fault lasts; 0 = only once.",
+      "retry_h": 24,
+      "_all_clear": "Switch (true or false). Mail “fixed: …” when a reported fault is over.",
+      "all_clear": true,
+      "smtp": {
+        "_host": "Text. Mail server for sending; required when on.",
+        "host": "",
+        "_port": "Whole number (1 to 65535). Port of the mail server.",
+        "port": 465,
+        "_encryption": "Selection (allowed: ssl, starttls). Encryption: ssl (encrypted from the start, usually port 465) or starttls (connect first, then encrypt, usually port 587).",
+        "encryption": "ssl",
+        "_user": "Text. Login name at the mail server; required when on. The password is only in the secrets file (STOERMELDUNG_SMTP_PASS).",
+        "user": "",
+        "_sender": "Text. Sender address of the mails; empty = the login name.",
+        "sender": "",
+        "_deadline_s": "Whole number (at least 1). Time limit per sending in seconds.",
+        "deadline_s": 30
+      }
+    },
+    "_addons": "List of texts. Names of the addons switched on above the core; empty = none.",
+    "addons": [],
+    "_addon_paths": "List of texts. Further absolute folders searched for add-on packages; empty = only the shipped ones.",
+    "addon_paths": []
+  },
+  "supplement": {
+    "read": {
+      "_always_ingest": "List of texts. Added terms, appended to `read.always_ingest` (duplicates count once).",
+      "always_ingest": [],
+      "_series_folder": "List of texts. Added terms, appended to `read.series_folder` (duplicates count once).",
+      "series_folder": [],
+      "_never_series_file_word": "List of texts. Added terms, appended to `read.never_series_file_word` (duplicates count once).",
+      "never_series_file_word": [],
+      "_series_file_word": "List of texts. Added terms, appended to `read.series_file_word` (duplicates count once).",
+      "series_file_word": [],
+      "_core_documents": "List of texts. Added terms, appended to `read.core_documents` (duplicates count once).",
+      "core_documents": [],
+      "_protocol_folder": "List of texts. Added terms, appended to `read.protocol_folder` (duplicates count once).",
+      "protocol_folder": [],
+      "_image_folder": "List of texts. Added terms, appended to `read.image_folder` (duplicates count once).",
+      "image_folder": [],
+      "_own_tasks_extensions": "List of texts. Added terms, appended to `read.own_tasks_extensions` (duplicates count once).",
+      "own_tasks_extensions": [],
+      "_mail_extensions": "List of texts. Added terms, appended to `read.mail_extensions` (duplicates count once).",
+      "mail_extensions": [],
+      "_ignore_file_names": "List of texts. Added terms, appended to `read.ignore_file_names` (duplicates count once).",
+      "ignore_file_names": []
+    }
+  },
+  "_parts": {
+    "volume": {
+      "type": "Text, default \"\". Case type whose folders are on this volume.",
+      "path": "Path (environment variables like %NAME% are resolved), default \"\". Root of the volume on this computer.",
+      "name": "Text, default \"\". Name of a further volume of the folders without a case; required from the second one on, do not change later."
+    },
+    "source": {
+      "type": "Text, default \"\". Name of the case type; appears in dossier, web pages and AI jobs.",
+      "dossier_folder": "Text, default \"\". Folder of the dossiers of this type in the memory; empty = name of the type.",
+      "page": "Text, default \"\". Web page with the list of the cases; empty = from the dossier folder.",
+      "icon": "Text, default \"\". Icon of the tile on the start page; empty = folder icon.",
+      "number_pattern": "Regular expression (empty = none), default \"\". Finds the case number (group `number`) and the name at the start of the folder name.",
+      "name_underscores": "Switch (true or false), default false. Read underscores in the name as spaces.",
+      "key_prefix": "Text, default \"\". Prefix before the number if two types can have the same numbers; do not change later.",
+      "order": "Whole number, default 0. Rank when listing and when assigning without a type.",
+      "without_number": "Selection (allowed: omit, as_case, general), default \"omit\". Folders without a number: omit (only the reconcile reports them), as_case (case with the whole name) or general (to the folders without a case).",
+      "only_text": "Switch (true or false), default false. Every first-level folder is a unit without a dossier, captured as text only; at most one such source.",
+      "exclude": "List of texts, default []. Folders that are never read: paths from the root, `*` for exactly one folder name, `**` for any number of levels (`**/Personal`: every folder named Personal, however deep).",
+      "collection_folder": "List of objects (fields under _parts.collection_folder), default []. Rules for folders whose subfolders are the cases (such as yearly archives)."
+    },
+    "collection_folder": {
+      "pattern": "Regular expression (empty = none), default \"\". Name pattern of the collection folder; group `year` for `starting_at_year`.",
+      "depth": "Whole number, default 1. The cases lie this many levels below the collection folder.",
+      "only_known": "Switch (true or false), default false. On its own, read only cases already known (cut-off date against legacy cases).",
+      "starting_at_year": "Whole number, default 0. Do not read older collection folders on their own; 0 = all years."
+    },
+    "lock": {
+      "type": "Text, default \"\". Case type of the volume on which the locked folder lies.",
+      "rel_path": "Text, default \"\". Path of the locked folder from the root of the volume.",
+      "identifier": "Text, default \"\". Folder identifier of the file system; then the lock stays even after renaming."
+    },
+    "phase": {
+      "abbreviation": "Text, default \"\". Abbreviation of the phase in the file inventory.",
+      "words": "List of texts, default []. Word parts in the path that mark this phase."
+    },
+    "section": {
+      "title": "Text, default \"\". Heading of the section on the case page.",
+      "source": "Text, default \"\". Origin: ai, facts, script or fixed.",
+      "snippet": "List of objects (fields under _parts.snippet), default []. Snippets for ai and facts, one file of the parts per snippet.",
+      "script": "Text, default \"\". Program block for script: inventory, further or edit.",
+      "text": "Text, default \"\". Fixed text for source fixed.",
+      "links": "Switch (true or false), default false. The links of the dossier go below this section (exactly one)."
+    },
+    "snippet": {
+      "part": "Text, default \"\". File name of the snippet without extension; letters, digits, _ and -.",
+      "instruction": "Text, default \"\". One or two sentences to the AI on what belongs in this snippet.",
+      "update": "Switch (true or false), default true. Rewrite on updates; off = only at the initial fill.",
+      "fields": "List of objects (fields under _parts.field), default []. Fields of the snippet."
+    },
+    "field": {
+      "name": "Text, default \"\". Name of the field.",
+      "type": "Text, default \"\". text, texts, date, period, value, values, case or entries.",
+      "value_list": "Text, default \"\". Name of the value list for the types value and values.",
+      "instruction": "Text, default \"\". Instruction to the AI for this field.",
+      "caption": "Text, default \"\". Heading of the field on the page; empty = none.",
+      "header": "Switch (true or false), default false. The field also appears in the header of the dossier.",
+      "subfields": "List of objects (fields under _parts.field), default []. Fields per entry for the type entries."
+    },
+    "value_list": {
+      "name": "Text, default \"\". Name of the value list that fields refer to.",
+      "values": "List of texts, default []. Allowed terms; any other makes the AI session fail."
+    },
+    "required_facts": {
+      "type": "Text, default \"\". Case type for which these facts are required.",
+      "facts": "List of texts, default []. Terms that must appear in the key facts."
+    },
+    "list_column": {
+      "field": "Text, default \"\". Header field of the dossier that the column shows.",
+      "title": "Text, default \"\". Heading of the column in the web list.",
+      "filter": "Switch (true or false), default false. Column with a checkbox filter; at most one."
+    }
+  }
+}

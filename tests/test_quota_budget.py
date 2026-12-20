@@ -1,0 +1,306 @@
+"""Tests for the quota calculator `quota_budget`: the state file (survives a restart, unreadable
+→ warning and written anew), recording the cost of a session, the day from the start of the time
+window and the calendar month, the rules of the release, the display, the calculator at the
+extension point and its config reference.
+
+Fixed times through `tests.environment.fake_clock`, the state file in `tmp_path`; no AI session,
+no network.
+"""
+
+import json
+import logging
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from tests.environment import fake_clock
+from vbkb import domain
+from vbkb.addons import quota_budget
+from vbkb.addons.quota_budget import budget, command, defaults, wording
+from vbkb.base import catalog, clock
+from vbkb.config import config_reference, module_directory
+from vbkb.rules import time_rule
+
+CATEGORY = domain.AiCategory
+HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
+# A Wednesday 23:00, inside the night window 22–6; Sunday is the rest day
+WEDNESDAY_NIGHT = datetime(2026, 12, 16, 23, 0)
+NIGHT = time_rule.Rest(start=22, end=6, rest_days=frozenset({6}), holiday=frozenset())
+LANGUAGES = ("de", "en", "en_gb", "es")
+_JOB = domain.AiJob(task_type="update", text="hello")
+
+
+@pytest.fixture(autouse=True)
+def _english():
+    catalog.use("en")
+
+
+_DEFAULT_VALUES = {
+    defaults.DAY_USD: 2.0,
+    defaults.MONTH_USD: 20.0,
+    defaults.LEGACY_SHARE_DAY: 50,
+    defaults.LEGACY_MONTH_LIMIT: 80,
+    "times.quiet_window_start": 22,
+    "times.quiet_window_end": 6,
+    "times.rest_days": [6],
+    "times.holiday": [],
+}
+
+
+class _Settings:
+    def __init__(self, values=None, *, work_dir=None):
+        self.values = {**_DEFAULT_VALUES, **(values or {})}
+        self.start = SimpleNamespace(work_dir=work_dir)
+
+    def value(self, key):
+        return self.values[key]
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """The calculator with the default settings, its clock at Wednesday 23:00."""
+    the_clock = fake_clock.FakeClock(WEDNESDAY_NIGHT)
+    monkeypatch.setattr(clock, "now", the_clock.now)
+    return SimpleNamespace(clock=the_clock, settings=_Settings(work_dir=tmp_path), dir=tmp_path)
+
+
+def _spend(world, cost):
+    quota_budget.record(world.settings, _JOB, domain.AiAnswer(text="", cost=cost), clock.now())
+
+
+def _may(world, category):
+    return quota_budget.may_launch(world.settings, category, 10)
+
+
+# --- Budget 2 $: legacy, requests, the next day ---------------------------------------------
+
+
+def test_legacy_stops_at_half_requests_run_until_the_budget_then_nothing_until_the_next_day(world):
+    _spend(world, 0.99)
+    assert _may(world, CATEGORY.LEGACY).allowed
+    _spend(world, 0.01)
+    legacy = _may(world, CATEGORY.LEGACY)
+    assert not legacy.allowed and legacy.reason
+    assert legacy.until == datetime(2026, 12, 17, 22, 0)
+    assert _may(world, CATEGORY.REQUEST).allowed
+    assert _may(world, CATEGORY.MAINTENANCE).allowed
+    _spend(world, 0.99)
+    assert _may(world, CATEGORY.REQUEST).allowed
+    _spend(world, 0.01)
+    for category in CATEGORY:
+        release = _may(world, category)
+        assert not release.allowed, category
+        assert release.until == datetime(2026, 12, 17, 22, 0)
+        assert "$2.00" in release.reason
+    world.clock.places(datetime(2026, 12, 17, 21, 59))
+    assert not _may(world, CATEGORY.REQUEST).allowed
+    world.clock.places(datetime(2026, 12, 17, 22, 0))
+    for category in CATEGORY:
+        assert _may(world, category).allowed, category
+
+
+def test_the_day_changes_exactly_at_the_start_of_the_time_window(tmp_path):
+    """Spent at 21:59 belongs to the day before; from 22:00 a new day starts at 0."""
+    budget.record(tmp_path, 2.0, datetime(2026, 12, 17, 21, 59), 22)
+    state = budget.read(tmp_path)
+    assert state.day == date(2026, 12, 16)
+    assert budget.spent_day(state, datetime(2026, 12, 17, 21, 59), 22) == 2.0
+    assert budget.spent_day(state, datetime(2026, 12, 17, 22, 0), 22) == 0.0
+    budget.record(tmp_path, 0.5, datetime(2026, 12, 17, 22, 0), 22)
+    state = budget.read(tmp_path)
+    assert (state.day, state.day_usd) == (date(2026, 12, 17), 0.5)
+    assert state.month_usd == 2.5
+
+
+def test_a_full_month_holds_everything_until_the_first_of_the_next_month(world):
+    world.settings.values[defaults.DAY_USD] = 0
+    world.settings.values[defaults.MONTH_USD] = 5.0
+    _spend(world, 3.99)
+    assert _may(world, CATEGORY.LEGACY).allowed  # 79.8 % < 80 %
+    _spend(world, 0.01)
+    legacy = _may(world, CATEGORY.LEGACY)
+    assert not legacy.allowed and legacy.until == datetime(2027, 1, 1)
+    assert _may(world, CATEGORY.REQUEST).allowed
+    _spend(world, 1.0)
+    for category in CATEGORY:
+        release = _may(world, category)
+        assert not release.allowed and release.until == datetime(2027, 1, 1), category
+    world.clock.places(datetime(2026, 12, 31, 23, 59))
+    assert not _may(world, CATEGORY.REQUEST).allowed
+    world.clock.places(datetime(2027, 1, 1, 0, 0))
+    assert _may(world, CATEGORY.REQUEST).allowed
+
+
+def test_a_full_month_wins_over_a_full_day(tmp_path):
+    state = budget.State(
+        day=date(2026, 12, 16), day_usd=2.0, month=date(2026, 12, 1), month_usd=20.0
+    )
+    limits = budget.Budget(day_usd=2.0, month_usd=20.0, legacy_share_day=50, legacy_month_limit=80)
+    release = budget.decide(CATEGORY.REQUEST, state, WEDNESDAY_NIGHT, limits, NIGHT)
+    assert release.until == datetime(2027, 1, 1)
+
+
+def test_budget_zero_never_says_no_for_money(world):
+    world.settings.values[defaults.DAY_USD] = 0
+    world.settings.values[defaults.MONTH_USD] = 0
+    _spend(world, 1000.0)
+    for category in CATEGORY:
+        assert _may(world, category).allowed, category
+
+
+def test_legacy_outside_the_time_window_waits_for_its_start(world):
+    world.clock.places(datetime(2026, 12, 16, 10, 0))
+    release = _may(world, CATEGORY.LEGACY)
+    assert not release.allowed and release.until == datetime(2026, 12, 16, 22, 0)
+    assert "22:00" in release.reason
+    assert _may(world, CATEGORY.REQUEST).allowed
+
+
+def test_cost_none_changes_nothing(world):
+    _spend(world, None)
+    assert not budget.path(world.dir).exists()
+    _spend(world, 0.5)
+    before = budget.path(world.dir).read_bytes()
+    _spend(world, None)
+    assert budget.path(world.dir).read_bytes() == before
+
+
+def test_the_state_survives_a_restart(world):
+    _spend(world, 0.75)
+    _spend(world, 0.5)
+    text = json.loads(budget.path(world.dir).read_text(encoding="utf-8"))
+    assert text == {"day": "2026-12-16", "day_usd": 1.25, "month": "2026-12", "month_usd": 1.25}
+    state = budget.read(world.dir)  # a new process reads only the file
+    assert state == budget.State(
+        day=date(2026, 12, 16), day_usd=1.25, month=date(2026, 12, 1), month_usd=1.25
+    )
+    assert not _may(world, CATEGORY.LEGACY).allowed
+
+
+def test_small_costs_add_up_without_float_noise(tmp_path):
+    for _ in range(10):
+        budget.record(tmp_path, 0.1, WEDNESDAY_NIGHT, 22)
+    assert budget.read(tmp_path).day_usd == 1.0
+
+
+@pytest.mark.parametrize("content", ["{ broken", "[1, 2]", '{"day": "yesterday"}'])
+def test_unreadable_state_warns_counts_as_empty_and_is_written_anew(world, caplog, content):
+    budget.path(world.dir).write_text(content, encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        assert budget.read(world.dir) == budget.State()
+    assert budget.FILE_NAME in caplog.text
+    _spend(world, 0.5)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        state = budget.read(world.dir)
+    assert caplog.text == ""
+    assert state.day_usd == 0.5 and state.month_usd == 0.5
+
+
+def test_a_new_month_starts_at_zero(tmp_path):
+    budget.record(tmp_path, 3.0, datetime(2026, 12, 31, 23, 0), 22)
+    budget.record(tmp_path, 1.0, datetime(2027, 1, 1, 0, 30), 22)
+    state = budget.read(tmp_path)
+    assert (state.month, state.month_usd) == (date(2027, 1, 1), 1.0)
+    assert (state.day, state.day_usd) == (date(2026, 12, 31), 4.0)  # same day from 22:00
+
+
+def test_window_helpers_live_in_the_time_rule():
+    assert time_rule.day_key(datetime(2026, 12, 17, 21, 59), 22) == date(2026, 12, 16)
+    assert time_rule.day_key(datetime(2026, 12, 17, 22, 0), 22) == date(2026, 12, 17)
+    assert time_rule.next_day(datetime(2026, 12, 17, 21, 59), 22) == datetime(2026, 12, 17, 22)
+    assert time_rule.next_day(datetime(2026, 12, 17, 22, 0), 22) == datetime(2026, 12, 18, 22)
+    assert time_rule.next_window_start(datetime(2026, 12, 16, 10, 30), NIGHT) == datetime(
+        2026, 12, 16, 22
+    )
+    assert budget.next_month(datetime(2026, 12, 16, 23)) == datetime(2027, 1, 1)
+    assert budget.next_month(datetime(2026, 2, 1, 0)) == datetime(2026, 3, 1)
+
+
+# --- Display ----------------------------------------------------------------------------------
+
+
+def test_display_names_today_the_month_and_whether_legacy_runs(world):
+    _spend(world, 0.5)
+    text = quota_budget.display(world.settings)
+    assert "Today: $0.50 of $2.00" in text
+    assert "This month: $0.50 of $20.00" in text
+    assert wording.text("quota_budget.display.legacy_runs") in text
+    _spend(world, 0.5)
+    text = quota_budget.display(world.settings)
+    assert "until Thu 22:00" in text or "until 22:00" in text
+    assert "$1.00" in text
+
+
+def test_display_says_unlimited_for_budget_zero(world):
+    world.settings.values[defaults.DAY_USD] = 0
+    world.settings.values[defaults.MONTH_USD] = 0
+    _spend(world, 3.0)
+    text = quota_budget.display(world.settings)
+    assert "Today: $3.00, no limit" in text
+    assert "This month: $3.00, no limit" in text
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_display_in_every_language_with_two_decimals(world, language):
+    catalog.use(language)
+    _spend(world, 1.5)
+    text = quota_budget.display(world.settings)
+    assert "1.50" in text and "2.00" in text and "20.00" in text
+    catalog.use("en")
+
+
+# --- The calculator at the extension point and its reference ----------------------------------
+
+
+def test_budget_and_rest_from_the_settings():
+    settings = _Settings({"times.holiday": ["2026-12-25"], defaults.DAY_USD: 3})
+    assert budget.budget(settings) == budget.Budget(
+        day_usd=3.0, month_usd=20.0, legacy_share_day=50.0, legacy_month_limit=80.0
+    )
+    assert budget.rest(settings) == time_rule.Rest(
+        start=22, end=6, rest_days=frozenset({6}), holiday=frozenset({date(2026, 12, 25)})
+    )
+
+
+def test_the_module_directory_loads_the_budget():
+    loaded = module_directory.calculator("budget")
+    assert loaded is quota_budget.CALCULATOR
+    assert loaded.name == "budget" and loaded.wording is wording.CATALOG
+    assert loaded.may_launch is quota_budget.may_launch
+    assert loaded.record is quota_budget.record and loaded.display is quota_budget.display
+    assert loaded.settings == defaults.SETTINGS
+    (ai_quota,) = loaded.commands
+    assert ai_quota.function is command.run and ai_quota.addon == "quota_budget"
+
+
+def test_settings_are_visible_with_their_limits():
+    by_key = {setting.key: setting for setting in defaults.SETTINGS}
+    assert {key: (s.type, s.default, s.smallest, s.largest) for key, s in by_key.items()} == {
+        "quota_budget.day_usd": ("decimal", 2.0, 0.0, None),
+        "quota_budget.month_usd": ("decimal", 20.0, 0.0, None),
+        "quota_budget.legacy_share_day": ("figure", 50, 0, 100),
+        "quota_budget.legacy_month_limit": ("figure", 80, 0, 100),
+    }
+    assert not any(setting.hidden for setting in defaults.SETTINGS)
+
+
+def test_shipped_reference_has_exactly_the_four_numbers():
+    text = config_reference.place("quota_budget").read_text(encoding="utf-8")
+    slip = json.loads(text)["quota_budget"]
+    values = {key: value for key, value in slip.items() if not key.startswith("_")}
+    assert values == {
+        "day_usd": 2.0,
+        "month_usd": 20.0,
+        "legacy_share_day": 50,
+        "legacy_month_limit": 80,
+    }
+
+
+def test_texts_in_all_four_languages():
+    keys = {lang: set(wording.CATALOG.keys(lang)) for lang in LANGUAGES}
+    assert "quota_budget.display.title" in keys["en"]
+    assert all(keys[lang] == keys["en"] for lang in LANGUAGES)
+    assert all(key.startswith(("quota_budget.", "config.quota_budget.")) for key in keys["en"])

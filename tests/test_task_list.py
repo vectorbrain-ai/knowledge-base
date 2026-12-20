@@ -1,0 +1,1525 @@
+"""Tests for `tasks.task_list`: what the AI round is to do at which level and category.
+
+The cases of the AI list, the delta, key facts, keywords, the project page and the parties, as
+far as they concern the list; what the sessions themselves do is
+checked by their workflows.
+"""
+
+import dataclasses
+import json
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.environment import locations as test_locations
+from tests.environment.fake_clock import FakeClock
+from vbkb import domain
+from vbkb.addons.quota_brake import brake
+from vbkb.base import catalog, checksum, clock
+from vbkb.config import locations, registry, settings
+from vbkb.flows import ai_round, deep_scan_trace
+from vbkb.render import ai_jobs
+from vbkb.rules import change, facts_list, time_rule
+from vbkb.storage import (
+    ai_cache,
+    dossier_parts,
+    human_task,
+    inbox,
+    ledger,
+    manifest,
+    text_cache,
+)
+from vbkb.tasks import dossier_assignment, key_facts, task_list
+
+DAY = datetime(2026, 11, 23, 10, 0)  # Monday, working hours
+NIGHT = datetime(2026, 11, 23, 23, 0)
+CHANGE = datetime(2026, 11, 20, 9, 0)
+TYPE = "Projekt"
+STEP = domain.AiStep
+LEVEL = task_list.Level
+CATEGORY = domain.AiCategory
+END = task_list.End
+OK = domain.Result.OK
+ERROR = domain.Result.ERROR
+WITHOUT = task_list.Switch()
+KEYWORD = task_list.Switch(keywords=True)
+FACTS = task_list.Switch(facts=True)
+EVERYTHING = task_list.Switch(keywords=True, facts=True, parties=True)
+CONTRACT = {"Vertrag.txt": "Vertrag über die Lieferung."}
+
+
+def _snippet(part: str, field: str, kind: str = "text", **more: Any) -> dict[str, Any]:
+    return {
+        "part": part,
+        "instruction": f"{part}.",
+        "fields": [{"name": field, "type": kind}],
+        **more,
+    }
+
+
+PAGE = [
+    {
+        "title": "Eckdaten",
+        "source": "ai",
+        "links": True,
+        "snippet": [_snippet("key_figures", "x")],
+    },
+    {
+        "title": "Worum es geht",
+        "source": "ai",
+        "snippet": [_snippet("about_what", "description", update=False)],
+    },
+    {"title": "Grundangaben", "source": "facts", "snippet": [_snippet("reason", "appointments")]},
+]
+CONFIG = {
+    "dossier": {
+        "page": PAGE,
+        "header_fields": [{"name": "situation", "type": "value", "value_list": "situation"}],
+        "value_lists": [{"name": "situation", "values": ["Offen", "Erledigt"]}],
+    },
+    "read": {"core_documents": ["Vertrag", "Auftrag"]},
+}
+FULL_PARTS = {"key_figures": {"x": "Lieferung"}, "about_what": {}, "header": {"situation": "Offen"}}
+
+
+def _total(text: str) -> str:
+    return checksum.from_bytes(text.encode("utf-8"))
+
+
+def _id(number: int) -> str:
+    return f"{number:012x}"
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    posed = FakeClock(CHANGE)
+    posed.insert(monkeypatch, clock)
+    return posed
+
+
+class World:
+    """Memory, work folder and ledger with dossiers, manifests and texts for the list."""
+
+    def __init__(
+        self, root: Path, fake_clock: FakeClock, config: dict[str, Any] | None = None
+    ) -> None:
+        values = json.loads(json.dumps(CONFIG))
+        for part, content in (config or {}).items():
+            values.setdefault(part, {}).update(content)
+        self.fake_clock = fake_clock
+        self.locations = test_locations.fresh_locations(root, example=False, config=values)
+        self.round = settings.for_round(settings.start(self.locations.config))
+        self.book = ledger.open_ledger(self.round.start.log_folder)
+        # dossier ID → path → (checksum, text, date, further fields of the manifest)
+        self.files: dict[str, dict[str, tuple[str, str | None, datetime, dict[str, Any]]]] = {}
+        self.occurrences: dict[str, manifest.Occurrences | None] = {}
+
+    # --- Dossiers ---
+
+    def name(self, number: int) -> str:
+        return f"{number} Vorgang {number}"
+
+    def folder(self, number: int) -> Path:
+        return dossier_assignment.dossier_folder(self.round, TYPE, self.name(number))
+
+    def dossier(
+        self,
+        number: int,
+        files: dict[str, str | None] | None = None,
+        *,
+        filled: bool = False,
+        base: list[str] | None = None,
+        change: datetime = CHANGE,
+        parts: dict[str, Any] | None = None,
+        state: dict[str, Any] | None = None,
+    ) -> str:
+        """A dossier with its manifest; `files`: path → text (`None` = without text). Filled
+        means with a basis (default: all files) and valid AI parts."""
+        dossier_id = _id(number)
+        folder = self.folder(number)
+        folder.mkdir(parents=True)
+        new = dossier_parts.new_state(
+            self.round, kind=TYPE, num=str(number), name=f"Vorgang {number}", folder_path=folder
+        )
+        dossier_parts.state_create(folder, new)
+        self.files[dossier_id] = {}
+        for rel_path, text in (CONTRACT if files is None else files).items():
+            self.file(number, rel_path, text, date=change, write=False)
+        self.manifest_write(number)
+        fields = dict(state or {})
+        if filled:
+            fields.setdefault("base", base if base is not None else self.totals(number))
+            self.parts(number, {**FULL_PARTS, **(parts or {})})
+        elif parts:
+            self.parts(number, parts)
+        if fields:
+            self.state(number, **fields)
+        return dossier_id
+
+    def file(
+        self,
+        number: int,
+        rel_path: str,
+        text: str | None,
+        *,
+        date: datetime = CHANGE,
+        total: str | None = None,
+        write: bool = True,
+        **more: Any,
+    ) -> str:
+        total = total or _total(f"{number}/{rel_path}/{text}")
+        self.files[_id(number)][rel_path] = (total, text, date, more)
+        if text is not None:
+            text_cache.store(
+                self.round.start.work_dir,
+                text_cache.BEGINNING,
+                total,
+                text_cache.Entry(kind="txt", text_source="plain_text", text=text, truncated=False),
+            )
+        if write:
+            self.manifest_write(number)
+        return total
+
+    def rel_path(self, number: int, rel_path: str) -> None:
+        del self.files[_id(number)][rel_path]
+        self.manifest_write(number)
+
+    def total(self, number: int, rel_path: str) -> str:
+        return self.files[_id(number)][rel_path][0]
+
+    def totals(self, number: int) -> list[str]:
+        return [total for total, *_ in self.files[_id(number)].values()]
+
+    def manifest_write(self, number: int) -> None:
+        dossier_id = _id(number)
+        files = tuple(
+            domain.ManifestEntry(
+                rel_path=rel_path,
+                name=rel_path.rsplit("/", 1)[-1],
+                extension="txt",
+                date=date,
+                size=10,
+                checksum=total,
+                kind="txt",
+                **more,
+            )
+            for rel_path, (total, _, date, more) in self.files[dossier_id].items()
+        )
+        header = manifest.Header(
+            dossier_id=dossier_id,
+            dossier=self.name(number),
+            type=TYPE,
+            number=str(number),
+            folder_name=f"{number}_Vorgang_{number}",
+            folder_path=Path("P:/Vorgaenge") / f"{number}_Vorgang_{number}",
+            folder_time=CHANGE,
+            was_read=CHANGE,
+            rating=change.rating(self.round.value),
+        )
+        case = manifest.Manifest(
+            header=header, files=files, occurrences=self.occurrences.get(dossier_id)
+        )
+        manifest.write(self.round.start.work_dir, case)
+
+    def parts(self, number: int, parts: dict[str, Any]) -> None:
+        dossier_parts.change(self.folder(number), lambda _: dossier_parts.Change(parts=parts))
+
+    def state(self, number: int, **fields: Any) -> None:
+        dossier_parts.change(self.folder(number), lambda _: dossier_parts.Change(state=fields))
+
+    def notes(self, number: int, *lines: str) -> tuple[human_task.Entry, ...]:
+        text = "# Notizen\n\n## Änderungen an der Akte\n" + "".join(f"{z}\n" for z in lines)
+        (self.folder(number) / human_task.NOTES).write_text(text, encoding="utf-8")
+        return human_task.note_read(self.folder(number), task_list.notes_blocks())
+
+    # --- AI store and ledger ---
+
+    def keywords(self, total: str) -> None:
+        ai_cache.keywords_save(self.book, checksum=total, keywords=["Lieferung"], model="m")
+
+    def facts(self, total: str, facts: dict[str, Any] | None = None, *, job: str = "a1") -> None:
+        ai_cache.facts_save(
+            self.book,
+            checksum=total,
+            facts=facts if facts is not None else {"performance": "Lieferung"},
+            job=job,
+            full=False,
+            total_look_up=False,
+            model="m",
+        )
+
+    def ingest(self, dossier_id: str) -> None:
+        attempt = ledger.attempt_begin(
+            self.book,
+            kind=domain.AttemptType.CASE,
+            dossier_id=dossier_id,
+            run="vorgang-20261120T090000-aaaaaa",
+            unit=domain.AttemptCase(folder_name=dossier_id, state="s"),
+        )
+        ledger.attempt_finish(self.book, attempt.id, OK)
+
+    def request(
+        self,
+        file: str,
+        *,
+        dossier_id: str | None,
+        time_: datetime = CHANGE,
+        ingest: bool = True,
+    ) -> None:
+        """A dossier request in the inbox; with a dossier as after the service: "once more"
+        with its name and (with `ingest`) a successful ingest afterwards."""
+        hub = locations.compose(self.round).inbox / "hub"
+        hub.mkdir(parents=True, exist_ok=True)
+        content = {"case": file[:-5], "computer": "PC1", "time": time_.isoformat()}
+        (hub / file).write_text(json.dumps(content), encoding="utf-8")
+        if dossier_id is not None:
+            ledger.once_more_enter(self.book, dossier_id=dossier_id, who="PC1", request=file)
+            if ingest:
+                self.ingest(dossier_id)
+
+    def ai(
+        self,
+        dossier_id: str,
+        step: domain.AiStep,
+        inputs: str,
+        result: domain.Result,
+        *,
+        run: str = "ki_runde-20261120T090000-aaaaaa",
+        reason: str | None = None,
+    ) -> None:
+        attempt = ledger.attempt_begin(
+            self.book,
+            kind=domain.AttemptType.AI,
+            dossier_id=dossier_id,
+            run=run,
+            unit=domain.AttemptAi(step=step, inputs=inputs),
+        )
+        ledger.attempt_finish(self.book, attempt.id, result, reason)
+
+    def deep_scan(
+        self, dossier_id: str, run_type: str, when: datetime = datetime(2026, 11, 22, 9, 0)
+    ) -> None:
+        """A successful deep scan of the case at time `when` in a run of the run type."""
+        beforehand = clock.now()
+        self.fake_clock.places(when)
+        run = f"{run_type}-20261122T090000-bbbbbb"
+        ledger.event_enter(
+            self.book,
+            process=domain.Process.SERVICE,
+            event=domain.Event.RUN_BEGIN,
+            run=run,
+            run_type=run_type,
+        )
+        attempt = ledger.attempt_begin(
+            self.book,
+            kind=domain.AttemptType.DEPTH_CASE,
+            dossier_id=dossier_id,
+            run=run,
+            unit=domain.AttemptCase(folder_name=dossier_id, state="t"),
+        )
+        ledger.attempt_finish(self.book, attempt.id, OK)
+        self.fake_clock.places(beforehand)
+
+    # --- List ---
+
+    def items(
+        self,
+        now: datetime = NIGHT,
+        switch: task_list.Switch = WITHOUT,
+        run: str | None = None,
+    ) -> task_list.List:
+        return task_list.build(self.round, self.book, now=now, switch=switch, run=run)
+
+
+@pytest.fixture
+def world(tmp_path: Path, fake_clock: FakeClock):
+    built = World(tmp_path, fake_clock)
+    yield built
+    ledger.close(built.book)
+
+
+def _short(items: task_list.List) -> list[tuple[str, Any, int]]:
+    """Per item: dossier ID, step (or end) and level."""
+    return [(p.dossier_id, p.step or p.end, int(p.level)) for p in items.item]
+
+
+def _steps(items: task_list.List, dossier_id: str) -> list[Any]:
+    return [p.step or p.end for p in items.item if p.dossier_id == dossier_id]
+
+
+def _item(items: task_list.List, dossier_id: str, step: Any) -> task_list.Item:
+    (hit,) = [p for p in items.item if p.dossier_id == dossier_id and p.step == step]
+    return hit
+
+
+# --- Day and night -------------------------------------------------------------------------------
+
+
+def test_by_day_only_requests_at_night_documents_key_facts_update_initial_fill(
+    world: World,
+):
+    """By day only level 1; at night first documents, then update before
+    initial fill; keywords after a deep scan in advance only at night."""
+    depth = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+    world.deep_scan(depth, deep_scan_trace.RUN_TYPE_FULL_TEXT)
+    new = world.dossier(3302)
+    old = world.dossier(3303, filled=True, base=[])
+    requested = world.dossier(3304)
+    world.request("3304.json", dossier_id=requested)
+
+    day = world.items(DAY, KEYWORD)
+    assert not day.night
+    assert _short(day) == [(requested, STEP.INITIAL_FILL, 1)]
+
+    night = world.items(NIGHT, KEYWORD)
+    assert night.night
+    assert _short(night) == [
+        (requested, STEP.INITIAL_FILL, 1),
+        (depth, STEP.DOCUMENTS, 2),
+        (old, STEP.UPDATE, 2),
+        (new, STEP.INITIAL_FILL, 4),
+    ]
+
+
+def test_rest_day_is_night(world: World):
+    world.dossier(3301)
+    sunday = datetime(2026, 11, 22, 11, 0)
+    assert world.items(sunday).night
+    assert _short(world.items(sunday)) == [(_id(3301), STEP.INITIAL_FILL, 4)]
+
+
+def test_category_per_item(world: World):
+    for level, category in [
+        (LEVEL.REQUEST, CATEGORY.REQUEST),
+        (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE),
+        (LEVEL.REFILL, CATEGORY.MAINTENANCE),
+        (LEVEL.INITIAL_FILL, CATEGORY.LEGACY),
+        (LEVEL.LEGACY, CATEGORY.LEGACY),
+    ]:
+        assert task_list.CATEGORY[level] is category
+    assert list(LEVEL) == sorted(LEVEL)
+    assert LEVEL.REFILL < LEVEL.INITIAL_FILL < LEVEL.LEGACY
+
+
+def test_order_of_the_levels(tmp_path: Path, fake_clock: FakeClock):
+    """Request, update, refill, initial fills (newest case first), dormant case; with the
+    categories request, maintenance, legacy (the initial fill goes through the brake)."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
+    dormant = world.dossier(3301, change=NIGHT - timedelta(days=200))
+    refill = world.dossier(3302, filled=True, parts={"key_figures": None})
+    new = world.dossier(3303)
+    on = world.dossier(3304, filled=True, base=[])
+    requested = world.dossier(3305)
+    world.request("3305.json", dossier_id=requested)
+
+    items = world.items()
+
+    assert _short(items) == [
+        (requested, STEP.INITIAL_FILL, 1),
+        (on, STEP.UPDATE, 2),
+        (refill, STEP.REFILL, 3),
+        (new, STEP.INITIAL_FILL, 4),
+        (dormant, STEP.INITIAL_FILL, 4),
+    ]
+    assert [p.category for p in items.item] == [
+        CATEGORY.REQUEST,
+        CATEGORY.MAINTENANCE,
+        CATEGORY.MAINTENANCE,
+        CATEGORY.LEGACY,
+        CATEGORY.LEGACY,
+    ]
+    ledger.close(world.book)
+
+
+def test_legacy_only_with_legacy_prepare(world: World):
+    """Without "legacy prepare" the dormant cases rest."""
+    world.dossier(3301, change=NIGHT - timedelta(days=200))
+    assert world.round.value("ai.legacy_prepare") is False
+    assert world.items().item == ()
+
+
+def test_last_changed_first(world: World):
+    older = world.dossier(3301, change=CHANGE - timedelta(days=5))
+    newest = world.dossier(3302, change=CHANGE)
+    middle = world.dossier(3303, change=CHANGE - timedelta(days=1))
+    assert [p.dossier_id for p in world.items().item] == [newest, middle, older]
+
+
+def test_dormant_by_active_days(tmp_path: Path, fake_clock: FakeClock):
+    """ "Dormant" is measured by `times.active_days`: the initial fill of a dormant case waits
+    for "legacy prepare", that of an active one does not."""
+    world = World(tmp_path / "a", fake_clock)
+    world.dossier(3301, change=NIGHT - timedelta(days=76))
+    assert world.items().item == ()
+    ledger.close(world.book)
+
+    world = World(tmp_path / "b", fake_clock, {"times": {"active_days": 80}})
+    dossier = world.dossier(3301, change=NIGHT - timedelta(days=76))
+    assert _short(world.items()) == [(dossier, STEP.INITIAL_FILL, 4)]
+    ledger.close(world.book)
+
+
+# --- Initial fill through the brake ---------------------------------------------------------------
+
+
+def test_initial_fill_of_an_active_case_is_legacy(world: World):
+    """The initial fill of an active case goes through the brake like the legacy."""
+    dossier = world.dossier(3301)
+    item = _item(world.items(), dossier, STEP.INITIAL_FILL)
+    assert (item.level, item.category) == (LEVEL.INITIAL_FILL, CATEGORY.LEGACY)
+
+
+def test_update_of_an_active_case_stays_maintenance(world: World):
+    dossier = world.dossier(3301, filled=True, base=[])
+    item = _item(world.items(), dossier, STEP.UPDATE)
+    assert (item.level, item.category) == (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE)
+
+
+def test_initial_fill_before_the_legacy(tmp_path: Path, fake_clock: FakeClock):
+    """First fill (active and dormant cases), then the documents and key facts of dormant
+    cases."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
+    dormant = NIGHT - timedelta(days=300)
+    old = world.dossier(3301, filled=True, change=dormant, parts={"reason": {}})
+    resting = world.dossier(3302, change=dormant)
+    new = world.dossier(3303)
+    switch = task_list.Switch(keywords=True, facts=True)
+
+    items = world.items(NIGHT, switch)
+
+    assert _short(items) == [
+        (new, STEP.DOCUMENTS, 2),
+        (new, STEP.KEY_FACTS, 2),
+        (new, STEP.INITIAL_FILL, 4),
+        (resting, STEP.INITIAL_FILL, 4),
+        (old, STEP.DOCUMENTS, 5),
+        (resting, STEP.DOCUMENTS, 5),
+        (old, STEP.KEY_FACTS, 5),
+        (resting, STEP.KEY_FACTS, 5),
+    ]
+    assert [p.category for p in items.item[2:]] == [CATEGORY.LEGACY] * 6
+    ledger.close(world.book)
+
+
+def test_brake_outside_the_window_holds_the_initial_fill_not_the_request(world: World):
+    """The brake says no outside its window: the initial fill waits, the request runs."""
+    new = world.dossier(3301)
+    requested = world.dossier(3302)
+    world.request("3302.json", dossier_id=requested)
+    items = world.items()
+    request = _item(items, requested, STEP.INITIAL_FILL)
+    fill = _item(items, new, STEP.INITIAL_FILL)
+
+    rest = time_rule.Rest(start=22, end=6, rest_days=frozenset(), holiday=frozenset())
+    thresholds = brake.Thresholds(share_5h=50.0, share_day=2.0, week_limit=80.0)
+
+    def decide(category: domain.AiCategory) -> domain.AiRelease:
+        return brake.decide(category, brake.State(), DAY, thresholds, rest, 0)
+
+    before = catalog.language()
+    catalog.use("en")
+    try:
+        assert decide(request.category).allowed
+        assert not decide(fill.category).allowed
+    finally:
+        catalog.use(before)
+
+
+def test_without_documents_and_nothing_new_no_item(world: World):
+    world.dossier(3301, {})
+    world.dossier(3302, filled=True)
+    assert world.items(switch=KEYWORD).item == ()
+
+
+def test_broken_state_is_noted_and_skipped(world: World, caplog: pytest.LogCaptureFixture):
+    broken = world.dossier(3301)
+    good = world.dossier(3302)
+    (world.folder(3301) / dossier_parts.PARTS / dossier_parts.STATE).write_text("{broken", "utf-8")
+
+    items = world.items()
+
+    assert _short(items) == [(good, STEP.INITIAL_FILL, 4)]
+    assert items.skipped == (broken,)
+    assert any(world.name(3301) in r.getMessage() for r in caplog.records)
+
+
+def test_dossier_that_cannot_be_read_is_skipped(world: World, monkeypatch: pytest.MonkeyPatch):
+    locked = world.dossier(3301)
+    good = world.dossier(3302)
+    read = dossier_parts.read
+
+    def read_with_lock(folder, names=()):
+        if Path(folder) == world.folder(3301):
+            raise PermissionError("locked")
+        return read(folder, names)
+
+    monkeypatch.setattr(dossier_parts, "read", read_with_lock)
+    items = world.items()
+    assert _short(items) == [(good, STEP.INITIAL_FILL, 4)]
+    assert items.skipped == (locked,)
+
+
+# --- Requests --------------------------------------------------------------------------------
+
+
+def test_request_waits_for_ingest(world: World):
+    """Only after an ingest that is younger than its `once_more` line."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier, ingest=False)
+    assert world.items(DAY).item == ()
+    assert world.items(DAY).wait == 1
+
+    world.ingest(dossier)
+    assert _short(world.items(DAY)) == [(dossier, STEP.INITIAL_FILL, 1)]
+
+
+def test_ingest_before_the_request_does_not_count(world: World):
+    dossier = world.dossier(3301)
+    world.ingest(dossier)
+    world.request("3301.json", dossier_id=dossier, ingest=False)
+    assert world.items(DAY).item == ()
+
+
+def _acknowledge(world: World, file: str) -> None:
+    box = locations.compose(world.round).inbox
+    located = inbox.requests(box, domain.RequestType.HUB)
+    (request,) = [a for a in located if a.file == file]
+    inbox.acknowledge(box, request)
+
+
+def test_second_request_after_receipt_waits_for_its_own_ingest(world: World):
+    """The `once_more` line and the ingest of the first request lie before
+    its receipt; the second one with the same file name is ready only after its own line
+    and an ingest afterwards."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    world.fake_clock.before_places(timedelta(minutes=1))
+    _acknowledge(world, "3301.json")
+    world.fake_clock.before_places(timedelta(minutes=1))
+
+    world.request("3301.json", dossier_id=None)  # lies there, the service has not read it yet
+    assert world.items(DAY).item == ()
+    assert world.items(DAY).wait == 1
+
+    world.request("3301.json", dossier_id=dossier, ingest=False)
+    assert world.items(DAY).item == ()
+    world.ingest(dossier)
+    assert _short(world.items(DAY)) == [(dossier, STEP.INITIAL_FILL, 1)]
+
+
+def test_second_request_without_done_as_before(world: World):
+    """Without `_done` the line of the first request counts as before."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    world.fake_clock.before_places(timedelta(minutes=1))
+    _acknowledge(world, "3301.json")
+    done = locations.compose(world.round).inbox / inbox.DOSSIER_FOLDER / inbox.DONE
+    for file in done.iterdir():
+        file.unlink()
+    done.rmdir()
+
+    world.request("3301.json", dossier_id=None)
+    assert _short(world.items(DAY)) == [(dossier, STEP.INITIAL_FILL, 1)]
+
+
+def test_request_without_case_is_skipped(world: World):
+    """The service reports "nicht gefunden"; the round skips it."""
+    dossier = world.dossier(3301)
+    world.request("9999.json", dossier_id=None)
+    world.request("3301.json", dossier_id=dossier)
+    items = world.items(DAY)
+    assert _short(items) == [(dossier, STEP.INITIAL_FILL, 1)]
+    assert items.wait == 2
+
+
+def test_requests_in_order_of_arrival(world: World):
+    """By their arrival, not by name."""
+    first = world.dossier(3302)
+    secondary = world.dossier(3301)
+    world.request("b.json", dossier_id=first, time_=CHANGE)
+    world.request("a.json", dossier_id=secondary, time_=CHANGE + timedelta(minutes=5))
+    items = world.items(DAY)
+    assert [p.dossier_id for p in items.item] == [first, secondary]
+    assert [p.request.file for p in items.item] == ["b.json", "a.json"]
+
+
+def test_request_hits_the_dossier_of_its_once_more_line(world: World):
+    """Which dossier is meant was decided by the service (living folder, unique
+    number, dossier ID); the list takes the dossier of the `once_more` line of the
+    request."""
+    world.dossier(3072)
+    meant = world.dossier(3073)
+    world.request("3072.json", dossier_id=None)  # ambiguous: receipted, no line
+    world.request(f"{meant}.json", dossier_id=meant)
+    items = world.items(DAY)
+    assert _short(items) == [(meant, STEP.INITIAL_FILL, 1)]
+    assert items.item[0].request.file == f"{meant}.json"
+
+
+def test_request_filled_dossier_with_nothing_due_is_prepared(world: World):
+    """Nothing due → at once "prepared", no session."""
+    dossier = world.dossier(3301, filled=True)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    assert item.end is END.PREPARE
+    assert item.step is None
+    assert item.last
+    assert item.category is CATEGORY.REQUEST
+
+
+def test_request_with_new_core_document_updates(world: World):
+    """Update as the last item."""
+    dossier = world.dossier(3301, filled=True)
+    new = world.file(3301, "Auftrag.txt", "Auftrag vom Montag.")
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    assert item.step is STEP.UPDATE
+    assert item.core_documents == (new,)
+    assert item.last
+
+
+def test_request_case_without_documents_is_empty(world: World):
+    """ "empty", without a session."""
+    dossier = world.dossier(3301, {})
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    assert (item.end, item.last, item.step) == (END.EMPTY, True, None)
+
+
+def test_request_is_a_sequence_with_a_last_item(world: World):
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    items = world.items(DAY, FACTS)
+    assert _steps(items, dossier) == [
+        STEP.DOCUMENTS,
+        STEP.KEY_FACTS,
+        STEP.INITIAL_FILL,
+    ]
+    assert [p.last for p in items.item] == [False, False, True]
+    assert {p.level for p in items.item} == {LEVEL.REQUEST}
+
+
+def test_request_with_feature_off_is_a_single_last_item(world: World):
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY, WITHOUT).item
+    assert (item.step, item.last) == (STEP.INITIAL_FILL, True)
+
+
+def test_request_given_up_dossier_session_is_not_possible(world: World):
+    """After "once more" failed twice: "not possible" with the reason."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    inputs = world.items(DAY).item[0].inputs
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-1", reason="only_then")
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-2", reason="second")
+    (item,) = world.items(DAY).item
+    assert (item.end, item.reason, item.last) == (END.NOT_POSSIBLE, "second", True)
+
+
+@pytest.mark.parametrize("step", [STEP.DOCUMENTS, STEP.KEY_FACTS])
+def test_request_given_up_other_step_is_not_possible(world: World, step):
+    """A given-up documents or key-facts step ends the request with "not possible",
+    not with "prepared"."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    (first,) = [i for i in world.items(DAY, FACTS).item if i.step is step]
+    world.ai(dossier, step, first.inputs, ERROR, run="ki_runde-1", reason="only_then")
+    world.ai(dossier, step, first.inputs, ERROR, run="ki_runde-2", reason="second")
+    (item,) = world.items(DAY, FACTS).item
+    assert (item.end, item.reason, item.last) == (END.NOT_POSSIBLE, "second", True)
+
+
+def test_request_gives_new_attempts(world: World):
+    """Failed twice, then requested: due again."""
+    dossier = world.dossier(3301)
+    inputs = world.items().item[0].inputs
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-1")
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-2")
+    assert world.items().item == ()
+    world.request("3301.json", dossier_id=dossier)
+    assert _short(world.items(DAY)) == [(dossier, STEP.INITIAL_FILL, 1)]
+
+
+def test_request_dossier_does_not_come_twice_at_night(world: World):
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    world.request("3301b.json", dossier_id=dossier)
+    assert _short(world.items()) == [(dossier, STEP.INITIAL_FILL, 1)]
+
+
+# --- Update and initial fill -------------------------------------------------------------------
+
+
+def test_new_core_document_triggers_a_session(world: World):
+    dossier = world.dossier(3301, filled=True)
+    new = world.file(3301, "Auftrag.txt", "Auftrag.")
+    item = _item(world.items(), dossier, STEP.UPDATE)
+    assert item.core_documents == (new,)
+    assert item.parts == ("key_figures",)  # only parts with `update`
+    assert item.corrections == ()
+
+
+def test_changed_core_document_triggers_a_session(world: World):
+    dossier = world.dossier(3301, filled=True)
+    world.file(3301, "Vertrag.txt", "Vertrag, neue Fassung.")
+    assert _steps(world.items(), dossier) == [STEP.UPDATE]
+
+
+def test_core_document_only_in_archive_triggers_a_session_and_then_no_more(world: World):
+    """A core document that lies only in an archive counts like a
+    loose one; if it is in the basis, no new update comes."""
+    dossier = world.dossier(3301, filled=True)
+    new = world.file(3301, "Paket.zip › Auftrag.txt", "Auftrag im Archiv.", archive="Paket.zip")
+    item = _item(world.items(), dossier, STEP.UPDATE)
+    assert item.core_documents == (new,)
+    world.state(3301, base=world.totals(3301))
+    assert world.items().item == ()
+
+
+def test_core_document_without_text_triggers_no_session(world: World):
+    world.dossier(3301, filled=True)
+    world.file(3301, "Auftrag Scan.pdf", None)
+    world.file(3301, "Auftrag leer.txt", "   ")
+    assert world.items().item == ()
+
+
+def test_moved_core_document_triggers_no_session(world: World):
+    world.dossier(3301, filled=True)
+    total = world.total(3301, "Vertrag.txt")
+    world.rel_path(3301, "Vertrag.txt")
+    world.file(3301, "Alt/Vertrag umbenannt.txt", "Vertrag über die Lieferung.", total=total)
+    assert world.items().item == ()
+
+
+def test_removed_core_document_alone_triggers_no_session(world: World):
+    world.dossier(3301, {**CONTRACT, "Auftrag.txt": "Auftrag."}, filled=True)
+    world.rel_path(3301, "Auftrag.txt")
+    assert world.items().item == ()
+
+
+def test_new_file_without_core_document_and_series_trigger_no_session(world: World):
+    world.dossier(3301, filled=True)
+    world.file(3301, "Notiz Telefon.txt", "Rückruf.")
+    world.file(3301, "Messungen/Messung 9.txt", "Wert 9", series="Messungen")
+    assert world.items().item == ()
+
+
+def test_first_run_is_initial_fill_not_update(world: World):
+    dossier = world.dossier(3301)
+    item = _item(world.items(), dossier, STEP.INITIAL_FILL)
+    assert item.core_documents == (world.total(3301, "Vertrag.txt"),)
+    assert item.parts == ("key_figures", "about_what")
+
+
+def test_without_terms_no_core_document_and_no_update(tmp_path: Path, fake_clock: FakeClock):
+    world = World(tmp_path, fake_clock, {"read": {"core_documents": []}})
+    dossier = world.dossier(3301, filled=True, base=[])
+    new = world.dossier(3302)
+    items = world.items()
+    assert _short(items) == [(new, STEP.INITIAL_FILL, 4)]
+    assert items.item[0].core_documents == ()
+    assert dossier not in [p.dossier_id for p in items.item]
+    ledger.close(world.book)
+
+
+def test_core_document_is_not_lost_on_second_read(world: World):
+    """Against the basis, not against the last ingest."""
+    dossier = world.dossier(3301, filled=True)
+    world.file(3301, "Auftrag.txt", "Auftrag.")
+    world.manifest_write(3301)
+    world.manifest_write(3301)
+    assert _steps(world.items(), dossier) == [STEP.UPDATE]
+
+
+def test_filled_means_basis_set_even_if_empty(world: World):
+    empty = world.dossier(3301, {}, filled=True, base=[])
+    without = world.dossier(3302, {"Brief.txt": "Brief."})
+    items = world.items()
+    assert _steps(items, empty) == []
+    assert _steps(items, without) == [STEP.INITIAL_FILL]
+
+
+# --- Attempts ----------------------------------------------------------------------------------
+
+
+def test_failed_dossier_skipped_others_not(world: World):
+    a = world.dossier(3301)
+    other = world.dossier(3302)
+    item = _item(world.items(), a, STEP.INITIAL_FILL)
+    world.ai(a, STEP.INITIAL_FILL, item.inputs, ERROR, run="ki_runde-1")
+    assert _steps(world.items(), a) == [STEP.INITIAL_FILL]
+    world.ai(a, STEP.INITIAL_FILL, item.inputs, ERROR, run="ki_runde-2")
+    assert _short(world.items()) == [(other, STEP.INITIAL_FILL, 4)]
+
+
+def test_new_documents_give_new_attempts(world: World):
+    """After two failures rest; a photo changes nothing, a new core document does."""
+    dossier = world.dossier(3301)
+    inputs = world.items().item[0].inputs
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-1")
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-2")
+    assert world.items().item == ()
+    world.file(3301, "Fotos/Bild 1.jpg", None)
+    assert world.items().item == ()
+    world.file(3301, "Auftrag.txt", "Auftrag.")
+    assert _steps(world.items(), dossier) == [STEP.INITIAL_FILL]
+
+
+def test_at_most_one_attempt_per_run(world: World):
+    dossier = world.dossier(3301)
+    inputs = world.items().item[0].inputs
+    world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-1")
+    assert world.items(run="ki_runde-1").item == ()
+    assert _steps(world.items(run="ki_runde-2"), dossier) == [STEP.INITIAL_FILL]
+
+
+# --- Refill ------------------------------------------------------------------------------------
+
+
+def test_rightly_empty_section_gives_no_refill(world: World):
+    """`{}` is rightly empty; if the file is missing altogether, it is refilled."""
+    world.dossier(3301, filled=True, parts={"about_what": {}})
+    assert world.items().item == ()
+    missing = world.dossier(3302, filled=True, parts={"about_what": None})
+    item = _item(world.items(), missing, STEP.REFILL)
+    assert item.parts == ("about_what",)
+    assert item.level is LEVEL.REFILL
+
+
+def test_invalid_header_gives_refill_of_the_header(world: World):
+    """Exactly one refill that asks for the header."""
+    dossier = world.dossier(
+        3301, filled=True, parts={"header": {"situation": "Abgelehnt (22.03.2024)"}}
+    )
+    (item,) = world.items().item
+    assert (item.dossier_id, item.step, item.parts) == (
+        dossier,
+        STEP.REFILL,
+        ("header",),
+    )
+
+
+def test_new_section_does_not_make_a_filled_dossier_an_initial_fill(
+    tmp_path: Path, fake_clock: FakeClock
+):
+    world = World(tmp_path, fake_clock)
+    dossier = world.dossier(3301, filled=True)
+    page = [*PAGE, {"title": "Neu", "source": "ai", "snippet": [_snippet("new", "y")]}]
+    world.locations.config_change({"dossier": {"page": page}})
+    world.round = settings.for_round(settings.start(world.locations.config))
+    (item,) = world.items().item
+    assert (item.dossier_id, item.step, item.parts) == (dossier, STEP.REFILL, ("new",))
+    ledger.close(world.book)
+
+
+def test_new_part_gives_new_attempts_when_refilling(world: World):
+    dossier = world.dossier(3301, filled=True, parts={"about_what": None})
+    inputs = _item(world.items(), dossier, STEP.REFILL).inputs
+    world.ai(dossier, STEP.REFILL, inputs, ERROR, run="ki_runde-1")
+    world.ai(dossier, STEP.REFILL, inputs, ERROR, run="ki_runde-2")
+    assert world.items().item == ()
+    world.parts(3301, {"key_figures": None})
+    assert _item(world.items(), dossier, STEP.REFILL).parts == ("key_figures", "about_what")
+
+
+# --- Documents ---------------------------------------------------------------------------------
+
+
+def test_documents_freshly_deep_scanned(world: World):
+    """A requested deep scan of the last three days lifts the documents to level 1;
+    too old, failed and stored ones do not."""
+    dossier = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+    world.deep_scan(dossier, task_list.RUN_TYPE_DEEP_SCAN)
+
+    (item,) = world.items(DAY, KEYWORD).item
+    assert (item.step, item.level, item.category) == (
+        STEP.DOCUMENTS,
+        LEVEL.REQUEST,
+        CATEGORY.REQUEST,
+    )
+    assert item.documents == (world.total(3301, "Vertrag.txt"),)
+
+    assert world.items(datetime(2026, 11, 25, 10, 0), KEYWORD).item == ()
+
+    world.ai(dossier, STEP.DOCUMENTS, item.inputs, ERROR, run="ki_runde-1")
+    world.ai(dossier, STEP.DOCUMENTS, item.inputs, ERROR, run="ki_runde-2")
+    assert world.items(DAY, KEYWORD).item == ()
+
+
+def test_documents_stored_after_deep_scan_are_no_longer_open(world: World):
+    dossier = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+    world.deep_scan(dossier, task_list.RUN_TYPE_DEEP_SCAN)
+    world.keywords(world.total(3301, "Vertrag.txt"))
+    assert world.items(DAY, KEYWORD).item == ()
+    assert world.items(NIGHT, KEYWORD).item == ()
+
+
+def test_deep_scan_in_advance_comes_at_night_even_without_ledger(world: World):
+    """Full text lifts nothing to level 1; at night the list finds the documents through
+    the state."""
+    dossier = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+    world.deep_scan(dossier, deep_scan_trace.RUN_TYPE_FULL_TEXT)
+    assert world.items(DAY, KEYWORD).item == ()
+    assert _short(world.items(NIGHT, KEYWORD)) == [(dossier, STEP.DOCUMENTS, 2)]
+
+
+def test_run_type_like_the_deep_scan_trace():
+    assert task_list.RUN_TYPE_DEEP_SCAN == deep_scan_trace.RUN_TYPE_DEEP_SCAN
+
+
+def test_without_deep_scan_no_keywords(world: World):
+    world.dossier(3301, filled=True)
+    assert world.items(NIGHT, KEYWORD).item == ()
+
+
+def test_old_dossier_without_deep_scan_gets_documents_and_key_facts(world: World):
+    """Documents only for facts; once they are read, only key facts remain."""
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    switch = task_list.Switch(keywords=True, facts=True)
+    items = world.items(NIGHT, switch)
+    assert _steps(items, dossier) == [STEP.DOCUMENTS, STEP.KEY_FACTS]
+    assert {p.level for p in items.item} == {LEVEL.MAINTENANCE}
+    world.facts(world.total(3301, "Vertrag.txt"))
+    assert _steps(world.items(NIGHT, switch), dossier) == [STEP.KEY_FACTS]
+
+
+def test_open_documents_with_feature_off_is_empty(world: World):
+    world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+    assert world.items(NIGHT, WITHOUT).item == ()
+
+
+def test_only_facts_on_does_not_count_as_off(world: World):
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    assert _steps(world.items(NIGHT, FACTS), dossier)[0] is STEP.DOCUMENTS
+
+
+EDITION_VALUES = ai_jobs.FactsValue(location="location", hints=("Summen netto.",))
+WITH_EDITION = task_list.Switch(facts=True, facts_value=EDITION_VALUES)
+
+
+def test_other_version_of_the_facts_is_open(world: World):
+    dossier = world.dossier(3301, {"Vertrag.txt": "Vertrag.", "Brief.txt": "Brief."}, filled=True)
+    contract, letter = world.total(3301, "Vertrag.txt"), world.total(3301, "Brief.txt")
+    now = ai_jobs.version(EDITION_VALUES)
+    world.facts(contract, job=now)
+    world.facts(letter, job="old")
+    (note,) = world.notes(3301, "- 2026-11-20 10:00 Anna: Lieferung verschoben.")
+    world.facts(note.checksum, {}, job="old")
+    item = _item(world.items(NIGHT, WITH_EDITION), dossier, STEP.DOCUMENTS)
+    assert item.documents == (letter, note.checksum)
+    # Until re-reading, the old facts stay.
+    assert ai_cache.facts_load(world.book)[letter].job == "old"
+
+    world.facts(letter, job=now)
+    world.facts(note.checksum, {}, job=now)
+    assert STEP.DOCUMENTS not in _steps(world.items(NIGHT, WITH_EDITION), dossier)
+
+
+def test_without_facts_open_as_before_even_with_version(world: World):
+    dossier = world.dossier(3301, filled=True)
+    item = _item(world.items(NIGHT, WITH_EDITION), dossier, STEP.DOCUMENTS)
+    assert item.documents == (world.total(3301, "Vertrag.txt"),)
+
+
+def test_only_counted_documents_with_text_are_open(world: World):
+    dossier = world.dossier(
+        3301,
+        {"Brief.txt": "Brief.", "Foto.jpg": None, "Messungen/M1.txt": "1"},
+        filled=True,
+        parts={"reason": {}},
+    )
+    world.file(3301, "Messungen/M1.txt", "1", series="Messungen")
+    item = _item(world.items(NIGHT, FACTS), dossier, STEP.DOCUMENTS)
+    assert item.documents == (world.total(3301, "Brief.txt"),)
+
+
+def test_keyword_and_facts_store_once_per_list(world: World, monkeypatch: pytest.MonkeyPatch):
+    for number in (3301, 3302, 3303):
+        world.dossier(number, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+        world.deep_scan(_id(number), task_list.RUN_TYPE_DEEP_SCAN)
+    loaded: list[str] = []
+    keywords, facts = ai_cache.keywords_load, ai_cache.facts_load
+
+    def tally(name, real):
+        def replace(book):
+            loaded.append(name)
+            return real(book)
+
+        return replace
+
+    monkeypatch.setattr(ai_cache, "keywords_load", tally("keyword", keywords))
+    monkeypatch.setattr(ai_cache, "facts_load", tally("fact", facts))
+    items = world.items(NIGHT, task_list.Switch(keywords=True, facts=True))
+    assert len(items.item) >= 3
+    assert sorted(loaded) == ["fact", "keyword"]
+
+
+def test_list_loads_no_full_text(world: World, monkeypatch: pytest.MonkeyPatch):
+    world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
+    depths: list[str] = []
+    read = text_cache.read
+
+    def remember(work_dir, depth, total):
+        depths.append(depth)
+        return read(work_dir, depth, total)
+
+    monkeypatch.setattr(text_cache, "read", remember)
+    assert world.items(NIGHT, EVERYTHING).item
+    assert set(depths) == {text_cache.BEGINNING}
+
+
+# --- Notes and key facts -----------------------------------------------------------------------
+
+
+def test_note_without_line_gives_documents_item(world: World):
+    """An entry of the notes without a read line makes the documents step open, even
+    without a deep scan and when all documents are read."""
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    world.facts(world.total(3301, "Vertrag.txt"))
+    (note,) = world.notes(3301, "- 2026-11-19 08:00 Anna: Abnahme am 2026-12-01.")
+    item = _item(world.items(NIGHT, FACTS), dossier, STEP.DOCUMENTS)
+    assert item.documents == (note.checksum,)
+
+
+def test_note_on_dormant_dossier_comes_at_level_2(world: World):
+    """A correction on a long-dormant dossier is due the next night (maintenance),
+    even without "legacy prepare"; after reading, the key facts are due."""
+    dormant = NIGHT - timedelta(days=300)
+    dossier = world.dossier(3301, filled=True, change=dormant, parts={"reason": {}})
+    world.facts(world.total(3301, "Vertrag.txt"))
+    world.ai(dossier, STEP.UPDATE, "e", OK)
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    assert world.items(NIGHT, FACTS).item == ()
+
+    (note,) = world.notes(3301, "- 2026-11-20 10:00 Anna: Abnahme am 2026-12-01.")
+    items = world.items(NIGHT, FACTS)
+    assert [(p.step, p.level) for p in items.item if p.step is not STEP.UPDATE] == [
+        (STEP.DOCUMENTS, LEVEL.MAINTENANCE),
+        (STEP.KEY_FACTS, LEVEL.MAINTENANCE),
+    ]
+
+    world.facts(note.checksum, {"appointments": [{"type": "Abnahme", "from": "2026-12-01"}]})
+    items = world.items(NIGHT, FACTS)
+    reason = _item(items, dossier, STEP.KEY_FACTS)
+    assert (reason.level, reason.corrections) == (LEVEL.MAINTENANCE, (note.checksum,))
+    assert STEP.DOCUMENTS not in _steps(items, dossier)
+
+
+def test_read_change_younger_than_state_gives_key_facts(world: World):
+    """Read, not yet worked in → key facts (maintenance); worked in → nothing."""
+    dossier = world.dossier(
+        3301, filled=True, change=NIGHT - timedelta(days=300), parts={"reason": {}}
+    )
+    world.facts(world.total(3301, "Vertrag.txt"))
+    (note,) = world.notes(3301, "- 2026-11-20 10:00 Anna: Abnahme am 2026-12-01.")
+    world.facts(note.checksum, {"appointments": [{"type": "Abnahme", "from": "2026-12-01"}]})
+    world.ai(dossier, STEP.UPDATE, "e", OK, run="ki_runde-spaeter")
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301), change_until="2026-11-19T00:00")
+    _text_session_afterwards(world, dossier)
+
+    reason = _item(world.items(NIGHT, FACTS), dossier, STEP.KEY_FACTS)
+    assert reason.level is LEVEL.MAINTENANCE
+    assert reason.only_advance  # the fact is already in the fingerprint
+
+    world.state(3301, change_until="2026-11-20T10:00")
+    assert world.items(NIGHT, FACTS).item == ()
+
+
+def test_change_without_fact_only_advances(world: World):
+    """A read correction without a fact needs no key-facts
+    session, only the read position."""
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    world.facts(world.total(3301, "Vertrag.txt"))
+    (note,) = world.notes(3301, "- 2026-11-20 10:00 Anna: Das Wichtigste ist die Lieferzeit.")
+    world.facts(note.checksum, {})
+    _text_session_afterwards(world, dossier)
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    reason = _item(world.items(NIGHT, FACTS), dossier, STEP.KEY_FACTS)
+    assert reason.only_advance
+    assert reason.corrections == (note.checksum,)
+
+
+def test_key_facts_due_by_fingerprint(world: World):
+    """Same fingerprint → nothing; new appointment or missing
+    part → due again."""
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    world.facts(world.total(3301, "Vertrag.txt"))
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    assert world.items(NIGHT, FACTS).item == ()
+
+    new = world.file(3301, "Brief.txt", "Termin am 1.12.")
+    world.facts(
+        new, {"document_type": "Brief", "appointments": [{"type": "Abnahme", "from": "2026-12-01"}]}
+    )
+    assert _steps(world.items(NIGHT, FACTS), dossier) == [STEP.KEY_FACTS]
+
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    world.parts(3301, {"reason": None})
+    reason = _item(world.items(NIGHT, FACTS), dossier, STEP.KEY_FACTS)
+    assert reason.parts == ("reason",)
+
+
+def test_deviating_rules_apply_to_due_check_like_to_the_key_facts(world: World):
+    """The list computes the facts with the rules from the
+    switch — the same ones with which the key facts write the fingerprint into the
+    state. With deviating rules the dossier is not due again every night after
+    successful key facts."""
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    world.facts(
+        world.total(3301, "Vertrag.txt"),
+        {"document_type": "Vertrag", "parties": [{"role": "Lieferant", "name": "Muster GmbH"}]},
+    )
+    rules = facts_list.Rules(own_roles=("Lieferant",))
+    written = key_facts.facts_list_of_dossier(
+        manifest.read(world.round.start.work_dir, dossier),
+        human_task.note_read(world.folder(3301), task_list.notes_blocks()),
+        ai_cache.facts_load(world.book),
+        world.round,
+        key_facts.Values(rules=rules),
+    ).fingerprint
+    assert written != _fingerprint(world, 3301)
+    world.state(3301, facts_fingerprint=written)
+
+    own = task_list.Switch(facts=True, rules=rules)
+    assert world.items(NIGHT, own).item == ()
+    reason = _item(world.items(NIGHT, FACTS), dossier, STEP.KEY_FACTS)
+    assert task_list.still_open(world.round, world.book, reason, switch=own) is None
+
+
+def test_no_key_facts_without_feature_section_or_state(tmp_path: Path, fake_clock: FakeClock):
+    """Feature off, page form without facts section or dossier
+    without state → nothing due."""
+    world = World(tmp_path / "a", fake_clock)
+    world.dossier(3301, filled=True, parts={"reason": {}})
+    world.facts(world.total(3301, "Vertrag.txt"))
+    assert world.items(NIGHT, WITHOUT).item == ()
+    ledger.close(world.book)
+
+    world = World(tmp_path / "b", fake_clock, {"dossier": {"page": PAGE[:2]}})
+    world.dossier(3301, filled=True)
+    world.facts(world.total(3301, "Vertrag.txt"))
+    assert world.items(NIGHT, FACTS).item == ()
+    ledger.close(world.book)
+
+
+def _plain(value: Any) -> Any:
+    """A default of the registry (read-only mappings, tuples) as plain JSON values."""
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def test_default_page_shape_reads_documents_and_key_facts(tmp_path: Path, fake_clock: FakeClock):
+    """With the default page shape the switch `facts` is on, and the list holds
+    reading the documents and the key facts — a company on defaults gets both."""
+    entry = registry.ENTRIES["dossier.page"]
+    page = _plain(
+        registry.default_value("dossier.page", entry, registry.ENTRIES["language"].default)
+    )
+    world = World(tmp_path, fake_clock, {"dossier": {"page": page}})
+    switch = ai_round.features(world.round).switch
+    assert switch.facts
+    dossier = world.dossier(3301, filled=True)
+    steps = _steps(world.items(NIGHT, switch), dossier)
+    assert STEP.DOCUMENTS in steps and STEP.KEY_FACTS in steps
+    ledger.close(world.book)
+
+
+def test_correction_makes_text_sections_due(world: World, fake_clock: FakeClock):
+    """A correction makes the text sections due; the session writes all AI parts
+    with it. A successful update begun afterwards has worked it in."""
+    dossier = world.dossier(3301, filled=True)
+    fake_clock.places(datetime(2026, 11, 19, 8, 0))
+    world.ai(dossier, STEP.INITIAL_FILL, "e", OK)
+    (note,) = world.notes(
+        3301, "- 2026-11-20 10:00 Anna: Du hast vergessen, dass die Lieferzeit das Wichtigste ist."
+    )
+
+    item = _item(world.items(NIGHT, WITHOUT), dossier, STEP.UPDATE)
+    assert item.corrections == (note.checksum,)
+    assert item.parts == ("key_figures", "about_what")
+    assert item.core_documents == ()
+    assert item.level is LEVEL.MAINTENANCE
+
+    fake_clock.places(datetime(2026, 11, 20, 23, 0))
+    world.ai(dossier, STEP.UPDATE, item.inputs, OK)
+    assert world.items(NIGHT, WITHOUT).item == ()
+
+
+def test_correction_before_the_initial_fill_is_worked_in(world: World, fake_clock: FakeClock):
+    dossier = world.dossier(3301, filled=True)
+    world.notes(3301, "- 2026-11-18 10:00 Anna: Lieferzeit ist das Wichtigste.")
+    fake_clock.places(datetime(2026, 11, 19, 8, 0))
+    world.ai(dossier, STEP.INITIAL_FILL, "e", OK)
+    assert world.items(NIGHT, WITHOUT).item == ()
+
+
+# --- Parties -----------------------------------------------------------------------------------
+
+
+def _occurrences(text: str) -> manifest.Occurrences:
+    discovery = manifest.Occurrence(
+        rel_path="Brief.txt",
+        name="Brief.txt",
+        date=None,
+        anchor=("12345",),
+        text=text,
+        count=1,
+        further_occurrence_locations=(),
+    )
+    return manifest.Occurrences(occurrences=(discovery,), mail_header_data=())
+
+
+def test_parties_at_level_2(world: World):
+    """Changed occurrences bring parties to level 2; identical ones with a missing list too."""
+    world.occurrences[_id(3301)] = _occurrences("Muster GmbH, 12345 Ort")
+    dossier = world.dossier(3301, filled=True)
+    parties = task_list.Switch(parties=True)
+    item = _item(world.items(NIGHT, parties), dossier, STEP.PARTIES)
+    assert (item.level, item.category) == (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE)
+
+    imprint = manifest.occurrence_imprint(manifest.read(world.round.start.work_dir, dossier))
+    world.state(3301, parties_base=imprint)
+    world.parts(3301, {dossier_parts.PARTIES: {"parties": []}})
+    assert world.items(NIGHT, parties).item == ()
+
+    world.parts(3301, {dossier_parts.PARTIES: None})
+    assert _steps(world.items(NIGHT, parties), dossier) == [STEP.PARTIES]
+    assert world.items(NIGHT, WITHOUT).item == ()
+
+
+def test_parties_without_occurrences_not_due(world: World):
+    """Without occurrences (not searched) the AI is not asked."""
+    world.dossier(3301, filled=True)
+    assert world.items(NIGHT, task_list.Switch(parties=True)).item == ()
+
+
+# --- Before the session ------------------------------------------------------------------------
+
+
+def test_still_open_checks_the_one_dossier(world: World):
+    dossier = world.dossier(3301, filled=True, base=[])
+    (item,) = world.items().item
+    assert task_list.still_open(world.round, world.book, item, switch=WITHOUT) == item
+
+    world.state(3301, base=world.totals(3301))
+    assert task_list.still_open(world.round, world.book, item, switch=WITHOUT) is None
+    assert dossier == item.dossier_id
+
+
+def test_still_open_computes_documents_and_key_facts_fresh(world: World):
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    items = world.items(NIGHT, FACTS)
+    documents = _item(items, dossier, STEP.DOCUMENTS)
+    reason = _item(items, dossier, STEP.KEY_FACTS)
+
+    world.facts(
+        world.total(3301, "Vertrag.txt"),
+        {"document_type": "Vertrag", "numbers": [{"type": "Auftragsnummer", "value": "A-1"}]},
+    )
+    assert task_list.still_open(world.round, world.book, documents, switch=FACTS) is None
+    fresh = task_list.still_open(world.round, world.book, reason, switch=FACTS)
+    assert fresh is not None and fresh.inputs != reason.inputs
+
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    assert task_list.still_open(world.round, world.book, reason, switch=FACTS) is None
+
+
+def test_still_open_leaves_items_without_session_standing(world: World):
+    dossier = world.dossier(3301, filled=True)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    assert task_list.still_open(world.round, world.book, item, switch=WITHOUT) is item
+
+
+def test_still_open_keeps_request_and_last(world: World):
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
+    assert fresh == item
+
+
+def test_still_open_last_item_no_longer_due_is_prepared(world: World):
+    """If the last step of a request drops out on the way (for instance after given-up
+    documents), the request gets its end "prepared" instead of `None`."""
+    dossier = world.dossier(3301, filled=True, base=[])
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    assert item.last and item.step is not None
+
+    world.state(3301, base=world.totals(3301))
+    fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
+    assert fresh is not None
+    assert fresh.end is END.PREPARE
+    assert fresh.step is None
+    assert fresh.last and fresh.request == item.request
+
+
+def _without_state(folder, names=()):
+    return dossier_parts.Parts(state=None, parts={}, inventory=None, edit=None)
+
+
+def _locked(folder, names=()):
+    raise PermissionError("locked")
+
+
+def test_still_open_last_item_unreadable_dossier_is_not_possible(
+    world: World, monkeypatch: pytest.MonkeyPatch
+):
+    """If the state of the dossier before the last step is invalid, the request ends with
+    "not possible"; an item without a request drops out as before."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+
+    monkeypatch.setattr(dossier_parts, "read", _without_state)
+    fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
+    assert fresh is not None
+    assert fresh.end is END.NOT_POSSIBLE
+    assert fresh.reason == task_list.DOSSIER_NOT_READABLE
+    assert fresh.last and fresh.request == item.request
+
+    without = dataclasses.replace(item, request=None, last=False)
+    assert task_list.still_open(world.round, world.book, without, switch=WITHOUT) is None
+
+
+def test_still_open_dossier_just_not_readable_waits(world: World, monkeypatch: pytest.MonkeyPatch):
+    """Principle "environment waits": If the dossier cannot be read right now (network,
+    lock), the request does not end — the item drops out only for this round."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+
+    monkeypatch.setattr(dossier_parts, "read", _locked)
+    assert task_list.still_open(world.round, world.book, item, switch=WITHOUT) is None
+
+
+def test_still_open_update_turned_initial_fill_goes_through_the_brake(world: World):
+    """If the basis is gone before the session, the update becomes an initial fill — with the
+    level and category of the initial fill (through the brake), not those of the update."""
+    dossier = world.dossier(3301, filled=True, base=[])
+    item = _item(world.items(), dossier, STEP.UPDATE)
+    assert item.level is LEVEL.MAINTENANCE
+
+    world.state(3301, base=None)
+    fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
+    assert fresh is not None and fresh.step is STEP.INITIAL_FILL
+    assert (fresh.level, fresh.category) == (LEVEL.INITIAL_FILL, CATEGORY.LEGACY)
+
+
+def test_still_open_initial_fill_turned_update_runs_unbraked(world: World):
+    """If the dossier was filled meanwhile and a core document is still new, the initial fill
+    becomes an update — maintenance, without the brake."""
+    dossier = world.dossier(3301)
+    item = _item(world.items(), dossier, STEP.INITIAL_FILL)
+    assert item.category is CATEGORY.LEGACY
+
+    world.parts(3301, FULL_PARTS)
+    world.state(3301, base=[])
+    fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
+    assert fresh is not None and fresh.step is STEP.UPDATE
+    assert (fresh.level, fresh.category) == (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE)
+
+
+def test_still_open_keeps_the_level_of_a_resting_case(tmp_path: Path, fake_clock: FakeClock):
+    """Unchanged step: the level stays — the documents of a resting case remain legacy, its
+    initial fill remains an initial fill."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
+    resting = world.dossier(3301, change=NIGHT - timedelta(days=300))
+    switch = task_list.Switch(keywords=True, facts=True)
+    items = world.items(NIGHT, switch)
+    for step, level in ((STEP.DOCUMENTS, LEVEL.LEGACY), (STEP.INITIAL_FILL, LEVEL.INITIAL_FILL)):
+        item = _item(items, resting, step)
+        assert item.level is level
+        fresh = task_list.still_open(world.round, world.book, item, switch=switch)
+        assert fresh is not None and (fresh.level, fresh.category) == (level, CATEGORY.LEGACY)
+    ledger.close(world.book)
+
+
+def test_still_open_request_stays_a_request_when_the_step_changes(world: World):
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    (item,) = world.items(DAY).item
+    assert (item.step, item.level) == (STEP.INITIAL_FILL, LEVEL.REQUEST)
+
+    world.parts(3301, FULL_PARTS)
+    world.state(3301, base=[])
+    fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
+    assert fresh is not None and fresh.step is STEP.UPDATE
+    assert (fresh.level, fresh.category) == (LEVEL.REQUEST, CATEGORY.REQUEST)
+    assert fresh.request == item.request and fresh.last == item.last
+
+
+def test_request_dossier_just_not_readable_waits(world: World, monkeypatch: pytest.MonkeyPatch):
+    """If the dossier of a request cannot be read right now while building, it gets no
+    final item: it stays in the inbox and comes again in the next round."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+
+    monkeypatch.setattr(dossier_parts, "read", _locked)
+    items = world.items(DAY)
+    assert items.item == ()
+    assert items.skipped == (dossier,)
+
+
+def test_request_unreadable_dossier_is_not_possible(world: World, monkeypatch: pytest.MonkeyPatch):
+    """If the state of the dossier of a request is already invalid while building, it gets
+    a final item "not possible" instead of none at all."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+
+    monkeypatch.setattr(dossier_parts, "read", _without_state)
+    items = world.items(DAY)
+    (item,) = items.item
+    assert item.dossier_id == dossier
+    assert item.end is END.NOT_POSSIBLE
+    assert item.reason == task_list.DOSSIER_NOT_READABLE
+    assert item.last and item.step is None
+    assert item.request is not None and item.request.file == "3301.json"
+    assert item.dossier == world.folder(3301)
+    assert items.skipped == (dossier,)
+
+
+# --- Helpers -----------------------------------------------------------------------------------
+
+
+def _fingerprint(world: World, number: int) -> str:
+    """The fingerprint, as the key facts write it into the state after a session."""
+    save = ai_cache.facts_load(world.book)
+    entries = human_task.note_read(world.folder(number), task_list.notes_blocks())
+    headers = {e.checksum: e for e in entries}
+    sources = [
+        facts_list.Source(checksum=total, rel_path=rel_path, facts=save[total].facts)
+        for rel_path, (total, text, *_remainder) in world.files[_id(number)].items()
+        if total in save and text is not None
+    ]
+    for note in human_task.as_documents(entries):
+        if note.checksum in save:
+            header = headers[note.checksum]
+            sources.append(
+                facts_list.Source(
+                    checksum=note.checksum,
+                    rel_path=note.rel_path,
+                    facts=save[note.checksum].facts,
+                    note=facts_list.NoteHeader(
+                        author=header.author, time=header.time, date=header.date
+                    ),
+                )
+            )
+    return facts_list.compose(sources).fingerprint
+
+
+def _text_session_afterwards(world: World, dossier_id: str) -> None:
+    """A successful update after the correction: the text sections are worked in."""
+    beforehand = clock.now()
+    world.fake_clock.places(datetime(2026, 11, 21, 23, 0))
+    world.ai(dossier_id, STEP.UPDATE, "afterwards", OK, run="ki_runde-nachher")
+    world.fake_clock.places(beforehand)

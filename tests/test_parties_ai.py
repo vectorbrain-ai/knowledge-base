@@ -1,0 +1,789 @@
+"""Tests for `tasks.parties_ai`: the parties of a dossier from the occurrences.
+
+The occurrences are in the manifest, as the reading leaves
+them; the AI is a test connector that gives a fixed answer. The items come from the work list.
+The examples are neutral (roles customer, client, planner).
+"""
+
+import dataclasses
+import json
+import logging
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests import connector_example
+from tests.environment import locations as test_locations
+from tests.environment.fake_clock import FakeClock
+from vbkb import domain
+from vbkb.base import clock, files
+from vbkb.config import page_shape, settings
+from vbkb.rules import change
+from vbkb.storage import dossier_parts, dossier_sheets, human_task, ledger, manifest
+from vbkb.tasks import dossier_assignment, parties_ai, task_list
+
+TYPE = "Projekt"
+NUMBER = 4711
+DOSSIER_ID = f"{NUMBER:012x}"
+NAME = f"{NUMBER} Vorgang"
+CHANGE = datetime(2026, 11, 20, 9, 0)
+WAS_READ = datetime(2026, 11, 23, 22, 0)
+NIGHT = datetime(2026, 11, 23, 23, 0)
+RUN = "ki_runde-20261123T230000-abcdef"
+RUN_2 = "ki_runde-20261124T230000-abcdef"
+RUN_3 = "ki_runde-20261125T230000-abcdef"
+STEP = domain.AiStep
+RESULT = domain.Result
+SWITCH = task_list.Switch(parties=True)
+ROLES = ["Kunde", "Auftraggeber", "Planer"]
+
+# German fields of the parties, set explicitly (the default in the registry is English).
+GERMAN_FIELDS = tuple(
+    page_shape.Field(
+        name=name,
+        type=kind,
+        value_list=value_list,
+        instruction=instruction,
+        caption=caption,
+        header=False,
+        subfields=(),
+    )
+    for name, kind, value_list, instruction, caption in (
+        ("role", "values", "roles", "Rolle(n) am Vorgang.", "Rolle"),
+        ("company", "text", "", "Name der Firma oder Person.", "Firma"),
+    )
+)
+CUSTOMER = {"role": ["Kunde"], "company": "Muster AG"}
+PLANNER = {"role": ["Planer"], "company": "Nord GmbH"}
+NOTHING = {"parties": []}
+
+
+def place(text: str = "Muster AG\nHauptstr. 1\n12345 Musterstadt", rel_path: str = "Briefe/a.txt"):
+    return manifest.Occurrence(
+        rel_path=rel_path,
+        name=rel_path.rsplit("/", 1)[-1],
+        date=date(2026, 11, 1),
+        anchor=("postal_code",),
+        text=text,
+        count=1,
+        further_occurrence_locations=(),
+    )
+
+
+FIRST = place()
+SECONDARY = place("Nord GmbH\nWeg 2\n54321 Nordstadt", rel_path="Briefe/b.txt")
+
+
+def answer(*new: dict[str, Any], contradictions: list[Any] | None = None) -> str:
+    value: dict[str, Any] = {"parties": list(new)}
+    if contradictions is not None:
+        value["contradictions"] = contradictions
+    return json.dumps(value, ensure_ascii=False)
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    posed = FakeClock(NIGHT)
+    posed.insert(monkeypatch, clock)
+    return posed
+
+
+class World:
+    """A filled dossier with manifest and occurrences, a template and a test connector."""
+
+    def __init__(self, root: Path, *, enabled: bool = True) -> None:
+        values = {
+            "features": {"parties": {"enabled": enabled}},
+            "dossier": {"value_lists": [{"name": "roles", "values": ROLES}]},
+        }
+        self.locations = test_locations.fresh_locations(
+            root / "locations", example=False, config=values
+        )
+        self.round = settings.for_round(settings.start(self.locations.config))
+        self.book = ledger.open_ledger(self.round.start.log_folder)
+        self.template = root / "template.md"
+        self.template.write_text("# Liste der Beteiligten\n| Rolle | Firma |\n", encoding="utf-8")
+        self.values = parties_ai.Values(
+            template=str(self.template), fields=GERMAN_FIELDS, case="Vorgangs"
+        )
+        self.jobs: list[str] = []
+        self.categories: list[domain.AiCategory] = []
+
+    @property
+    def folder(self) -> Path:
+        return dossier_assignment.dossier_folder(self.round, TYPE, NAME)
+
+    @property
+    def list_location(self) -> Path:
+        return dossier_parts.parts_folder(self.folder) / f"{dossier_parts.PARTIES}.json"
+
+    def dossier(self, *, occurrences=(FIRST,), mail_headers=(), filled: bool = True) -> None:
+        self.folder.mkdir(parents=True)
+        new = dossier_parts.new_state(
+            self.round, kind=TYPE, num=str(NUMBER), name="Vorgang", folder_path=self.folder
+        )
+        if filled:
+            new["base"] = []
+        dossier_parts.state_create(self.folder, new)
+        dossier_parts.change(
+            self.folder,
+            lambda _: dossier_parts.Change(parts={"about_what": {"summary": "Ein Vorgang."}}),
+        )
+        (self.folder / human_task.NOTES).write_text("# Notizen\n", encoding="utf-8")
+        self.manifest_write(occurrences, mail_headers)
+
+    def manifest_write(self, occurrences, mail_headers=(), was_read: datetime = WAS_READ) -> None:
+        file = domain.ManifestEntry(
+            rel_path="Briefe/a.txt",
+            name="a.txt",
+            extension="txt",
+            date=CHANGE,
+            size=10,
+            checksum="a" * 64,
+            kind="txt",
+        )
+        header = manifest.Header(
+            dossier_id=DOSSIER_ID,
+            dossier=NAME,
+            type=TYPE,
+            number=str(NUMBER),
+            folder_name=f"{NUMBER}_Vorgang",
+            folder_path=Path("P:/Vorgaenge") / f"{NUMBER}_Vorgang",
+            folder_time=CHANGE,
+            was_read=was_read,
+            rating=change.rating(self.round.value),
+        )
+        find = None
+        if occurrences is not None:
+            find = manifest.Occurrences(
+                occurrences=tuple(occurrences), mail_header_data=tuple(mail_headers)
+            )
+        manifest.write(
+            self.round.start.work_dir,
+            manifest.Manifest(header=header, files=(file,), occurrences=find),
+        )
+
+    def imprint(self) -> str | None:
+        return manifest.occurrence_imprint(manifest.read(self.round.start.work_dir, DOSSIER_ID))
+
+    def list_set(self, value: Any = None, *, raw: bytes | None = None) -> bytes:
+        data = raw if raw is not None else json.dumps(value, ensure_ascii=False).encode("utf-8")
+        self.list_location.write_bytes(data)
+        return data
+
+    def tasks(self, run: str | None = None) -> list[task_list.Item]:
+        items = task_list.build(self.round, self.book, now=NIGHT, switch=SWITCH, run=run)
+        return [p for p in items.item if p.step is STEP.PARTIES]
+
+    def item(self, run: str | None = None) -> task_list.Item:
+        [item] = self.tasks(run)
+        return item
+
+    def connector(self, *answers: str, error_type=None) -> domain.AiConnector:
+        remainder = list(answers)
+
+        def may_launch(_state, category, _size) -> domain.AiRelease:
+            self.categories.append(category)
+            return domain.AiRelease(allowed=True)
+
+        def launch(_state, job: domain.AiJob) -> domain.AiAnswer:
+            self.jobs.append(job.text)
+            assert job.task_type == "parties"
+            if error_type is not None:
+                return domain.AiAnswer(error_type=error_type, reason="Prompt is too long")
+            return domain.AiAnswer(text=remainder.pop(0) if remainder else json.dumps(NOTHING))
+
+        return dataclasses.replace(
+            connector_example.connector(), may_launch=may_launch, launch=launch
+        )
+
+    def session(
+        self,
+        *answers: str,
+        item: task_list.Item | None = None,
+        run: str = RUN,
+        values: parties_ai.Values | None = None,
+        **more: Any,
+    ) -> parties_ai.SessionEnd:
+        return parties_ai.execute(
+            self.round,
+            self.book,
+            self.connector(*answers, **more),
+            item or self.item(run),
+            run=run,
+            names=lambda _: NAME,
+            values=values or self.values,
+        )
+
+    def items(self) -> Any:
+        return json.loads(self.list_location.read_bytes()) if self.list_location.exists() else None
+
+    def page(self) -> str | None:
+        location = self.folder / dossier_sheets.PARTIES
+        return location.read_text(encoding="utf-8") if location.exists() else None
+
+    def project(self) -> str:
+        return dossier_sheets.page(self.folder).read_text(encoding="utf-8")
+
+    def state(self) -> dict[str, Any]:
+        return dossier_parts.state_read(self.folder)
+
+    def steps(self) -> list[tuple[str, str]]:
+        return [
+            (str(v.unit.step), str(v.result))
+            for v in ledger.attempts(
+                self.book, dossier_id=DOSSIER_ID, types=[domain.AttemptType.AI]
+            )
+        ]
+
+
+@pytest.fixture
+def world(tmp_path: Path, fake_clock: FakeClock) -> World:
+    built = World(tmp_path)
+    built.dossier()
+    return built
+
+
+# --- Feature -----------------------------------------------------------------------------------
+
+
+def test_all_off_asks_for_no_parties(tmp_path: Path, fake_clock: FakeClock):
+    """A switched-off feature starts no AI: the question returns with „aus“."""
+    world = World(tmp_path, enabled=False)
+    world.dossier()
+    end = world.session(answer(CUSTOMER))
+    assert end.result is None and "is off" in end.reason
+    assert world.jobs == [] and world.items() is None and world.steps() == []
+
+
+# --- New, append, roles ------------------------------------------------------------------------
+
+
+def test_request_creates_list_page_and_link(world: World):
+    """List with exactly the entry, page with header, title, role as heading, reference."""
+    end = world.session(answer(CUSTOMER))
+    assert end.result is RESULT.OK
+    assert world.items() == {"parties": [CUSTOMER], "contradictions": []}
+    page = world.page()
+    assert page.startswith('---\nnum: "4711"\n---\n\n# Beteiligte — 4711 Vorgang\n')
+    assert "\n## Kunde\n" in page and "- **Firma:** Muster AG" in page
+    assert "Rolle" not in page
+    project = world.project()
+    assert project.count("[[_Parties]]") == 1 and "- [[_Notes]]\n- [[_Parties]]" in project
+    assert world.state()["parties_base"] == world.imprint()
+    assert world.categories == [domain.AiCategory.MAINTENANCE]
+
+
+def test_new_entries_are_appended(world: World):
+    """The first entry stays character for character, the new one follows; the AI saw
+    the list."""
+    world.session(answer(CUSTOMER))
+    first = json.dumps(world.items()["parties"][0], ensure_ascii=False)
+    world.manifest_write([place(), SECONDARY])
+    end = world.session(answer(PLANNER), run=RUN_2)
+    assert end.result is RESULT.OK
+    items = world.items()["parties"]
+    assert json.dumps(items[0], ensure_ascii=False) == first and items[1] == PLANNER
+    page = world.page()
+    assert page.count("\n## ") == 2 and page.index("## Kunde") < page.index("## Planer")
+    already = world.jobs[-1].split("## Already on the list")[1].split("## Occurrences")[0]
+    assert "Muster AG" in already and "Kunde" in already
+
+
+def test_one_company_two_roles(world: World):
+    """A company with two roles has exactly one heading with both."""
+    world.session(answer({"role": ["Kunde", "Auftraggeber"], "company": "Muster AG"}))
+    page = world.page()
+    assert page.count("\n## ") == 1 and "\n## Kunde, Auftraggeber\n" in page
+
+
+@pytest.mark.parametrize("entry", [{"company": "Ohne AG"}, {"role": [], "company": "Ohne AG"}])
+def test_entry_without_role_is_listed_under_no_role(world: World, entry):
+    """A party without role is listed under „Ohne Rolle“."""
+    world.session(answer(entry))
+    assert "\n## Ohne Rolle\n\n- **Firma:** Ohne AG" in world.page()
+
+
+def test_role_outside_the_list_fails(world: World):
+    """Role outside the value list — list byte-identical, no page, not done,
+    the message names the term; the dossier stays due."""
+    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    end = world.session(answer({"role": ["Pförtner"], "company": "Tor AG"}))
+    assert end.result is RESULT.ERROR and "Pförtner" in end.reason
+    assert world.list_location.read_bytes() == beforehand and world.page() is None
+    assert world.state()["parties_base"] is None
+    assert world.tasks(RUN_2)
+
+
+UNUSABLE = [
+    "kein JSON",
+    "[]",
+    '{"contradictions": []}',
+    '{"parties": {}}',
+    '{"parties": ["Muster AG"]}',
+    '{"parties": [{"role": [], "company": ""}]}',
+    '{"parties": [{"company": "A AG", "telefon": "123"}]}',
+    '{"parties": [], "contradictions": "zwei Kunden"}',
+    '{"parties": [], "contradictions": [1]}',
+]
+
+
+@pytest.mark.parametrize("text", UNUSABLE)
+def test_unusable_answer_is_an_error_and_writes_nothing(world: World, text):
+    """Nine unusable forms — neither list nor page, failure."""
+    end = world.session(text)
+    assert end.result is RESULT.ERROR
+    assert world.items() is None and world.page() is None
+
+
+def test_answer_with_bom_and_code_fence_is_read(world: World):
+    """Leading BOM, whitespace and code fence around a valid object."""
+    end = world.session("\ufeff  \n```json\n" + answer(CUSTOMER) + "\n```\n")
+    assert end.result is RESULT.OK and world.items()["parties"] == [CUSTOMER]
+
+
+# --- Nothing new -------------------------------------------------------------------------------
+
+
+def test_nothing_new(world: World):
+    """Nothing new — list and page byte-identical, done; the reference appears once."""
+    world.session(answer(CUSTOMER))
+    items, page = world.list_location.read_bytes(), world.page()
+    world.manifest_write([place(), SECONDARY])
+    end = world.session(answer(), run=RUN_2)
+    assert end.result is RESULT.OK
+    assert world.list_location.read_bytes() == items and world.page() == page
+    assert world.state()["parties_base"] == world.imprint()
+    assert world.project().count("[[_Parties]]") == 1
+    assert world.tasks(RUN_3) == []
+
+
+def test_nothing_new_creates_missing_page(world: World):
+    """List present, page missing (failed earlier) — list byte-identical, page is created."""
+    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    world.session(answer())
+    assert world.list_location.read_bytes() == beforehand and "\n## Kunde\n" in world.page()
+    assert "[[_Parties]]" in world.project()
+
+
+def test_nothing_new_without_list_creates_an_empty_one(world: World):
+    """Empty list, no page, no reference, the basis is in place, no longer due."""
+    end = world.session(answer())
+    assert end.result is RESULT.OK
+    assert world.items() == {"parties": [], "contradictions": []} and world.page() is None
+    assert "[[_Parties]]" not in world.project()
+    assert world.state()["parties_base"] == world.imprint()
+    assert world.tasks(RUN_2) == []
+
+
+# --- Contradictions ----------------------------------------------------------------------------
+
+
+def test_contradiction_box(world: World):
+    """The box comes after the title before the first role; the web page recognizes it."""
+    world.session(answer(CUSTOMER, contradictions=["Zwei Firmen als Kunde genannt."]))
+    page = world.page()
+    to_title = page.split("# Beteiligte — 4711 Vorgang\n", 1)[1].lstrip("\n")
+    assert to_title.startswith("> [!warning] Widersprüche\n> - Zwei Firmen als Kunde genannt.")
+    assert page.index("[!warning] Widersprüche") < page.index("## Kunde")
+    assert world.items()["contradictions"] == ["Zwei Firmen als Kunde genannt."]
+    html = (world.folder / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
+    assert 'data-goto="parties">Widersprüche</button>' in html
+
+
+def test_contradictions_are_appended_without_duplicates(world: World):
+    """The old contradiction once, the new one after it; the page shows two lines."""
+    world.list_set({"parties": [CUSTOMER], "contradictions": ["old"]})
+    world.session(answer(contradictions=["old", "new", " "]))
+    assert world.items()["contradictions"] == ["old", "new"]
+    page = world.page()
+    assert page.count("> - ") == 2 and "> - old\n> - new\n" in page
+
+
+# --- Without occurrences, without template -----------------------------------------------------
+
+
+def test_empty_extract_calls_nothing_and_creates_an_empty_list(
+    tmp_path: Path, fake_clock: FakeClock
+):
+    """No occurrences — no AI, empty list without page, done."""
+    world = World(tmp_path)
+    world.dossier(occurrences=())
+    end = world.session()
+    assert end.result is RESULT.OK and world.jobs == []
+    assert world.items() == {"parties": [], "contradictions": []} and world.page() is None
+    assert world.steps() == [("parties", "ok")] and world.tasks(RUN_2) == []
+
+
+def test_empty_extract_leaves_an_existing_list_alone(tmp_path: Path, fake_clock: FakeClock):
+    """No occurrences, filled list — it stays byte-identical."""
+    world = World(tmp_path)
+    world.dossier(occurrences=())
+    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    world.session()
+    assert world.list_location.read_bytes() == beforehand and world.jobs == []
+
+
+def test_empty_extract_writes_the_page_with_the_fields_passed_in(
+    tmp_path: Path, fake_clock: FakeClock
+):
+    """Without occurrences the page has the columns of the set language (passed in by the
+    round), not those of the default language."""
+    world = World(tmp_path)
+    world.dossier(occurrences=())
+    world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    world.session()
+    page = world.page()
+    assert "- **Firma:** Muster AG" in page and "Company" not in page
+
+
+def test_mail_headers_alone_go_to_the_ai(tmp_path: Path, fake_clock: FakeClock):
+    """Without an occurrence but with mail headers the AI is asked: the senders are addresses."""
+    world = World(tmp_path)
+    header = manifest.MailHeader(
+        rel_path="m.eml", sender="a@muster.de", subject="Frage", date=CHANGE
+    )
+    world.dossier(occurrences=(), mail_headers=(header,))
+    world.session(answer(CUSTOMER))
+    assert len(world.jobs) == 1 and "a@muster.de" in world.jobs[0]
+
+
+def test_missing_extract_calls_nothing(world: World):
+    """Without an occurrences entry (case not yet read) no AI and no page."""
+    item = world.item()
+    world.manifest_write(None)
+    end = world.session(answer(CUSTOMER), item=item)
+    assert end.result is None and world.jobs == [] and world.page() is None
+    assert world.steps() == []
+
+
+def test_missing_template_calls_nothing_and_stays_open(world: World, tmp_path: Path):
+    """Missing template: no AI, error, the message names the template and the setting."""
+    missing = tmp_path / "gives_it_not.md"
+    end = world.session(answer(CUSTOMER), values=parties_ai.Values(template=str(missing)))
+    assert end.result is RESULT.ERROR and world.jobs == []
+    assert "gives_it_not.md" in end.reason and "features.parties.template" in end.reason
+    assert world.items() is None and world.state()["parties_base"] is None
+
+
+def test_without_configured_template_no_request(world: World):
+    """Without a configured template no request."""
+    end = world.session(answer(CUSTOMER), values=parties_ai.Values(template=""))
+    assert end.result is RESULT.ERROR and world.jobs == []
+    assert "features.parties.template" in end.reason
+
+
+def test_template_is_in_the_order_with_placeholders(world: World):
+    """The template (placeholders filled in), the occurrences and the roles go to the AI."""
+    world.template.write_text("Vorlage der Firma {company}.\n", encoding="utf-8")
+    world.session(answer(CUSTOMER))
+    [text] = world.jobs
+    assert "Vorlage der Firma ." in text and "{company}" not in text
+    assert "12345 Musterstadt" in text and "Kunde, Auftraggeber, Planer" in text
+    assert '"contradictions"' in text
+
+
+# --- Errors and faults -------------------------------------------------------------------------
+
+
+def test_halt_error_stops_and_writes_nothing(world: World):
+    """Limit — no list, not done, the round stops."""
+    end = world.session(error_type=domain.AiErrorType.QUOTA)
+    assert end.result is RESULT.ENVIRONMENT and end.session.round_end
+    assert world.items() is None and world.state()["parties_base"] is None
+
+
+@pytest.mark.parametrize("text", ["", "   \n"])
+def test_empty_answer_is_an_error(world: World, text):
+    """Empty answer — no list, failure."""
+    end = world.session(text)
+    assert end.result is RESULT.ERROR and world.items() is None
+
+
+@pytest.mark.parametrize("raw", [b"{broken", b'{"parties": "Muster AG"}', b"[]"])
+def test_broken_list_is_not_overwritten(world: World, raw):
+    """Broken list — no AI, content unchanged, fault."""
+    world.list_set(raw=raw)
+    end = world.session(answer(CUSTOMER), item=world.item())
+    assert end.result is RESULT.ENVIRONMENT and world.jobs == []
+    assert world.list_location.read_bytes() == raw and world.page() is None
+
+
+def test_unreadable_list_is_not_overwritten(world: World, monkeypatch: pytest.MonkeyPatch):
+    """List just not readable — no AI, fault, nothing written."""
+    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    item = world.item()
+    read = files.read_bytes
+
+    def locked(path):
+        if Path(path).name == world.list_location.name:
+            raise PermissionError("locked")
+        return read(path)
+
+    monkeypatch.setattr(files, "read_bytes", locked)
+    end = world.session(answer(PLANNER), item=item)
+    monkeypatch.undo()
+    assert end.result is RESULT.ENVIRONMENT and "locked" in end.reason
+    assert world.jobs == [] and world.list_location.read_bytes() == beforehand
+
+
+@pytest.mark.parametrize("error_type", [domain.AiErrorType.ENVIRONMENT, domain.AiErrorType.QUOTA])
+def test_transient_problem_is_a_fault(world: World, error_type):
+    """Network gone, limit — fault, no failure, nothing written."""
+    end = world.session(error_type=error_type)
+    assert end.result is RESULT.ENVIRONMENT and world.items() is None
+    assert world.steps() == [("parties", "environment")]
+
+
+def test_failed_list_write_is_a_fault(world: World, monkeypatch: pytest.MonkeyPatch):
+    """If writing the list fails, it is a fault; nothing is left behind."""
+    write = files.write_bytes
+
+    def full(path, data, **more):
+        if Path(path).name == world.list_location.name:
+            raise OSError(28, "Platte voll")
+        return write(path, data, **more)
+
+    monkeypatch.setattr(files, "write_bytes", full)
+    end = world.session(answer(CUSTOMER))
+    monkeypatch.undo()
+    assert end.result is RESULT.ENVIRONMENT and "Platte voll" in end.reason
+    assert world.items() is None and world.state()["parties_base"] is None
+
+
+def test_page_fails_then_it_stays_due_and_is_made_up(world: World, monkeypatch: pytest.MonkeyPatch):
+    """If the page fails, the list is there but not the basis: the dossier stays due, and
+    the next time the page is created."""
+    write = dossier_sheets.write
+
+    def full(folder, sheet, text):
+        if sheet == dossier_sheets.PARTIES:
+            raise OSError(28, "Platte voll")
+        return write(folder, sheet, text)
+
+    monkeypatch.setattr(dossier_sheets, "write", full)
+    end = world.session(answer(CUSTOMER))
+    monkeypatch.undo()
+    assert end.result is RESULT.ENVIRONMENT
+    assert world.items()["parties"] == [CUSTOMER] and world.page() is None
+    assert world.state()["parties_base"] is None
+    world.session(answer(), run=RUN_2)
+    assert "\n## Kunde\n" in world.page() and world.items()["parties"] == [CUSTOMER]
+
+
+@pytest.mark.parametrize(
+    ("error_type", "result"),
+    [
+        (domain.AiErrorType.ENVIRONMENT, RESULT.ENVIRONMENT),
+        (domain.AiErrorType.QUOTA, RESULT.ENVIRONMENT),
+        (domain.AiErrorType.JOB, RESULT.ERROR),
+    ],
+)
+def test_parties_translates_the_status_and_keeps_the_basis(world: World, error_type, result):
+    """Environment and limit are environment, an error of the order is an error; the basis stays,
+    nothing is written, the dossier stays due."""
+    end = world.session(error_type=error_type)
+    assert end.result is result
+    assert world.state()["parties_base"] is None and world.items() is None
+    assert world.tasks(RUN_2)
+
+
+def test_error_line_names_the_order_size(world: World, caplog: pytest.LogCaptureFixture):
+    """„Prompt is too long“ is an error of the unit: it counts, given up after two attempts;
+    the log line names dossier, result and size in KB."""
+    with caplog.at_level(logging.WARNING):
+        end = world.session(error_type=domain.AiErrorType.JOB)
+    assert end.result is RESULT.ERROR
+    line = next(r.getMessage() for r in caplog.records if "parties" in r.getMessage())
+    assert NAME in line and "error" in line and "KB" in line
+    world.session(error_type=domain.AiErrorType.JOB, run=RUN_2)
+    assert world.tasks(RUN_3) == []
+
+
+def test_circuit_breaker_2_does_not_count_the_parties(world: World):
+    """Parties do not trigger circuit breaker 2."""
+    end = world.session(error_type=domain.AiErrorType.JOB)
+    assert end.session.circuit_breaker is None
+
+
+# --- Work list and follow-up after the dossier session ----------------------------------------
+
+
+def test_parties_at_tier_2_and_unchanged_extract(world: World):
+    """A new extract brings an item at tier 2; the same extract after a new scan is not due;
+    if the list is missing with the same checksum, it is refilled."""
+    item = world.item()
+    assert (
+        item.level is task_list.Level.MAINTENANCE and item.category is domain.AiCategory.MAINTENANCE
+    )
+    world.session(answer(CUSTOMER), item=item)
+    world.manifest_write([place()], was_read=datetime(2026, 11, 23, 22, 30))
+    assert world.tasks(RUN_2) == []
+    world.manifest_write([place(), SECONDARY])
+    assert world.item(RUN_2).level is task_list.Level.MAINTENANCE
+    world.session(answer(), run=RUN_2)
+    world.list_location.unlink()
+    assert world.state()["parties_base"] == world.imprint()
+    assert world.item(RUN_3).level is task_list.Level.MAINTENANCE
+    world.session(answer(), run=RUN_3)
+    assert world.items() == {"parties": [], "contradictions": []}
+
+
+def test_new_party_in_mail(world: World):
+    """New occurrence in a mail — the new role is there, the old ones stay, a
+    box of contradictions, the AI saw the full occurrence; no dossier session ran."""
+    world.session(answer(CUSTOMER))
+    mail = place("Neu Bau GmbH\nGasse 3\n99999 Neustadt\nneu@neu.de", rel_path="Mails/m.eml")
+    world.manifest_write([place(), mail])
+    new = {"role": ["Auftraggeber"], "company": "Neu Bau GmbH"}
+    world.session(answer(new, contradictions=["Zwei Auftraggeber?"]), run=RUN_2)
+    page = world.page()
+    assert "## Auftraggeber" in page and "## Kunde" in page and "Widersprüche" in page
+    assert "Neu Bau GmbH\nGasse 3\n99999 Neustadt\nneu@neu.de" in world.jobs[-1]
+    assert {s for s, _ in world.steps()} == {"parties"}
+
+
+def _initial_fill(world: World) -> task_list.Item:
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=SWITCH)
+    [item] = [p for p in items.item if p.step is STEP.INITIAL_FILL]
+    dossier_parts.change(world.folder, lambda _: dossier_parts.Change(state={"base": []}))
+    return item
+
+
+def test_after_initial_fill_the_parties_follow_right_away(tmp_path: Path, fake_clock: FakeClock):
+    """After the initial fill of the same dossier the parties follow right away, if due, in
+    the same category and as an attempt of their own."""
+    world = World(tmp_path)
+    world.dossier(filled=False)
+    item = dataclasses.replace(
+        _initial_fill(world),
+        level=task_list.Level.REQUEST,
+        category=domain.AiCategory.REQUEST,
+        last=True,
+    )
+    end = parties_ai.after_dossier_session(
+        world.round,
+        world.book,
+        world.connector(answer(CUSTOMER)),
+        item,
+        RESULT.OK,
+        switch=SWITCH,
+        run=RUN,
+        names=lambda _: NAME,
+        values=world.values,
+    )
+    assert end.result is RESULT.OK and world.items()["parties"] == [CUSTOMER]
+    assert world.categories == [domain.AiCategory.REQUEST]
+    assert world.steps() == [("parties", "ok")]
+
+
+@pytest.mark.parametrize(
+    ("step", "result"),
+    [
+        (STEP.INITIAL_FILL, RESULT.ERROR),
+        (STEP.REFILL, RESULT.OK),
+        (STEP.KEY_FACTS, RESULT.OK),
+    ],
+)
+def test_after_the_dossier_session_only_if_it_succeeded(
+    tmp_path: Path, fake_clock: FakeClock, step, result
+):
+    """Only after a successful initial fill or update."""
+    world = World(tmp_path)
+    world.dossier(filled=False)
+    item = dataclasses.replace(_initial_fill(world), step=step)
+    end = parties_ai.after_dossier_session(
+        world.round,
+        world.book,
+        world.connector(answer(CUSTOMER)),
+        item,
+        result,
+        switch=SWITCH,
+        run=RUN,
+        names=lambda _: NAME,
+        values=world.values,
+    )
+    assert end is None and world.jobs == []
+
+
+def test_after_the_update_not_if_not_due(world: World):
+    """If the parties are done, nothing follows after an update."""
+    world.session(answer(CUSTOMER))
+    end = parties_ai.after_dossier_session(
+        world.round,
+        world.book,
+        world.connector(answer(PLANNER)),
+        dataclasses.replace(_item_from(world), step=STEP.UPDATE),
+        RESULT.OK,
+        switch=SWITCH,
+        run=RUN_2,
+        names=lambda _: NAME,
+        values=world.values,
+    )
+    assert end is None and len(world.jobs) == 1
+
+
+def _item_from(world: World) -> task_list.Item:
+    """Any item of the dossier (here the refill), as a template for another step."""
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=SWITCH, run=RUN_2)
+    return next(p for p in items.item if p.dossier_id == DOSSIER_ID)
+
+
+# --- Rendering like the project page ------------------------------------------------------------
+
+
+def _field_page(name, kind, caption, subfields=()):
+    return page_shape.Field(
+        name=name,
+        type=kind,
+        value_list="",
+        instruction="",
+        caption=caption,
+        header=False,
+        subfields=tuple(subfields),
+    )
+
+
+PERSONS = _field_page(
+    "persons",
+    "entries",
+    "Ansprechpartner",
+    [
+        _field_page("name", "text", ""),
+        _field_page("function", "text", ""),
+        _field_page("mail", "text", "E-Mail"),
+    ],
+)
+
+
+def test_page_shows_contact_persons_indented():
+    items = {
+        "parties": [
+            {
+                "role": ["Auftraggeber"],
+                "company": "Muster GmbH",
+                "persons": [{"name": "A. Beispiel", "function": "Leitung", "mail": "a@b.de"}],
+            }
+        ]
+    }
+    fields = [_field_page("company", "text", "Firma"), PERSONS]
+    text = parties_ai.page_text({"num": "4711", "name": "Vorgang"}, items, fields)
+    assert "- **Ansprechpartner:**\n  - A. Beispiel · Leitung · E-Mail: a@b.de" in text
+
+
+def test_whitespace_stays_contradiction_single_line():
+    items = {
+        "parties": [{"role": ["Auftraggeber"], "company": "Muster  GmbH"}],
+        "contradictions": ["zwei  Firmen   genannt"],
+    }
+    text = parties_ai.page_text(
+        {"num": "4711", "name": "Vorgang"}, items, [_field_page("company", "text", "Firma")]
+    )
+    assert "- **Firma:** Muster  GmbH" in text
+    assert "> - zwei Firmen genannt" in text
+    new, contradictions = parties_ai.answer_check(
+        json.dumps({"parties": [], "contradictions": ["a  b\nc"]}), [], {}
+    )
+    assert contradictions == ["a  b c"]

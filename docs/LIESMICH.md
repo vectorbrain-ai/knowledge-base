@@ -1,0 +1,1 @@
+Docs: `setup-vbkb.md` (also `.de`, `.es`), `tinkerers-guide.md`, `configuration.md`, `setup-mail.md`, `setup-telegram.md`, `new-language.md`, `memory-interface.md`; for employees: `user-guide.<lang>.md`, `user-guide-mail.<lang>.md`, `user-guide-telegram.<lang>.md` (`en`, `de`, `es`); for an AI: `ai/overview.md`.

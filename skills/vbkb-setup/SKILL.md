@@ -1,0 +1,459 @@
+---
+name: vbkb-setup
+description: 'Sets up your AI agent for vbkb (opencode by default, or Claude Code with a Claude subscription), on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer (memory, every data source, own memory, Input, Output, Scripts, Temp), writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means.'
+---
+
+# vbkb-setup
+
+One skill for both kinds of computer and for both AI agents: **opencode** (the default) and
+**Claude Code with a Claude subscription**. You run inside the AI agent you set up, so you can see
+your own skill list and your own rules. The skill knows every setting of vbkb from the
+documentation and asks only what it cannot read. Speak plainly; the person in front of you may
+never have seen a JSON file. One question per message.
+
+**Started by path.** The first time, nothing is installed: the person says "run the skill in the
+folder `<folder>`" (scan machine: `<code_dir>/skills/vbkb-setup`; workstation:
+`<memory>/Skills/vbkb-setup`). Read `SKILL.md` there and take every `assets/…` path in this skill
+relative to that folder. Nobody copies this skill by hand. On the scan machine it installs itself
+into the skill folder of your AI agent when it publishes (section "Publish", step 0); on a
+workstation the connection to the memory brings it (sections "opencode" and "Claude Code").
+
+## Where the settings of this computer are
+
+All answers of this setup go into **one file**, `setup.json` directly in the **config folder**.
+Template with an explanation per field: `assets/setup.template.json` (read it, do not retype it).
+
+| | Config folder | Found how |
+|---|---|---|
+| Scan machine | `_Config` next to the code folder (the folder with `vbkb.cmd`/`vbkb.sh`); the config of vbkb itself is `_Config/pipeline/config.json` | the code folder |
+| Workstation | `_vbkb-Config` in the user's documents (`[Environment]::GetFolderPath('MyDocuments')`; Linux `~/Documents`, else `~`); if the documents are a `\\server\share` path (redirected to the server): `_vbkb-Config` in their drive letter, connected as in section "Network shares" | |
+
+The vbkb block in the rules of your AI agent (opencode: `AGENTS.md` in opencode's config folder;
+Claude Code: `~/.claude/CLAUDE.md`), section "My configuration", names the config folder once the
+setup has written it. Every folder has its own field in `setup.json`; never derive a place from
+where another one lies.
+
+Every backup this setup makes goes to `<config folder>/backup/`; create that folder first if it is
+missing (`New-Item -ItemType Directory -Force`, Linux `mkdir -p`).
+
+## Network shares: always a drive letter
+
+Every place the AI agent uses gets a **drive letter**, with both AI agents. Claude Code asks before
+every read of a `\\server\share` path, and the program's own Claude Code sessions on the scan
+machine cannot answer that question. opencode does not ask; for it the letter does no harm, and the
+AI runs of the scan machine need it anyway. When an answer is a `\\server\share\…` path, read
+`Get-PSDrive -PSProvider FileSystem`: if the share already has a letter (`DisplayRoot`), use it.
+Otherwise propose a free letter and, with the person's yes, connect it:
+
+1. `net use Z: "\\server\share" /persistent:yes`, then `Test-Path Z:\`. A letter that is taken and
+   points elsewhere: stop, disconnect nothing, ask who looks after the network.
+2. **Reconnect at every sign-in.** Windows keeps the letter but after a restart often shows it as
+   "unavailable", and then the AI agent does not find its settings and skills at the start. So put
+   a shortcut `vbkb - connect Z.lnk` into the user's startup folder
+   (`[Environment]::GetFolderPath('Startup')`):
+   target `powershell.exe`, window minimized, arguments `-NoProfile -WindowStyle Hidden
+   -ExecutionPolicy Bypass -Command "<command>"` with
+   `for($i=0;$i -lt 24;$i++){ if(Test-Path 'Z:\*'){exit 0}; if(Test-Path '\\server\share'){ cmd /c net use Z: /delete /y; cmd /c net use Z: \"\\server\share\" /persistent:yes }; Start-Sleep 5 }`.
+   No scheduled task instead: one at sign-in connects the drive where the user does not see it.
+   Check: `net use Z: /delete /y`, start the shortcut, after a few seconds Z: is back.
+
+Then go on with the letter. This holds for every place in this skill, also for the config of vbkb
+on the scan machine (`machine.memory`, `machine.volumes`): the program hands the memory to its own
+AI sessions, so a `\\server\share` path there fails the same way. Network drives have no recycle
+bin.
+
+**At every start of this skill**, also after "continue with the setup", first look for
+`setup.json` silently (the vbkb block in your rules, then the places above). On a computer that
+is both, your rules hold two blocks, `# vbkb — scan machine` (naming `_Config`) and
+`# vbkb — workstation` (naming `_vbkb-Config`): "set up this workstation" and everything about
+the workstation go by the workstation's `setup.json` (none yet: the workstation part from the
+start), everything else by the scan machine's. Then:
+
+| `setup_state` | go on with |
+|---|---|
+| no file | ask the machine type, then its part below from the start |
+| `""` | its part, at the first value that is still missing; what is in the file is not asked again |
+| `written` | the check (section "Check") |
+| `done` | a new setup: name the values found in one sentence, ask only what is missing or no longer exists on this computer (a path that is gone, a new data source in the template) |
+
+**Machine type** (`machine_type`): `scan` for the one scan machine, `workstation` for every
+computer people work on. On one computer that is both (README, "Two ways to set it up"), run the
+scan part first, then the workstation part with the same memory.
+
+## Scan machine
+
+The administrator sits in front of it the whole time; everything runs in one go, with one restart
+at the end. Before you start: the code is installed and `uv sync` ran (`docs/setup-vbkb.md`, "Installing the
+programs"). `vbkb` means `.\vbkb.cmd` in the code folder (Linux `./vbkb.sh`), until
+`vbkb_setup.sh --setup` links the command. If it does not start, say so and stop.
+
+**The config.** It lives in `_Config/pipeline/config.json`. You change it **only** with
+`vbkb set <key> <value> --reason "…"` (it checks the value, keeps a backup, logs the reason, and
+creates the file if it is missing, never its folder). Lists and objects: write the JSON with the
+Write tool into a file in the work folder and pass `vbkb set <key> --value-file <file> --reason
+"…"`, never on the command line (the shell changes quotes, `<` and `>`). A list is always
+replaced as a whole: before each `vbkb set` on a list (`machine.volumes`, `storage.sources`, also
+for `exclude` in step 5), read it with `vbkb value <key>` and write the complete list, with the new
+entry, into the file. On a fresh install there is no `_Config` yet: before the first `vbkb set`, with the
+administrator's yes, create `<parent>\_Config\pipeline` (Linux `mkdir -p`). If `_Config` exists
+without `pipeline`, it is no fresh install: create nothing, follow what `vbkb set` says. Only what
+differs from the default goes in. **Every key** with its default and a plain explanation is in
+`vbkb/config/config_reference.json` (Linux: `config_reference_linux.json`), the keys of an add-on in
+`vbkb/addons/<add-on>/config_reference.json`; how things work is in `docs/` (`setup-vbkb.md`,
+`tinkerers-guide.md`, `docs/ai/`). Before you explain or propose a value, read its entry there.
+Never answer from memory, never guess a key. After every block: `vbkb check`; it changes nothing and
+names what is wrong. Fix that before the next block.
+
+Go through it in this order, one question per message, and explain each point in one or two
+sentences before you ask:
+
+1. **Language and company:** `language`, `company.name`, `company.tag`.
+2. **Memory:** `machine.memory`, the folder the workstations will read (network share or local
+   folder). Say that it is a **new, empty folder of the administrator's choice**; vbkb fills it.
+   Proposal: `<parent>/memory` next to the code folder, or a folder on a share the workstations
+   reach. Never below a folder of the file server.
+3. **Local folders of the scan machine:** `machine.work_dir`, `machine.log_folder`,
+   `machine.secrets_file`: on this computer, not on the network, not in the memory, not in the
+   code folder. Propose folders next to the code folder (`<parent>\work`, `<parent>\logs`,
+   `<parent>\secrets.txt`).
+4. **Data sources — as many as there are.** Ask which drives or folders hold the company's files.
+   For each one:
+   - **In or out?** Only what goes into the knowledge base becomes a source. What stays out is not
+     entered at all.
+   - **What kind:** a case type (folders with a number at the start, e.g. `P-2026-014 Kitchen
+     Riverside`) or free folders without a number. Look at a few folder names with the
+     administrator; derive `number_pattern` from them and show which names it matches. Free
+     folders: see `only_text` and `without_number` in the reference.
+   - **What it is for, in one sentence** ("all projects since 2015", "templates and forms"). Not a
+     setting of vbkb: note it for `setup.json` and the template (steps 10 and 11).
+   - Then `machine.volumes` (type, path on this computer, `name` from the second volume of free
+     folders on) and `storage.sources` (type, `number_pattern`, the rest only on wish).
+5. **Locks:** which folders must never be read (personnel, payroll, private)? Per source
+   `exclude` (paths from the root of the volume, `*` one folder, `**` any depth), and for single
+   folders that must stay locked even after renaming `storage.blocklist` with `identifier`
+   (`uv run --no-project python -c "import os,sys;print(os.stat(sys.argv[1]).st_ino)" "<folder>"`).
+   Every lock needs `type` (the case type of its volume, as in `storage.sources`), else it locks
+   nothing; then `rel_path` and `identifier`.
+   `vbkb check` names an `exclude` that matches nothing.
+6. **Programs:** `machine.tesseract`, `machine.pdftotext`, `machine.soffice` only if they are not on
+   `PATH`; `read.ocr_language` for the language of the documents.
+7. **Features:** go through the table "Features of the core that are off by default" in
+   `tinkerers-guide.md` and ask for each one: on or off. `features.folder_directory` is on by default
+   and stays on (the workstations search with it). Fault report by mail: SMTP data and the secret,
+   then `vbkb test-mail`.
+8. **AI agent of the program.** First read the section "Installing the AI agent" in `docs/setup-vbkb.md` and
+   the sections "AI budget" and "AI quota (the brake)" in `docs/tinkerers-guide.md` of the code
+   folder. Then explain plainly: the program reads the documents of a case and writes the dossier
+   with an AI agent, opencode (any model: an API key, a local or a free model) or Claude Code with
+   a Claude subscription. Free models send the documents to a foreign server: only for demo and
+   test data, never for real files. With opencode a budget in dollars per day and month limits the
+   cost; with a Claude subscription the brake keeps the heavy work inside the windows of the
+   subscription. Either way the first fill of every case counts as old stock and is held back; say
+   what the numbers and the time window do, with their defaults.
+   Then the administrator runs, in a terminal in the code folder, first `vbkb ai-agent` (it asks for
+   the AI agent and, with opencode, the model), then `vbkb ai-quota` (with opencode the budget, with
+   a Claude subscription the brake). Both ask their own questions; go on only when they say it is
+   done, and show the values with `vbkb ai-agent --show` and `vbkb ai-quota --show`.
+   Without AI: `ai.connector` is `""` (`vbkb set`), and both commands are skipped. Add-ons
+   (questions by mail or Telegram, administration page …) only on wish, from their documents.
+
+Then:
+
+9. **First run.** `vbkb run --sweep` (long on a big file server: run it in the background and go
+   on), then `vbkb ai-run --once`. Continuous operation the administrator starts in a
+   terminal, because `vbkb ai-agent` and `vbkb ai-quota` ask their questions there again (Enter
+   keeps each value):
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup` in the code
+   folder (Linux `./vbkb_setup.sh --setup`); it also puts the docs into the memory.
+   Then say in two sentences: vbkb starts in **continuous operation** (the heavy AI work runs at
+   night and at weekends, the computer stays on); once the first fill of the old stock is done,
+   the administrator can switch to **energy saving mode** by telling you "switch to energy saving
+   mode" (section "Energy saving mode"). Change nothing now.
+10. **`setup.json`** of the scan machine (template above): `machine_type: "scan"`, `memory`,
+    `distributor` = `<memory>\Skills`, `code_dir` = the code folder, `sources` = one entry per
+    volume with `type`, `name`, `purpose` (step 4) and `path` (the path here), `setup_state: ""`.
+    Ask "Which AI agent do you work with on this computer?" (proposal: the AI agent you are running in) → `ai_agent`
+    (`opencode` or `claude`). Say in one sentence that this is the administrator's own AI agent,
+    the one running this setup, not the one `vbkb ai-agent` chose for the program's AI runs; the
+    two may differ. With opencode also `opencode_config` (section "opencode", step "Place").
+    Next to it `README.md` from `assets/config-readme.md`, unchanged.
+11. **Publish** (section below).
+12. **Rules for your AI agent on the scan machine:** the block from `assets/rules-scan-machine.md`
+    in the rules file of your AI agent (section "The block in the rules file"). opencode: as in
+    section "opencode", steps "Place" and "`AGENTS.md`"; no field `skills` here. Claude Code:
+    `~/.claude/CLAUDE.md`. Then `setup_state: "written"`. Claude Code: the restart
+    (`assets/restart.md`, part "Claude Code") as the last message. opencode: no restart, go
+    straight on with section "Check" (section "opencode", step 6).
+
+## Publish: skills and template into the memory
+
+The workstations get their skills and the template from the folder `Skills/` in the memory (the
+skills distributor; the scan machine program never touches it). Publish at the end of the scan
+part, and again after every update of the code (`docs/setup-vbkb.md`, "Updating") when the administrator says
+"publish the skills":
+
+0. **Install yourself from the code.** Your installed copy lives in the skill folder of your AI
+   agent: opencode `<opencode_config>/skills/vbkb-setup`, Claude Code `~/.claude/skills/vbkb-setup`.
+   Compare it with `<code_dir>/skills/vbkb-setup`: `SKILL.md` and every file in `assets/`
+   (Windows `Get-FileHash`, Linux `cmp`). Missing: create the `skills` folder if needed and copy
+   the code's folder there, the target named in full (`Copy-Item -Recurse`, Linux `cp -r`).
+   Differs: first move the old one (`Move-Item`, Linux `mv`) to
+   `<config folder>/backup/vbkb-setup.<yyyy-MM-dd-HHmm>`, then copy. If the text you are running
+   differs from the code's (you were installed before an update), read
+   `<code_dir>/skills/vbkb-setup/SKILL.md` now and go on from its section "Publish": it is the
+   current one. From then on "continue with the setup" and "publish the skills" find this skill
+   without a path; with Claude Code only after the restart.
+1. Copy every skill folder from `<code_dir>/skills/` to
+   `<memory>/Skills/<skill>/`. First create `<memory>/Skills` and `<memory>/Skills/.backup` if
+   they are missing (`New-Item -ItemType Directory -Force`, Linux `mkdir -p`; without them the
+   move or the copy fails). If `<memory>/Skills/<skill>` exists, move it (`Move-Item`, Linux `mv`)
+   to `<memory>/Skills/.backup/<skill>.<yyyy-MM-dd-HHmm>`; if that name is taken already (a
+   second publish in the same minute), append `-2`, `-3` …; then copy the folder with
+   the target named in full (`Copy-Item -Recurse <code_dir>/skills/<skill>
+   <memory>/Skills/<skill>`, Linux `cp -r`). Never copy a folder onto an existing one (it lands
+   inside it as `<skill>/<skill>`), never delete recursively. If a move fails, stop and say so;
+   do not copy that skill. Other folders in `Skills/` belong to
+   the company (its own skills): leave them alone.
+2. Write the template `<memory>/Skills/_Template/setup.json`: `assets/setup.template.json`
+   with `sources` from the `setup.json` of the scan machine, each entry with `type`, `name`,
+   `purpose`, `scan_machine_path` (its path here) and `path: ""`. Everything else stays empty.
+   If `machine.exchange` is set, `inbox_moved: true`.
+3. Write `<memory>/Skills/_stand.txt` (one line, `yyyy-MM-dd HH:mm`, then the git commit of the
+   code if there is one). The workstations compare it.
+
+Folders in `Skills/` starting with `_` or `.` are not skills; opencode skips only `.` folders, so
+`_Template` never holds a `SKILL.md`. The skill sync of Claude Code skips both.
+
+## Workstation
+
+The person who works here, alone. Ask in this order, one question per message; every answer goes
+into `setup.json` at once (create the config folder and the file at the first answer), so an
+interruption loses nothing.
+
+0. **AI agent:** "Which AI agent do you work with? opencode, or Claude Code with a Claude
+   subscription." Proposal: the AI agent you are running in right now; Enter (or "ok") takes it. → `ai_agent` (`opencode` or
+   `claude`).
+1. **Memory:** "Where is the knowledge base memory on this computer?" (network drive or local
+   folder; a `\\server\share` path: section "Network shares"). Check that `<memory>/Skills/_Template/setup.json` exists. If not: either
+   the path is wrong, or the scan machine was set up without this skill; then ask the administrator
+   to run "publish the skills" there, and stop. `distributor` = `<memory>\Skills`. Read the
+   template.
+2. **Data sources, one per entry of the template's `sources`:** "Where are the files of
+   <type/name> (<purpose>) on this computer? On the scan machine it is `<scan_machine_path>`." The
+   same share can have another drive letter here (a `\\server\share` path: section "Network
+   shares"). Check it with `Test-Path`; copy `type`, `name`
+   and `purpose`, put the answer into `path`. If the template has `inbox_moved: true`, ask for the
+   inbox too (`inbox`).
+3. **Own memory:** "Do you already have a memory of your own, a folder where your AI keeps its
+   notes?" Yes → that folder, as it is; nothing in it is moved or renamed. No → "Where shall I
+   create it?", proposal `<documents>\vbkb-Workplace\Memory`. Only the folder: what the AI writes
+   there and how is up to the user.
+4. **Working folders** — one proposal in one message, any other place is fine:
+   `Input`, `Output`, `Scripts` in `<documents>\vbkb-Workplace\`, `Temp` outside the backed-up
+   area (Windows `C:\vbkb-Temp`, Linux `~/vbkb-temp`). Fields `input`, `output`, `scripts`, `temp`.
+   Never the documents folder, the desktop or the user profile itself as one of them.
+5. **Write, in one go:**
+   - create the folders that are missing; existing ones stay as they are;
+   - `setup.json` complete, and `README.md` in the config folder from `assets/config-readme.md`;
+   - then, by `ai_agent`, section **"opencode"** or section **"Claude Code"** below.
+
+Not part of this setup, on purpose, with either AI agent: how the AI addresses the user, roles,
+write locks in the memory, automatic note-taking, and any rule on what the AI agent may read,
+write, run or delete (Claude Code: permissions, auto mode, allow and deny lists; opencode:
+`permission`), and with opencode its providers and models. That is the user's own AI agent;
+whoever wants such rules sets them up on their own. With Claude Code the setup writes nothing into
+`~/.claude/settings.json` except the hook of the skill sync; with opencode nothing into
+`opencode.json(c)` except the field `skills`.
+
+## opencode
+
+opencode reads the skills straight from the memory, through the field `skills` in its config
+file, and the rules from `AGENTS.md` in its config folder. The person may have set up opencode
+already, with skills, rules and providers of their own: ask opencode where things are, never
+guess, and touch only our entries. Before every change to a file of the person, say in one
+sentence what changes. Two folders, two names: `<config folder>` is the vbkb config folder of
+this computer (`_vbkb-Config` on a workstation, `_Config` on the scan machine; section "Where the
+settings of this computer are"); opencode's own is always "opencode's config folder".
+
+1. **Place.** Run `opencode debug paths config`: one line, opencode's config folder; `AGENTS.md`
+   and our entry go there. Then `opencode debug config --standalone`: its `document` entries name
+   the config files opencode reads. The ones in that folder (`opencode.json`, `opencode.jsonc`;
+   if both are there, both count) are the ones to look at; entries outside it belong to a project:
+   leave them. If opencode does not answer (not on `PATH` or similar): name the default
+   `%USERPROFILE%\.config\opencode` (Linux `~/.config/opencode`; with `XDG_CONFIG_HOME` set, the
+   folder `opencode` in it) and let the person confirm it. If `OPENCODE_CONFIG` is set
+   (`echo $env:OPENCODE_CONFIG`, Linux `echo $OPENCODE_CONFIG`), name it; we still write into
+   opencode's config folder, because opencode merges the `skills` lists of both files. The folder
+   goes into `opencode_config` in `setup.json`.
+2. **`opencode.json(c)`: only the field `skills`.** The file: the one in opencode's config folder
+   that already has a `skills` list; else `opencode.jsonc`, if there is one (opencode reads it
+   last); else `opencode.json`, if there is one; only if there is neither, a new `opencode.json`. Before changing an existing file, copy it to
+   `<config folder>/backup/<file>.<yyyy-MM-dd-HHmm>`. Change it **as text**; never read it in and
+   write it out again (comments, order and commas stay as they are):
+   - no `skills`: insert the entry `"skills": ["<memory>/Skills"]` before the closing brace of the
+     top-level object, with a comma after the entry before it where JSON needs one;
+   - a `skills` list: append the path at its end, unless it is in it already (compare without case,
+     with `\` and `/` alike and without a trailing slash; if both files have a list, a path in either
+     counts);
+   - a comma goes right after the value, before any `//` comment on that line; if the last entry
+     already ends with a comma, add none;
+   - no file: a new `opencode.json` with only `{ "skills": ["<memory>/Skills"] }`.
+
+   The path is absolute, with its drive letter (Linux from `/`), written with `/` in JSON, e.g.
+   `"Z:/Memory/Skills"`; never relative (opencode would read it from wherever it is started).
+   Then run `opencode debug config --standalone` again: the file is still among the `document`
+   entries (so it is valid) and `skills` holds the path. If not: put the backup back and say so.
+   If opencode did not answer in step 1: read the file back, show the person the changed lines; the
+   check looks again.
+3. **`AGENTS.md`** in opencode's config folder: the block from `assets/rules-workstation.md`
+   (scan machine: `assets/rules-scan-machine.md`), as in section "The block in the rules file". **No `AGENTS.md` there, but a `~/.claude/CLAUDE.md`:**
+   say "opencode reads your `~/.claude/CLAUDE.md` today; once an `AGENTS.md` exists it no longer
+   does." and ask whether its rules shall go into the new `AGENTS.md` too. Yes → copy its content
+   into the new `AGENTS.md` first, our block below it; a vbkb block in it (its marker heading up to
+   `<!-- vbkb:end -->`) is not copied, ours takes its place. `CLAUDE.md` stays unchanged.
+4. **Same names.** Look in `skills/` of opencode's config folder, in `~/.agents/skills/` and in
+   `~/.claude/skills/` for a skill named like one of the `vbkb-*`. Found one: say so in one
+   sentence: ours wins (the field `skills` comes first), nothing is deleted. Exceptions:
+   - `vbkb-setup` in `skills/` of opencode's config folder (an old hand copy, or installed by the
+     scan part on a computer that is both): move it (`Move-Item`, Linux `mv`, never delete) to
+     `<config folder>/backup/vbkb-setup.<yyyy-MM-dd>`. From then on read this skill's assets from
+     `<memory>/Skills/vbkb-setup/`.
+   - a `vbkb-*` with `.vbkb-managed` in `~/.claude/skills` comes from the skill sync of Claude
+     Code: only say so.
+5. **Not touched:** the person's own skills, providers, models, `permission`/`permissions`, and
+   everything else in `opencode.json(c)` and `AGENTS.md`.
+6. `setup_state: "written"`, then **no stop and no restart**: opencode takes up `opencode.json(c)`,
+   `AGENTS.md` and the skills by itself, from the next message on. Run `opencode reload` once to
+   be sure; if it fails or `opencode` is not on `PATH`, go on anyway. Then go straight on with
+   section "Check", in the same message. Never end with a summary that reads like "done" while the
+   check is still open.
+
+## Claude Code
+
+Claude Code reads skills only from `~/.claude/skills/`, so a sync brings them there from the
+memory at every session start; the sync is for Claude Code only.
+
+1. The block from `assets/rules-workstation.md` in `~/.claude/CLAUDE.md` (section "The block in
+   the rules file").
+2. The skill sync (below) and its first run.
+3. `setup_state: "written"`, then the restart (`assets/restart.md`, part "Claude Code") as the
+   last message.
+
+**Skill sync.** It copies what is new or changed in `Skills/` of the memory, and moves skills that
+left the distributor into `<config folder>/backup/`. A shipped skill the user changed here is
+**left alone** (said once); to get the standard back, the user deletes the folder, and the next
+start brings it again. Deletes nothing.
+
+1. Copy `assets/skill-sync.ps1` (Linux `assets/skill-sync.sh`) to `~/.claude/vbkb/`.
+2. Hook in the global `~/.claude/settings.json` (never a project file; existing entries stay,
+   add it):
+
+   ```json
+   "hooks": { "SessionStart": [ { "hooks": [ { "type": "command",
+     "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"<profile>\\.claude\\vbkb\\skill-sync.ps1\" -Setup \"<config folder>\\setup.json\"" } ] } ] }
+   ```
+
+   `<profile>` is the full `%USERPROFILE%` (e.g. `C:\\Users\\anna`); paths in JSON with `\\`.
+   Linux: `"command": "bash \"$HOME/.claude/vbkb/skill-sync.sh\" \"<config folder>/setup.json\""`.
+3. If `~/.claude/skills/vbkb-setup` has no `.vbkb-managed` (an old hand copy, or installed by the
+   scan part on a computer that is both), move it
+   (`Move-Item`, Linux `mv`) to `<config folder>/backup/vbkb-setup.<yyyy-MM-dd>`; the sync
+   counts a folder without that file as the user's own and would never update it.
+4. Run the same command once now. It brings the shipped `vbkb-setup`; read `assets/restart.md`
+   from there (or from the backup, if the memory is not reachable).
+
+The sync is quiet when the memory is not reachable; it never blocks a session.
+
+## The block in the rules file
+
+The same for `AGENTS.md` in opencode's config folder (opencode) and `~/.claude/CLAUDE.md`
+(Claude Code). The asset (`rules-workstation.md` or `rules-scan-machine.md`) starts with its marker
+heading (`# vbkb — workstation`, `# vbkb — scan machine`) and ends with the line
+`<!-- vbkb:end -->`. Before changing an existing file, copy it to
+`<config folder>/backup/<file>.<yyyy-MM-dd-HHmm>`. Not there yet: append the block; there already:
+replace it from the marker heading up to and including the next `<!-- vbkb:end -->`. If the end line is
+missing (a block from an earlier version, or removed by hand), do not guess where the block ends:
+show the person, in one message, the text below the headings of the asset, and ask whether it is
+theirs; theirs stays, below the new block. Never touch anything else in the file. Replace
+`{{CONFIG_FOLDER}}` with the config folder, written out; nothing else in the asset changes.
+
+## Check
+
+`setup_state` is `written`. **opencode:** straight after writing (section "opencode", step 6),
+without waiting for the user. **Claude Code:** after the restart, when the user says "continue
+with the setup"; if the rules you see in this session have no "My configuration", Claude Code was
+not fully closed: give its part in `assets/restart.md` once more. Otherwise, without the user's
+help except where noted:
+
+1. **Places:** the memory, every data source and every own folder can be read
+   (`Get-ChildItem`/`ls`).
+2. **Scan machine:** `vbkb check` clean; `<memory>/Skills/_Template/setup.json` and
+   `_stand.txt` exist.
+3. **Workstation with opencode:** read the files: `opencode.json(c)` in opencode's config folder
+   has the memory's `Skills` in `skills`, and `AGENTS.md` there has "My configuration" with the
+   real path (no `{{`). Then ask for the probe (step 5): the user's answer is the next message, and
+   in it `vbkb-navigation` is in your own skill list, with its path in the memory, and your rules
+   have "My configuration". If one of them is missing: is the memory reachable (opencode does not
+   report a folder it cannot read)? Then give the part "opencode" of `assets/restart.md` as the
+   last message; `setup_state` stays `written`, and "continue with the setup" checks again.
+4. **Workstation with Claude Code:** the skills `vbkb-*` lie in `~/.claude/skills/`, each with
+   `.vbkb-managed`; `~/.claude/CLAUDE.md` has "My configuration" with the real path (no `{{`).
+5. **Workstation, both:** one probe with the user: they name a case or a folder they know, and
+   `vbkb-navigation` finds it, including the original in its data source.
+
+Something fails: say in one sentence what and who can fix it; `setup_state` stays `written`. All
+good: `setup_state: "done"`, and say in one sentence where the settings are.
+
+## Questions about a setting
+
+"What does X mean?", "can I switch off Y?", "I want to set it up by hand": read the entry in the
+config reference and the document it points to, explain it plainly with its default, and say how
+to change it (`vbkb set …`). Whoever prefers to edit the JSON by hand may; after that,
+`vbkb check`.
+
+## Energy saving mode
+
+On the scan machine there are two modes, and they are one setting, `times.rest_days` (a rest day
+counts as quiet window all day; `rules/time_rule.py`):
+
+| Mode | `times.rest_days` | What happens |
+|---|---|---|
+| **Continuous operation** (default) | `[5, 6]` | The heavy AI work (first fills, old stock, maintenance, the complete sweep, the full text) waits for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 4) and the weekend. The computer stays on. |
+| **Energy saving mode** | `[0, 1, 2, 3, 4, 5, 6]` | Every day is a rest day: vbkb works everything off at once, and the computer may sleep at night. The only brake left is the budget or the subscription. |
+
+All seven days = energy saving mode; anything else = continuous operation. "Which mode am I in?":
+`vbkb value times.rest_days`.
+
+**"Switch to energy saving mode":**
+
+1. **Windows:** say first, in one sentence, that this is a known gap: as long as the service and
+   the AI process run, vbkb keeps Windows awake, so the automatic sleep after idle does not work
+   yet; the computer sleeps only when sent by hand (Start → Power → Sleep), and vbkb carries on
+   after waking. Go on only if the administrator still wants it.
+2. **First fill done?** `vbkb ai-run --quota-report`, the line of the legacy stock: it says
+   "nothing open" (German "nichts offen"). If not, name how many are open and the forecast, and
+   advise to wait: the first fill is the big part and belongs in the night. Switch anyway only on
+   an explicit yes.
+3. Say in one sentence each: with a Claude subscription the scan machine now works during the
+   day, in the same windows the people use themselves; with a very large stock and a lot of new
+   files every day, continuous operation stays the better choice.
+4. Write the list (section "Scan machine", "The config": a file and `--value-file`), then
+   `vbkb check`.
+5. **Linux:** vbkb does not keep the computer awake; whether it sleeps is the power setting of the
+   system. After waking, vbkb carries on and catches up the nightly reconcile.
+
+**"Switch to continuous operation":** ask which days are rest days (proposal `[5, 6]`, Saturday
+and Sunday), write them as above, `vbkb check`.
+
+## A data source added later
+
+"Take in the offers folder too", on the scan machine, after the setup:
+
+1. As in step 4 of the scan part: in or out, kind, `number_pattern`, the sentence what it is for;
+   then `machine.volumes` and `storage.sources`, each list read with `vbkb value` and written
+   complete; locks as in step 5; `vbkb check`.
+2. The new entry with `purpose` and its path into `sources` of the scan machine's `setup.json`.
+3. Publish (section above): it writes the template anew, now with the new source.
+4. Say: "Every workstation needs the path of the new source: there say 'set up this workstation'
+   once more; it asks only for the new source." Without it, `vbkb-navigation` on a workstation
+   finds the dossiers of the new source but not their originals.

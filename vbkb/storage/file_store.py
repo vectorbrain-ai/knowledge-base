@@ -1,0 +1,413 @@
+"""The file store: list folders and files, open a file, its checksum — read-only; plus
+`store` and `remove` for the mobile upload, the only places that write there.
+
+The only place that touches the file store. Writing is limited to creating exclusively,
+renaming and removing, never overwriting. Whatever is unreachable or unreadable raises
+`domain.Environment` — never a shorter or empty list, so that nothing goes missing silently. The
+callers decide which folders are cases and what is excluded (naming rule, blocklist and
+exclusion list); they pass in their checker.
+
+Times are local time without a zone, truncated to the whole second, the way the program's files
+carry them. Only the directory is listed, no content.
+"""
+
+import errno
+import os
+import shutil
+import stat
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import BinaryIO
+
+from vbkb import domain
+from vbkb.base import checksum, long_rel_path
+
+# Owner marker that Office puts next to an open file; it is not a document.
+OFFICE_LOCK_FILE = "~$"
+# Extension of the file that `store` writes first and renames after the check.
+PART = ".part"
+
+
+class TargetPresent(Exception):
+    """Something already exists at the target (file, folder, link); nothing is ever overwritten."""
+
+
+class Forbidden(Exception):
+    """Target or file are not where they are allowed to be: outside the root, folder missing, not a
+    file of the file store, removing into the file store."""
+
+
+class NotWritable(domain.Environment):
+    """Writing failed: account permissions, space, a leftover partial file or a checksum that does
+    not match after writing. Nothing half-done is left behind."""
+
+
+@dataclass(frozen=True)
+class Folder:
+    """A folder on the file store with its own time and its identifier.
+
+    `identifier` is the file system's file ID as text; empty if it supplies none (0).
+    """
+
+    name: str
+    path: Path
+    time: datetime
+    identifier: str | None
+
+
+@dataclass(frozen=True)
+class File:
+    """A file of a case: path in the case (with `/`), name, modification date, size."""
+
+    rel_path: str
+    name: str
+    date: datetime
+    size: int
+
+
+@dataclass(frozen=True)
+class FileList:
+    """What a case folder contains, without content.
+
+    `folder_time` is the time of the folder itself, read immediately before the list; `folder` is
+    the paths of all subfolders (including empty ones), `files` sorted by path.
+    """
+
+    folder_time: datetime
+    folder: tuple[str, ...]
+    files: tuple[File, ...]
+
+
+def subfolder(path: Path) -> tuple[Folder, ...]:
+    """The folders directly under `path` (volume, collection folder …), sorted by name.
+
+    Loose files are not included. If `path` is unreachable or unreadable: `Environment`.
+    """
+    path = Path(path)
+    try:
+        with os.scandir(long_rel_path.long_if_necessary(path)) as entries:
+            names = [e.name for e in entries if e.is_dir(follow_symlinks=False)]
+        return tuple(_folder(path / name) for name in sorted(names, key=_sort))
+    except OSError as error:
+        raise _environment(path, error) from error
+
+
+def file_list(
+    case: Path,
+    *,
+    ignore: Iterable[str] = (),
+    excluded: Callable[[Folder], bool] | None = None,
+) -> FileList:
+    """All files under a case folder with date and size, without reading content.
+
+    `ignore` are file names that do not exist for reading in (case-insensitive); Office lock
+    files `~$…` are always missing, symlinks too (no part of the filing; never followed). A
+    subfolder for which `excluded` says yes is not entered and is missing along with everything
+    below it. If a folder is not readable: `Environment`.
+    """
+    case = Path(case)
+    without = {name.casefold() for name in ignore}
+    folder: list[str] = []
+    files: list[File] = []
+    open_: list[tuple[Path, str]] = [(case, "")]
+    current = case
+    try:
+        folder_time = _time(os.stat(long_rel_path.long_if_necessary(case)))
+        while open_:
+            current, rel_path = open_.pop()
+            with os.scandir(long_rel_path.long_if_necessary(current)) as stream:
+                entries = list(stream)
+            for entry in entries:
+                mobile = f"{rel_path}{entry.name}"
+                if entry.is_dir(follow_symlinks=False):
+                    under = current / entry.name
+                    if excluded is not None and excluded(_folder(under)):
+                        continue
+                    folder.append(mobile)
+                    open_.append((under, f"{mobile}/"))
+                elif entry.is_file(follow_symlinks=False) and _apply(entry.name, without):
+                    state = entry.stat()
+                    files.append(
+                        File(
+                            rel_path=mobile,
+                            name=entry.name,
+                            date=_time(state),
+                            size=state.st_size,
+                        )
+                    )
+    except OSError as error:
+        raise _environment(current, error) from error
+    return FileList(
+        folder_time=folder_time,
+        folder=tuple(sorted(folder, key=_sort)),
+        files=tuple(sorted(files, key=lambda file: _sort(file.rel_path))),
+    )
+
+
+def file_under(volume: Path, path: Path) -> File | None:
+    """The file `path` with date and size, if it is an ordinary file and really lies under the
+    folder `volume` — also after resolving `..` and links; `rel_path` is its path from the volume
+    (with `/`). If it is missing, is a folder, lies outside or the file system does not know the
+    name: `None`. If the volume itself is not readable or the file not accessible: `Environment`.
+    Reads no content."""
+    volume, path = Path(volume), Path(path)
+    try:
+        if not stat.S_ISDIR(os.stat(long_rel_path.long_if_necessary(volume)).st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, "not a folder")
+        root = os.path.realpath(volume)
+    except OSError as error:
+        raise _environment(volume, error) from error
+    try:
+        real = os.path.realpath(path)
+        state = os.stat(long_rel_path.long_if_necessary(path))
+    except ValueError:
+        return None
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as error:
+        if _name_invalid(error):
+            return None
+        raise _environment(path, error) from error
+    if not stat.S_ISREG(state.st_mode) or not _beneath(real, root):
+        return None
+    return File(
+        rel_path=Path(os.path.relpath(real, root)).as_posix(),
+        name=path.name,
+        date=_time(state),
+        size=state.st_size,
+    )
+
+
+def folder_under(volume: Path, path: Path) -> bool:
+    """Whether `path` is a folder that, also after resolving `..` and links, lies under the folder
+    `volume` or is the volume itself. If it is missing or is a file: no. If the volume is not
+    readable or the folder not accessible: `Environment`. Read-only."""
+    root = _root(Path(volume))
+    path = Path(path)
+    try:
+        state = os.stat(long_rel_path.long_if_necessary(path))
+    except (ValueError, FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        if _name_invalid(error):
+            return False
+        raise _environment(path, error) from error
+    return stat.S_ISDIR(state.st_mode) and _equal_or_beneath(os.path.realpath(path), root)
+
+
+_NETWORK_ERROR = frozenset({59, 64, 121})
+"""Windows errors of a network drive (SMB) that arrive as EINVAL: unexpected network error,
+network name no longer available, timeout."""
+
+
+def _name_invalid(error: OSError) -> bool:
+    """EINVAL means "the file system does not know the name" — unless it is a network error that
+    Windows reports as EINVAL; that one is the environment."""
+    return error.errno == errno.EINVAL and getattr(error, "winerror", None) not in _NETWORK_ERROR
+
+
+def _beneath(path: str, root: str) -> bool:
+    path, root = os.path.normcase(path), os.path.normcase(root)
+    try:
+        return path != root and os.path.commonpath([path, root]) == root
+    except ValueError:  # different volumes
+        return False
+
+
+def open_file(path: Path) -> BinaryIO:
+    """Opens a file of the file store for reading only (binary); not readable: `Environment`."""
+    try:
+        return open(long_rel_path.long_if_necessary(path), "rb")
+    except OSError as error:
+        raise _environment(Path(path), error) from error
+
+
+def content_read(path: Path) -> bytes:
+    """The whole content of a file of the file store; not readable — on opening as well as on the
+    later read: `Environment`."""
+    try:
+        with open(long_rel_path.long_if_necessary(path), "rb") as stream:
+            return stream.read()
+    except OSError as error:
+        raise _environment(Path(path), error) from error
+
+
+def checksum_read(path: Path) -> str:
+    """Checksum of a file of the file store, read through once; not readable: `Environment`."""
+    try:
+        with open(long_rel_path.long_if_necessary(path), "rb") as stream:
+            return checksum.from_stream(stream)
+    except OSError as error:
+        raise _environment(Path(path), error) from error
+
+
+def store(source: Path, target: Path, *, root: Path) -> Path:
+    """Stores the file `source` as `target` under the folder `root` and returns the full path.
+
+    `target` is the path from the root or a full path. Its folder must exist and, also after
+    resolving `..` and links, lie under the root, otherwise `Forbidden`; if something already
+    exists at the target: `TargetPresent`. First `<name>.part` is written, then its checksum is
+    compared with the source and it is renamed. If that fails: `NotWritable`, without leftovers;
+    a foreign partial file stays in place. If the root is not readable: `Environment`.
+    """
+    root_real = _root(Path(root))
+    target = Path(root) / target
+    if target.name in ("", ".", ".."):
+        raise Forbidden(f"not a file name: {target}")
+    folder = target.parent
+    if not _equal_or_beneath(os.path.realpath(folder), root_real):
+        raise Forbidden(f"Target outside the file store: {target}")
+    if not os.path.isdir(long_rel_path.long_if_necessary(folder)):
+        raise Forbidden(f"Folder missing: {folder}")
+    if os.path.lexists(long_rel_path.long_if_necessary(target)):
+        raise TargetPresent(f"target exists: {target}")
+    part = target.with_name(target.name + PART)
+    try:
+        _create(source, part)
+    except FileExistsError as error:
+        raise NotWritable(f"partial file already exists: {part}") from error
+    except OSError as error:
+        raise _not_writable(target, error) from error
+    try:
+        if _total(part) != _total(source):
+            raise NotWritable(f"Checksum after writing differs from the source: {target}")
+        _rename(part, target)
+    except FileExistsError as error:
+        _clean_up(part)
+        raise TargetPresent(f"target exists: {target}") from error
+    except OSError as error:
+        _clean_up(part)
+        raise _not_writable(target, error) from error
+    except domain.Environment:
+        _clean_up(part)
+        raise
+    return target
+
+
+def remove(path: Path, to: Path, *, root: Path) -> Path:
+    """Moves the file `path` of the file store under `root` into the folder `to` outside the file
+    store and returns its new path.
+
+    If `path` is not a file under the root, `to` is missing or lies in the file store:
+    `Forbidden`; if a file of that name already exists there: `TargetPresent`. First it is copied
+    (exclusively), the checksum compared, then the original removed. If that fails:
+    `NotWritable`, the original stays and no copy remains.
+    """
+    root_real = _root(Path(root))
+    path, to = Path(path), Path(to)
+    if file_under(root, path) is None:
+        raise Forbidden(f"not a file in the file store: {path}")
+    if not os.path.isdir(long_rel_path.long_if_necessary(to)):
+        raise Forbidden(f"Folder missing: {to}")
+    if _equal_or_beneath(os.path.realpath(to), root_real):
+        raise Forbidden(f"folder is inside the file store: {to}")
+    target = to / path.name
+    if os.path.lexists(long_rel_path.long_if_necessary(target)):
+        raise TargetPresent(f"target exists: {target}")
+    try:
+        _create(path, target)
+    except FileExistsError as error:
+        raise TargetPresent(f"target exists: {target}") from error
+    except OSError as error:
+        raise _not_writable(path, error) from error
+    try:
+        if _total(target) != _total(path):
+            raise NotWritable(f"Checksum after copying differs from the original: {path}")
+        _remove(path)
+    except OSError as error:
+        _clean_up(target)
+        raise _not_writable(path, error) from error
+    except domain.Environment:
+        _clean_up(target)
+        raise
+    return target
+
+
+def _root(root: Path) -> str:
+    """The root after resolving; if it is not a readable folder: `Environment`."""
+    try:
+        if not stat.S_ISDIR(os.stat(long_rel_path.long_if_necessary(root)).st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, "not a folder")
+    except OSError as error:
+        raise _environment(root, error) from error
+    return os.path.realpath(root)
+
+
+def _equal_or_beneath(path: str, root: str) -> bool:
+    return os.path.normcase(path) == os.path.normcase(root) or _beneath(path, root)
+
+
+def _create(source: Path, target: Path) -> None:
+    """Copies `source` to the new file `target` (exclusively); if copying fails, it is gone
+    again. If `target` is already there: `FileExistsError`, nothing touched."""
+    with open(long_rel_path.long_if_necessary(source), "rb") as read:
+        with open(long_rel_path.long_if_necessary(target), "xb") as write:
+            try:
+                shutil.copyfileobj(read, write)
+            except OSError:
+                write.close()
+                _clean_up(target)
+                raise
+
+
+def _rename(part: Path, target: Path) -> None:
+    os.rename(long_rel_path.long_if_necessary(part), long_rel_path.long_if_necessary(target))
+
+
+def _remove(path: Path) -> None:
+    os.unlink(long_rel_path.long_if_necessary(path))
+
+
+def _clean_up(path: Path) -> None:
+    """Removes an own, just created file after a failure; if that is not possible:
+    `NotWritable` (the half file then stays visible)."""
+    try:
+        _remove(path)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise _not_writable(path, error) from error
+
+
+def _total(path: Path) -> str:
+    with open(long_rel_path.long_if_necessary(path), "rb") as stream:
+        return checksum.from_stream(stream)
+
+
+def _not_writable(path: Path, error: OSError) -> NotWritable:
+    reason = error.strerror or str(error) or type(error).__name__
+    return NotWritable(f"File store not writable: {path} ({reason})")
+
+
+def _folder(path: Path) -> Folder:
+    state = os.stat(long_rel_path.long_if_necessary(path))
+    return Folder(
+        name=path.name,
+        path=path,
+        time=_time(state),
+        identifier=str(state.st_ino) if state.st_ino else None,
+    )
+
+
+def _apply(name: str, without: set[str]) -> bool:
+    return not name.startswith(OFFICE_LOCK_FILE) and name.casefold() not in without
+
+
+def _sort(text: str) -> tuple[str, str]:
+    return text.casefold(), text
+
+
+def _time(state: os.stat_result) -> datetime:
+    """Modification time in local time to the second; also before 1970 (Windows does not convert
+    such times, then the offset from 1970 applies)."""
+    seconds = state.st_mtime_ns // 1_000_000_000
+    if seconds >= 0:
+        return datetime.fromtimestamp(seconds)
+    return datetime.fromtimestamp(0) + timedelta(seconds=seconds)
+
+
+def _environment(path: Path, error: OSError) -> domain.Environment:
+    reason = error.strerror or str(error) or type(error).__name__
+    return domain.Environment(f"File store unreadable: {path} ({reason})")

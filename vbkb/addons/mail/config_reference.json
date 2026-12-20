@@ -1,0 +1,41 @@
+{
+  "_config_reference": "Settings of the addon mail with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "mail": {
+    "_whitelist": "List of objects. Who may ask by mail: per entry the sender address (identifier, case does not matter) and a name. Required; the secret code must also be in the text of the mail.",
+    "whitelist": [],
+    "imap": {
+      "_host": "Text. Incoming mail (IMAP), directly encrypted only; required.",
+      "host": "",
+      "_user": "Text. Login name for incoming mail; required. The password is IMAP_PASS.",
+      "user": "",
+      "_port": "Whole number (1 to 65535). Port for incoming mail, directly encrypted (usually 993).",
+      "port": 993,
+      "_folder": "Text. The one folder that is read (read only).",
+      "folder": "INBOX",
+      "_deadline_s": "Whole number (at least 1). Time limit per connection to incoming mail in seconds.",
+      "deadline_s": 30
+    },
+    "smtp": {
+      "_host": "Text. Outgoing mail (SMTP) for the answers, directly encrypted only; required.",
+      "host": "",
+      "_user": "Text. Login name for outgoing mail; required. The password is SMTP_PASS.",
+      "user": "",
+      "_port": "Whole number (1 to 65535). Port for outgoing mail, directly encrypted (usually 465).",
+      "port": 465,
+      "_sender": "Text. Sender of the answers; empty = the login name for outgoing mail.",
+      "sender": "",
+      "_deadline_s": "Whole number (at least 1). Time limit per sending in seconds.",
+      "deadline_s": 30
+    },
+    "_attachment_mb": "Whole number (at least 1). Largest file in MB (1 MB = 1,000,000 bytes) attached to an answer as the original; larger ones are not sent.",
+    "attachment_mb": 20,
+    "_forwarding_prefix": "List of texts. Prefixes in the subject that mark a forwarded mail (case does not matter). If the original mail is not attached as a file, the storage answer says that only the attachments were stored.",
+    "forwarding_prefix": [
+      "WG:",
+      "Fwd:",
+      "FW:",
+      "Wtr:",
+      "TR:"
+    ]
+  }
+}

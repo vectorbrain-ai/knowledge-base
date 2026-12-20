@@ -1,0 +1,13 @@
+{
+  "_config_reference": "Settings of the addon quota_budget with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "quota_budget": {
+    "_day_usd": "Number (at least 0). What the AI sessions may cost per day, in US dollars; the day runs 24 hours from times.quiet_window_start. When it is used up, no AI session starts until the next day. 0 = no limit.",
+    "day_usd": 2.0,
+    "_month_usd": "Number (at least 0). What the AI sessions may cost per calendar month, in US dollars. When it is used up, no AI session starts until the first of the next month. 0 = no limit.",
+    "month_usd": 20.0,
+    "_legacy_share_day": "Whole number (0 to 100). Share of the daily budget, in percent, up to which initial fill and legacy start in the time window times.quiet_window_*; staff questions and updates run until the budget is used up.",
+    "legacy_share_day": 50,
+    "_legacy_month_limit": "Whole number (0 to 100). Share of the monthly budget, in percent, from which initial fill and legacy stop; staff questions and updates run until the budget is used up.",
+    "legacy_month_limit": 80
+  }
+}

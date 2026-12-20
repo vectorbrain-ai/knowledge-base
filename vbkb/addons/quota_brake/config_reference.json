@@ -1,0 +1,11 @@
+{
+  "_config_reference": "Settings of the addon quota_brake with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "quota_brake": {
+    "_legacy_share_5h": "Whole number (0 to 100). Highest level of the 5-hour window, in percent, up to which initial fill and legacy start in the time window times.quiet_window_*; staff questions and updates always run.",
+    "legacy_share_5h": 50,
+    "_legacy_share_day": "Number (0 to 100). Share of the week window, in percent, that initial fill and legacy may use per 24 hours from the start of the time window; staff questions and updates always run.",
+    "legacy_share_day": 2.0,
+    "_legacy_week_limit": "Whole number (0 to 100). Level of the week window, in percent, from which initial fill and legacy stop completely; staff questions and updates always run.",
+    "legacy_week_limit": 80
+  }
+}

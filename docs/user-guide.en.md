@@ -1,0 +1,332 @@
+# How to work with vbkb
+
+For everyone who works with the knowledge base at their workplace. How to set it up is described
+in the setup guide (`setup-vbkb.md`).
+
+This guide talks about your **company**, your **colleagues** and your **administrator**. If you
+use vbkb on your own, for example at home, everything applies just the same: the file store is
+then your own folder, and you are the administrator.
+
+**The most important advice first: ask your AI.** Skim this guide and let your AI explain the rest,
+for example with "How does that work again?" or "Why is case 1234 missing?". The description of
+the whole system is in the memory (folder `Knowledge-Base-Docs`). Your AI can look things up in
+it.
+
+---
+
+<!-- ZEICHNUNG gedaechtnisse.en -->
+
+## At a glance
+
+Your file store on the server stays as it is. The **scan computer** keeps reading along and writes
+what it has read into the **memory**: a shared folder that everyone can read. The scan computer can
+be a computer of its own or your server itself. Everything can also run on one computer, for
+example your own: file store, scan computer and memory. Your administrator decides this during
+setup. For your work it makes no difference.
+
+You work with the AI at your workplace: you ask, the AI searches the memory and finds what you are
+looking for. You do not have to read in or maintain anything.
+
+There are also two memories at your workplace that are not part of vbkb: the **internal AI
+memory**, in which your AI keeps its instructions, its memories and the installed skills, and your
+**personal memory**, for example a notes folder of your own. Both exist only on your computer; the
+scan computer cannot see them.
+
+---
+
+## Your folders
+
+The scan computer knows two kinds of folders. Which folders are which kind is decided during
+setup.
+
+### Free folders
+
+Most file stores are built this way: a folder **Invoices**, one **Contracts**, one **Insurance**,
+one **Taxes** — sorted by topic, without a number. For every free folder the scan computer creates
+in the memory:
+
+- a **list of all documents**, by subfolder,
+- a **page for the browser** with all files to click on,
+- the **full text** of every document; it is read in bit by bit overnight.
+
+That way your AI can find a document even through a word that appears only in the text: "Which
+invoice from the city utilities was the highest?" or "Where does my rental contract state the
+notice period?"
+
+During setup every data source gets a sentence saying what it is for, and your AI learns where
+each one is on your computer. **What each subfolder holds, you tell your AI once yourself**, for
+example: "The Invoices folder holds all incoming invoices, one subfolder per year." Have it
+remember that. The program does not know this; your AI then searches specifically in the right
+folder.
+
+There is no dossier, overview, notes or keywords for free folders.
+
+### Cases
+
+A **case** is anything you manage with a **number**: an order, a quote, a project, a customer. There
+is one folder per case in the file store. Here the scan computer does more: it creates a
+**dossier**. It says what the case is about, who is involved, which dates and amounts there are,
+and it is kept up to date automatically. On top of that there are notes for everyone and the
+possibility to correct entries. The next sections describe this.
+
+Many have both: free folders for general matters and a few cases for customers or projects.
+
+## What you say to your AI
+
+| I want to … | I say, for example … | What happens |
+|---|---|---|
+| search in a free folder | "Which invoices from the city utilities did I get in 2026?" | The AI searches the Invoices folder, in the full text as well |
+| find something in any document | "Where does my rental contract state the notice period?" | The AI searches across all folders |
+| work on a case | "Open case 1234" · "The case on Garden Street" | The AI reads the dossier and tells you where things stand |
+| find a document | "Where is the expert report for 1234?" | The AI names the folder and file name |
+| ask across all cases | "Which cases did we have with company X?" | The AI searches across all dossiers |
+| get the full text of a case | "Request a deep scan for 1234" · later "Is it done?" | The scan computer reads the case in full; the AI checks when you ask |
+| record something for the team | "Note for 1234: …" | An entry with the date and your name, all colleagues see it |
+| correct an entry in the dossier | "For 1234 it says client X, the right one is Y" | The overview picks it up on the next run |
+| find out how something works | "How does that work again?" · "Why is case 1234 missing?" | The AI looks it up in the description of the system |
+
+Instead of "case" you can use the word your company uses, for example "quote 1234" or "order
+1234". Whole sentences work just as well.
+
+---
+
+## Skills
+
+How does your AI know how the knowledge base is built? From **skills**: short instructions that
+tell it where things are in the memory and what it may read or write there. You do not have to call
+them up. You say what you want, as in the table above, and the AI picks the right skill by itself.
+The skills are supplied for opencode and Claude Code.
+
+| Skill | What for | Does it change anything? |
+|---|---|---|
+| `vbkb-navigation` | find cases, documents and folders, read the dossier | No, it only reads. |
+| `vbkb-case-notes` | notes for the team, corrections to the dossier | It writes only into the `_Notes.md` of the case. |
+| `vbkb-deep-scan` | request a deep scan; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
+| `vbkb-docs` | answer questions about the knowledge base; say whether the scan computer is running or has a fault | No, it only reads. |
+
+### Where the skills come from
+
+The skills are in the memory in the folder `Skills`. Every time you start a new session with your
+AI, your computer compares them and puts new versions into your internal AI memory. You do not
+have to install or update anything: after an update of the knowledge base the new versions arrive
+by themselves.
+
+- **Your own version:** If you change a skill on your computer, or have your AI change it, your
+  version stays as it is. The comparison does not overwrite it. If there is a newer supplied
+  version, your AI tells you once.
+- **Back to the standard:** Delete the skill's folder (to the recycle bin). At the next session
+  the supplied version comes back. Your AI can tell you where the folder is.
+- **Same name:** If you have a skill of your own with the name of a supplied one, yours stays, and
+  the supplied one is not installed.
+- **Your company's skills:** If your company puts its own skills into the `Skills` folder in the
+  memory, every workplace gets them the same way.
+- **Nothing gets lost:** Replaced skills and skills that are no longer supplied go into a backup;
+  nothing is deleted.
+
+---
+
+## What is in the dossier
+
+At the very top are the **key facts** of the case at a glance: what it is about, who is involved,
+dates, amounts. The AI reads every document for this. Then a program checks whether every company,
+every date and every amount really appears in a document. The AI cannot make up a date.
+
+What is not certain is shown visibly in boxes of their own:
+
+| Box | Means |
+|---|---|
+| **Missing** | This entry appears in no document. |
+| **Uncertain** | The documents say different things, or the entry is not clear-cut. |
+| **Taken from the notes** | A colleague has corrected or added the entry. |
+| **Not taken over** | Read, but not confirmed by the check. |
+
+Below come the list of all documents, the people and companies involved, and the team's notes. If
+a document has been read in full text, **keywords** appear in its row of the list. That way your AI
+can also find a document whose name says nothing about its content.
+
+- **Several matches:** If a number or a name fits several cases, the AI is supposed to show the
+  list and ask instead of choosing by itself.
+- **The original is what counts.** The dossier is there for finding and sorting things. Amounts
+  appear there for orientation, with a reference to the document.
+
+---
+
+## How up to date the dossier is
+
+What has been in the file store for a while is captured. When something new arrives, the knowledge
+base catches up in three stages:
+
+| Stage | What is known | When it is there |
+|---|---|---|
+| **Directory** | every document with name, folder and date | a few minutes after it is filed |
+| **Overview** | the key facts, see above | for a new case after a few minutes; if an important document arrives, such as a contract or an order, it is added later |
+| **Full text** | every document word for word, plus keywords | for cases being worked on right now, the next morning; for older ones on request |
+
+### Requesting a deep scan
+
+For a quick overview, directory and overview are enough. If you want to look up contents or create
+documents from the case, the AI should know **every document in full text**. Then you request a
+deep scan. The request takes priority over everything else the scan computer is doing. Old cases
+too, which are never read in by themselves, can be requested this way.
+
+The AI makes the request by putting a small file into the inbox in the memory. How that works is
+described in the description of the system.
+
+**Whether it is done, you ask your AI**, for example "Is the deep scan for 1234 done?". Nobody
+reports by themselves; the AI checks as soon as you ask. It answers, for example:
+
+- **Still waiting:** The scan computer has not got to it yet or is reading right now. Usually it
+  starts within a few minutes.
+- **Done:** Every document of the case has been read in full text.
+- **Did not work:** The AI tells you why, as far as the scan computer says so, for example because
+  the number does not exist. Check the number and request again. If that does not help, tell the
+  person who looks after the knowledge base at your company.
+
+---
+
+## Notes for everyone — and corrections
+
+For every case there is a file `_Notes.md` in the dossier for the team. What is in it, all
+colleagues see. The scan computer only reads it and never writes into it.
+
+### Notes
+
+Phone calls, agreements, loose dates: everything you do not want to forget and that colleagues
+should know. For example: "Note for 1234: The contact person at the customer is now Ms. Y." The AI
+writes it into the notes under today's date.
+
+**The question behind it: Do colleagues need this for this case?** If not, it does not belong in
+the notes.
+
+### Correcting an entry
+
+If something in the overview is wrong or missing, just say so: "For 1234 it says client X, the
+right one is Y." The correction goes into the notes, in a section of its own with date, time and
+your name. On the next run it appears in the overview, in the box "Taken from the notes", with
+your name as the source. No later run overwrites it. If you withdraw a correction, the old entry
+does not come back either.
+
+### By hand, without an AI
+
+You can also open `_Notes.md` yourself in any text editor. This is what the file looks like:
+
+```markdown
+## 2026-12-17
+Customer called, the delivery is to be moved to March.
+
+## Changes to the dossier
+- 2026-12-17 09:40 mmeier: Contact person at the customer is now A. Schmidt
+<!-- End of changes -->
+```
+
+- **Note:** a heading with the date (`## YYYY-MM-DD`), the text below it.
+- **Correction:** in the section `## Changes to the dossier` a line
+  `- YYYY-MM-DD HH:MM <name>: <text>`.
+- The headings must be written exactly like this. Otherwise the correction is not recognized.
+- After it has been taken over, the heading reads `## Changes to the dossier — taken over`.
+
+The words depend on the language that is set. In German the section is called
+`## Änderungen an der Akte`.
+
+---
+
+## Without an AI: looking in the browser
+
+The knowledge base also has pages that open in the browser. They are in the memory in the
+folder `Web`. The start page is `index.html`.
+
+From there you can get through all folders of the memory:
+
+- **Case lists:** all cases as a list with a search field, filterable and sortable by any
+  column.
+- **Free folders:** The page "General" lists all free folders, with the state of the full text.
+- **Opening:** Every case and every free folder has a page of its own, for cases with the keywords
+  per document. From there one click leads to the original on the server.
+- **Start page:** It also shows whether the scan computer is running and whether there is a
+  fault.
+
+---
+
+## Good to know
+
+- **The dossier follows the folder.** If someone renames or moves a folder, the dossier goes along.
+- **Not everything is text.** Plans and images appear by name in the directory. What can be seen
+  in them is not read.
+- **Bulk data**, that is, many files of the same kind such as daily reports, time sheets or
+  forms, appear as one line with the number and the period.
+- **Files inside ZIP and other archives** are captured too. Nobody has to unpack them.
+- **What nobody is supposed to see**, your company can exclude. Such folders do not go into the
+  knowledge base.
+- **Old years** are not read in by themselves. On request it works anyway.
+- **The file store stays untouched.** The scan computer only reads and changes nothing on the
+  server.
+
+---
+
+## If something does not work
+
+First ask your AI what is going on: "Why is case 1234 missing?" or "What does this entry mean?".
+It looks in the description of the system and can check for itself what is running right now.
+Most of the time the answer is simple:
+
+- The case has not been read in yet.
+- A folder is deliberately excluded.
+- A request is still waiting.
+
+If that does not help, tell the person who looks after the knowledge base at your company.
+
+---
+
+## Questions on the road
+
+On the road you can ask the memory questions by **email** or by **Telegram**, have **originals**
+sent to you and, if your company has switched it on, **file documents**. This works only if your
+company has switched on the add-on module for the channel; your administrator sets it up. How it
+works in detail is described in the guide for the channel:
+
+- **By email:** [user-guide-mail.en.md](user-guide-mail.en.md)
+- **By Telegram:** [user-guide-telegram.en.md](user-guide-telegram.en.md)
+
+For both it holds: on the road you send **single messages**. There is no conversation like at your
+workplace: every message stands on its own. **So state the whole context every time**, above all
+the case:
+
+- "What is the phone number of the contact person at the client of order P-2026-014?"
+- "Bring me up to date on order P-2026-014."
+- "Who is the contact person on order P-2026-014?" — not just "And who is the contact person there?"
+
+- **Read only and short requests.** On the road the AI only reads: writing notes, creating
+  documents or working on something for longer does not work on the road.
+- **Ask narrowly.** If a question is too broad ("all cases with …"), you get a hint to ask it more
+  narrowly.
+- **Nothing private.** Your message stays in your company's mailbox or chat and goes to the AI
+  service.
+
+<!-- ZEICHNUNG unterwegs.en -->
+
+---
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| **File store** | Your folders on the server, as you know them. The knowledge base only reads them and changes nothing in them. |
+| **Dossier** | The folder for a case in the memory: overview, list of all documents, people and companies involved, notes. It is created automatically and follows the folder on the server. |
+| **Request** | An order to the scan computer, for example a deep scan. |
+| **Correction** | An entry in the dossier that you correct or add. After the next run it appears in the overview, with your name as the source. |
+| **People and companies involved** | Companies and persons who appear in the documents of a case, for example clients, consultants, suppliers. |
+| **Free folder** | A folder without a number, sorted by topic, for example Invoices or Contracts. It gets a document list, a page for the browser and the full text, but no dossier. |
+| **Memory** | The shared folder with all dossiers, notes and pages. It belongs to everyone. |
+| **Key facts** | What is at the top of the dossier: what it is about, people and companies involved, dates, amounts. |
+| **Internal AI memory** | What your AI itself keeps at your workplace: instructions, memories, installed skills. Every AI has its own place for it on your computer; your AI can tell you where. Not part of vbkb. |
+| **AI capacity** | The AI that reads the documents is not available without limit. If it is fully used, a request waits and then continues by itself. |
+| **Bulk data** | Many files of the same kind such as daily reports, time sheets or forms. They appear in the dossier as one line with the number and the period. |
+| **Note** | An entry for a case in `_Notes.md` that all colleagues see. |
+| **Scan computer** | The computer that reads along with your file store around the clock and creates and maintains the dossiers — a computer of its own or your server itself. You never work on it directly. |
+| **Skill** | A short instruction for your AI on how to deal with the knowledge base. Comes from the memory and is compared at every new session. |
+| **Keywords** | A few words per document that say what it is about. The AI writes them as soon as the document has been read in full text. Only for cases, not for free folders. |
+| **Deep scan** | A case is read in completely, every document word for word. Runs on request, with priority over everything else. |
+| **Overview** | The key facts of a case, second of the three stages. Also: the pages in the browser. |
+| **Directory** | Every document with name, folder and date, first of the three stages. |
+| **Full text** | Every document word for word, third of the three stages; for cases plus keywords. |
+| **Case** | Anything you manage with a number: an order, a quote, a project, a customer. There is one folder per case in the file store and one dossier. |

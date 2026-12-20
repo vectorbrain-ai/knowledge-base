@@ -1,0 +1,41 @@
+{
+  "_config_reference": "Settings of the addon ai_opencode with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "ai_opencode": {
+    "_model": "Text. Model for all task types, as opencode names it (provider/model); empty = no AI session starts.",
+    "model": "",
+    "initial_fill": {
+      "_model": "Text. Model for the initial fill of a dossier (also refill and “Hello”); empty = ai_opencode.model.",
+      "model": ""
+    },
+    "update": {
+      "_model": "Text. Model for the update of a dossier; empty = ai_opencode.model.",
+      "model": ""
+    },
+    "key_facts": {
+      "_model": "Text. Model for the key facts from the facts of the documents; empty = ai_opencode.model.",
+      "model": ""
+    },
+    "parties": {
+      "_model": "Text. Model for the parties from the occurrences; empty = ai_opencode.model.",
+      "model": ""
+    },
+    "calibration": {
+      "_model": "Text. Model for the calibration; empty = ai_opencode.model.",
+      "model": ""
+    },
+    "documents": {
+      "_model": "Text. Model for the keywords and facts per document; empty = ai_opencode.model.",
+      "model": ""
+    },
+    "check": {
+      "_model": "Text. Model for the check of a third-party text (without tools); empty = ai_opencode.model.",
+      "model": ""
+    },
+    "inquiry": {
+      "_model": "Text. Model for the inquiry from the memory (read only); empty = ai_opencode.model.",
+      "model": ""
+    },
+    "_program": "Path (environment variables like %NAME% are resolved). The program opencode: a name is searched in the search path, a path must exist as a file.",
+    "program": "%HOME%/.opencode/bin/opencode"
+  }
+}

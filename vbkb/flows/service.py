@@ -1,0 +1,402 @@
+"""Service: a long-lived process that ingests round after round, with lock and wake state.
+
+**Start** (`launch`): read the config (the three locations); if it or a location is missing, the
+start ends with the message. Then the log `_service.log` in the log folder (rotated like any log
+from `machine.log_max_mb`, archive `machine.log_archive`, empty = the log folder). Take the lock
+`running\\service.lock` without waiting; if another holds it, this start ends ("läuft
+bereits"). After that the process keeps the machine awake until it ends, starts the notices tick
+(only with feature `notices`, once at once, then every `times.tick_s` in a thread of its own) and
+runs round after round. It does not know the task scheduler: it is started and ends.
+
+**Round** (`round`), config once per round:
+
+1. Start check. If the config is missing or broken, or a location is not reachable, the fault
+   "precheck" is open and nothing is read in this round; otherwise it is over. Then the alert
+   (`alert`), also after a failed check as long as the config is readable; it loads the AI
+   connector for its check via `load`.
+2. The daemons of the add-ons, if their tick is due — also after a failed check.
+3. Requests: deep scan requests (feature `deep_scan`) and dossier requests.
+4. Reading: the sweep if it is due according to the system log — then only it; otherwise the full
+   text (only in the quiet window, with its budget) and after it the poll.
+5. The suspicion of encryption (`suspicion.last`, `suspicion.share_percent`).
+6. The heartbeat, at the end of every round, also after a failed check or round; with the
+   way to the AI connector (`load`, from the caller) including `ai_condition` and the page
+   "KI-Kontingent" (see `tick`).
+
+The long steps get the checkmark of the tick (`meanwhile`). An error in the requests or in the
+full text costs only this step (line in the log). If the sweep or the poll fails or a program
+error goes through the round, the fault "round" is open ("<error type>: <text>"); it is over
+with the first round whose sweep or poll goes through. If ingest is occupied (run by hand),
+reading is skipped in this round, without a fault.
+
+**Pause:** one tick after the end of the round; if the full text has used up its budget (something
+is still open), the next round follows at once. `RunImpossible` is caught only here (and in the
+run): the round reports it as a fault, the service never ends on a round. An abort
+(Ctrl+C, crash) goes through; lock, wake state and notices tick are released.
+"""
+
+import dataclasses
+import enum
+import threading
+from collections.abc import Callable, Iterable
+from datetime import timedelta
+from pathlib import Path
+
+from vbkb import domain
+from vbkb.base import clock, locks, log, processes
+from vbkb.config import locations, module_directory, settings
+from vbkb.flows import ai_round, deep_scan_trace, requests, run, tick
+from vbkb.render import wording
+from vbkb.rules import time_rule
+from vbkb.storage import ledger
+from vbkb.tasks import alert, faults, feedback, start_check
+
+SERVICE_LOCK = "service.lock"
+LOG = "_service.log"
+# Name of the thread (appears in tracebacks, fixed English).
+NOTIFY_TICK = "notify tick"
+MB = 1024 * 1024
+# The end waits this long for the notices tick before it goes on without it.
+NOTIFY_TICK_END_S = 30.0
+
+_log = log.logger(__name__)
+_fixed = dataclasses.dataclass(frozen=True, kw_only=True)
+
+
+class Outcome(enum.StrEnum):
+    """How a service ended."""
+
+    FINISH = "finish"  # the requested number of rounds has run
+    OCCUPIED = "occupied"  # another service holds the lock
+    IMPOSSIBLE = "impossible"  # config or locations are missing at start
+
+
+@_fixed
+class Round:
+    """What a round did. `start_check`: its error lines, empty means passed; `was_read`:
+    the run type of the reading (`sweep`, `poll`) or empty; `iteration`, `full_text`: their results;
+    `failed`: the text of the fault "round" if the round failed; `pause`: whether a tick of pause
+    follows."""
+
+    start_check: tuple[str, ...] = ()
+    was_read: str | None = None
+    iteration: run.Iteration | None = None
+    full_text: deep_scan_trace.FullText | None = None
+    failed: str | None = None
+    pause: bool = True
+
+
+@_fixed
+class Result:
+    """How the service ended, with a sentence for the log; `rounds` only for a limited number."""
+
+    outcome: Outcome
+    notice: str
+    rounds: tuple[Round, ...] = ()
+
+
+def lock_file(work_dir: Path) -> Path:
+    """The lock of the service: only one runs at a time."""
+    return Path(work_dir) / run.RUNNING / SERVICE_LOCK
+
+
+# --- Start --------------------------------------------------------------------------------------
+
+
+def launch(
+    config: Path,
+    *,
+    daemons: Iterable[domain.Daemon] = (),
+    load: ai_round.Load | None = None,
+    rounds: int | None = None,
+) -> Result:
+    """The service with the config at this location. `daemons`: daemons in addition to those of the
+    switched-on add-ons that the module directory supplies at start. `load`: loads the AI
+    connector for the name from `ai.connector` for the AI part of the tick (without: AI round off).
+    It always reads the config with the keys of the add-ons and of the chosen connector
+    (`module_directory`). `rounds`: at most that many rounds, then it ends (for trials);
+    without a number it runs until the process ends."""
+    try:
+        start = settings.start(config)
+        first, directory = module_directory.read(start)
+    except domain.RunImpossible as error:
+        notice = str(error) or type(error).__name__
+        _log.error("Service does not start: %s", notice)
+        return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
+    _log_setup(first)
+    file = lock_file(start.work_dir)
+    try:
+        lock = locks.take(file)
+    except OSError as error:
+        notice = wording.text("service.lock_failed", reason=log.error_text(error))
+        _log.error("Service does not start: lock failed (%s)", log.error_text(error))
+        return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
+    if lock is None:
+        holder = locks.holder(file)
+        notice = wording.text("service.occupied", holder=holder or "unknown")
+        _log.warning("Service does not start: already running (%s).", holder or "unknown")
+        return Result(outcome=Outcome.OCCUPIED, notice=notice)
+    notify_tick = _NotifyTick(start)
+    try:
+        with processes.awake_held():
+            _log.info("Service started (config %s).", start.config)
+            notify_tick.launch(first)
+            tick_ = tick.Tick(daemons=(*daemons, *directory.daemons), load=load)
+            running = _Loop(start, tick_, first).running(rounds)
+    finally:
+        notify_tick.stop()
+        locks.release(lock)
+    notice = wording.text("service.finished", count=len(running))
+    _log.info("Service finished after %d rounds.", len(running))
+    return Result(outcome=Outcome.FINISH, notice=notice, rounds=tuple(running))
+
+
+def _log_setup(round_: settings.Settings) -> None:
+    """The log `_service.log` in the log folder; archive as for the daemons."""
+    log_folder = round_.start.log_folder
+    log.setup(
+        log_folder / LOG,
+        max_bytes=round_.value("machine.log_max_mb") * MB,
+        archive=round_.value("machine.log_archive") or log_folder,
+    )
+
+
+@dataclasses.dataclass
+class _Loop:
+    """Round after round with a tick; the pause is the tick of the last config read."""
+
+    start: settings.Start
+    tick: tick.Tick
+    last: settings.Settings
+
+    def running(self, rounds: int | None) -> list[Round]:
+        running: list[Round] = []
+        number = 0
+        while True:
+            result = run_round(self.start, self.tick)
+            number += 1
+            if rounds is not None:
+                running.append(result)
+                if number >= rounds:
+                    return running
+            if result.pause:
+                clock.sleep(self.tick_s())
+
+    def tick_s(self) -> int:
+        try:
+            self.last = module_directory.for_round(self.start)
+        except domain.RunImpossible:
+            pass  # the round has already reported it as a fault; the last tick counts
+        return self.last.value("times.tick_s")
+
+
+# --- Round --------------------------------------------------------------------------------------
+
+
+def run_round(start: settings.Start, tick_: tick.Tick) -> Round:
+    """A round of the service; never ends on an error (only on an abort)."""
+    try:
+        setting = module_directory.for_round(start)
+        wording.use(setting.value("language"))
+        location = locations.compose(setting)
+    except domain.RunImpossible as error:
+        reason = str(error) or type(error).__name__
+        lines = (f"{wording.text('service.config')}: {reason}",)
+        _log.error("Start check failed: config: %s", reason)
+        _fault(start, domain.FaultTrigger.PRECHECK, "\n".join(lines))
+        return Round(start_check=lines)
+    return _Round(setting, location, tick_).expire()
+
+
+@dataclasses.dataclass
+class _Round:
+    round: settings.Settings
+    location: locations.Locations
+    tick: tick.Tick
+    lines: tuple[str, ...] = ()
+    was_read: str | None = None
+    iteration: run.Iteration | None = None
+    full_text: deep_scan_trace.FullText | None = None
+    failed: str | None = None
+
+    def expire(self) -> Round:
+        try:
+            self.steps()
+        except (Exception, domain.RunImpossible) as error:
+            self.failed = _error_type(error)
+            _log.error("Round failed: %s", self.failed, exc_info=error)
+            _fault(self.round.start, domain.FaultTrigger.ROUND, self.failed)
+        self.tick.heartbeat(self.round, immediately=True)
+        budget = self.full_text is not None and self.full_text.reason == deep_scan_trace.BUDGET
+        return Round(
+            start_check=self.lines,
+            was_read=self.was_read,
+            iteration=self.iteration,
+            full_text=self.full_text,
+            failed=self.failed,
+            pause=not budget,
+        )
+
+    def steps(self) -> None:
+        round_ = self.round
+        self.lines = start_check.check(self.location)
+        self.inbox_create()
+        self.tick.daemons(round_)
+        if self.lines:
+            count = len(self.lines)
+            _log.error("Start check failed: %d finding%s", count, "" if count == 1 else "s")
+            _fault(round_.start, domain.FaultTrigger.PRECHECK, "\n".join(self.lines))
+            self.alert()
+            return
+        book = ledger.open_ledger(round_.start.log_folder)
+        faults.close(book, process=domain.Process.SERVICE, trigger=domain.FaultTrigger.PRECHECK)
+        self.alert()
+        checkmark = self.tick.checkmark(round_)
+        self.requests(checkmark)
+        self.read(book, checkmark)
+        faults.suspicion_check(
+            book,
+            process=domain.Process.SERVICE,
+            last=round_.value("suspicion.last"),
+            share_percent=round_.value("suspicion.share_percent"),
+        )
+
+    def alert(self) -> None:
+        """The alert, also after a failed start check; with the chosen AI connector (via the
+        way of the tick), otherwise without. An error costs only this step."""
+        try:
+            if self.tick.load is None:
+                setting, connector = self.round, None
+            else:
+                setting, connector = ai_round.settings_read(self.round.start, self.tick.load)
+            alert.run_round(setting, connector=connector)
+        except (Exception, domain.RunImpossible) as error:
+            _log.error("Alert skipped: %s", _error_type(error))
+
+    def inbox_create(self) -> None:
+        """The inbox (only the folder, never the location above it), so that the heartbeat has a
+        place — only if memory is reachable, also after a failed start check.
+        If it fails, the heartbeat itself reports that it is missing."""
+        if not self.location.memory.is_dir():
+            return
+        try:
+            self.location.inbox.mkdir(exist_ok=True)
+        except OSError as error:
+            _log.warning("Inbox not created (%s)", log.error_text(error))
+
+    def requests(self, checkmark: Callable[[], None]) -> None:
+        """Deep scan and dossier requests; an error costs only this step."""
+        try:
+            deep_scan_trace.request_serve(self.round, service=True, meanwhile=checkmark)
+        except (Exception, domain.RunImpossible) as error:
+            _log.error("Deep-scan requests skipped: %s", _error_type(error))
+        try:
+            requests.dossier_serve(self.round, service=True, meanwhile=checkmark)
+        except (Exception, domain.RunImpossible) as error:
+            _log.error("Dossier requests skipped: %s", _error_type(error))
+
+    def read(self, book: ledger.Ledger, checkmark: Callable[[], None]) -> None:
+        """The sweep if it is due; otherwise full text and poll."""
+        round_ = self.round
+        last = time_rule.last_sweep(ledger.events(book, event=domain.Event.RUN_FINISH))
+        if time_rule.sweep_due(clock.now(), deep_scan_trace.rest(round_), last):
+            _log.info("Round: sweep (tonight's sweep is due).")
+            run_type = time_rule.RUN_TYPE_SWEEP
+        else:
+            self.full_text_read(checkmark)
+            run_type = run.RUN_TYPE_POLL
+        self.was_read = run_type
+        self.iteration = run.traverse(
+            round_, run_type=run_type, process=domain.Process.SERVICE, meanwhile=checkmark
+        )
+        outcome = self.iteration.outcome
+        if outcome is run.Outcome.FINISHED:
+            faults.close(book, process=domain.Process.SERVICE, trigger=domain.FaultTrigger.ROUND)
+        elif outcome in (run.Outcome.FAILED, run.Outcome.IMPOSSIBLE):
+            self.failed = _iteration_text(self.iteration)
+            faults.notify(
+                book,
+                process=domain.Process.SERVICE,
+                trigger=domain.FaultTrigger.ROUND,
+                text=self.failed,
+            )
+
+    def full_text_read(self, checkmark: Callable[[], None]) -> None:
+        """A piece of full text (it checks switch, budget and quiet window itself); an error
+        costs only this step."""
+        try:
+            self.full_text = deep_scan_trace.full_text(
+                self.round, service=True, meanwhile=checkmark
+            )
+        except (Exception, domain.RunImpossible) as error:
+            _log.error("Full text skipped: %s", _error_type(error))
+
+
+def _error_type(error: BaseException) -> str:
+    return f"{type(error).__name__}: {log.error_text(error)}"
+
+
+def _iteration_text(iteration: run.Iteration) -> str:
+    """The "<error type>: <text>" from the last traceback line; otherwise the run's sentence."""
+    lines = [line for line in (iteration.error or "").splitlines() if line.strip()]
+    return lines[-1].strip() if lines else iteration.notice
+
+
+def _fault(start: settings.Start, trigger: domain.FaultTrigger, text: str) -> None:
+    """Opens or changes the fault; if the ledger itself is not there, it stays with the log."""
+    try:
+        book = ledger.open_ledger(start.log_folder)
+        faults.notify(book, process=domain.Process.SERVICE, trigger=trigger, text=text)
+    except (Exception, domain.RunImpossible) as error:
+        _log.error("Fault %s not entered: %s", trigger, _error_type(error))
+
+
+# --- Notices tick -------------------------------------------------------------------------------
+
+
+class _NotifyTick:
+    """Renews the entries in the notice board per tick, beside the rounds in a thread of its own,
+    also during a long deep scan; once at once at start. It reads the config anew per
+    tick; without memory or without the feature it does nothing in this tick."""
+
+    def __init__(self, start: settings.Start) -> None:
+        self.start = start
+        self._halt = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._interval_s = 0
+
+    def launch(self, round_: settings.Settings) -> None:
+        if not round_.enabled("notices"):
+            return
+        self._interval_s = round_.value("times.tick_s")
+        self.once()
+        self._thread = threading.Thread(target=self._running, name=NOTIFY_TICK, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._halt.set()
+        if self._thread is not None:
+            self._thread.join(NOTIFY_TICK_END_S)
+
+    def _running(self) -> None:
+        while not self._halt.wait(self._interval_s):
+            self.once()
+
+    def once(self) -> None:
+        """One tick; an error costs only it (line in the log)."""
+        try:
+            round_ = module_directory.for_round(self.start)
+            self._interval_s = round_.value("times.tick_s")
+            location = locations.compose(round_)
+            if not location.memory.is_dir():
+                return
+            retain = timedelta(days=round_.value("features.notices.retain_days"))
+            feedback.tick(
+                feedback.target(round_, service=True),
+                inbox_location=location.inbox,
+                now=clock.now(),
+                active={domain.RequestType.DEEP_SCAN: round_.enabled("deep_scan")},
+                retain=retain,
+            )
+        except (Exception, domain.RunImpossible) as error:
+            _log.warning("Notice tick skipped: %s", _error_type(error))

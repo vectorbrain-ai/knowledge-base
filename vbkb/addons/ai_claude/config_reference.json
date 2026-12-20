@@ -1,0 +1,67 @@
+{
+  "_config_reference": "Settings of the addon ai_claude with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "ai_claude": {
+    "initial_fill": {
+      "_model": "Text. Model for the initial fill of a dossier (also refill and “Hello”).",
+      "model": "sonnet",
+      "_effort": "Text. Effort for the initial fill of a dossier (also refill and “Hello”) (low, medium, high).",
+      "effort": "low"
+    },
+    "update": {
+      "_model": "Text. Model for the update of a dossier.",
+      "model": "opus",
+      "_effort": "Text. Effort for the update of a dossier (low, medium, high).",
+      "effort": "high"
+    },
+    "key_facts": {
+      "_model": "Text. Model for the key facts from the facts of the documents.",
+      "model": "sonnet",
+      "_effort": "Text. Effort for the key facts from the facts of the documents (low, medium, high).",
+      "effort": "medium"
+    },
+    "parties": {
+      "_model": "Text. Model for the parties from the occurrences.",
+      "model": "claude-haiku-5-5",
+      "_effort": "Text. Effort for the parties from the occurrences (low, medium, high).",
+      "effort": "medium"
+    },
+    "calibration": {
+      "_model": "Text. Model for the calibration.",
+      "model": "sonnet",
+      "_effort": "Text. Effort for the calibration (low, medium, high).",
+      "effort": "medium"
+    },
+    "documents": {
+      "_model": "Text. Model for the keywords and facts per document.",
+      "model": "claude-haiku-5-5",
+      "_effort": "Text. Effort for the keywords and facts per document (low, medium, high).",
+      "effort": "low"
+    },
+    "check": {
+      "_model": "Text. Model for the check of a third-party text (without tools).",
+      "model": "opus",
+      "_effort": "Text. Effort for the check of a third-party text (without tools) (low, medium, high).",
+      "effort": "medium"
+    },
+    "inquiry": {
+      "_model": "Text. Model for the inquiry from the memory (read only).",
+      "model": "sonnet",
+      "_effort": "Text. Effort for the inquiry from the memory (read only) (low, medium, high).",
+      "effort": "medium"
+    },
+    "_token_create": "Text. Day of the AI login on this computer (YYYY-MM-DD); empty = no early warning.",
+    "token_create": "",
+    "_token_valid_days": "Whole number (at least 1). The AI login is valid for this many days.",
+    "token_valid_days": 365,
+    "_token_early_warning_days": "Whole number (at least 0). A warning comes this many days before the login expires.",
+    "token_early_warning_days": 30,
+    "_login_account": "Text. Email address of the AI account that an expired login names; empty = none.",
+    "login_account": "",
+    "_program": "Path (environment variables like %NAME% are resolved). The program Claude Code: a name is searched in the search path, a path must exist as a file.",
+    "program": "claude",
+    "_folder": "Path (environment variables like %NAME% are resolved). Folder with the Claude settings and login file of the user the service runs under.",
+    "folder": "%USERPROFILE%/.claude",
+    "_computer_settings": "Path (environment variables like %NAME% are resolved). Settings of Claude for all users of this computer; empty = none.",
+    "computer_settings": "%ProgramFiles%/ClaudeCode/managed-settings.json"
+  }
+}

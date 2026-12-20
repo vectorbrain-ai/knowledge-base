@@ -1,0 +1,495 @@
+"""Start foreign programs — with a deadline over the whole process tree or detached — and keep
+the computer awake.
+
+A run with deadline puts the program with all children and grandchildren into a process tree
+(under Windows a job object, otherwise a session of its own). When the program ends or the
+deadline runs out, the whole tree ends; so no grandchild keeps the output open, and the caller
+never waits forever. A timeout is no `OSError`: it counts as an attempt, whereas a missing
+program (`FileNotFoundError`) counts as environment. `machine_registry` reads a value of the
+Windows registry for programs that keep their settings there (none elsewhere).
+"""
+
+import contextlib
+import ctypes
+import importlib
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO
+
+from vbkb.base import variables
+
+PathLike = str | os.PathLike[str]
+
+WINDOWS = os.name == "nt"
+# The defaults of the foreign programs for every system: the config reference of each system is
+# generated from here on every system; the own system takes its row.
+DEFAULTS_BY_SYSTEM: Mapping[str, Mapping[str, str]] = {
+    "windows": {"tar": "%SYSTEMROOT%\\System32\\tar.exe", "soffice": ""},
+    "linux": {"tar": "bsdtar", "soffice": "soffice"},
+}
+SYSTEM = "windows" if WINDOWS else "linux"
+DEFAULT_TAR: str = DEFAULTS_BY_SYSTEM[SYSTEM]["tar"]
+DEFAULT_SOFFICE: str = DEFAULTS_BY_SYSTEM[SYSTEM]["soffice"]
+IT_CONTINUOUS = 0x80000000
+# The registry exists only under Windows; loaded by its fixed name, as `base.locks` does.
+_winreg = importlib.import_module("winreg") if WINDOWS else None
+IT_SYSTEM_REQUIRED = 0x00000001
+# For this long after the end of the tree the rest of the output is still waited for.
+FOLLOW_UP_S = 5.0
+
+_CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_NO_WINDOW = 0x08000000
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+_PROCESS_TERMINATE = 0x0001
+_PROCESS_SET_QUOTA = 0x0100
+
+
+class Timeout(Exception):
+    """The program was not finished after its deadline; the whole tree was ended."""
+
+    def __init__(self, command: Sequence[str], deadline_s: float) -> None:
+        super().__init__(f"Deadline of {deadline_s:g} s exceeded: {command[0]}")
+        self.command = list(command)
+        self.deadline_s = deadline_s
+
+
+@dataclass(frozen=True)
+class Result:
+    return_value: int
+    output: bytes
+    error_output: bytes
+
+
+# --- Run with deadline -----------------------------------------------------------------------
+
+
+def run_with_deadline(
+    command: Sequence[PathLike],
+    *,
+    deadline_s: float,
+    input_: bytes | str | None = None,
+    work_dir: PathLike | None = None,
+    environment: Mapping[str, str | None] | None = None,
+) -> Result:
+    """Starts the program, feeds `input` (text as UTF-8) into it and returns return value and
+    outputs. After `deadline_s` the whole tree ends with `Timeout`; if the program ends earlier,
+    whatever it still left running ends with it.
+
+    `environment` only changes the environment of the program; `None` as a value leaves the
+    inherited one.
+    """
+    command_text = [os.fspath(part) for part in command]
+    data = input_.encode("utf-8") if isinstance(input_, str) else input_
+    process = subprocess.Popen(
+        command_text,
+        stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=work_dir,
+        env=_environment(environment),
+        **_start_type(detached=False),
+    )
+    tree = _Tree(process)
+    output: list[bytes] = []
+    error_output: list[bytes] = []
+    try:
+        threads = [
+            threading.Thread(target=_read, args=(process.stdout, output), daemon=True),
+            threading.Thread(target=_read, args=(process.stderr, error_output), daemon=True),
+        ]
+        if data is not None:
+            threads.append(threading.Thread(target=_write, args=(process.stdin, data), daemon=True))
+        for thread in threads:
+            thread.start()
+        try:
+            return_value: int | None = process.wait(timeout=deadline_s)
+        except subprocess.TimeoutExpired:
+            return_value = None
+        tree.finish()
+        process.wait()
+        for thread in threads:
+            thread.join(FOLLOW_UP_S)
+    finally:
+        tree.close()
+    if return_value is None:
+        raise Timeout(command_text, deadline_s)
+    return Result(return_value, b"".join(output), b"".join(error_output))
+
+
+@dataclass(frozen=True)
+class ObservedResult:
+    """Result of `run_observed`. `return_value` is `None` if the tree was ended from outside
+    (deadline or observer)."""
+
+    return_value: int | None
+    timed_out: bool
+    stop_reason: str | None
+    output: bytes
+    error_output: bytes
+
+
+def run_observed(
+    command: Sequence[PathLike],
+    *,
+    deadline_s: float,
+    observer: Callable[[str], str | None],
+    input_: bytes | str | None = None,
+    work_dir: PathLike | None = None,
+    environment: Mapping[str, str | None] | None = None,
+) -> ObservedResult:
+    """Like `run_with_deadline`, but hands stdout line by line (UTF-8, without line end) to
+    `observer` (called in the calling thread) while the program runs. `None` from the observer
+    means go on; a text is the reason to stop: the whole tree ends at once and the reason is in
+    the result. A deadline does not raise but is told by `timed_out`. If the observer raises, the
+    tree ends and the error goes on. A missing program raises `FileNotFoundError`.
+    """
+    command_text = [os.fspath(part) for part in command]
+    data = input_.encode("utf-8") if isinstance(input_, str) else input_
+    process = subprocess.Popen(
+        command_text,
+        stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=work_dir,
+        env=_environment(environment),
+        **_start_type(detached=False),
+    )
+    tree = _Tree(process)
+    output: list[bytes] = []
+    error_output: list[bytes] = []
+    lines: queue.Queue[bytes | None] = queue.Queue()
+    stop_reason: str | None = None
+    timed_out = False
+    try:
+        threads = [
+            threading.Thread(target=_read_lines, args=(process.stdout, output, lines), daemon=True),
+            threading.Thread(target=_read, args=(process.stderr, error_output), daemon=True),
+        ]
+        if data is not None:
+            threads.append(threading.Thread(target=_write, args=(process.stdin, data), daemon=True))
+        for thread in threads:
+            thread.start()
+        end = time.monotonic() + deadline_s
+        program_ended = False
+        while True:
+            if not program_ended and process.poll() is not None:
+                # What the program left running ends with it; the rest of the output is still read.
+                program_ended = True
+                tree.finish()
+                end = min(end, time.monotonic() + FOLLOW_UP_S)
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                timed_out = not program_ended
+                break
+            try:
+                raw = lines.get(timeout=min(remaining, 0.05))
+            except queue.Empty:
+                continue
+            if raw is None:
+                break
+            stop_reason = observer(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
+            if stop_reason is not None:
+                break
+        tree.finish()
+        process.wait()
+        for thread in threads:
+            thread.join(FOLLOW_UP_S)
+    finally:
+        # Also if the observer raised: no orphan stays behind.
+        tree.close()
+    ended_outside = timed_out or stop_reason is not None
+    return ObservedResult(
+        None if ended_outside else process.returncode,
+        timed_out,
+        stop_reason,
+        b"".join(output),
+        b"".join(error_output),
+    )
+
+
+def _read_lines(stream: IO[bytes], target: list[bytes], lines: "queue.Queue[bytes | None]") -> None:
+    with stream:
+        for raw in stream:
+            target.append(raw)
+            lines.put(raw)
+    lines.put(None)
+
+
+def _read(stream: IO[bytes], target: list[bytes]) -> None:
+    with stream:
+        target.append(stream.read())
+
+
+def _write(stream: IO[bytes], data: bytes) -> None:
+    # If the program does not read everything, the pipe breaks; the return value tells the result.
+    with contextlib.suppress(OSError):
+        with stream:
+            stream.write(data)
+
+
+def _environment(changes: Mapping[str, str | None] | None) -> dict[str, str] | None:
+    if changes is None:
+        return None
+    environment = dict(os.environ)
+    environment.update({name: value for name, value in changes.items() if value is not None})
+    return environment
+
+
+def _start_type(*, detached: bool) -> dict:
+    if WINDOWS:
+        flags = _CREATE_NO_WINDOW | (_CREATE_NEW_PROCESS_GROUP if detached else 0)
+        return {"creationflags": flags}
+    return {"start_new_session": True}
+
+
+class _Tree:
+    """The program with all descendants: job object (Windows) or process group."""
+
+    def __init__(self, process: subprocess.Popen) -> None:
+        self._process = process
+        self._job: int | None = None
+        if not WINDOWS:
+            return
+        finished = False
+        try:
+            self._job = _job_create()
+            _job_assign(self._job, process)
+            finished = True
+        finally:
+            if not finished:
+                process.kill()
+                self.close()
+
+    def finish(self) -> None:
+        if WINDOWS:
+            if self._job is not None and not _k32.TerminateJobObject(self._job, 1):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(self._process.pid, signal.SIGKILL)
+
+    def close(self) -> None:
+        if not WINDOWS:
+            self.finish()
+            return
+        job, self._job = self._job, None
+        if job is not None:
+            _k32.CloseHandle(job)
+
+
+class _ReasonLimits(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", ctypes.c_uint32),
+        ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _EaCounter(ctypes.Structure):
+    _fields_ = [
+        (name, ctypes.c_uint64)
+        for name in (
+            "ReadOperationCount",
+            "WriteOperationCount",
+            "OtherOperationCount",
+            "ReadTransferCount",
+            "WriteTransferCount",
+            "OtherTransferCount",
+        )
+    ]
+
+
+class _ExtendedLimits(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _ReasonLimits),
+        ("IoInfo", _EaCounter),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+def _kernel32():
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, dword, bool_ = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int
+    for name, arguments, return_value in (
+        ("CreateJobObjectW", [handle, ctypes.c_wchar_p], handle),
+        ("SetInformationJobObject", [handle, ctypes.c_int, handle, dword], bool_),
+        ("OpenProcess", [dword, bool_, dword], handle),
+        ("AssignProcessToJobObject", [handle, handle], bool_),
+        ("TerminateJobObject", [handle, ctypes.c_uint], bool_),
+        ("CloseHandle", [handle], bool_),
+        ("SetThreadExecutionState", [dword], dword),
+    ):
+        function = getattr(k32, name)
+        function.argtypes = arguments
+        function.restype = return_value
+    return k32
+
+
+_k32 = _kernel32() if WINDOWS else None
+
+
+def _job_create() -> int:
+    job = _k32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    limits = _ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not _k32.SetInformationJobObject(
+        job,
+        _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+        ctypes.addressof(limits),
+        ctypes.sizeof(limits),
+    ):
+        error = ctypes.WinError(ctypes.get_last_error())
+        _k32.CloseHandle(job)
+        raise error
+    return job
+
+
+def _job_assign(job: int, process: subprocess.Popen) -> None:
+    handle = _k32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, process.pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        # An already ended program can no longer be assigned; then there is nothing to do.
+        if not _k32.AssignProcessToJobObject(job, handle) and process.poll() is None:
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        _k32.CloseHandle(handle)
+
+
+# --- Locate programs ------------------------------------------------------------------------
+
+
+def configured(value: str | None) -> bool:
+    """Whether a program is configured; empty or missing means "not configured"."""
+    return bool(value and value.strip())
+
+
+def program_find(value: str | None) -> str | None:
+    """The path to the program or `None`. A name without folder is searched in the search path; a
+    path (also with `%VAR%`) must exist as a file. The same rule applies in the check and
+    in the run."""
+    if not configured(value):
+        return None
+    text = variables.expand(value.strip())
+    if os.path.dirname(text) or os.path.splitdrive(text)[0]:
+        return text if os.path.isfile(text) else None
+    return shutil.which(text)
+
+
+def machine_registry(key: str, value: str) -> str | None:
+    """The value `value` under `HKEY_LOCAL_MACHINE\\<key>` as text; none if it is missing or the
+    system has no registry."""
+    if _winreg is None:
+        return None
+    try:
+        with _winreg.OpenKey(_winreg.HKEY_LOCAL_MACHINE, key) as opened:
+            found, _ = _winreg.QueryValueEx(opened, value)
+    except OSError:
+        return None
+    return None if found is None else str(found)
+
+
+# --- Start detached --------------------------------------------------------------------------
+
+
+def code_folder() -> Path:
+    """The folder in which the own code lies (working directory of detached processes)."""
+    return Path(__file__).resolve().parents[2]
+
+
+def start_command(module: str, *, extra_addon: Sequence[str] = ()) -> list[str]:
+    """Command that starts `module` in a fresh process: via `uv` with the extra packages if this
+    process ran via `uv`, otherwise with the running Python."""
+    uv = os.environ.get("UV")
+    python = ["-X", "utf8", "-m", module]
+    if not uv:
+        return [sys.executable, *python]
+    command = [uv, "run", "--quiet", "--no-dev", "--project", str(code_folder())]
+    for addon in extra_addon:
+        command += ["--extra", addon]
+    return [*command, "python", *python]
+
+
+_started: list[subprocess.Popen] = []
+
+
+def detached(
+    command: Sequence[PathLike],
+    *,
+    work_dir: PathLike,
+    environment: Mapping[str, str | None] | None = None,
+) -> int:
+    """Starts the program without window and without waiting; returns the process number.
+
+    Input and output go nowhere; where the program logs is told to it by `environment`.
+    """
+    _started[:] = [process for process in _started if process.poll() is None]
+    process = subprocess.Popen(
+        [os.fspath(part) for part in command],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        cwd=work_dir,
+        env=_environment(environment),
+        **_start_type(detached=True),
+    )
+    _started.append(process)
+    return process.pid
+
+
+# --- Keep awake ------------------------------------------------------------------------------
+
+_awake_lock = threading.Lock()
+_awake_depth = 0
+
+
+@contextlib.contextmanager
+def awake_held() -> Iterator[None]:
+    """Keeps the computer awake as long as the block runs; nested, only the outer one releases,
+    also after an error. Outside Windows nothing happens."""
+    global _awake_depth
+    if not WINDOWS:
+        yield
+        return
+    with _awake_lock:
+        if _awake_depth == 0:
+            _execution_condition(IT_CONTINUOUS | IT_SYSTEM_REQUIRED)
+        _awake_depth += 1
+    try:
+        yield
+    finally:
+        with _awake_lock:
+            _awake_depth -= 1
+            if _awake_depth == 0:
+                _execution_condition(IT_CONTINUOUS)
+
+
+def awake_depth() -> int:
+    """How many blocks currently keep the computer awake."""
+    return _awake_depth
+
+
+def _execution_condition(flags: int) -> None:
+    if not _k32.SetThreadExecutionState(flags):
+        raise ctypes.WinError(ctypes.get_last_error())

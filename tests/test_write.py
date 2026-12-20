@@ -1,0 +1,689 @@
+"""Tests of `config.write`: write values and learned terms into the config, validated first.
+
+Flow of `vbkb set`: check first, read strictly, already equal?, backup, log; learned terms
+only under `supplement`; setting values, calibration, adding terms, duplicates. The cases run
+against the config itself and the keys of an addon.
+"""
+
+import json
+import re
+from datetime import datetime
+
+import pytest
+
+from tests import connector_example
+from tests.environment import locations as test_locations
+from vbkb import domain
+from vbkb.base import clock
+from vbkb.config import load, settings, write
+
+NOW = datetime(2026, 3, 4, 5, 6, 7)
+TIME = "2026-03-04T05:06:07"
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch):
+    monkeypatch.setattr(clock, "now", lambda: NOW)
+
+
+def _config(tmp_path, content, name="config.json"):
+    file = tmp_path / name
+    if isinstance(content, str):
+        file.write_text(content, encoding="utf-8")
+    else:
+        file.write_text(json.dumps(content, ensure_ascii=False, indent=4), encoding="utf-8")
+    return file
+
+
+def _json(file):
+    return json.loads(file.read_text(encoding="utf-8"))
+
+
+def _bak(file):
+    return file.with_name(file.name + ".bak")
+
+
+def _log(file):
+    log = file.parent / write.CHANGE_LOG
+    if not log.exists():
+        return []
+    return log.read_text(encoding="utf-8").splitlines()
+
+
+def _value(file, name, addons=()):
+    return load.load(file, addons=addons).values[name]
+
+
+# --- set_values: write -----------------------------------------------------------------------
+
+
+def test_set_values_writes_only_the_named_keys(tmp_path):
+    _config(tmp_path, {"read": {"core_documents": ["Vertrag"]}}, "config.company.json")
+    file = _config(
+        tmp_path,
+        {
+            "_comment": "von Hand",
+            "base": "config.company.json",
+            "times": {"quiet_window_end": 4, "_why": "Nachtlauf"},
+            "zieten": {"typo": 1},
+        },
+    )
+    beforehand = file.read_bytes()
+
+    written = write.set_values(
+        file,
+        {"times.quiet_window_end": 6, "storage.blocklist": [{"type": "A", "rel_path": "x/y"}]},
+        "Nachtlauf länger",
+    )
+
+    assert written == {
+        "times.quiet_window_end": 6,
+        "storage.blocklist": [{"type": "A", "rel_path": "x/y"}],
+    }
+    assert _json(file) == {
+        "_comment": "von Hand",
+        "base": "config.company.json",
+        "times": {"quiet_window_end": 6, "_why": "Nachtlauf"},
+        "zieten": {"typo": 1},
+        "storage": {"blocklist": [{"type": "A", "rel_path": "x/y"}]},
+    }
+    assert _bak(file).read_bytes() == beforehand
+    assert _log(file) == [
+        f"{TIME}\tconfig.json:times.quiet_window_end\t6\tNachtlauf länger",
+        f'{TIME}\tconfig.json:storage.blocklist\t[{{"type": "A", "rel_path": "x/y"}}]'
+        "\tNachtlauf länger",
+    ]
+    assert _value(file, "read.core_documents") == ["Vertrag"]
+
+
+def test_set_values_reads_the_new_state_afterwards(tmp_path):
+    locations = test_locations.fresh_locations(tmp_path / "locations", example=False)
+    start = settings.start(locations.config)
+    assert settings.for_round(start).value("ai.deadline_s") == 7200
+
+    write.set_values(
+        locations.config, {"ai.deadline_s": 600, "features.archives.enabled": False}, "Probe"
+    )
+
+    round_ = settings.for_round(start)
+    assert round_.value("ai.deadline_s") == 600
+    assert round_.value("features.archives.enabled") is False
+
+
+def test_set_values_creates_missing_file(tmp_path):
+    file = tmp_path / "config.json"
+
+    write.set_values(file, {"features.archives.enabled": False}, "Ausschalten")
+
+    assert _json(file) == {"features": {"archives": {"enabled": False}}}
+    assert not _bak(file).exists()
+    assert _log(file) == [f"{TIME}\tconfig.json:features.archives.enabled\tfalse\tAusschalten"]
+
+
+def test_set_values_never_creates_the_folder(tmp_path):
+    file = tmp_path / "missing" / "config.json"
+
+    with pytest.raises(domain.RunImpossible) as error:
+        write.set_values(file, {"features.archives.enabled": True}, "Einschalten")
+
+    assert str(file) in str(error.value)
+    assert not file.parent.exists()
+
+
+def test_set_values_writes_addon_keys_only_with_the_addon(tmp_path):
+    file = _config(tmp_path, {})
+    key = connector_example.ANSWER_KEY
+    addons = connector_example.SETTINGS
+
+    with pytest.raises(KeyError):
+        write.set_values(file, {key: "different"}, "Probe")
+    write.set_values(file, {key: "different"}, "Probe", addons=addons)
+
+    assert _json(file) == {"ai_example": {"answer": "different"}}
+    assert _value(file, key, addons) == "different"
+    assert _log(file) == [f'{TIME}\tconfig.json:ai_example.answer\t"different"\tProbe']
+
+
+def test_set_values_writes_umlauts_spelled_out_and_indented(tmp_path):
+    file = _config(tmp_path, {})
+
+    write.set_values(file, {"company.name": "Müller & Söhne"}, "Name")
+
+    assert file.read_text(encoding="utf-8") == (
+        '{\n  "company": {\n    "name": "Müller & Söhne"\n  }\n}\n'
+    )
+
+
+def test_set_values_writes_path_as_given(tmp_path, monkeypatch):
+    monkeypatch.setenv("VBKB_PROBE_ORT", "C:/irgendwo")
+    file = _config(tmp_path, {})
+
+    write.set_values(file, {"machine.soffice": "%VBKB_PROBE_ORT%/soffice.exe"}, "Probe")
+
+    assert _json(file) == {"machine": {"soffice": "%VBKB_PROBE_ORT%/soffice.exe"}}
+
+
+def test_set_values_reason_in_one_line(tmp_path):
+    file = _config(tmp_path, {})
+
+    write.set_values(file, {"ai.deadline_s": 60}, "erste\tZeile\nzweite Zeile")
+
+    assert _log(file) == [f"{TIME}\tconfig.json:ai.deadline_s\t60\terste Zeile zweite Zeile"]
+
+
+def test_set_values_appends_to_the_log(tmp_path):
+    file = _config(tmp_path, {})
+
+    write.set_values(file, {"ai.deadline_s": 60}, "one")
+    write.set_values(file, {"ai.deadline_s": 61}, "two")
+
+    assert _log(file) == [
+        f"{TIME}\tconfig.json:ai.deadline_s\t60\tone",
+        f"{TIME}\tconfig.json:ai.deadline_s\t61\ttwo",
+    ]
+    assert _json(_bak(file)) == {"ai": {"deadline_s": 60}}
+
+
+def test_set_values_main_writes_backup_and_reason(tmp_path):
+    file = _config(tmp_path, {"times": {"quiet_window_start": 21}, "company": {"name": "A"}})
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {"times.quiet_window_end": 5}, "Nachtlauf länger") == {
+        "times.quiet_window_end": 5
+    }
+
+    assert _json(file) == {
+        "times": {"quiet_window_start": 21, "quiet_window_end": 5},
+        "company": {"name": "A"},
+    }
+    assert _bak(file).read_bytes() == beforehand
+    assert _log(file) == [f"{TIME}\tconfig.json:times.quiet_window_end\t5\tNachtlauf länger"]
+    assert _value(file, "times.quiet_window_end") == 5
+
+
+def test_set_values_overrides_base_value_in_the_machine_file(tmp_path):
+    base = _config(tmp_path, {"ai": {"deadline_s": 900}}, "config.company.json")
+    base_beforehand = base.read_bytes()
+    file = _config(tmp_path, {"base": "config.company.json"})
+
+    write.set_values(file, {"ai.deadline_s": 300}, "kürzer")
+
+    assert base.read_bytes() == base_beforehand
+    assert not _bak(base).exists()
+    assert _json(file) == {"base": "config.company.json", "ai": {"deadline_s": 300}}
+    assert _value(file, "ai.deadline_s") == 300
+
+
+def test_set_values_dry_run_writes_nothing(tmp_path):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+    beforehand = file.read_bytes()
+
+    written = write.set_values(file, {"ai.deadline_s": 300}, "Probe", test=True)
+
+    assert written == {"ai.deadline_s": 300}
+    assert file.read_bytes() == beforehand
+    assert not _bak(file).exists()
+    assert _log(file) == []
+
+
+# --- set_values: write nothing ---------------------------------------------------------------
+
+
+def _nothing_written(tmp_path, file, beforehand):
+    assert file.read_bytes() == beforehand
+    assert not _bak(file).exists()
+    assert _log(file) == []
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")) == []
+
+
+def test_set_values_wrong_type_writes_nothing(tmp_path):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(ValueError) as error:
+        write.set_values(
+            file,
+            {
+                "ai.deadline_s": 60,
+                "times.quiet_window_end": "fünf",
+                "features.archives.enabled": "yes",
+            },
+            "Probe",
+        )
+
+    text = str(error.value)
+    assert "times.quiet_window_end: wrong type" in text
+    assert "features.archives.enabled: wrong type" in text
+    assert "ai.deadline_s" not in text
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_main_wrong_type_writes_nothing(tmp_path):
+    file = _config(tmp_path, {"times": {"quiet_window_end": 4}})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(ValueError, match="times.quiet_window_end"):
+        write.set_values(file, {"times.quiet_window_end": "06:00"}, "Probe")
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "part"),
+    [
+        ("times.quiet_window_end", 24, "24 is not possible (allowed: from 0 to 23)"),
+        ("times.rest_days", [7], "7 is not possible"),
+        ("times.holiday", ["2026-02-30"], "is not a day"),
+        (
+            "storage.sources",
+            [{"type": "A", "without_number": "always"}],
+            "“always” is not allowed",
+        ),
+        ("features.sidecar.identifier_pattern", "(", "invalid regular expression"),
+    ],
+)
+def test_set_values_checks_limits_choice_and_pattern(tmp_path, key, value, part):
+    file = _config(tmp_path, {})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(ValueError, match=re.escape(f"{key}")) as error:
+        write.set_values(file, {key: value}, "Probe")
+
+    assert part in str(error.value)
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_entry_with_wrong_field_writes_nothing(tmp_path):
+    file = _config(tmp_path, {})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(ValueError) as error:
+        write.set_values(
+            file, {"storage.blocklist": [{"type": "A", "rel_path": "x", "identifier": 42}]}, "Probe"
+        )
+
+    assert "storage.blocklist[0].identifier: wrong type" in str(error.value)
+    _nothing_written(tmp_path, file, beforehand)
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_set_values_unknown_key(tmp_path, present):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+    if not present:
+        file.unlink()
+
+    with pytest.raises(KeyError) as error:
+        write.set_values(
+            file, {"times.gives_not": 1, "ai.deadline_s": 60, "base": "x.json"}, "Probe"
+        )
+
+    assert "times.gives_not" in str(error.value)
+    assert "base" in str(error.value)
+    assert "ai.deadline_s" not in str(error.value)
+    assert file.exists() is present
+    assert not _bak(file).exists()
+    assert _log(file) == []
+
+
+def test_set_values_main_unknown_key(tmp_path):
+    file = _config(tmp_path, {})
+
+    with pytest.raises(KeyError, match="times.gives_not"):
+        write.set_values(file, {"times.gives_not": 1}, "Probe")
+
+
+def test_set_values_without_values_is_an_error(tmp_path):
+    file = _config(tmp_path, {})
+
+    with pytest.raises(ValueError, match="no value"):
+        write.set_values(file, {}, "Probe")
+
+
+@pytest.mark.parametrize("reason", ["", "   ", "\t\n"])
+def test_set_values_without_reason_writes_nothing(tmp_path, reason):
+    file = _config(tmp_path, {})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(ValueError, match="Reason"):
+        write.set_values(file, {"ai.deadline_s": 60}, reason)
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+@pytest.mark.parametrize(
+    "content", ['{"ai": {"deadline_s": 60', "", "[1, 2]", "null", '{"times": {"rest_days": "Sa"}}']
+)
+def test_set_values_broken_file_stays(tmp_path, content):
+    file = _config(tmp_path, content)
+    beforehand = file.read_bytes()
+
+    with pytest.raises(domain.RunImpossible) as error:
+        write.set_values(file, {"ai.deadline_s": 60}, "Probe")
+
+    assert str(file) in str(error.value)
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_broken_file_names_json(tmp_path):
+    file = _config(tmp_path, '{"ai": ')
+
+    with pytest.raises(domain.RunImpossible, match="not JSON"):
+        write.set_values(file, {"ai.deadline_s": 60}, "Probe")
+
+
+def test_set_values_main_broken_file_stays(tmp_path):
+    file = tmp_path / "config.json"
+    file.write_bytes('{"company": {"name": "Müller"}}'.encode("cp1252"))
+    beforehand = file.read_bytes()
+
+    with pytest.raises(domain.RunImpossible):
+        write.set_values(file, {"ai.deadline_s": 60}, "Probe")
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_missing_base_aborts(tmp_path):
+    file = _config(tmp_path, {"base": "config.company.json", "ai": {"deadline_s": 900}})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(domain.RunImpossible, match="base config"):
+        write.set_values(file, {"ai.deadline_s": 7200}, "Probe")
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+@pytest.mark.parametrize(
+    ("config", "values"),
+    [
+        ({}, {"ai.deadline_s": 7200}),
+        ({"ai": {"deadline_s": 900}}, {"ai.deadline_s": 900}),
+        ({}, {"suspicion.share_percent": 2}),
+        ({}, {"machine.volumes": []}),
+        (
+            {"storage": {"blocklist": [{"type": "A", "rel_path": "x"}]}},
+            {"storage.blocklist": [{"type": "A", "rel_path": "x", "identifier": ""}]},
+        ),
+        ({}, {"ai.deadline_s": 7200, "times.rest_days": [5, 6], "company.name": ""}),
+    ],
+)
+def test_set_values_same_value_is_not_written(tmp_path, config, values):
+    file = _config(tmp_path, config)
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, values, "Probe") == {}
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_same_value_from_the_base_is_not_written(tmp_path):
+    _config(tmp_path, {"ai": {"deadline_s": 900}}, "config.company.json")
+    file = _config(tmp_path, {"base": "config.company.json"})
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {"ai.deadline_s": 900}, "Probe") == {}
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_main_same_value_is_not_written(tmp_path):
+    file = _config(tmp_path, {"times": {"quiet_window_end": 5}})
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {"times.quiet_window_end": 5}, "Probe") == {}
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_set_values_missing_file_with_default_creates_nothing(tmp_path):
+    file = tmp_path / "config.json"
+
+    assert write.set_values(file, {"ai.deadline_s": 7200}, "Probe") == {}
+
+    assert not file.exists()
+    assert _log(file) == []
+
+
+def test_set_values_writes_only_what_changes(tmp_path):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+
+    written = write.set_values(file, {"ai.deadline_s": 900, "company.name": "B"}, "Probe")
+
+    assert written == {"company.name": "B"}
+    assert _log(file) == [f'{TIME}\tconfig.json:company.name\t"B"\tProbe']
+
+
+# --- learned terms ---------------------------------------------------------------------------
+
+
+def test_term_add_creates_file_and_logs(tmp_path):
+    file = tmp_path / "config.json"
+
+    new = write.term_add(file, {"read.core_documents": ["Gutachten"]}, "Kalibrierung 4711")
+
+    assert new == {"read.core_documents": ["Gutachten"]}
+    assert _json(file) == {"supplement": {"read": {"core_documents": ["Gutachten"]}}}
+    assert _log(file) == [
+        f"{TIME}\tconfig.json:supplement.read.core_documents\tGutachten\tKalibrierung 4711"
+    ]
+    assert _value(file, "read.core_documents") == ["Gutachten"]
+
+
+def test_calibration_writes_one_line_per_term(tmp_path):
+    """The line of the add: time, key, term (not the whole list), occasion."""
+    file = _config(tmp_path, {"supplement": {"read": {"series_folder": ["Messung"]}}})
+
+    write.term_add(
+        file,
+        {"read.series_folder": ["Fotos", "Daten"], "read.core_documents": ["Vertrag"]},
+        "Kalibrierung 12",
+    )
+
+    assert _log(file) == [
+        f"{TIME}\tconfig.json:supplement.read.series_folder\tFotos\tKalibrierung 12",
+        f"{TIME}\tconfig.json:supplement.read.series_folder\tDaten\tKalibrierung 12",
+        f"{TIME}\tconfig.json:supplement.read.core_documents\tVertrag\tKalibrierung 12",
+    ]
+
+
+def test_term_add_backs_up_the_old_state(tmp_path):
+    file = _config(tmp_path, {"read": {"core_documents": ["Vertrag", "Plan"]}})
+    beforehand = file.read_bytes()
+
+    write.term_add(file, {"read.core_documents": ["Gutachten"]}, "Probe")
+
+    assert _bak(file).read_bytes() == beforehand
+    assert _json(file) == {
+        "read": {"core_documents": ["Vertrag", "Plan"]},
+        "supplement": {"read": {"core_documents": ["Gutachten"]}},
+    }
+    assert _value(file, "read.core_documents") == ["Vertrag", "Plan", "Gutachten"]
+
+
+def test_term_add_appends_to_the_supplement(tmp_path):
+    file = _config(tmp_path, {"supplement": {"read": {"core_documents": ["Gutachten"]}}})
+
+    write.term_add(file, {"read.core_documents": ["Bericht"]}, "Probe")
+
+    assert _json(file) == {"supplement": {"read": {"core_documents": ["Gutachten", "Bericht"]}}}
+
+
+@pytest.mark.parametrize("term", ["vertrag", "VERTRAG", "gutachten", "Gutachten"])
+def test_duplicate_is_ignored_without_writing(tmp_path, term):
+    file = _config(
+        tmp_path,
+        {
+            "read": {"core_documents": ["Vertrag"]},
+            "supplement": {"read": {"core_documents": ["Gutachten"]}},
+        },
+    )
+    beforehand = file.read_bytes()
+
+    assert write.term_add(file, {"read.core_documents": [term]}, "P") == {}
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_duplicate_in_the_input_counts_once(tmp_path):
+    file = _config(tmp_path, {})
+
+    new = write.term_add(file, {"read.core_documents": ["Bericht", "bericht", "Bericht"]}, "P")
+
+    assert new == {"read.core_documents": ["Bericht"]}
+    assert len(_log(file)) == 1
+
+
+def test_duplicate_against_base_and_supplement(tmp_path):
+    _config(
+        tmp_path,
+        {
+            "read": {"core_documents": ["Vertrag"]},
+            "supplement": {"read": {"core_documents": ["Gutachten"]}},
+        },
+        "config.company.json",
+    )
+    file = _config(tmp_path, {"base": "config.company.json"})
+    beforehand = file.read_bytes()
+
+    new = write.term_add(file, {"read.core_documents": ["VERTRAG", "gutachten"]}, "P")
+
+    assert new == {}
+    _nothing_written(tmp_path, file, beforehand)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "read.gives_not",
+        "read.threshold_series",
+        "read.ocr_language",
+        "read.phases",
+        "dossier.header_fields",
+        "dossier.tags",
+        "supplement.read.core_documents",
+        "core_documents",
+    ],
+)
+def test_only_term_lists_under_read(tmp_path, key):
+    file = tmp_path / "config.json"
+
+    with pytest.raises(ValueError, match="not a term list"):
+        write.term_add(file, {key: ["Begriff"]}, "P")
+
+    assert not file.exists()
+    assert _log(file) == []
+
+
+@pytest.mark.parametrize("terms_", [[3], [""], ["  "], "Vertrag"])
+def test_term_add_only_texts(tmp_path, terms_):
+    file = tmp_path / "config.json"
+
+    with pytest.raises(ValueError):
+        write.term_add(file, {"read.core_documents": terms_}, "P")
+
+    assert not file.exists()
+
+
+def test_term_add_without_occasion_writes_nothing(tmp_path):
+    file = tmp_path / "config.json"
+
+    with pytest.raises(ValueError, match="Reason"):
+        write.term_add(file, {"read.core_documents": ["Bericht"]}, " ")
+
+    assert not file.exists()
+
+
+def test_term_add_preserves_unknown_keys_comments_and_umlauts(tmp_path):
+    file = _config(
+        tmp_path,
+        {
+            "_comment": "Übersicht",
+            "unknown": {"x": [1, 2]},
+            "read": {"_hint": "nicht ändern", "series_folder": ["Messdaten"]},
+        },
+    )
+
+    write.term_add(file, {"read.series_folder": ["Prüfberichte"]}, "Probe")
+
+    text = file.read_text(encoding="utf-8")
+    assert "Prüfberichte" in text and "\\u" not in text
+    assert text.startswith('{\n  "_comment": "Übersicht",\n')
+    assert _json(file) == {
+        "_comment": "Übersicht",
+        "unknown": {"x": [1, 2]},
+        "read": {"_hint": "nicht ändern", "series_folder": ["Messdaten"]},
+        "supplement": {"read": {"series_folder": ["Prüfberichte"]}},
+    }
+
+
+@pytest.mark.parametrize("content", ['{"read": ', "", '{"read": {"series_folder": "x"}}'])
+def test_broken_file_is_not_overwritten_by_term_add(tmp_path, content):
+    file = _config(tmp_path, content)
+    beforehand = file.read_bytes()
+
+    with pytest.raises(domain.RunImpossible):
+        write.term_add(file, {"read.series_folder": ["Neu"]}, "Probe")
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_term_add_dry_run_writes_nothing(tmp_path):
+    file = _config(tmp_path, {})
+    beforehand = file.read_bytes()
+
+    new = write.term_add(file, {"read.core_documents": ["Bericht"]}, "P", test=True)
+
+    assert new == {"read.core_documents": ["Bericht"]}
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_base_and_machine_values(tmp_path):
+    base = _config(
+        tmp_path,
+        {"ai": {"deadline_s": 900}, "read": {"core_documents": ["Vertrag"]}},
+        "config.company.json",
+    )
+    file = _config(tmp_path, {"base": "config.company.json", "ai": {"deadline_s": 300}})
+
+    assert _value(file, "ai.deadline_s") == 300
+    assert _value(file, "read.core_documents") == ["Vertrag"]
+    _config(
+        tmp_path,
+        {"ai": {"deadline_s": 900}, "read": {"core_documents": ["Vertrag", "Plan"]}},
+        "config.company.json",
+    )
+    assert _value(file, "read.core_documents") == ["Vertrag", "Plan"]
+    base_beforehand = base.read_bytes()
+
+    write.term_add(file, {"read.core_documents": ["Gutachten"]}, "P")
+
+    assert base.read_bytes() == base_beforehand
+    assert _json(file) == {
+        "base": "config.company.json",
+        "ai": {"deadline_s": 300},
+        "supplement": {"read": {"core_documents": ["Gutachten"]}},
+    }
+    assert _value(file, "read.core_documents") == ["Vertrag", "Plan", "Gutachten"]
+
+
+def test_base_supplement_still_arrives_despite_learned_term(tmp_path):
+    _config(tmp_path, {"read": {"core_documents": ["Vertrag"]}}, "config.company.json")
+    file = _config(tmp_path, {"base": "config.company.json"})
+    write.term_add(file, {"read.core_documents": ["Gutachten"]}, "P")
+
+    _config(tmp_path, {"read": {"core_documents": ["Vertrag", "Bericht"]}}, "config.company.json")
+
+    assert _value(file, "read.core_documents") == ["Vertrag", "Bericht", "Gutachten"]
+
+
+def test_term_add_keeps_the_supplement_of_the_base(tmp_path):
+    """Lists replace those of the base completely: the supplement of the base goes into the
+    machine file too, otherwise it would be lost with the new term."""
+    _config(
+        tmp_path, {"supplement": {"read": {"core_documents": ["Vertrag"]}}}, "config.company.json"
+    )
+    file = _config(tmp_path, {"base": "config.company.json"})
+
+    write.term_add(file, {"read.core_documents": ["Gutachten"]}, "P")
+
+    assert _value(file, "read.core_documents") == ["Vertrag", "Gutachten"]

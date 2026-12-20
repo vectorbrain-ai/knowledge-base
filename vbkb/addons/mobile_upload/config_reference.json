@@ -1,0 +1,35 @@
+{
+  "_config_reference": "Settings of the addon mobile_upload with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "mobile_upload": {
+    "_file_type": "List of texts. File types (extensions without dot) that may be stored from mobile. Office files with macros and executables are never accepted, even if listed here; ZIP is never unpacked.",
+    "file_type": [
+      "pdf",
+      "doc",
+      "docx",
+      "xls",
+      "xlsx",
+      "ppt",
+      "pptx",
+      "jpg",
+      "jpeg",
+      "png",
+      "gif",
+      "tif",
+      "tiff",
+      "bmp",
+      "webp",
+      "heic",
+      "dwg",
+      "dxf",
+      "zip",
+      "eml",
+      "msg"
+    ],
+    "_max_mb": "Whole number (at least 1). Largest file in MB that is stored from mobile.",
+    "max_mb": 50,
+    "_per_day": "Whole number (at least 0). At most this many uploads per identifier and calendar day (0: none).",
+    "per_day": 50,
+    "_locked": "List of texts. Identifiers whose attachments are never stored (for example after a lost phone); `vbkb storage-take-back` adds them.",
+    "locked": []
+  }
+}

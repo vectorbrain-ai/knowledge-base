@@ -1,0 +1,58 @@
+# Tests and ruff on the GitHub runners, Windows and Ubuntu.
+# Python comes from .python-version (3.14), the packages from uv.lock (--frozen).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+      # Same line endings as in the repository (.gitattributes sets *.cmd and *.sh);
+      # the Windows runner would otherwise turn every text file into CRLF.
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
+      - name: Check out
+        uses: actions/checkout@v4
+
+      # Programs for the reading tests (OCR, PDF pages, archives, office files) and shellcheck for
+      # the setup script. On Windows they are missing; those tests skip with their reason.
+      - name: Install programs (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-deu poppler-utils libarchive-tools libreoffice-writer-nogui libreoffice-calc-nogui shellcheck
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.14"
+
+      - name: Install packages
+        id: sync
+        run: uv sync --frozen
+
+      - name: Tests
+        run: uv run python -m pytest -q
+
+      # ruff also reports when a test failed.
+      - name: ruff check
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run ruff check .
+
+      - name: ruff format
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run ruff format --check .

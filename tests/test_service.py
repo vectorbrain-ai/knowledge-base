@@ -1,0 +1,1051 @@
+"""Tests for `flows.service`: lock, wakefulness, round, faults and pause.
+
+The clock is fixed and advances only when sleeping (a pause is a tick). Reading uses the real
+reader for text files. How many rounds a service runs is set by the test (`rounds`);
+otherwise it would run forever.
+"""
+
+import dataclasses
+import json
+import logging
+import shutil
+import sys
+import threading
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from tests import connector_example, quota_example
+from tests.environment import locations as test_locations
+from tests.environment import places
+from tests.environment.fake_clock import FakeClock
+from tests.environment.smtp_replace import SmtpReplace
+from vbkb import domain
+from vbkb.base import clock, locks, log, processes
+from vbkb.config import locations, settings
+from vbkb.flows import ai_round, deep_scan_trace, run, service
+from vbkb.render import wording
+from vbkb.rules import fault_state
+from vbkb.storage import dossier_key, inbox, ledger, manifest, notice_folder, pulse
+from vbkb.tasks import faults, feedback, web_output
+
+PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
+TUESDAY_10 = datetime(2030, 6, 4, 10, 0, 0)
+TUESDAY_23 = datetime(2030, 6, 4, 23, 0, 0)
+SATURDAY_10 = datetime(2030, 6, 8, 10, 0, 0)
+TICK_S = 300
+TRIGGER = domain.FaultTrigger
+DEPTH_CASE = domain.AttemptType.DEPTH_CASE
+
+
+def _source(kind: str, order: int) -> dict:
+    return {
+        "type": kind,
+        "number_pattern": PATTERN,
+        "name_underscores": False,
+        "order": order,
+    }
+
+
+@dataclasses.dataclass
+class World:
+    location: test_locations.Locations
+    general: Path
+    fake_clock: FakeClock
+
+    @property
+    def round(self) -> settings.Settings:
+        return settings.for_round(settings.start(self.location.config))
+
+    def launch(self, rounds: int = 1, **more) -> service.Result:
+        return service.launch(self.location.config, rounds=rounds, **more)
+
+    def case(self, rel_path: str, files=None, *, kind="Projekt", time=test_locations.EXAMPLE_TIME):
+        return self.location.case_create(
+            kind, rel_path, files or {"Brief.txt": f"{rel_path}\n"}, time=time
+        )
+
+    def volume_add(self) -> None:
+        """The general volume joins the config with its first unit (an empty one is "not
+        mounted" in the start check)."""
+        volumes = self.location.config_read()["machine"]["volumes"]
+        if not any(v["type"] == "Allgemein" for v in volumes):
+            volumes.append({"type": "Allgemein", "path": str(self.general)})
+            self.location.config_change({"machine": {"volumes": volumes}})
+
+    def unit(self, name: str, text: str) -> Path:
+        folder = self.general / name
+        folder.mkdir(parents=True)
+        self.volume_add()
+        (folder / "Notiz.txt").write_text(text, encoding="utf-8")
+        test_locations.time_set(folder / "Notiz.txt", test_locations.EXAMPLE_TIME)
+        return folder
+
+    def book(self) -> ledger.Ledger:
+        return ledger.open_ledger(self.location.log_folder)
+
+    def runs(self) -> list[str]:
+        """Run kinds of the service's runs, in their order."""
+        return [
+            str(e.run_type)
+            for e in ledger.events(
+                self.book(),
+                process=domain.Process.SERVICE,
+                event=domain.Event.RUN_BEGIN,
+            )
+        ]
+
+    def open(self) -> dict:
+        return fault_state.open_ones(ledger.fault_event(self.book()))
+
+    def fault_steps(self, trigger: domain.FaultTrigger) -> list[domain.Event]:
+        return [e.event for e in ledger.events(self.book(), trigger=trigger)]
+
+    def request(self, case: str, kind: str = "deep_scan", **more) -> None:
+        folder = locations.compose(self.round).inbox
+        if kind == "hub":
+            folder = folder / inbox.DOSSIER_FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        content = {"case": case, "computer": "PC-01", **more}
+        (folder / f"{case}.json").write_text(json.dumps(content), encoding="utf-8")
+
+    def located(self, kind: domain.RequestType) -> list[str]:
+        location = locations.compose(self.round).inbox
+        return [a.file for a in inbox.requests(location, kind)]
+
+    def dossier(self, name: str, kind: str = "Projekt") -> Path:
+        return locations.compose(self.round).dossier_folder(kind) / name
+
+    def reading(self) -> list[domain.Attempt]:
+        return ledger.attempts(self.book(), types=[domain.AttemptType.CASE])
+
+    def depth(self) -> list[str]:
+        return [v.unit.folder_name for v in ledger.attempts(self.book(), types=[DEPTH_CASE])]
+
+
+@pytest.fixture
+def fake_clock(monkeypatch) -> FakeClock:
+    posed = FakeClock(TUESDAY_10)
+    posed.insert(monkeypatch, clock)
+    return posed
+
+
+@pytest.fixture
+def world(tmp_path, fake_clock, monkeypatch):
+    monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
+    sources = [
+        _source("Projekt", 2),
+        _source("Angebot", 1),
+        {"type": "Allgemein", "only_text": True, "order": 3},
+    ]
+    location = test_locations.fresh_locations(
+        tmp_path / "locations",
+        config={
+            "storage": {"sources": sources},
+            "machine": {"worker": 1},
+            "ai": {"connector": "claude", "quota": "brake"},
+            "times": {"tick_s": TICK_S},
+            "features": {
+                "deep_scan": {"enabled": False, "extensions": ["txt"]},
+                "full_text": {"enabled": False},
+            },
+        },
+        example=False,
+    )
+    general = location.file_store / "Allgemein"
+    general.mkdir()
+    yield World(location=location, general=general, fake_clock=fake_clock)
+    log.setup()
+    if (location.log_folder / ledger.FILE_NAME).exists():
+        ledger.close(ledger.open_ledger(location.log_folder))
+
+
+def _full_text_enabled(world: World, enabled: bool = True, deep_scan: bool = True) -> None:
+    world.location.config_change(
+        {"features": {"deep_scan": {"enabled": deep_scan}, "full_text": {"enabled": enabled}}}
+    )
+
+
+# --- Start, lock, wakefulness -------------------------------------------------------------------
+
+
+def test_second_service_does_nothing(world, caplog, monkeypatch):
+    """If one holds the lock, a second
+    does nothing, and the log warns "läuft bereits"; afterwards the lock is free, a new one
+    runs."""
+    world.case("1001_Halle")
+    held = locks.take(service.lock_file(world.location.work_dir))
+    try:
+        trap = places.trap(monkeypatch, "vbkb.flows.run.traverse")
+        result = world.launch()
+        assert result.outcome is service.Outcome.OCCUPIED
+        assert "läuft bereits" in result.notice
+        assert "dieser Start endet" in result.notice
+        assert trap.calls == []
+        assert "Service does not start: already running" in caplog.text
+        log = world.location.log_folder / service.LOG
+        assert "Service does not start: already running" in log.read_text(encoding="utf-8")
+    finally:
+        locks.release(held)
+    monkeypatch.undo()
+    world.fake_clock.insert(monkeypatch, clock)
+
+    result = world.launch()
+
+    assert result.outcome is service.Outcome.FINISH
+    assert world.runs() == ["poll"]
+    assert not locks.occupied(service.lock_file(world.location.work_dir))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Wachzustand gibt es nur unter Windows")
+def test_service_keeps_the_machine_awake_between_runs_too(world, monkeypatch):
+    """Between runs the machine stays awake; only the end of the
+    service releases it. Outside the service the end of a run releases it."""
+    world.case("1001_Halle")
+    conditions: list[int] = []
+    monkeypatch.setattr(processes, "_execution_condition", conditions.append)
+    in_pause: list[int] = []
+    sleep = clock.sleep
+
+    def pause(seconds: float) -> None:
+        in_pause.append(processes.awake_depth())
+        sleep(seconds)
+
+    monkeypatch.setattr(clock, "sleep", pause)
+
+    world.launch(rounds=3)
+
+    assert in_pause == [1, 1]
+    assert conditions == [
+        processes.IT_CONTINUOUS | processes.IT_SYSTEM_REQUIRED,
+        processes.IT_CONTINUOUS,
+    ]
+    assert processes.awake_depth() == 0
+
+    run.poll(world.location.config)
+    assert processes.awake_depth() == 0
+    assert conditions[-1] == processes.IT_CONTINUOUS
+
+
+def test_start_without_config_ends_immediately(world, monkeypatch):
+    """If the config is missing, the start ends with the message; no round."""
+    world.location.config_raw(None)
+    trap = places.trap(monkeypatch, "vbkb.flows.service.run_round")
+
+    result = world.launch()
+
+    assert result.outcome is service.Outcome.IMPOSSIBLE
+    assert str(world.location.config) in result.notice
+    assert trap.calls == []
+
+
+def test_start_without_log_dir_ends_immediately(world):
+    """A required location is missing in the config → end with a message naming it."""
+    values = world.location.config_read()
+    del values["machine"]["log_folder"]
+    world.location.config_write(values)
+
+    result = world.launch()
+
+    assert result.outcome is service.Outcome.IMPOSSIBLE
+    assert "machine.log_folder" in result.notice
+
+
+def test_service_log_in_the_log_dir(world):
+    """The log `_service.log` lies in the log dir."""
+    world.case("1001_Halle")
+
+    world.launch()
+
+    text = (world.location.log_folder / service.LOG).read_text(encoding="utf-8")
+    assert "Service started" in text
+    assert "INFO vbkb.flows.run: Run poll-" in text
+
+
+def test_abort_releases_lock_and_wakefulness(world, monkeypatch):
+    """Fault point from 0.3: if the process dies in the middle of reading, the abort passes
+    through; lock and wakefulness are free, the tick of the notices stands, and the next start
+    rereads."""
+    world.case("1001_Halle")
+    world.location.config_change({"features": {"notices": {"enabled": True}}})
+    places.feed(monkeypatch, "vbkb.storage.manifest.write")
+
+    with pytest.raises(places.ProcessDies):
+        world.launch(rounds=3)
+
+    assert not locks.occupied(service.lock_file(world.location.work_dir))
+    assert processes.awake_depth() == 0
+    assert not any(f.name == service.NOTIFY_TICK for f in threading.enumerate())
+    monkeypatch.undo()
+    world.fake_clock.insert(monkeypatch, clock)
+
+    assert world.launch().outcome is service.Outcome.FINISH
+    assert len(manifest.stock(world.location.work_dir)) == 1
+
+
+# --- Start check --------------------------------------------------------------------------------
+
+
+def test_nothing_is_started_without_the_company_memory(world, monkeypatch):
+    """Memory not reachable → neither sweep nor poll, and nothing arises;
+    the fault "vorpruefung" is in the system log."""
+    world.case("1001_Halle")
+    world.location.memory.rmdir()
+    trap = places.trap(monkeypatch, "vbkb.flows.run.traverse")
+
+    result = world.launch(rounds=2)
+
+    assert trap.calls == []
+    assert not world.location.memory.exists()
+    assert manifest.stock(world.location.work_dir) == {}
+    assert world.runs() == []
+    fault = world.open()[TRIGGER.PRECHECK]
+    assert fault.text.startswith("Gedächtnis: nicht erreichbar")
+    assert world.fault_steps(TRIGGER.PRECHECK) == [domain.Event.FAULT_DETECT]
+    assert [r.start_check for r in result.rounds] == [(fault.text,), (fault.text,)]
+
+
+def test_memory_gone_and_back(world):
+    """Fault point "memory gone" from 0.3: the round without memory reads nothing and writes no
+    heartbeat; once it is back, the fault is over and it goes on."""
+    world.case("1001_Halle")
+    world.launch()
+    inbox_location = locations.compose(world.round).inbox
+    beforehand = (inbox_location / pulse.FILE).read_bytes()
+    rel_path = world.location.memory.with_name("gedaechtnis-weg")
+    world.location.memory.rename(rel_path)
+    world.case("1002_Kita")
+
+    world.fake_clock.before_places(timedelta(minutes=5))
+    world.launch()
+
+    assert TRIGGER.PRECHECK in world.open()
+    assert len(manifest.stock(world.location.work_dir)) == 1
+    rel_path.rename(world.location.memory)
+    assert (inbox_location / pulse.FILE).read_bytes() == beforehand
+
+    world.fake_clock.before_places(timedelta(minutes=5))
+    world.launch()
+
+    assert TRIGGER.PRECHECK not in world.open()
+    assert world.fault_steps(TRIGGER.PRECHECK)[-1] is domain.Event.FAULT_PAST
+    assert len(manifest.stock(world.location.work_dir)) == 2
+    assert (inbox_location / pulse.FILE).read_bytes() != beforehand
+
+
+def test_volume_gone_services_and_heartbeat_keep_running(world, monkeypatch):
+    """If a volume is missing, nothing is read, but
+    the services of the add-ons start and the heartbeat names the fault."""
+    world.case("1001_Halle")
+    shutil.rmtree(world.location.volume("Angebot"))
+    started: list[list[str]] = []
+    monkeypatch.setattr(
+        processes, "detached", lambda command, **more: started.append(list(command)) or 4711
+    )
+    trap = places.trap(monkeypatch, "vbkb.flows.run.traverse")
+    daemon = domain.Daemon(name="example", addon="example", module="tests.addon_example.daemon")
+
+    world.launch(daemons=[daemon])
+
+    assert trap.calls == []
+    assert len(started) == 1 and started[0][-1] == "tests.addon_example.daemon"
+    inbox_location = locations.compose(world.round).inbox
+    content = json.loads((inbox_location / pulse.FILE).read_text(encoding="utf-8"))
+    assert "Laufwerk Angebot" in content["faults"]["precheck"]["text"]
+
+
+def test_service_round_sets_language(world):
+    """The language applies from the next round, without a restart."""
+    world.location.config_change({"language": "en"})
+    world.launch(rounds=1)
+    assert wording.language() == "en"
+    world.location.config_change({"language": "de"})
+    world.launch(rounds=1)
+    assert wording.language() == "de"
+
+
+def test_config_broken_in_the_round(world, monkeypatch):
+    """If the config breaks during operation, the start check of the round has
+    failed (fault, nothing read); once it is intact again, the fault is over."""
+    world.case("1001_Halle")
+    intact = world.location.config.read_text(encoding="utf-8")
+    round_ = service.run_round
+    counter = {"round": 0}
+
+    def broken_in_first(start, tick):
+        counter["round"] += 1
+        world.location.config_raw("{broken" if counter["round"] == 1 else intact)
+        return round_(start, tick)
+
+    monkeypatch.setattr(service, "run_round", broken_in_first)
+
+    result = world.launch(rounds=2)
+
+    first, secondary = result.rounds
+    assert first.start_check and first.start_check[0].startswith("Anpassung: ")
+    assert first.was_read is None
+    assert secondary.start_check == ()
+    assert world.fault_steps(TRIGGER.PRECHECK) == [
+        domain.Event.FAULT_DETECT,
+        domain.Event.FAULT_PAST,
+    ]
+
+
+def test_config_broken_under_en(world, monkeypatch, caplog):
+    """Residual search R1: the prefix of the fault line comes from the catalog, the log line is
+    fixed in English."""
+    world.location.config_change({"language": "en"})
+    round_ = service.run_round
+
+    def broken(start, tick):
+        world.location.config_raw("{broken")
+        return round_(start, tick)
+
+    monkeypatch.setattr(service, "run_round", broken)
+    caplog.set_level(logging.ERROR)
+
+    (first,) = world.launch(rounds=1).rounds
+
+    assert first.start_check[0].startswith("Config: ")
+    assert "Start check failed: config: " in caplog.text
+
+
+def test_start_check_log_without_catalog_lines(world, caplog):
+    """Residual search R1: the log line names only the number of error lines (display text)."""
+    world.case("1001_Halle")
+    world.location.memory.rmdir()
+    caplog.set_level(logging.ERROR)
+
+    (first,) = world.launch(rounds=1).rounds
+
+    assert first.start_check[0].startswith("Gedächtnis: nicht erreichbar")
+    assert "Start check failed: 1 finding" in caplog.text
+    assert "nicht erreichbar" not in caplog.text
+
+
+# --- Reading: sweep, poll, full text ------------------------------------------------------------
+
+
+def test_poll_by_day_sweep_once_at_night(world):
+    """By day only poll; in the quiet window one sweep
+    per night, then in the night rounds full text and poll; the next evening a sweep again."""
+    world.case("1001_Halle")
+    _full_text_enabled(world)
+
+    world.launch(rounds=2)
+    assert world.runs() == ["poll", "poll"]
+
+    world.fake_clock.places(TUESDAY_23)
+    world.launch(rounds=3)
+    assert world.runs()[2:] == ["sweep", "full_text", "poll", "full_text", "poll"]
+
+    world.fake_clock.places(TUESDAY_23 + timedelta(days=1))
+    world.launch()
+    assert world.runs()[-1] == "sweep"
+
+
+def test_one_sweep_per_day_at_the_weekend(world):
+    """On rest days quiet window all day, one sweep
+    per day (interval over 20 hours)."""
+    world.case("1001_Halle")
+    world.fake_clock.places(SATURDAY_10)
+
+    world.launch(rounds=3)
+    world.fake_clock.places(SATURDAY_10 + timedelta(hours=8))
+    world.launch()
+    world.fake_clock.places(SATURDAY_10 + timedelta(days=1))
+    world.launch()
+
+    assert world.runs() == ["sweep", "poll", "poll", "poll", "sweep"]
+
+
+def test_night_sequence_without_pause_after_remaining_work(world, monkeypatch):
+    """Sweep, full text
+    with budget, poll, rest of the full text, poll; after a round with remaining work no pause,
+    otherwise the tick."""
+    world.case("1001_Halle")
+    world.fake_clock.places(TUESDAY_23)
+    steps: list[str] = []
+    answers = [deep_scan_trace.BUDGET, None]
+
+    def full_text(round_, **more):
+        steps.append("full_text")
+        return deep_scan_trace.FullText(reason=answers.pop(0))
+
+    traverse = run.traverse
+
+    def with_write(round_, *, run_type, **more):
+        steps.append(run_type)
+        return traverse(round_, run_type=run_type, **more)
+
+    monkeypatch.setattr(deep_scan_trace, "full_text", full_text)
+    monkeypatch.setattr(run, "traverse", with_write)
+
+    result = world.launch(rounds=3)
+
+    assert steps == ["sweep", "full_text", "poll", "full_text", "poll"]
+    assert world.fake_clock.pauses == [TICK_S]
+    assert [r.pause for r in result.rounds] == [True, False, True]
+
+
+def test_service_warm_up_not_by_day(world):
+    """Active cases, two rounds by day → none reads a full text."""
+    world.case("1001_Halle", time=TUESDAY_10 - timedelta(days=1))
+    _full_text_enabled(world)
+
+    world.launch(rounds=2)
+
+    assert world.depth() == []
+    assert "full_text" not in world.runs()
+
+
+@pytest.mark.parametrize("full_text, deep_scan", [(False, True), (True, False)])
+def test_full_text_off_without_feature_or_deep_scan(world, full_text, deep_scan):
+    """Full text or deep scan off → at night in two rounds no free folder
+    is read deep."""
+    world.unit("Vorlagen", "Vorlage\n")
+    _full_text_enabled(world, full_text, deep_scan)
+    world.fake_clock.places(TUESDAY_23)
+
+    world.launch(rounds=2)
+
+    assert world.depth() == []
+    assert "full_text" not in world.runs()
+
+
+def test_service_full_text_at_night_not_by_day(world):
+    """Full text on; by day two rounds → nothing read deep; at night the
+    second round (after the sweep of the first) reads all free folders."""
+    world.unit("Vorlagen", "Vorlage\n")
+    world.unit("Muster", "Muster\n")
+    _full_text_enabled(world)
+
+    world.launch(rounds=2)
+    assert world.depth() == []
+
+    world.fake_clock.places(TUESDAY_23)
+    world.launch()
+    assert world.depth() == []
+    world.fake_clock.before_places(timedelta(minutes=5))
+    world.launch()
+
+    assert sorted(world.depth()) == ["Muster", "Vorlagen"]
+
+
+def test_new_case_comes_with_the_sweep(world, caplog):
+    """A new folder with old files is read after the nightly sweep,
+    its dossier with `_Project.md` exists; the log shows the sweep."""
+    world.case("1001_Halle", time=datetime(2015, 1, 2, 3, 4, 5))
+    world.fake_clock.places(TUESDAY_23)
+
+    world.launch()
+
+    assert (world.dossier("1001_Halle") / "_Project.md").is_file()
+    ends = ledger.events(world.book(), event=domain.Event.RUN_FINISH)
+    assert [(e.run_type, e.text) for e in ends] == [("sweep", None)]
+    assert "Round: sweep" in caplog.text
+
+
+def test_service_without_manifests_rereads_and_the_dossier_stays(world):
+    """Work dir empty, dossiers already in the memory → the case is
+    reread (manifest arises), the dossier ID stays, no duplicate dossier, `_Project.md` exists."""
+    world.case("1001_Halle")
+    world.launch()
+    dossier_id = dossier_key.read(world.dossier("1001_Halle")).dossier_id
+    shutil.rmtree(world.location.work_dir)
+
+    world.fake_clock.before_places(timedelta(minutes=5))
+    world.launch()
+
+    assert list(manifest.stock(world.location.work_dir)) == [dossier_id]
+    dossiers = [p.name for p in world.dossier("1001_Halle").parent.iterdir() if p.is_dir()]
+    assert dossiers == ["1001_Halle"]
+    assert dossier_key.read(world.dossier("1001_Halle")).dossier_id == dossier_id
+    assert (world.dossier("1001_Halle") / "_Project.md").is_file()
+    assert len(world.reading()) == 2
+
+
+def test_long_steps_get_the_checkmark_of_the_tick(world, monkeypatch):
+    """Requests, full text
+    and reading get the checkmark `meanwhile` of the tick."""
+    world.fake_clock.places(TUESDAY_23 + timedelta(minutes=30))
+    world.launch()  # sweep of this night
+    names = (
+        "vbkb.flows.deep_scan_trace.request_serve",
+        "vbkb.flows.requests.dossier_serve",
+        "vbkb.flows.deep_scan_trace.full_text",
+        "vbkb.flows.run.traverse",
+    )
+    seen = [places.with_write(monkeypatch, name) for name in names]
+
+    world.launch()
+
+    for place in seen:
+        assert len(place.calls) == 1, place.name
+        assert callable(place.calls[0].kwargs["meanwhile"]), place.name
+        assert place.calls[0].kwargs.get("service", True) is True
+
+
+# --- Requests -----------------------------------------------------------------------------------
+
+
+def test_dossier_request_in_the_service(world, monkeypatch):
+    """The same dossier request, two rounds → read once, reported "wartet"
+    once, the request stays in place and does not hold up the round."""
+    world.case("1001_Halle")
+    world.request("1001", "hub")
+    notify = places.with_write(monkeypatch, "vbkb.tasks.feedback.notify")
+
+    world.launch(rounds=2)
+
+    wait = [a for a in notify.calls if a.args[2] is feedback.State.WAIT]
+    assert len(wait) == 1
+    assert len(world.reading()) == 1
+    assert world.located(domain.RequestType.HUB) == ["1001.json"]
+    assert world.runs() == ["case", "poll", "poll"]
+
+
+def test_ambiguous_dossier_request_is_receipted_by_the_service(world, monkeypatch):
+    """An ambiguous dossier request (three folders) is receipted by the
+    service once with "mehrdeutig" and all three names, not every round."""
+    for rel_path in ("1370 A Halle", "1370 B Halle", "1370 C Halle"):
+        world.case(rel_path)
+    world.request("1370", "hub")
+    notify = places.with_write(monkeypatch, "vbkb.tasks.feedback.notify")
+
+    world.launch(rounds=2)
+
+    several = [a for a in notify.calls if a.args[2] is feedback.State.SEVERAL]
+    assert len(several) == 1
+    assert set(several[0].kwargs["folder"]) == {"1370 A Halle", "1370 B Halle", "1370 C Halle"}
+    assert world.located(domain.RequestType.HUB) == []
+
+
+def test_error_in_the_requests_costs_only_that_step(world, monkeypatch, caplog):
+    """An error when serving the requests costs only that step (line in the
+    log); the poll still comes, no "round" fault."""
+    world.case("1001_Halle")
+    places.feed(
+        monkeypatch,
+        "vbkb.flows.requests.dossier_serve",
+        error=RuntimeError("Briefkasten kaputt"),
+    )
+
+    result = world.launch()
+
+    assert world.runs() == ["poll"]
+    assert TRIGGER.ROUND not in world.open()
+    assert result.rounds[0].failed is None
+    assert "Briefkasten kaputt" in caplog.text
+
+
+# --- Round failed -------------------------------------------------------------------------------
+
+
+def test_an_error_in_a_round_does_not_end_the_service(world, monkeypatch):
+    """If the poll raises a program error, the service does not end; the fault
+    "Runde des Dauerbetriebs gescheitert" is open, without mail, and over with the first round
+    that runs through; the next round comes after a tick."""
+    world.case("1001_Halle")
+    places.feed(monkeypatch, "vbkb.storage.manifest.stock", error=RuntimeError("broken"))
+    open_to_first: list = []
+    sleep = clock.sleep
+
+    def pause(seconds: float) -> None:
+        open_to_first.append(dict(world.open()))
+        sleep(seconds)
+
+    monkeypatch.setattr(clock, "sleep", pause)
+
+    result = world.launch(rounds=2)
+
+    assert result.outcome is service.Outcome.FINISH
+    first, secondary = result.rounds
+    assert first.failed == "RuntimeError: broken"
+    assert secondary.failed is None
+    assert open_to_first[0][TRIGGER.ROUND].text == "RuntimeError: broken"
+    assert world.fault_steps(TRIGGER.ROUND) == [
+        domain.Event.FAULT_DETECT,
+        domain.Event.FAULT_PAST,
+    ]
+    assert world.fake_clock.pauses == [TICK_S]
+    assert len(world.reading()) == 1
+
+
+def test_program_error_outside_reading_is_round_failed(world, monkeypatch):
+    """A program error in the round (here in the suspicion check) opens the fault "round";
+    the heartbeat still comes, the next round runs."""
+    world.case("1001_Halle")
+    order: list[str] = []
+    places.feed(
+        monkeypatch,
+        "vbkb.tasks.faults.suspicion_check",
+        error=ValueError("schief"),
+        action=lambda: order.append("suspicion"),
+    )
+    places.feed(
+        monkeypatch,
+        "vbkb.tasks.heartbeat.state_write",
+        error=None,
+        action=lambda: order.append("heartbeat"),
+        permanent=True,
+    )
+
+    result = world.launch(rounds=2)
+
+    assert [r.failed for r in result.rounds] == ["ValueError: schief", None]
+    first_round = order[: order.index("suspicion") + 2]
+    assert first_round[-2:] == ["suspicion", "heartbeat"]
+    assert world.fault_steps(TRIGGER.ROUND)[-1] is domain.Event.FAULT_PAST
+
+
+def test_busy_reading_leaves_the_round_fault_in_place(world, monkeypatch):
+    """A manual run holds the read lock: the poll is skipped; that is neither failing nor
+    running through — an open "round" fault stays open."""
+    world.case("1001_Halle")
+    places.feed(monkeypatch, "vbkb.storage.manifest.stock", error=RuntimeError("broken"))
+    world.launch()
+    held = locks.take(run.lock_file(world.location.work_dir))
+    try:
+        world.launch()
+    finally:
+        locks.release(held)
+
+    assert TRIGGER.ROUND in world.open()
+
+
+# --- Suspicion, heartbeat, tick -----------------------------------------------------------------
+
+
+def test_suspicion_is_checked_after_reading(world, monkeypatch):
+    """After reading, the round checks the suspicion of encryption with the values of the
+    config; not after a failed start check."""
+    world.case("1001_Halle")
+    world.location.config_change({"suspicion": {"last": 50, "share_percent": 3.5}})
+    suspicion = places.with_write(monkeypatch, "vbkb.tasks.faults.suspicion_check")
+
+    world.launch()
+    shutil.rmtree(world.location.volume("Angebot"))
+    world.launch()
+
+    assert len(suspicion.calls) == 1
+    assert suspicion.calls[0].kwargs["last"] == 50
+    assert suspicion.calls[0].kwargs["share_percent"] == 3.5
+    assert suspicion.calls[0].kwargs["process"] is domain.Process.SERVICE
+
+
+def test_heartbeat_at_the_end_of_every_round(world, monkeypatch):
+    """The heartbeat at the end of every round, also after a failed
+    start check (as long as the memory is there)."""
+    world.case("1001_Halle")
+    shutil.rmtree(world.location.volume("Angebot"))
+    state = places.with_write(monkeypatch, "vbkb.tasks.heartbeat.state_write")
+
+    world.launch(rounds=3)
+
+    assert len(state.calls) == 3
+
+
+def test_one_tick_for_all_rounds(world, monkeypatch):
+    """Two rounds shortly after each other start the
+    service once, not per round."""
+    world.case("1001_Halle")
+    monkeypatch.setattr(
+        deep_scan_trace,
+        "full_text",
+        lambda round_, **more: deep_scan_trace.FullText(reason=deep_scan_trace.BUDGET),
+    )
+    started: list[int] = []
+    monkeypatch.setattr(processes, "detached", lambda command, **more: started.append(1) or 1)
+    daemon = domain.Daemon(name="example", addon="example", module="tests.addon_example.daemon")
+
+    world.launch(rounds=2, daemons=[daemon])
+
+    assert world.fake_clock.pauses == []
+    assert started == [1]
+
+
+def test_tick_of_the_notices_runs_immediately_and_stops(world, monkeypatch):
+    """With the feature `notices` the tick of the notices runs right at the start and
+    ends with the service; "meldungen" is in the heartbeat. Without the feature no tick."""
+    world.case("1001_Halle")
+    ticks = places.with_write(monkeypatch, "vbkb.tasks.feedback.tick")
+
+    world.launch()
+    assert ticks.calls == []
+
+    world.location.config_change({"features": {"notices": {"enabled": True}}})
+    world.launch()
+
+    assert len(ticks.calls) >= 1
+    assert ticks.calls[0].args[0] is not None
+    assert not any(f.name == service.NOTIFY_TICK for f in threading.enumerate())
+    inbox_location = locations.compose(world.round).inbox
+    content = json.loads((inbox_location / pulse.FILE).read_text(encoding="utf-8"))
+    assert content["notices"]["enabled"] is True
+
+
+# --- AI: connector, heartbeat, page "KI-Kontingent", notice board -----------------------------
+
+AI_PAGE = web_output.AI_PAGE
+
+
+def _ai_load(connector: domain.AiConnector | None = connector_example.CONNECTOR):
+    return lambda name: connector
+
+
+def _calculator(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    calculator: domain.QuotaCalculator = quota_example.CALCULATOR,
+) -> None:
+    """Chooses the test quota calculator via `ai.quota` and mounts it for this test only: release
+    and display of the composed connector come from it."""
+    world.location.config_change({"ai": {"quota": quota_example.NAME}})
+    monkeypatch.setitem(sys.modules, quota_example.MODULE, quota_example.as_module(calculator))
+
+
+def _pulse(world: World) -> dict:
+    inbox_location = locations.compose(world.round).inbox
+    return json.loads((inbox_location / pulse.FILE).read_text(encoding="utf-8"))
+
+
+def _web(world: World) -> Path:
+    return world.location.memory / world.round.value("dossier.web_folder")
+
+
+def test_round_with_connector_ai_condition_page_and_card(world):
+    """Across the whole path: the service loads the connector from `ai.connector`; after a
+    round with work (the run writes the overview) `ai_condition` is in `_pulse.json`, the
+    page "KI-Kontingent" and its card on the start page."""
+    world.case("1001_Halle")
+
+    world.launch(load=_ai_load())
+
+    assert len(world.reading()) == 1
+    condition = _pulse(world)["ai_condition"]
+    assert condition["condition"] == "running_not"
+    assert condition["connector"]["name"] == connector_example.NAME
+    web = _web(world)
+    assert "KI-Anschluss: example" in (web / AI_PAGE).read_text(encoding="utf-8")
+    assert f'href="{AI_PAGE}"' in (web / "index.html").read_text(encoding="utf-8")
+
+
+def test_service_without_connector_ai_switched_off(world):
+    """If no connector loads, heartbeat and page say "KI abgeschaltet"."""
+    world.case("1001_Halle")
+
+    world.launch(load=_ai_load(None))
+
+    assert _pulse(world)["ai_condition"]["condition"] == "disabled"
+    page = (_web(world) / AI_PAGE).read_text(encoding="utf-8")
+    assert "KI abgeschaltet: kein KI-Anschluss eingestellt" in page
+
+
+def test_service_without_loading_no_ai_part(world):
+    """Off means off: without the path to the connector (AI round off) neither `ai_condition`
+    nor page."""
+    world.case("1001_Halle")
+
+    world.launch()
+
+    assert "ai_condition" not in _pulse(world)
+    assert not (_web(world) / AI_PAGE).exists()
+
+
+def test_volume_gone_ai_page_is_written(world, monkeypatch):
+    """If a volume is missing, nothing is read, but
+    the page "KI-Kontingent" is written and `ai_condition` is in the heartbeat."""
+    world.case("1001_Halle")
+    shutil.rmtree(world.location.volume("Angebot"))
+    trap = places.trap(monkeypatch, "vbkb.flows.run.traverse")
+
+    world.launch(load=_ai_load())
+
+    assert trap.calls == []
+    assert (_web(world) / AI_PAGE).exists()
+    assert "ai_condition" in _pulse(world)
+
+
+def test_quota_waits_in_the_window_ai_round_and_tick_of_the_notices(world, monkeypatch):
+    """Across the whole path: the service reads in the dossier request
+    ("wartet"); the AI round gets a no from the (composed) connector — from its quota calculator —
+    until 12:00 and reports "wartet auf
+    KI-Kontingent bis 12:00"; the next tick of the service renews only the expiry time, and
+    `ai_condition` names the waiting request."""
+    world.location.config_change({"features": {"notices": {"enabled": True}}})
+    world.case("1001_Halle")
+    world.request("1001", "hub", identifier="PC-01_nutzer")
+    until = TUESDAY_10.replace(hour=12)
+    _calculator(
+        world,
+        monkeypatch,
+        quota_example.calculator(no=True, until=until, reason="Fenster voll", recorded=[]),
+    )
+    world.launch(load=_ai_load())
+    assert "wird aufbereitet · wartet" in _notice(world, "1001")["titel"]
+
+    ai = ai_round.launch(world.location.config, load=_ai_load(), once=True)
+
+    [round_] = ai.rounds
+    assert round_.end is ai_round.End.WAIT and round_.until == until
+    beforehand = _notice(world, "1001")
+    assert beforehand["titel"] == "Akte 1001 · wartet auf KI-Kontingent bis 12:00"
+    assert world.located(domain.RequestType.HUB) == ["1001.json"]
+
+    world.fake_clock.before_places(timedelta(minutes=5))
+    world.launch(load=_ai_load())
+
+    afterwards = _notice(world, "1001")
+    assert afterwards["titel"] == beforehand["titel"] and afterwards["text"] == beforehand["text"]
+    assert afterwards["gueltig_bis"] > beforehand["gueltig_bis"]
+    wait = _pulse(world)["ai_condition"]["wait"]
+    assert wait["request"] == {"until": "2030-06-04T12:00:00", "reason": "Fenster voll"}
+
+
+def _notice(world: World, case: str) -> dict:
+    target = feedback.target(world.round, service=True)
+    [entry] = [
+        e
+        for e in notice_folder.own(target.folder)
+        if e.type is domain.RequestType.HUB and e.case == case
+    ]
+    return entry.content
+
+
+# --- Alert per round (start check) ------------------------------------------------------------
+
+HEADER = "[Wissensdatenbank Muster GmbH] Scan-Rechner: "
+MONDAY_0100 = datetime(2026, 11, 30, 1, 0)
+
+
+def _mail_to(world: World, monkeypatch) -> SmtpReplace:
+    """Alert on, one recipient, mail account with password in the secrets file; it is sent
+    to the SMTP substitute."""
+    secret = world.location.root / "geheimnisse.txt"
+    secret.write_text("STOERMELDUNG_SMTP_PASS=secret\n", encoding="utf-8")
+    world.location.config_change(
+        {
+            "company": {"name": "Muster GmbH"},
+            "machine": {"secrets_file": str(secret)},
+            "features": {
+                "alert": {
+                    "enabled": True,
+                    "recipient": ["admin@example.org"],
+                    "smtp": {"host": "mail.example.org", "user": "scan@example.org"},
+                }
+            },
+        }
+    )
+    return SmtpReplace().insert(monkeypatch)
+
+
+def _rel_path(folder: Path) -> Path:
+    rel_path = folder.with_name(folder.name + "-weg")
+    folder.rename(rel_path)
+    return rel_path
+
+
+def _round_around(world: World, moment: datetime) -> None:
+    world.fake_clock.places(moment)
+    world.launch()
+
+
+def test_file_store_gone_at_night_mail_after_one_hour(world, monkeypatch):
+    """Start check: a volume is missing from 01:00, rounds every 5 minutes.
+    After 59 minutes no mail, after 60 one with "seit", the error line with path and the
+    sentence that it will retry; after another 24 h "Erinnerung: …"; the whole time nothing is
+    read. Once the volume is back, "behoben: …" comes, the round reads again; no second
+    all-clear."""
+    replace = _mail_to(world, monkeypatch)
+    world.case("1001_Halle")
+    quote = world.location.volume("Angebot")
+    rel_path = _rel_path(quote)
+    for minute in (*range(0, 60, 5), 59):
+        _round_around(world, MONDAY_0100 + timedelta(minutes=minute))
+    assert replace.mails == []
+    _round_around(world, MONDAY_0100 + timedelta(minutes=60))
+    title = "kommt nicht an das Laufwerk Angebot heran"
+    assert replace.subjects() == [HEADER + title]
+    text = replace.mails[0].text
+    assert "seit 30.11.2026 01:00" in text
+    assert f"Laufwerk Angebot: nicht erreichbar ({quote})" in text
+    assert "alle paar Minuten neu" in text
+    _round_around(world, MONDAY_0100 + timedelta(hours=25))
+    assert replace.subjects()[1:] == [HEADER + "Erinnerung: " + title]
+    assert world.runs() == [] and manifest.stock(world.location.work_dir) == {}
+    rel_path.rename(quote)
+    _round_around(world, MONDAY_0100 + timedelta(hours=25, minutes=5))
+    assert replace.subjects()[2:] == [HEADER + "behoben: " + title]
+    assert world.runs() != []
+    _round_around(world, MONDAY_0100 + timedelta(hours=25, minutes=10))
+    assert len(replace.mails) == 3
+
+
+def test_second_volume_drops_out_reminder_names_both(world, monkeypatch):
+    """Start check: after the first mail a second volume drops out; the reminder names both
+    in the subject, both paths in the text and the same "seit"; in the system log the change is
+    the second line, "erkannt" only once."""
+    replace = _mail_to(world, monkeypatch)
+    quote = world.location.volume("Angebot")
+    _rel_path(quote)
+    _round_around(world, MONDAY_0100)
+    _round_around(world, MONDAY_0100 + timedelta(hours=1))
+    world.volume_add()
+    _rel_path(world.general)
+    _round_around(world, MONDAY_0100 + timedelta(hours=2))
+    _round_around(world, MONDAY_0100 + timedelta(hours=25))
+    assert replace.subjects()[1:] == [
+        HEADER + "Erinnerung: kommt nicht an das Laufwerk Angebot und das Laufwerk Allgemein heran"
+    ]
+    text = replace.mails[1].text
+    assert str(quote) in text and str(world.general) in text
+    assert "seit 30.11.2026 01:00" in text
+    assert world.fault_steps(TRIGGER.PRECHECK) == [
+        domain.Event.FAULT_DETECT,
+        domain.Event.FAULT_CHANGE,
+    ]
+
+
+def test_alert_per_round_also_without_memory(world, monkeypatch):
+    """The service calls the alert in every round, even if
+    the company memory is not reachable — otherwise exactly this fault would stay silent."""
+    replace = _mail_to(world, monkeypatch)
+    world.location.memory.rmdir()
+    world.launch()
+    assert replace.mails == []
+    world.fake_clock.before_places(timedelta(minutes=60))
+    world.launch()
+    assert replace.subjects() == [HEADER + "kommt nicht an das Gedächtnis heran"]
+
+
+def test_ai_fault_is_mailed_in_the_service(world, monkeypatch):
+    replace = _mail_to(world, monkeypatch)
+    _calculator(world, monkeypatch)
+    faults.ai_notify(world.book(), process=domain.Process.AI, trigger=TRIGGER.LOGOUT, text="reject")
+    world.launch(load=_ai_load())
+    assert replace.subjects() == [HEADER + "KI abgemeldet"]
+    # the mail carries the display of the composed connector, which its calculator supplies
+    assert quota_example.DISPLAY in replace.mails[0].text
+
+
+def test_connector_fault_in_the_service_also_without_mail(world):
+    """The check of the connector runs per round, even if the alert is off."""
+    world.launch(load=_ai_load(connector_example.connector(notice=domain.Severity.FAULT)))
+    assert TRIGGER.CONNECTOR in world.open()
+    world.fake_clock.before_places(timedelta(minutes=5))
+    world.launch(load=_ai_load())
+    assert TRIGGER.CONNECTOR not in world.open()
+
+
+def test_error_in_the_alert_costs_only_it(world, monkeypatch, caplog):
+    """An error in the alert does not end the round; reading still happens."""
+    world.case("1001_Halle")
+    places.feed(
+        monkeypatch, "vbkb.tasks.alert.run_round", error=RuntimeError("broken"), permanent=True
+    )
+    result = world.launch()
+    assert result.rounds[0].failed is None
+    assert world.runs() == ["poll"]
+    assert "Alert skipped" in caplog.text

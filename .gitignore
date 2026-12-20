@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+# Folder of local test runs (generated memory, work dir, log) — never check in
+/lauf/
+# Local guard naming the forbidden company words — never publish
+/tests/test_company_words_local.py
+# Works on the real recording of a customer — local only
+/tools/reconcile_golden_master/

@@ -1,0 +1,211 @@
+<h1 align="center">vbkb — VectorBrain Knowledge Base</h1>
+
+<p align="center">
+  <b>Ihr Dateiserver, lesbar für Menschen und KI — ohne eine einzige Datei zu verschieben.</b><br>
+  Fragen Sie ihn von überall, per Mail oder Telegram.
+</p>
+
+<p align="center">
+  <a href="COPYING.LESSER"><img alt="Lizenz: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
+  <img alt="Stand: offene Beta 0.8" src="https://img.shields.io/badge/status-open%20beta%200.8-orange">
+  <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests unter Windows und Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.vectorbrain.de"><b>Website</b></a> ·
+  <a href="#dokumentation"><b>Dokumentation</b></a> ·
+  <a href="https://github.com/vectorbrain-ai/knowledge-base/discussions"><b>Discussions</b></a>
+</p>
+
+<p align="center"><a href="README.md">English</a> · <b>Deutsch</b> · <a href="README.es.md">Español</a></p>
+
+*Übersetzt aus der englischen [README.md](README.md); maßgeblich ist die englische Fassung.*
+
+<p align="center">
+  <img src=".github/assets/memories.png" width="900"
+       alt="Die Gedächtnisse: Arbeitsplätze lesen das gemeinsame Gedächtnis, der Scan-Rechner liest die Dateien auf dem Server und schreibt das Gedächtnis">
+</p>
+
+vbkb ist ein Dienst, den Sie auf einem beliebigen Rechner installieren — Ihrem eigenen PC, einem
+kleinen Heimserver oder dem Dateiserver einer Firma. Dieser Rechner, der *Scan-Rechner*, liest
+Ihre Ordner dort, wo sie liegen, führt je Vorgang eine Akte und schreibt alles als Markdown in
+einen eigenen Ordner, das *Gedächtnis*. Ihre KI liest das Gedächtnis, auf demselben Rechner oder an
+jedem Arbeitsplatz im Netz. Ihre Dateien bleiben unberührt.
+
+**Ein Rechner genügt.** Das Netz ist eine Möglichkeit, keine Voraussetzung — siehe
+[Zwei Arten der Einrichtung](#zwei-arten-der-einrichtung).
+
+> [!NOTE]
+> **Offene Beta, Version 0.8.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
+> Einstellungen und Formate im Gedächtnis können sich vor 1.0 noch ändern — lesen Sie vor jedem
+> Update die Versionshinweise. Einen Fehler gefunden?
+> [Melden Sie ihn](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Fragen und
+> Ideen gehören in die [Discussions](https://github.com/vectorbrain-ai/knowledge-base/discussions).
+
+## Für wen es gedacht ist
+
+vbkb ist für Betriebe mit einem **großen Bestand** gebaut: die Arbeit von Jahren in Ordnern, als
+Dokumente, die noch kein Text sind — PDFs, Scans, Word, Excel, Mails. Ob eine Person damit
+arbeitet oder ein ganzes Büro, spielt keine Rolle; es zählt die Größe des Bestands.
+
+- **Am besten: ein Bestand je Projekt oder Mandant** — Ingenieur- und Planungsbüros, Handwerk,
+  Bau, Projekt- und Dienstleistungsbetriebe, Kanzleien und Beratungen. Sie bekommen den Volltext
+  jedes Dokuments und dazu eine Akte je Projekt oder Angelegenheit.
+- **Passt auch: ein Bestand, auf eigene Art sortiert** — Angebote in einem Ordner, Rechnungen in
+  einem anderen, Schriftverkehr in einem dritten. Alles wird gelesen und ist durchsuchbar, nur
+  ohne Akten.
+
+Es lohnt sich nicht, wenn Ihre Dateien schon einfacher Text sind oder Sie an einem einzigen langen
+Projekt arbeiten: Das kann Ihre KI direkt lesen.
+
+## Was es anders macht
+
+Arbeiten Sie in Ihren Ordnern weiter wie bisher. vbkb führt daneben eine Spiegelung als
+Wissensdatenbank — immer aktuell, als Dienst — und Sie greifen mit Ihrer KI, per Mail und per
+Telegram darauf zu.
+
+- **Für Sie ändert sich nichts.** Arbeiten Sie in Ihren Ordnern genau wie bisher weiter — gleiche
+  Ablage, gleiche Gewohnheiten, keine Übernahme. Öffnen Sie Ihre KI daneben und arbeiten Sie
+  sofort mit Ihren Dokumenten.
+- **Einmal gelesen, bereit für jede Frage.** Jedes Dokument, auch Scans, wird einmal gelesen und
+  als einfacher Text abgelegt — und wo Ihre Ordner nach Vorgängen geschnitten sind, auch als Akte
+  je Vorgang. Ihre KI sucht in fertigem Text, statt
+  bei jeder Frage wieder PDFs zu öffnen — schneller, günstiger, und sie findet, was in einem Scan
+  verborgen bleibt.
+- **Alles in einem Paket.** Lesen an Ort und Stelle, eine Akte je Vorgang und Zugriff von
+  unterwegs per Mail und Telegram — Originale zurückgeschickt, Dokumente in den richtigen Ordner
+  abgelegt — in einem Dienst auf einem Rechner.
+- **Ihr Dateisystem ist die Schnittstelle.** Ausgelegt auf lokale Daten, ohne Anbindungen, die
+  gepflegt werden müssen. Ein Cloud-Speicher funktioniert, sobald Sie ihn als Ordner einhängen.
+  Das ganze System läuft unabhängig von äußeren Diensten — außer Sie nutzen einen KI-Dienst; mit
+  einem lokalen Modell bleibt alles im Haus. Mail und Telegram sind freiwillig und verbinden sich
+  direkt von Ihrem Rechner aus — mit jedem Mail-Anbieter, ohne Dienst dazwischen, ohne offenen
+  Port.
+
+## Was es tut
+
+- **Liest an Ort und Stelle.** Ihre Ordner bleiben, wo und wie sie sind. Kein zweiter Datenbestand,
+  keine Übernahme, kein Hochladen — Ihre Ordner bleiben maßgeblich.
+- **Läuft überall.** Ein PC, ein Heimserver oder der Dateiserver der Firma, Windows oder Linux.
+  Derselbe Dienst für eine Person oder ein ganzes Büro.
+- **Eine Akte je Vorgang.** Eckdaten, Beteiligte, Termine, Beträge, offene Punkte und ein
+  Dokumentindex; Widersprüche zwischen Dokumenten werden benannt.
+- **Liest fast alles.** PDFs samt Scans (Texterkennung), Word, Excel, alte Office-Dateien, Mails
+  und Archive.
+- **Schlichte Dateien, jede KI.** Das Gedächtnis ist Markdown und schlichtes HTML: Startseite,
+  Vorgangsseiten, Volltextsuche. Jede KI am Arbeitsplatz kann es lesen, und Sie auch.
+- **Fragen von unterwegs.** Zuschaltbare Zusatzmodule: Fragen per Mail oder Telegram, Originale
+  zuschicken lassen, ein Dokument mit einem Satz in den richtigen Ordner ablegen.
+- **Läuft von selbst, in Ihren Grenzen.** Dienst alle 15 Minuten, nächtlicher Abgleich,
+  Lebenszeichen und Störmeldung per Mail. Die KI-Runde läuft über den KI-Agenten opencode mit dem
+  Modell Ihrer Wahl — eigener API-Schlüssel, lokales oder kostenloses Modell — und bleibt in einem
+  Budget je Tag und Monat, das Sie einstellen.
+
+<p align="center">
+  <img src=".github/assets/questions-from-the-road.png" width="900"
+       alt="Fragen von unterwegs: Das Telefon schreibt an das Postfach oder den Telegram-Bot, der Scan-Rechner holt ab, antwortet aus dem Gedächtnis und legt Dokumente ab">
+</p>
+
+## Wofür es gebaut ist
+
+**Eine Einheit, ein Sachverhalt.** vbkb setzt einen Dateiserver voraus, dessen Ordner je Projekt,
+Auftrag oder Angelegenheit geschnitten sind: Jeder Vorgangsordner gehört zu genau einer Sache,
+also hat jede Angabe je Vorgang einen geltenden Wert. Das passt zu Ingenieur- und Planungsbüros,
+Handwerk, Projektgeschäft — und zu Kanzleien, deren Akten je Angelegenheit einen Unterordner haben
+(die Angelegenheit ist der Vorgang, der Mandant ein Beteiligter).
+
+Es passt **nicht** zu einem Ordner, in dem mehrere laufende Sachen durcheinander liegen, etwa ein
+Mandantenordner mit vier Verfahren. Das Programm läuft, aber die Akte wird falsch: ältere gültige
+Werte werden verdrängt, und es tauchen Widersprüche auf, die keine sind.
+
+Ordner ohne Vorgangsnummer werden trotzdem gelesen (Ordnerseiten, Dokumentindex, Volltext), nur
+ohne Akte. Wofür welcher dieser Ordner da ist, erklären Sie Ihrer KI selbst.
+
+## Zwei Arten der Einrichtung
+
+- **Mit Server:** Die Dateien liegen auf dem Dateiserver, vbkb läuft auf einem eigenen
+  Scan-Rechner oder auf dem Dateiserver selbst, und jeder Arbeitsplatz liest das Gedächtnis über
+  das Netz.
+- **Auf einem Rechner:** Alles auf dem Rechner, an dem Sie arbeiten — die Dateien auf einer
+  eigenen Datenplatte, vbkb als Dienst daneben, das Gedächtnis in einem eigenen Ordner, und Ihre
+  KI liest es gleich dort. Mit den Zusatzmodulen für Mail oder Telegram erreichen Sie Ihre Daten
+  trotzdem von unterwegs.
+  [Von Hand einrichten, mit den Vorführdaten](docs/setup-vbkb.de.md#von-hand-einrichten-mit-den-vorführdaten)
+  läuft genau so.
+
+Die Regeln sind für beide gleich. Auf einem Rechner gilt: Unter Windows läuft der Dienst nur,
+solange Sie angemeldet sind, und Fragen von unterwegs werden nur beantwortet, solange der Rechner
+an ist. Ist Ihr Bestand eingelesen, lässt der
+[Energiesparmodus](docs/setup-vbkb.de.md#dauerbetrieb-energiesparmodus) den Rechner nachts
+schlafen.
+
+## Erste Schritte
+
+Ubuntu LTS oder Windows 10/11, `uv`, Tesseract und Poppler; der KI-Agent opencode für die
+KI-Runde — oder Claude Code, wenn Sie ein Claude-Abo haben. Alles Schritt für Schritt steht in der
+**[Einrichtungsanleitung](docs/setup-vbkb.de.md)**:
+
+- **[Einrichten lassen](docs/setup-vbkb.de.md#einrichten-lassen)** — Ihr KI-Agent geht die
+  Einrichtung mit Ihnen durch, auf dem Scan-Rechner und an jedem Arbeitsplatz.
+- **[Von Hand einrichten](docs/setup-vbkb.de.md#von-hand-einrichten-mit-den-vorführdaten)** — etwa
+  15 Minuten auf einem Rechner, mit erfundenen Vorführdaten.
+- **[Dauerbetrieb und Energiesparmodus](docs/setup-vbkb.de.md#dauerbetrieb-energiesparmodus)**,
+  **[Aktualisieren](docs/setup-vbkb.de.md#aktualisieren)**,
+  **[Befehle für den Alltag](docs/setup-vbkb.de.md#befehle-für-den-alltag)** und
+  **[Ordner ausschließen](docs/setup-vbkb.de.md#ordner-ausschließen)**.
+
+## Bekannte Grenzen
+
+- **KI:** Die KI-Runde läuft mit opencode (Vorgabe) oder, mit Claude-Abo, mit Claude Code. Andere
+  KI-Agenten können das Gedächtnis lesen; um die Akten zu füllen, brauchen sie einen eigenen
+  Anschluss.
+- **Kosten:** Das Budget zählt, was opencode meldet. Mit einem bezahlten API-Schlüssel stellen Sie
+  zusätzlich beim Anbieter ein Prepaid-Guthaben oder ein Monatslimit ein. Kostenlose Modelle
+  schicken Ihre Dokumente an einen fremden Server — nehmen Sie sie nur für Probedaten.
+- **Systeme:** geprüft unter Ubuntu LTS und Windows 10/11; macOS wird nicht unterstützt.
+- **Windows-Dienst:** läuft nur, solange der Benutzer angemeldet ist, der ihn eingerichtet hat, und
+  hält den Rechner wach, solange er läuft — im Energiesparmodus legen Sie Windows von Hand schlafen.
+- **Ordneraufbau:** ein Vorgangsordner je Sache (siehe [Wofür es gebaut ist](#wofür-es-gebaut-ist)).
+- **Sicherheit:** Der Scan-Rechner liest Dokumente von Fremden, und KI lässt sich von dem, was sie
+  liest, in die Irre führen. Betreiben Sie ihn ohne Adminrechte, wie es die
+  [Einrichtungsanleitung](docs/setup-vbkb.de.md) beschreibt — und sagen Sie uns, was Sie finden
+  ([SECURITY.md](.github/SECURITY.md)).
+
+## Dokumentation
+
+Außer der Einrichtungsanleitung und der Anleitung für Mitarbeiter ist die Doku englisch.
+
+- **[Einrichtungsanleitung](docs/setup-vbkb.de.md)** — Voraussetzungen, Einrichtung mit Ihrem
+  KI-Agenten oder von Hand, Dauerbetrieb und Energiesparmodus, Befehle für den Alltag,
+  Aktualisieren.
+- **[Tinkerer's guide](docs/tinkerers-guide.md)** — alles über die Vorgaben hinaus: zuschaltbare
+  Funktionen, Fragen per Mail und Telegram, Originale verschicken, Ablage von unterwegs, die
+  Seiten auf einem eigenen Webserver.
+- **[Configuration](docs/configuration.md)** — jede Einstellung mit Vorgabe und Erklärung, Kern
+  und Zusatzmodule, aus dem Programm erzeugt.
+- **[Adding a language](docs/new-language.md)** — eine neue Sprache ist ein Satz Dateien, kein Code.
+- **[Memory interface](docs/memory-interface.md)** — Orte und Formate im Gedächtnis, für eigene
+  Überwachung oder Werkzeuge.
+- **[Anleitung für Mitarbeiter](docs/user-guide.de.md)** — für den Arbeitsplatz: Projektseiten,
+  Notizen, Anfragen, die KI fragen; Fragen von unterwegs per [Mail](docs/user-guide-mail.de.md)
+  und [Telegram](docs/user-guide-telegram.de.md).
+- **Im Gedächtnis** — die Einrichtung legt die Doku dort ab, damit die KI an jedem Arbeitsplatz
+  Fragen zu vbkb beantworten kann.
+
+## Gebaut mit Claude Code
+
+Claude (Anthropic) ist Mitautor des Codes. Siehe [AI-DISCLOSURE.md](AI-DISCLOSURE.md) (englisch).
+
+## Lizenz
+
+GNU Lesser General Public License, Version 3 (LGPL-3.0-only) — Open Source. Sie dürfen vbkb frei
+nutzen, ändern und einrichten, für sich oder für andere, auch gegen Geld. Wer ein geändertes vbkb
+weitergibt, muss seine Änderungen an vbkb unter derselben Lizenz offenlegen. Zusatzmodule, die vbkb
+nur über seine Schnittstellen nutzen, dürfen eine eigene Lizenz tragen. Vollständige Texte in
+[COPYING.LESSER](COPYING.LESSER) und [COPYING](COPYING) — die LGPL baut auf der GPL auf.
+
+Copyright 2026 Solar Software Teneriffa S.L. ([VectorBrain](https://www.vectorbrain.de)). Der Name VectorBrain ist von der Lizenz
+nicht erfasst.
+
+Beiträge sind willkommen — besonders andere Betriebssysteme, andere KIs und weitere Sprachen.
+Beiträge werden unter einer Beitragsvereinbarung (CLA) angenommen.

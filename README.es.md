@@ -1,0 +1,214 @@
+<h1 align="center">vbkb — VectorBrain Knowledge Base</h1>
+
+<p align="center">
+  <b>Tu servidor de archivos, legible para personas e IA, sin mover un solo archivo.</b><br>
+  Pregúntale desde cualquier sitio, por correo o Telegram.
+</p>
+
+<p align="center">
+  <a href="COPYING.LESSER"><img alt="Licencia: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
+  <img alt="Estado: beta abierta 0.8" src="https://img.shields.io/badge/status-open%20beta%200.8-orange">
+  <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Pruebas en Windows y Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.vectorbrain.de"><b>Sitio web</b></a> ·
+  <a href="#documentación"><b>Documentación</b></a> ·
+  <a href="https://github.com/vectorbrain-ai/knowledge-base/discussions"><b>Discussions</b></a>
+</p>
+
+<p align="center"><a href="README.md">English</a> · <a href="README.de.md">Deutsch</a> · <b>Español</b></p>
+
+*Traducido del [README.md](README.md) en inglés; la versión inglesa es la que vale.*
+
+<p align="center">
+  <img src=".github/assets/memories.png" width="900"
+       alt="Las memorias: los puestos de trabajo leen la memoria compartida, el equipo de escaneo lee los archivos del servidor y escribe la memoria">
+</p>
+
+vbkb es un servicio que instalas en cualquier equipo: tu propio PC, un pequeño servidor doméstico o
+el servidor de archivos de una empresa. Ese equipo, el *equipo de escaneo*, lee tus carpetas donde
+están, lleva un expediente por caso y lo escribe todo en Markdown en una carpeta propia, la
+*memoria*. Tu IA lee la memoria, en el mismo equipo o en cualquier puesto de trabajo de la red. Tus
+archivos no se tocan.
+
+**Basta con un equipo.** La red es una opción, no un requisito; mira
+[Dos formas de instalarlo](#dos-formas-de-instalarlo).
+
+> [!NOTE]
+> **Beta abierta, versión 0.8.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
+> Los ajustes y los formatos de la memoria aún pueden cambiar antes de la 1.0: lee las notas de la versión
+> antes de actualizar. ¿Has encontrado un fallo?
+> [Avísanos](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Las preguntas
+> y las ideas van a [Discussions](https://github.com/vectorbrain-ai/knowledge-base/discussions).
+
+## Para quién es
+
+vbkb está hecho para negocios con un **gran archivo**: el trabajo de años en carpetas, en
+documentos que todavía no son texto: PDF, escaneos, Word, Excel, correos. Da igual si trabaja con
+él una sola persona o toda una oficina; lo que cuenta es el tamaño del archivo.
+
+- **Lo ideal: un archivo por proyecto o cliente**: oficinas de ingeniería y de proyectos, oficios,
+  construcción, empresas de proyectos y de servicios, despachos y consultorías. Tienes el texto
+  completo de cada documento y, además, un expediente por proyecto o asunto.
+- **También sirve: un archivo ordenado a tu manera**: ofertas en una carpeta, facturas en otra,
+  correspondencia en una tercera. Todo se lee y se puede buscar, solo que sin expedientes.
+
+No compensa si tus archivos ya son texto plano o si trabajas en un único proyecto largo: tu IA
+puede leerlos directamente.
+
+## Qué lo hace distinto
+
+Sigue trabajando en tus carpetas como antes. vbkb mantiene un reflejo de ellas como base de
+conocimiento, siempre al día y como servicio, y tú accedes a él con tu IA, por correo y por
+Telegram.
+
+- **Para ti no cambia nada.** Sigue trabajando en tus carpetas exactamente como antes: la misma
+  estructura, las mismas costumbres, sin migración. Abre tu IA al lado y trabaja con tus
+  documentos desde el primer momento.
+- **Leído una vez, listo para cada pregunta.** Cada documento, también los escaneados, se lee una
+  vez y se guarda como texto plano, y, donde tus carpetas van por caso, también como expediente
+  por caso. Tu IA busca en texto ya hecho en
+  lugar de abrir de nuevo los PDF en cada pregunta: más rápido, más barato, y encuentra lo que un
+  escaneo esconde.
+- **Todo en un paquete.** Lectura en su sitio, un expediente por caso y acceso desde fuera de la
+  oficina por correo y Telegram (originales enviados de vuelta, documentos archivados en la
+  carpeta correcta), en un solo servicio en un solo equipo.
+- **Tu sistema de archivos es la interfaz.** Pensado para datos locales, sin conectores que
+  mantener. Un almacenamiento en la nube funciona en cuanto lo montas como carpeta. Todo el
+  sistema funciona sin depender de servicios externos, salvo que uses un servicio de IA; con un
+  modelo local, todo se queda en casa. El correo y Telegram son opcionales y se conectan
+  directamente desde tu equipo: con cualquier proveedor de correo, sin servicios intermedios, sin
+  puertos abiertos.
+
+## Qué hace
+
+- **Lee en su sitio.** Tus carpetas se quedan donde y como están. Sin segundo almacén de datos,
+  sin migración, sin subir nada: tus carpetas siguen siendo la referencia.
+- **Funciona en cualquier sitio.** Un PC, un servidor doméstico o el servidor de archivos de la
+  empresa, Windows o Linux. El mismo servicio para una persona o para toda una oficina.
+- **Un expediente por caso.** Datos clave, partes, fechas, importes, puntos abiertos y un índice
+  de documentos, con las contradicciones entre documentos señaladas.
+- **Lee casi todo.** PDF también escaneados (OCR), Word, Excel, archivos antiguos de Office,
+  correos y archivos comprimidos.
+- **Archivos sencillos, cualquier IA.** La memoria es Markdown y HTML sencillo: página de inicio,
+  páginas de caso, búsqueda de texto completo. Cualquier IA del puesto de trabajo puede leerla, y
+  tú también.
+- **Pregunta desde fuera.** Complementos opcionales: preguntar por correo o Telegram, recibir los
+  originales, archivar un documento en la carpeta correcta con una frase.
+- **Funciona solo, dentro de tus límites.** Servicio cada 15 minutos, conciliación nocturna, señal
+  de vida y aviso de fallos por correo. La ronda de IA funciona con el agente de IA opencode y el
+  modelo que elijas —tu clave de API, un modelo local o uno gratuito— y se mantiene dentro de un
+  presupuesto diario y mensual que tú ajustas.
+
+<p align="center">
+  <img src=".github/assets/questions-from-the-road.png" width="900"
+       alt="Preguntas desde fuera: el teléfono escribe al buzón o al bot de Telegram, el equipo de escaneo recoge, responde desde la memoria y archiva documentos">
+</p>
+
+## Para qué está hecho
+
+**Una unidad, un asunto.** vbkb supone un servidor de archivos cuyas carpetas están organizadas por
+proyecto, pedido o asunto: cada carpeta de caso pertenece a una sola cosa, de modo que cada dato
+tiene un único valor vigente por caso. Eso encaja con ingenierías y estudios técnicos, oficios,
+empresas por proyectos, y con despachos de abogados cuyos expedientes tienen una subcarpeta por
+asunto (el asunto es el caso; el cliente, una parte).
+
+**No** encaja con una carpeta que mezcla varios asuntos en curso, como una carpeta de cliente con
+cuatro procedimientos dentro. El programa funciona, pero el expediente sale mal: valores antiguos
+aún válidos quedan desplazados y aparecen contradicciones que no lo son.
+
+Las carpetas sin número de caso se leen igualmente (páginas de carpeta, índice de documentos, texto
+completo), solo que sin expediente. Para qué sirve cada una de esas carpetas se lo explicas tú
+mismo a tu IA.
+
+## Dos formas de instalarlo
+
+- **Con servidor:** los archivos están en el servidor de archivos, vbkb se ejecuta en un equipo
+  de escaneo propio o en el propio servidor de archivos, y cada puesto de trabajo lee la memoria
+  por la red.
+- **En un solo equipo:** todo en el equipo en el que trabajas —los archivos en un disco de
+  datos local, vbkb como servicio al lado, la memoria en una carpeta propia, y tu IA la lee ahí
+  mismo—. Con los complementos de correo o Telegram sigues llegando a tus datos desde fuera.
+  [Instalar a mano, con los datos de demostración](docs/setup-vbkb.es.md#instalar-a-mano-con-los-datos-de-demostración)
+  funciona exactamente así.
+
+Las reglas son las mismas para ambas. En un solo equipo, ten en cuenta: en Windows el servicio
+solo funciona mientras tengas la sesión iniciada, y las preguntas desde fuera solo se
+responden mientras el equipo esté encendido. Cuando tu fondo esté leído, el
+[modo de ahorro de energía](docs/setup-vbkb.es.md#funcionamiento-continuo-modo-de-ahorro-de-energía)
+deja dormir al equipo por la noche.
+
+## Primeros pasos
+
+Ubuntu LTS o Windows 10/11, `uv`, Tesseract y Poppler; el agente de IA opencode para la ronda de
+IA, o Claude Code si tienes una suscripción de Claude. Todo paso a paso está en la
+**[guía de instalación](docs/setup-vbkb.es.md)**:
+
+- **[Instalación con tu agente de IA](docs/setup-vbkb.es.md#instalación-con-tu-agente-de-ia)**: tu
+  agente de IA hace la instalación contigo, en el equipo de escaneo y en cada puesto de trabajo.
+- **[Instalar a mano](docs/setup-vbkb.es.md#instalar-a-mano-con-los-datos-de-demostración)**: unos
+  15 minutos en un solo equipo, con datos de demostración inventados.
+- **[Funcionamiento continuo y modo de ahorro de energía](docs/setup-vbkb.es.md#funcionamiento-continuo-modo-de-ahorro-de-energía)**,
+  **[actualizar](docs/setup-vbkb.es.md#actualizar)**,
+  **[comandos del día a día](docs/setup-vbkb.es.md#comandos-del-día-a-día)** y
+  **[excluir carpetas](docs/setup-vbkb.es.md#excluir-carpetas)**.
+
+## Límites conocidos
+
+- **IA:** la ronda de IA funciona con opencode (por defecto) o, con una suscripción de Claude, con
+  Claude Code. Otros agentes de IA pueden leer la memoria; para rellenar los expedientes necesitan
+  un conector propio.
+- **Costes:** el presupuesto cuenta lo que opencode informa. Con una clave de API de pago, fija
+  además un saldo prepago o un límite mensual en el proveedor. Los modelos gratuitos envían tus
+  documentos a un servidor ajeno: úsalos solo con datos de prueba.
+- **Sistemas:** probado en Ubuntu LTS y Windows 10/11; macOS no está soportado.
+- **Servicio en Windows:** solo funciona mientras el usuario que lo instaló tenga la sesión
+  iniciada, y mantiene despierto el equipo mientras funciona; en el modo de ahorro de energía,
+  suspende Windows a mano.
+- **Estructura de carpetas:** una carpeta de caso por asunto (mira
+  [Para qué está hecho](#para-qué-está-hecho)).
+- **Seguridad:** el equipo de escaneo lee documentos de desconocidos, y la IA puede dejarse engañar
+  por lo que lee. Hazlo funcionar sin derechos de administrador, como describe la
+  [guía de instalación](docs/setup-vbkb.es.md), y cuéntanos lo que encuentres
+  ([SECURITY.md](.github/SECURITY.md)).
+
+## Documentación
+
+Salvo la guía de instalación y la guía para el personal, la documentación está en inglés.
+
+- **[Guía de instalación](docs/setup-vbkb.es.md)**: requisitos, instalación con tu agente de
+  IA o a mano, funcionamiento continuo y modo de ahorro de energía, comandos del día a día,
+  actualizar.
+- **[Tinkerer's guide](docs/tinkerers-guide.md)**: todo lo que va más allá de los valores por
+  defecto: funciones opcionales, preguntas por correo y Telegram, envío de originales, archivar
+  desde fuera, las páginas en un servidor web propio.
+- **[Configuration](docs/configuration.md)**: cada ajuste con su valor por defecto y su
+  explicación, núcleo y módulos adicionales, generado a partir del programa.
+- **[Adding a language](docs/new-language.md)**: un idioma nuevo es un conjunto de archivos, sin
+  código.
+- **[Memory interface](docs/memory-interface.md)**: ubicaciones y formatos en la memoria, para tu
+  propia supervisión o herramientas.
+- **[Guía para el personal](docs/user-guide.es.md)**: para el puesto de trabajo: las páginas de
+  proyecto, notas, solicitudes, preguntar a la IA; preguntas desde fuera por
+  [correo](docs/user-guide-mail.es.md) y [Telegram](docs/user-guide-telegram.es.md).
+- **En la memoria**: la instalación deja allí la documentación para que la IA de cada puesto de
+  trabajo pueda responder preguntas sobre vbkb.
+
+## Hecho con Claude Code
+
+Claude (Anthropic) es coautor del código. Consulta [AI-DISCLOSURE.md](AI-DISCLOSURE.md) (en inglés).
+
+## Licencia
+
+GNU Lesser General Public License, versión 3 (LGPL-3.0-only): código abierto. Puedes usar, modificar
+e instalar vbkb libremente, para ti o para otros, también a cambio de dinero. Quien distribuya un
+vbkb modificado debe publicar sus cambios a vbkb bajo la misma licencia. Los módulos adicionales que
+usan vbkb solo a través de sus interfaces pueden llevar su propia licencia. Textos completos en
+[COPYING.LESSER](COPYING.LESSER) y [COPYING](COPYING); la LGPL se basa en la GPL.
+
+Copyright 2026 Solar Software Teneriffa S.L. ([VectorBrain](https://www.vectorbrain.de)). La licencia no cubre el nombre
+VectorBrain.
+
+Las contribuciones son bienvenidas, sobre todo otros sistemas operativos, otras IA y más idiomas.
+Las contribuciones se aceptan bajo un acuerdo de licencia de contribuidor (CLA).

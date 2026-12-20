@@ -1,0 +1,413 @@
+# Pages: dossier, case page, web pages, side sheets
+
+## Purpose
+
+Everything the scan computer writes into the memory (the shared folder that humans and the
+workstation AI read) as *generated* text: the case page `_Project.md` of a dossier, its web page
+`_Project.html`, the document index, the parties page, the list of logs and images, the overview
+pages in the web folder, `_state.js`, `_Dossier_Structure.json` and `_Folder_Directory.txt`.
+
+Layering rule that holds throughout:
+
+| Layer | Package | Does |
+|---|---|---|
+| render | `vbkb/render/*` | pure functions: values in, text out. No file, no clock. |
+| rules | `vbkb/rules/document_rule.py`, `tally_rule.py`, `facts_list.py` | pure counting/selection rules used by render and tasks |
+| storage | `vbkb/storage/dossier_sheets.py`, `dossier_parts.py`, `dossier_key.py`, `web_folder.py` | where files live, atomic whole-file writes, "write only if bytes differ" |
+| tasks | `vbkb/tasks/dossier_publish.py`, `web_output.py`, `case_read.py`, `parties_ai.py`, `document_ai.py`, `heartbeat.py` | collect values from parts, manifest, ledger, AI cache; call render; call storage |
+
+Machine parts (`_Parts\`) are the source of truth; pages are always rebuilt **whole** from them,
+never parsed back into parts (only the header of `_Project.md` is read, for the list pages).
+
+All visible text comes from the wording catalog in the configured `language` (see
+[Wording](#wording-catalog-and-language)).
+
+## Files produced
+
+Per dossier folder `<memory>\<dossier folder of the type>\<dossier name>\` (e.g.
+`Projects\P-2026-014 Harrogate - Kitchen refit Grand Spa Hotel\` in the demo):
+
+| File | Constant | Built by | From |
+|---|---|---|---|
+| `_Project.md` | `dossier_sheets.PAGE` | `render/case_page.py` `page()` | `_Parts\state.json`, `header.json`, snippet JSONs, `inventory.md`, `edit.md`, `further.md` |
+| `_Project.html` | `dossier_sheets.WEB_PAGE` | `render/web_pages.py` `dossier_page()` | manifest (work dir), `_Project.md`, `_Parties.md`, keywords from AI cache (ledger) |
+| `_Document_Index.md` | `dossier_sheets.DOCUMENT_INDEX` | `render/document_index.py` `create()` | manifest file lines, series, readable-text set, keywords |
+| `_Parties.md` | `dossier_sheets.PARTIES` | `tasks/parties_ai.py` `page_text()` (+ `dossier_publish.parties_blocks`) | `_Parts\parties_list.json` |
+| `_Logs_and_Images.md` (name = `features.sidecar.file_name`) | any `_<…>.md` allowed by `dossier_sheets._sheet` | `render/side_sheets.py` `sidecar()` | manifest file lines |
+| `_Parts\inventory.md` | `dossier_parts.INVENTORY` | `side_sheets.inventory()` | file lines, series, not-readable map |
+| `_Parts\edit.md` | `dossier_parts.EDIT` | `side_sheets.edit()` | AI failure type (written by the AI round, see [ai-round.md](ai-round.md)) |
+
+`_Notes.md`, `_Folder.md` placeholders and `_Parts\further.md` are human files
+(`storage/human_task.py`); `dossier_sheets._sheet` refuses to write them. Free folders (cases of
+an `only_text` source, no dossier) get only `_Document_Index.md` and `_Project.html` under
+`<memory>\<dossier_folder or type>\<mirrored rel path>` (`dossier_sheets.unit`).
+
+In the web folder `<memory>\<dossier.web_folder>\` (default `Web`), `storage/web_folder.py`:
+
+| File | Built by | Notes |
+|---|---|---|
+| `index.html` | `web_pages.start_page()` | cards; loads `_state.js` (and `_reconcile.js` via `NightRun`) |
+| `Activity.html` | `web_pages.activity_page()` | events from ledger attempts `case` / `depth_case` |
+| one list page per source (`page_name(type, dossier_folder, page)`, e.g. `Projects.html`) | `web_pages.list_page()` | cases of a dossier source |
+| list page of the `only_text` source (docstring calls it `Allgemein.html`) | `web_pages.general_page()` | free folders, full-text state |
+| `AI-Quota.html` (`web_output.AI_PAGE`) | `web_pages.ai_page()` | only while the AI round is on |
+| `_state.js` (`web_folder.STATE`) | `tasks/heartbeat.py` `state_write()` → `web_folder.state_write()` | `window.VBKB_STATE = {…};`, rewritten every tick ([faults-and-alerts.md](faults-and-alerts.md)) |
+| `_reconcile.js`, `Reconcile\Reconcile_<YYYY-MM-DD>.md` | `render/reconcile_report.py` | see [reconcile.md](reconcile.md) |
+
+At the top of the memory: `_Dossier_Structure.json` (`web_output.dossier_structure_write`) and
+`_Folder_Directory.txt` (`tasks/folder_directory.py` → `web_folder.folder_directory_write`, sweep
+runs only).
+
+## Entry points
+
+No CLI command renders pages on its own; rendering is a step inside other flows.
+
+| Caller | Call | When |
+|---|---|---|
+| `tasks/case_read.py` `_Read.execute()` | `document_index()`, `sidecar()`, `publish()` → `dossier_publish.change()` | each case read in an ingest run ([ingest.md](ingest.md)) |
+| AI round tasks: `dossier_session.py`, `key_facts.py`, `parties_ai.py`, `document_ai.py` | `dossier_publish.change()` then `dossier_publish.web_page()`; `document_ai._index_write()` rewrites `_Document_Index.md` with fresh keywords | after each AI step that changes parts ([ai-round.md](ai-round.md)) |
+| `flows/run.py` (end of run) | `web_output.maintain(round_, book=, process=dossier_ids)`; if nothing processed but something cleaned up: `web_output.overview_write()` | after a run with work |
+| `flows/requests.py` `afterwards()` | `web_output.maintain()` | after inbox requests ([requests.md](requests.md)) |
+| `flows/deep_scan_trace.py` `result()` | `web_output.overview_write()` | after a full-text pass ([deep-scan.md](deep-scan.md)) |
+| `flows/tick.py` | `heartbeat.state_write()`; `_ai_page_write()` → `web_output.ai_page_write()` or `overview_write(with_lists=False, ai=ai)` | every tick ([service.md](service.md)) |
+| `tasks/clean_up.py` `_exclude()` | `dossier_sheets.delete()` of `_Document_Index.md`, `_Project.html`, sidecar list; then `dossier_publish.change()` (state `excluded` = today) | case excluded |
+| `tasks/clean_up.py` `_release()`, `tasks/deep_scan.py` | `dossier_publish.change()` (remove `excluded`; deep-scan state) | exclusion lifted / deep scan of a case |
+
+## Main flow: one case read → pages
+
+```mermaid
+flowchart TD
+    A["_Read.execute (tasks/case_read.py)"] --> B["scaffold: folder, _Parts/key.json, state.json"]
+    B --> C["file_read: file lines, series, texts"]
+    C --> D["document_index: document_index.create"]
+    D --> D2["dossier_sheets.write _Document_Index.md"]
+    C --> E{"features.sidecar.enabled?"}
+    E -- yes --> E2["side_sheets.sidecar -> _Logs_and_Images.md"]
+    C --> F["publish: side_sheets.inventory"]
+    F --> G["dossier_publish.change (under _Parts\\.lock)"]
+    G --> H["dossier_parts.change: write state + inventory.md"]
+    H --> I["afterwards: _page_write -> case_page.page"]
+    I --> J["dossier_sheets.write _Project.md (if text differs)"]
+    J --> K["manifest.write (work dir)"]
+    K --> L["run end: web_output.maintain"]
+    L --> M["dossier_page_write -> dossier_publish.web_page -> _Project.html"]
+    L --> N["overview_write: _Dossier_Structure.json, index.html, Activity.html, list pages"]
+```
+
+Steps:
+
+1. `case_read._Read.document_index()` builds `_Document_Index.md` directly (not under the
+   dossier lock) from the file lines just read. `with_text` excludes checksums whose path is in
+   `not_readable`. Keywords come from `ai_cache.keywords_load(book)` only if
+   `features.deep_scan.enabled`.
+2. `sidecar()` runs only for dossiers with `features.sidecar.enabled`; `side_sheets.sidecar`
+   returns `None` (nothing written) when there are no logs/images and the file never existed.
+3. `publish()` computes `inventory.md` text, then `dossier_publish.change()` writes state fields
+   (`type`, `num`, `name`, `folder_path`, `count_documents`, `still_not_incorporated`) and the
+   inventory block; the `afterwards` hook rebuilds `_Project.md` from the parts as now on disk.
+4. The manifest is written last. Because `_Project.html` needs the new manifest, the web page is
+   **not** built inside step 3; it is built at run end by `web_output.dossier_page_write()` for
+   exactly the processed dossier IDs.
+5. `web_output.overview_write()` writes `_Dossier_Structure.json` (by-product), then start page,
+   activity and (with `with_lists=True`) all list pages; finally `AI-Quota.html` or its removal.
+
+### The publish gate (`tasks/dossier_publish.py`)
+
+```mermaid
+sequenceDiagram
+    participant T as task (case_read / AI step)
+    participant P as dossier_publish.change
+    participant S as dossier_parts.change
+    participant R as case_page.page
+    participant D as dossier_sheets.write
+    T->>P: calculate(parts) -> Change
+    P->>S: under _Parts\.lock, names = header + snippet parts
+    S->>P: under the lock: under_lock(parts)
+    P->>P: _belongs: key.json dossier_id must match (else UnitError), then calculate
+    S->>S: plan: JSON parts, text blocks, state last
+    S->>S: write changed files
+    S->>R: afterwards(new parts) via _page_write
+    R-->>D: text of _Project.md
+    D-->>S: written only if bytes differ
+    S-->>T: on any exception: restore all written files byte for byte
+```
+
+- `dossier_publish.change(dossier, calculate, *, dossier_id, values, names=())` is the only way
+  part changes reach `_Project.md`; `calculate(parts)` gets header, the page's snippet parts and
+  the extra `names`, returns a `dossier_parts.Change` or `None` (nothing, no page). `values` =
+  `dossier_publish.values(round_, lists=...)` (shape, `field_type`, locations, web folder,
+  `dossier.list_columns` field names).
+- `dossier_publish.maintain()` = `change()` with an empty `Change` → rebuild page only.
+- `_page_write` skips when `state` is `None`; with an invalid page shape it logs
+  `Page shape invalid — page of %s not rebuilt: …` and leaves the old page (parts still written).
+- `_existing_one_sheets` decides the reference links: in order `_Notes.md`,
+  `_Document_Index.md`, `_Parties.md`, then the `lists` passed in (`features.sidecar.file_name`
+  when the sidecar is enabled) — only files that exist — then the state's `refs`.
+
+## Case page `_Project.md` (`render/case_page.py`)
+
+`page(shape, state, header, parts, texts, refs, field_type)` raises `ValueError` if
+`shape.valid` is false. Layout:
+
+1. **Front matter** (`_header`): `<field_type>: <state.type>` (key from `dossier.field_type`,
+   default `type`), `num`, `name` (JSON-quoted), then each `dossier.header_fields` field from
+   `_Parts\header.json`, then header-flagged fields from snippets (first value wins), then
+   program fields: `folder_path` (single-quoted), `incorporated_until`,
+   `change_incorporated_until` (from `state.change_until`), `still_not_incorporated`,
+   `count_documents`, `deep_scan_state`, `excluded`, `tags: [...]`. Names in `_SCRIPT_FIELD`
+   (also `base`) cannot be overridden by company fields.
+2. `# <num> — <name>`.
+3. The literal line `wording.text("web.index_ref")` — `web_pages.dossier_page` searches for this
+   exact line and drops it from the HTML view.
+4. `> [!info] <case_page.status>: **<type>**`.
+5. If no snippet has content (`page_shape.has_content`): the skeleton comment
+   `%% <case_page.skeleton> %%` and nothing else.
+6. Otherwise boxes (`_box`): excluded warning, each `state.remarks` entry verbatim (written by
+   e.g. `tasks/quote_search.py`), then `facts_missing` (`[!warning]`), `facts_uncertain`
+   (`[!question]`), `facts_from_notes` (`[!info]`), `facts_not_adopt` (`[!note]-`, folded).
+7. One `## <title>` per section of `dossier.page`, by `source`:
+   - `ai` / `facts`: snippets rendered by `field_render`; empty → `*<case_page.still_not_captured>*`.
+   - `script`: text block `inventory`, `edit` or `further`; empty and no links → section omitted.
+   - `fixed`: `section.text` verbatim.
+   - `links: true`: appends `- [[target]]` lines; lines in the content that only link to a target
+     are removed (`_without_refs`).
+
+`field_render(values, fields)` is reused by `dossier_publish.entry_render` and
+`parties_blocks` (parties page) so every surface shows fields identically. Dates `YYYY-MM-DD` /
+`YYYY-MM` go through `time.date` / `time.month`; periods use `case_page.period_from/until`.
+
+Where the box contents come from: `tasks/key_facts.py` computes a facts list with
+`rules/facts_list.py` `compose()` (notes beat documents, revokes, deviations, company
+de-duplication, fingerprint). It stores `facts_fingerprint`, `facts_missing`
+(`FactsList.missing(required)`), `facts_uncertain`, `facts_from_notes`, `facts_not_adopt`
+(`facts_list.not_adopt`) in `state.json`, and the AI-filled `facts` snippets as parts. The case
+page renders only those stored values; `facts_list` itself is never called by render code
+(`FactsList.text` is the AI's input, see [ai-round.md](ai-round.md)).
+
+## Document index `_Document_Index.md` (`render/document_index.py`)
+
+`create(...)` — pure, order-independent:
+
+- Front matter `tags: [<company.tag>, document_index, automatic]` (`AUTOMATIC_TAG = "automatic"`,
+  English in every language).
+- `# <document_index.title>`, `[[_Project]]` if `with_dossier`, hint, `document_index.state`
+  (time via `clock.time_fact`), figures: files, series, with keywords, AI-without (only if >0),
+  open, without text.
+- One `## <folder>` per folder (`""` → `document_index.stem_folder`, sorted last); archive
+  members under `<archive> › <folder in archive>` (`ARCHIVE_SEPARATOR = " › "`).
+- Per folder: files with text (`- name — kind · date · phase · keywords · remark`), then single
+  files without text, then grouped lines per extension when ≥ `read.index_group_starting_at`
+  files without text (showing at most `read.index_group_names` names), then series lines
+  (`series_line`).
+- `document_rule.tally(files, loose)` decides which copies count; series members are omitted.
+- Keyword states: key missing = open; empty list = "AI found none"
+  (`document_index.without_keywords`).
+
+## Side sheets (`render/side_sheets.py`)
+
+- `inventory(...)` → `_Parts\inventory.md`: totals and one line per folder of the top two
+  levels (`_LAYERS = 2`, deeper counted with `side_sheets.inventory.subfolders`); not-readable
+  list with reasons (`not_readable_text`); `side_sheets.new_save` for `CRASHED`, and
+  `web.general.once_more` for `ERROR`/`TIMEOUT`. Shown on the case page through a `script`
+  section with `script: inventory`.
+- `edit(at, reason, papers_from)` → `_Parts\edit.md`, one line starting with `not_possible()`
+  (`side_sheets.edit.not_possible`, e.g. en `Not possible:`, de `Nicht möglich:`). Code in
+  `ai_round`/feedback recognizes the line by this prefix in the *current* language — changing the
+  wording changes recognition.
+- `sidecar(...)` → list of logs and images. Logs: files under a folder whose name contains a
+  word of `read.protocol_folder`; images: folder named exactly one of `read.image_folder`
+  (`document_rule.is_log` / `is_image`). Front matter tag `stock` (`SIDECAR_TAG`) + `automatic`.
+  Dates in names are parsed by `date_in_names` (`YYYY.MM.DD`, `YYYYMMDD_`, `YYYY-MM-DD`; image
+  folders also bare `YYYYMMDD`). In the folder matching `features.sidecar.group_folder`, files
+  are grouped by `features.sidecar.identifier_pattern` (group 1 or the match).
+
+## Web page of a dossier `_Project.html`
+
+`dossier_publish.web_page(dossier, dossier_id, values, back_refs)`:
+
+- Checks `_belongs` (key mismatch → `UnitError`). Returns `False` without writing when
+  `values.work_dir`/`memory` missing, state has `excluded`, or no manifest.
+- Calls `web_pages.dossier_page(...)`: header line (type, values of `dossier.list_columns`
+  fields found in the `_Project.md` front matter, `incorporated_until`,
+  `still_not_incorporated`, link back to `<web_folder>/index.html` and `back_refs`), tabs:
+  - project view (only if `_Project.md` exists): Markdown converted by `markdown_html`
+    (headings, lists, tables, callouts, wikilinks as plain text, `%%…%%` removed, everything
+    escaped); the section whose snippet part is `parties` gets `data-part="parties"` and, if
+    `_Parties.md` has the contradictions box, a jump button;
+  - files: grouped by first-level folder, one copy per checksum (shortest path; archive members
+    shown as "name in archive" and linking the outer archive), series after them, Office files
+    linked via `ms-excel:ofe|u|…` etc., others via `file:///`; script maps each link to
+    `data_rel_path` so that over `http(s)` it resolves to `/daten/<path>` (`DATA_LOCATION`);
+    "copy path" button; keywords per file; hint for files still without keywords;
+  - parties (only if `_Parties.md` exists).
+- `depth` (levels below memory) controls `../` back links. Free folders get
+  `back_refs = ((web.general.title, <general page name>),)`.
+
+Pages are self-contained (inline style and script), set no HTML from file data
+(`_e` = `html.escape`, `_script_json` escapes `<`, `>`, `&`, U+2028/9), store nothing in the
+browser. `<html lang>` comes from `wording.language()` (`en_gb` → `en-GB`).
+
+## Overview pages (`tasks/web_output.py`)
+
+`maintain(round_, book, process, with_lists=True)`: no-op if `process` is empty; else
+`dossier_page_write(round_, process)` then `overview_write(...)`. Returns `Result(pages,
+dossiers)`.
+
+`overview_write(round_, book, with_lists, now, ai)`:
+
+1. `web_folder.web_create(web)` — raises `FileNotFoundError` if the memory is missing; never
+   creates the memory.
+2. `dossier_structure_write` inside `log.by_product` (failure does not stop pages). Raises
+   `domain.UnitError` on invalid page shape. Content: `header` (file `header.json`, fields),
+   `snippet` list (file, section, fields), `parties` when `features.parties.enabled`,
+   `value_lists`, `hint` (German literal `HINT` in `web_output.py`, not from the catalog).
+3. `dossier_key.read_all(location)` + `manifest.stock(work_dir)`.
+4. Per source of `storage.sources` (fields `type`, `dossier_folder`, `page`, `icon`, `order`,
+   `only_text`): `only_text` → `general_page` with free folders (`_units`: documents count,
+   full-text state `full_text.disabled|pending|finished` by comparing `analyses` headers'
+   `source_hash` with checksums of `features.deep_scan.extensions` files, not-readable list);
+   otherwise `list_page` with `_lines` (front matter of each `_Project.md` via
+   `dossier_sheets.header_read`, excluded skipped, sorted by num descending, columns from
+   `dossier.list_columns` with `field`, `title`, `filter`). `general_page` rows link each free
+   folder to its `_Project.html` (`dossier_ref`) and list unreadable files per folder.
+5. `start_page`: title `company.page_title` or `wording.text("company.page_title")`, cards
+   activity → AI (if `ai`) → sources by `order`, blocklist count `len(storage.blocklist)` (names
+   never shown), `NightRun(file="_reconcile.js", old_starting_at_days=reconcile.old_starting_at_days)`
+   (the page loads `_state.js` and `_reconcile.js` as scripts; the night-run script gets the
+   `web.night_run.*` texts; see [reconcile.md](reconcile.md)).
+6. `activity_page` over `times.overview_days`: first successful `case` attempt per dossier =
+   new, later = supplement, `depth_case` = deep scan.
+7. `web_folder.page_write` per page (only if bytes differ). With `ai is None` → `page_remove(AI-Quota.html)`;
+   else `ai_page_write`.
+
+`AI-Quota.html` content (`ai_page_content`): `heartbeat.ai_situation`, pending hub requests
+from the inbox with core-document size (capped by `ai.core_document_max_kb`) and connector
+`may_launch` decision, count of dossiers whose parties must catch up, the waiting lines of
+`maintenance` and `legacy` from `situation.wait` (`AiPage.maintenance`, `AiPage.initial_fill` →
+"Initial fill waiting: <reason>", only while `task_list.initial_fills` > 0: the initial fills
+the night task list would plan — no dossiers without documents, no given-up ones, resting ones
+only with `ai.legacy_prepare`; the line itself does not depend on the switch), legacy figures and
+forecast only with `ai.legacy_prepare` (`FORECAST_DAYS = 7`). Built without a timestamp, so the
+tick can call it every time. Details of the connector display: [ai-connector-claude.md](ai-connector-claude.md).
+
+## Page shape (`vbkb/config/page_shape.py`)
+
+`shape(round_)` reads `dossier.page`, `dossier.header_fields`, `dossier.value_lists` and checks
+them; messages go to `PageShape.error` (`valid` = none). Invalid shape: no `_Project.md` rebuild,
+no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as a warning.
+
+- Section `source`: `ai`, `facts` (carry `snippet` parts, `_Parts\<part>.json`), `script`
+  (`script`: `inventory`/`further`/`edit`, each at most once), `fixed` (needs `text`). Exactly one
+  section has `links: true`. Part names: `[A-Za-z0-9_-]+`, unique case-insensitively, not
+  reserved (`state header inventory further edit key parties_list`); a snippet needs
+  `instruction` and `fields`.
+- Field types: `text texts date period value values case entries`; header fields only
+  `text value date`; `value`/`values` need a known `value_list`; `entries` only top level with
+  `subfields` (one level); `header: true` only top level with a header type; a header name comes
+  from exactly one place.
+- Every snippet gets one extra field `dossier.misc` (default `misc`, type `texts`, caption
+  `dossier.misc_caption`) unless it already has that name; empty `dossier.misc` = none.
+- Values: `value_check`/`missing`/`only_known`/`has_content`; empty is always valid; dates
+  `YYYY`, `YYYY-MM` or `YYYY-MM-DD`; foreign fields are dropped when rendering. `party_field_check`
+  checks `features.parties.fields` the same way.
+
+## Wording catalog and language
+
+- `vbkb/base/catalog.py`: languages = core language files `vbkb/render/wording/<code>.py`
+  (`de`, `en`, `en_gb`, `es`; code `[a-z]{2}(_[a-z]{2})?`), each with `NAME`, `TEXTS`, and
+  `DEFAULTS` (language-dependent setting defaults, e.g. `dossier.page`, `dossier.misc_caption`,
+  `dossier.value_lists`). A new language = a new file; detected once (`recognize`).
+- `catalog.use(language)` is the only state (initially `en`; unknown language → `ValueError`);
+  called by `config/settings.py` when settings load and by `config/module_directory.py` (before
+  add-ons are loaded/checked), with setting `language` (default `en`). `catalog.language_name()`
+  gives the language's `NAME` (e.g. `German`) for the AI job. Add-ons bring their own catalogs
+  (`Catalog.of_package`).
+- `wording.text(key, **values)` = `CORE.text` → `str.format` on the template of the current
+  language. Missing key or placeholder → `KeyError`; no fallback language.
+- Key prefixes used here: `case_page.*`, `document_index.*`, `side_sheets.*`, `web.*`
+  (`web.start_page.*`, `web.list.*`, `web.activity.*`, `web.dossier.*`, `web.general.*`,
+  `web.ai.*`, `web.night_run.*`), `parties.*`, `time.*`, `weekday.*`, `full_text.*`, `ai.forecast_*`.
+- Date forms come from the catalog (`time.date`, `time.month`, `time.date_time`), e.g. de
+  `DD.MM.YYYY`, en ISO. `web.night_run.*` templates are shipped wholesale into the start page
+  script (`_night_script`).
+- Settings with "empty = text of the language": `company.page_title`,
+  `features.sidecar.title`, `.name_logs`, `.name_images`, `.name_identifier`.
+- Data values (tags, keywords, field values, file names, `automatic`, `stock`,
+  `document_index`) are never translated. Page section titles/captions come from
+  `dossier.page` (translated per language default; instructions to the AI stay English).
+- Changing the language changes recognisable text: the `web.index_ref` line and the
+  `Not possible:` prefix are matched against the current language; pages are rewritten in the new
+  language on their next rebuild.
+
+## Locks, files and ledger
+
+- `_Parts\.lock` (`dossier_parts.LOCK`, `locks.short`, re-entrant per thread): held during
+  `dossier_publish.change` including the `_Project.md` rebuild and by `dossier_key.write`. The
+  document index, sidecar, `_Parties.md` and `_Project.html` are written outside it.
+- All writes: whole file, atomic (`files.write_bytes`), UTF-8 with `backslashreplace`, skipped
+  when bytes are equal (`dossier_sheets.write`, `web_folder._write`). Exceptions: `_state.js`
+  (always rewritten), reconcile files (new every night). `page_create` creates `_Project.md`
+  exclusively for a new dossier.
+- Ledger reads: `ledger.attempts` (activity, forecast), `ledger.once_more_lines` (AI page),
+  `ai_cache.keywords_load` (keywords). Nothing is written to the ledger by rendering.
+  Table details: [data-and-storage.md](data-and-storage.md).
+
+## Settings that steer it
+
+`language`; `company.tag`, `company.page_title`; `dossier.page`, `dossier.header_fields`,
+`dossier.value_lists`, `dossier.misc_caption`, `dossier.field_type`, `dossier.list_columns`,
+`dossier.web_folder`, `dossier.tags`; `storage.sources` (`page`, `icon`, `order`, `only_text`,
+`dossier_folder`), `storage.blocklist`; `times.overview_days`;
+`reconcile.old_starting_at_days`; `read.phases`, `read.index_group_starting_at`,
+`read.index_group_names`, `read.protocol_folder`, `read.image_folder`, `read.core_documents`;
+`features.sidecar.*`, `features.parties.enabled`, `features.parties.fields`,
+`features.deep_scan.enabled`, `features.deep_scan.extensions`, `features.full_text.enabled`;
+`ai.legacy_prepare`, `ai.core_document_max_kb`. Registry: `vbkb/config/registry.py`; see
+[config-and-addons.md](config-and-addons.md).
+
+## Failure behavior
+
+- Every page/overview call in flows is wrapped in `log.by_product(what, __name__, log_as=…)`:
+  the exception is logged as `"<log_as> skipped (<reason>)"` (English), appended to the
+  failed-by-products list, and shown on the start page via `_state.js`; the case itself does not
+  fail. `log_as` values: `web output` (`run.WEB_OUTPUT`), `dossier structure`,
+  `web page of <name>`, `document index of <name>`, `list of logs and images of <name>`,
+  `AI quota page`.
+- `dossier_page_write`: one failing web page does not stop the others.
+- Part change failing (write or page rebuild) → all files restored byte for byte, exception
+  propagates to the task.
+- Key of another dossier ID in the folder → `domain.UnitError`, nothing written.
+- Invalid page shape → no `_Project.md` rebuild (warning), no `_Dossier_Structure.json`.
+- Excluded dossier: `_Project.html` not written; `clean_up._exclude` deletes index, web page,
+  sidecar list.
+- Unreadable dossier in the AI page census → warning `[AI] AI quota page: %s not readable (%s)`,
+  skipped.
+
+## Where to change what
+
+| File | Responsibility |
+|---|---|
+| `vbkb/render/case_page.py` | layout of `_Project.md`, front matter, boxes, field rendering, dates |
+| `vbkb/render/document_index.py` | `_Document_Index.md`, grouping, series lines |
+| `vbkb/render/side_sheets.py` | inventory, edit line, logs-and-images list, date parsing in names |
+| `vbkb/render/web_pages.py` | all HTML: style, scripts, start/list/activity/general/AI pages, dossier web page, Markdown→HTML, file links |
+| `vbkb/render/wording/<code>.py` | every visible text and language defaults; add a key to all language files |
+| `vbkb/render/wording/__init__.py` | composed texts (times, incidents, mail texts) |
+| `vbkb/tasks/dossier_publish.py` | gate parts → page; web page assembly; reference order; `NAMES` of linked pages |
+| `vbkb/tasks/web_output.py` | collecting values for overview pages, AI page, dossier structure |
+| `vbkb/tasks/case_read.py` | when index/sidecar/inventory are built during ingest |
+| `vbkb/tasks/parties_ai.py` | `_Parties.md` text |
+| `vbkb/storage/dossier_sheets.py` | sheet names, allowed generated sheets, folder creation/rename, front-matter reader |
+| `vbkb/storage/dossier_parts.py` | `_Parts` files, lock, transactional change, state validation |
+| `vbkb/storage/dossier_key.py` | `key.json`, directory of dossiers used for links |
+| `vbkb/storage/web_folder.py` | web folder file names and atomic writes |
+| `vbkb/rules/facts_list.py` | facts list semantics feeding the boxes (via `tasks/key_facts.py`) |
+| `vbkb/config/page_shape.py` | validity of `dossier.page` and field types |
+
+## Related docs
+
+[overview.md](overview.md) · [ingest.md](ingest.md) · [ai-round.md](ai-round.md) ·
+[deep-scan.md](deep-scan.md) · [requests.md](requests.md) · [reconcile.md](reconcile.md) ·
+[service.md](service.md) · [faults-and-alerts.md](faults-and-alerts.md) ·
+[data-and-storage.md](data-and-storage.md) · [config-and-addons.md](config-and-addons.md) ·
+[ai-connector-claude.md](ai-connector-claude.md)

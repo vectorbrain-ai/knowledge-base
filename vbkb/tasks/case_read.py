@@ -1,0 +1,748 @@
+"""Ingest a case: scaffold, key, reading, series, archives, duplicates, occurrences,
+document index, inventory, state, publishing — and the manifest last.
+
+The run assigns the folder (`dossier_assignment`), lists it (`list_files`), decides about
+being due (`due`) and then hands it over here. `read` always works in an attempt of the
+type `case` at its state (folder time and file list); if the case has failed twice at this
+state, it is not touched.
+
+Reading goes through the read pipeline: checksums (taken over if date and size are equal), then
+the samples of the series, then all remaining files and archives. A file that could not be
+read is missing individually and appears in the manifest under "without result"; one that
+was given up and one with a first error stands as a file without text and in the inventory
+under "not readable".
+
+Extras (document index, list of logs and images, occurrences) never cost the case: if they
+fail, a warning goes to the log. Inventory, state and page go through the gate
+`dossier_publish`; if that fails, the case fails. The manifest is written last and
+atomically: if the run aborts before, it is missing, and the next run reads the case anew.
+"""
+
+import dataclasses
+import json
+import os
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
+from pathlib import Path
+
+from vbkb import domain
+from vbkb.base import checksum, clock, files, log
+from vbkb.config import locations, settings
+from vbkb.render import document_index, side_sheets, wording
+from vbkb.rules import change, document_rule, name_rule, series_rule, tally_rule
+from vbkb.storage import (
+    ai_cache,
+    dossier_key,
+    dossier_parts,
+    dossier_sheets,
+    file_store,
+    human_task,
+    ledger,
+    manifest,
+)
+from vbkb.tasks import (
+    archives,
+    attempt,
+    dossier_assignment,
+    dossier_publish,
+    parties_occurrences,
+    read_pipeline,
+    reader,
+)
+
+# Path of a series or of a rejected candidate directly in the case folder (in the manifest
+# a path is never empty).
+STEM_FOLDER = "."
+WITHOUT_EXTENSION = "ohne-endung"
+
+_log = log.logger(__name__)
+_fixed = dataclasses.dataclass(frozen=True, kw_only=True)
+
+
+# --- Data types ---------------------------------------------------------------------------------
+
+
+@_fixed
+class Sidecar:
+    """Values of the list of logs and images (feature `sidecar`); the word lists of the log and
+    image folders come from the lists under `read.`."""
+
+    file_name: str
+    title: str
+    name_logs: str
+    name_images: str
+    group_folder: str = ""
+    identifier_pattern: str = ""
+    name_identifier: str = ""
+
+
+@_fixed
+class Features:
+    """Values of the extras features; empty means: feature off. Without being passed in, those of
+    the config apply (`from_round`)."""
+
+    sidecar: Sidecar | None = None
+    parties: parties_occurrences.Values | None = None
+
+
+def from_round(round_: settings.Settings) -> Features:
+    """The features according to the config: the list of logs and images only if
+    `features.sidecar.enabled`; the occurrences of the parties only if
+    `features.parties.enabled`."""
+    sidecar = None
+    if round_.enabled("sidecar"):
+        sidecar = Sidecar(
+            **{
+                field.name: round_.value(f"features.sidecar.{field.name}")
+                for field in dataclasses.fields(Sidecar)
+            }
+        )
+    parties = None
+    if round_.enabled("parties"):
+        parties = parties_occurrences.values(
+            round_,
+            enabled=True,
+            context_char=round_.value("features.parties.context_char"),
+            postal_code_pattern=round_.value("features.parties.postal_code_pattern"),
+        )
+    return Features(sidecar=sidecar, parties=parties)
+
+
+@_fixed
+class Result:
+    """What happened to the case: read (with the manifest that was written) or not touched
+    because it is given up at this state (`abandon` is then the tally, `manifest` empty)."""
+
+    assignment: dossier_assignment.Assignment
+    was_read: bool
+    # Without a default: with `= None` the field in the class body shadowed the module `manifest`.
+    manifest: manifest.Manifest | None
+    abandon: tally_rule.Tally | None = None
+
+
+# --- List, state, due ---------------------------------------------------------------------------
+
+
+def list_files(
+    folder: dossier_assignment.Folder, *, round_: settings.Settings
+) -> file_store.FileList:
+    """The files of the case with date and size; ignored names and `_Notes.md` are missing,
+    blocked and excluded subfolders are not entered. Not readable: `Environment`.
+
+    Blocks and exclusions are those of the volume on which the folder lies (a free folder can lie
+    on the volume of another type); without a matching volume those of the type of the folder.
+    """
+    root = Path(folder.path)
+    for _ in name_rule.parts(folder.folder_name):
+        root = root.parent
+    volume = locations.compose(round_).volume(root)
+    checker = name_rule.checker(
+        volume.type if volume is not None else folder.type,
+        root,
+        round_.value("storage.sources"),
+        round_.value("storage.blocklist"),
+    )
+    return file_store.file_list(
+        Path(folder.path),
+        ignore=[*round_.value("read.ignore_file_names"), human_task.NOTES],
+        excluded=checker,
+    )
+
+
+def state(items: file_store.FileList) -> str:
+    """The state of a case for the ledger: SHA-256 over folder time and file list (path,
+    date, size)."""
+    value = [
+        clock.time_fact(items.folder_time),
+        [[d.rel_path, clock.time_fact(d.date), d.size] for d in items.files],
+    ]
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return checksum.from_bytes(text.encode("utf-8", "backslashreplace"))
+
+
+def due(
+    assignment: dossier_assignment.Assignment,
+    items: file_store.FileList,
+    *,
+    round_: settings.Settings,
+) -> change.Reason | None:
+    """Why the case has to be read (manifest missing, folder changed, rating differs,
+    file without result), or nothing."""
+    old_ones = manifest.read(round_.start.work_dir, _dossier_id(assignment))
+    manifest_state = None
+    if old_ones is not None:
+        manifest_state = change.ManifestState(
+            folder_name=old_ones.header.folder_name,
+            folder_time=old_ones.header.folder_time,
+            files=old_ones.files,
+            without_result=tuple(o.rel_path for o in old_ones.without_result),
+            rating=old_ones.header.rating,
+        )
+    return change.due(
+        folder_name=assignment.folder.folder_name,
+        folder_time=items.folder_time,
+        files=items.files,
+        manifest=manifest_state,
+        rating=change.rating(round_.value),
+    )
+
+
+# --- Read ---------------------------------------------------------------------------------------
+
+
+def read(
+    assignment: dossier_assignment.Assignment,
+    items: file_store.FileList,
+    *,
+    round_: settings.Settings,
+    book: ledger.Ledger,
+    run: str,
+    features: Features | None = None,
+) -> Result:
+    """Reads the case in an attempt of the type `case`; the manifest last.
+
+    `features` empty means: those of the config (`from_round`). If the case is given up at
+    this state, nothing happens. Every exception goes out unchanged after the entry in the
+    ledger; a dossier that belongs to another folder is a `domain.UnitError`, and nothing is
+    written.
+    """
+    dossier_id = _dossier_id(assignment)
+    unit = domain.AttemptCase(folder_name=assignment.folder.folder_name, state=state(items))
+    kind = domain.AttemptType.CASE
+    tally = attempt.tally(book, kind=kind, dossier_id=dossier_id, unit=unit, run=run)
+    if tally.abandon:
+        _log.info(
+            "Case %s %s: given up at this state — not touched.",
+            assignment.folder.type,
+            assignment.folder.folder_name,
+        )
+        return Result(assignment=assignment, was_read=False, manifest=None, abandon=tally)
+    with attempt.attempt(book, kind=kind, dossier_id=dossier_id, run=run, unit=unit):
+        written = _Read(
+            assignment,
+            items,
+            round_,
+            book,
+            run,
+            features if features is not None else from_round(round_),
+        ).execute()
+    return Result(assignment=assignment, was_read=True, manifest=written)
+
+
+def _dossier_id(assignment: dossier_assignment.Assignment) -> str:
+    if assignment.dossier_id is None or assignment.dossier is None:
+        raise ValueError(
+            f"folder without dossier, cannot be read: {assignment.folder.folder_name!r}"
+        )
+    return assignment.dossier_id
+
+
+# --- One pass -----------------------------------------------------------------------------------
+
+
+@_fixed
+class _ReadResult:
+    """What reading produced: the file lines, "without result", the contents given up, the
+    texts that were read, the series and the checksums of all loose files (also without result)."""
+
+    files: tuple[domain.ManifestEntry, ...]
+    loose: frozenset[str]
+    without_result: tuple[manifest.WithoutResult, ...]
+    not_readable: Mapping[str, tally_rule.FailType]
+    texts: Mapping[str, str | None]
+    series_list: series_rule.Result
+
+
+class _Read:
+    """One pass over a case, in this order: scaffold, read, extras,
+    publish, manifest."""
+
+    def __init__(
+        self,
+        assignment: dossier_assignment.Assignment,
+        items: file_store.FileList,
+        round_: settings.Settings,
+        book: ledger.Ledger,
+        run: str,
+        features: Features,
+    ) -> None:
+        self.assignment = assignment
+        self.folder = assignment.folder
+        self.items = items
+        self.round = round_
+        self.book = book
+        self.run = run
+        self.features = features
+        self.dossier_id = _dossier_id(assignment)
+        self.dossier = Path(assignment.dossier)
+        self.is_dossier = assignment.dossier_name is not None
+        self.name = name_rule.split(
+            self.folder.folder_name, round_.value("storage.sources"), self.folder.type
+        )
+        self.was_read_around = clock.now().replace(microsecond=0)
+
+    def execute(self) -> manifest.Manifest:
+        old_ones = manifest.read(self.round.start.work_dir, self.dossier_id)
+        if self.is_dossier:
+            self.scaffold()
+        else:
+            dossier_sheets.free_folder_create(self._free_folder_root(), self.folder.folder_name)
+        was_read = self.file_read(manifest.known_check_totals(old_ones) if old_ones else {})
+        occurrences = self.occurrences(was_read)
+        self.document_index(was_read)
+        if self.is_dossier:
+            self.sidecar(was_read)
+            self.publish(was_read)
+        new = self.manifest_build(was_read, occurrences)
+        manifest.write(self.round.start.work_dir, new)
+        return new
+
+    # --- Scaffold and key ---
+
+    def scaffold(self) -> None:
+        """Dossier, key, state, notes and subfolders — only what is missing. If the dossier belongs
+        to another folder, nothing is created."""
+        if not os.path.isdir(files.long(self.dossier)):
+            dossier_sheets.dossier_create(self.dossier.parent, self.dossier.name)
+        try:
+            present = dossier_key.read(self.dossier)
+        except dossier_key.Unreadable:
+            present = None  # is written anew with the same dossier ID (with a warning)
+        if present is not None and present.dossier_id != self.dossier_id:
+            raise domain.UnitError(
+                f"the dossier {self.dossier.name} belongs to another folder ({present.folder_name})"
+            )
+        dossier_key.write(self.dossier, dossier_assignment.key(self.assignment, round_=self.round))
+        dossier_parts.state_create(
+            self.dossier,
+            dossier_parts.new_state(
+                self.round,
+                kind=self.folder.type,
+                num=self.name.number,
+                name=self.name.name,
+                folder_path=self.folder.path,
+            ),
+        )
+        human_task.template_create(
+            self.dossier, self.name.number, self.name.name, wording.text("human_task.notes")
+        )
+        dossier_sheets.subfolder_create(
+            self.dossier, self.items.folder, wording.text("human_task.placeholder")
+        )
+
+    def _free_folder_root(self) -> Path:
+        root = self.dossier
+        for _ in name_rule.parts(self.folder.folder_name):
+            root = root.parent
+        return root
+
+    # --- Read ---
+
+    def file_read(self, known: read_pipeline.Known) -> _ReadResult:
+        """Checksums, samples of the series, then everything else including archives."""
+        case = Path(self.folder.path)
+        totals = read_pipeline.check_totals(case, self.items.files, known=known, values=self.round)
+        with_total = [d for d in self.items.files if isinstance(totals[d.rel_path], str)]
+        rules = series_rule.SeriesRule.disabled(
+            self.round.value,
+            text_extensions=reader.EXTENSION_BEGINNING,
+            archive_extensions=archives.EXTENSIONS,
+        )
+        proposal = series_rule.proposal(with_total, rules)
+        sample = self._read(case, totals, proposal.too_read)
+        decide = series_rule.decide(
+            proposal, {rel_path: _text(sample[rel_path]) for rel_path in proposal.too_read}
+        )
+        members = {rel_path: s for s in decide.series_list for rel_path in s.members}
+        remaining = [
+            d.rel_path for d in with_total if d.rel_path not in members and d.rel_path not in sample
+        ]
+        results = {**sample, **self._read(case, totals, remaining)}
+        return self._classify(totals, results, decide, members)
+
+    def _read(
+        self, case: Path, totals: Mapping[str, object], rel_paths: Sequence[str]
+    ) -> dict[str, read_pipeline.Result]:
+        if not rel_paths:
+            return {}
+        jobs = [
+            read_pipeline.Job(rel_path=rel_path, path=case / rel_path, checksum=totals[rel_path])
+            for rel_path in rel_paths
+        ]
+        return read_pipeline.read(
+            jobs, book=self.book, dossier_id=self.dossier_id, run=self.run, values=self.round
+        )
+
+    def _classify(
+        self,
+        totals: Mapping[str, str | read_pipeline.Without],
+        results: Mapping[str, read_pipeline.Result],
+        decide: series_rule.Result,
+        members: Mapping[str, series_rule.Series],
+    ) -> _ReadResult:
+        """Per file of the case (and per archive member) a line of the manifest or "without
+        result"; series members without text that was read appear only with their name."""
+        phases = self.round.value("read.phases")
+        outlier = set(decide.outlier)
+        lines: list[domain.ManifestEntry] = []
+        without: list[manifest.WithoutResult] = []
+        not_readable: dict[str, tally_rule.FailType] = {}
+        texts: dict[str, str | None] = {}
+        for file in self.items.files:
+            total = totals[file.rel_path]
+            if isinstance(total, read_pipeline.Without):
+                without.append(manifest.WithoutResult(rel_path=file.rel_path, reason=total.warning))
+                continue
+            series = members.get(file.rel_path)
+            remark = wording.text(series_rule.REMARK_OUTLIER) if file.rel_path in outlier else None
+            location = _Location(
+                rel_path=file.rel_path, name=file.name, date=file.date, size=file.size
+            )
+            result = results.get(file.rel_path)
+            if result is None:  # Series member outside the sample
+                lines.append(_line(location, total, phases, series=_series_rel_path(series)))
+                continue
+            line = self._result_line(
+                result, location, phases, series, remark, without, not_readable
+            )
+            if line is not None:
+                lines.append(line)
+                texts[line.rel_path] = _text(result)
+        for result in results.values():
+            if result.archive is None or result.member is None:
+                continue
+            member = result.member
+            location = _Location(
+                rel_path=result.rel_path,
+                name=member.path.rpartition("/")[2],
+                date=member.date,
+                size=member.size,
+            )
+            line = self._result_line(result, location, phases, None, None, without, not_readable)
+            if line is not None:
+                lines.append(dataclasses.replace(line, archive=result.archive))
+                texts[line.rel_path] = _text(result)
+        return _ReadResult(
+            files=tuple(lines),
+            loose=frozenset(total for total in totals.values() if isinstance(total, str)),
+            without_result=tuple(without),
+            not_readable=not_readable,
+            texts=texts,
+            series_list=decide,
+        )
+
+    def _result_line(
+        self,
+        result: read_pipeline.Result,
+        location: "_Location",
+        phases: Sequence[Mapping[str, object]],
+        series: series_rule.Series | None,
+        remark: str | None,
+        without: list[manifest.WithoutResult],
+        not_readable: dict[str, tally_rule.FailType],
+    ) -> domain.ManifestEntry | None:
+        """The line for a result of the read pipeline; `None` if the file is individually missing
+        in this read (then it appears under "without result")."""
+        if isinstance(result, read_pipeline.WasRead):
+            entry = result.entry
+            return domain.ManifestEntry(
+                rel_path=location.rel_path,
+                name=location.name,
+                extension=_extension(location.name),
+                date=location.date,
+                size=location.size,
+                checksum=result.checksum,
+                kind=entry.kind,
+                phase_hint=document_rule.phase(location.rel_path, phases),
+                text_source=entry.text_source,
+                truncated=entry.truncated,
+                warning=entry.warning,
+                remark=remark,
+                series=_series_rel_path(series),
+                ocr_pages=result.ocr_pages,
+                dimension_inch=result.dimension_inch,
+                subject=entry.subject,
+                sender=entry.sender,
+                date_mail=entry.date_mail,
+                attachments=entry.attachments,
+            )
+        if result.abandon is not None:
+            not_readable[location.rel_path] = result.abandon
+            line = _line(location, result.checksum, phases, series=_series_rel_path(series))
+            return dataclasses.replace(line, warning=result.warning, remark=remark)
+        # Not read in this read (environment, first error, first timeout): the
+        # manifest names the file under "without result", the next sweep tries it anew. An
+        # archive member appears under the path of its archive, so that the manifest names only
+        # paths of the file store as "without result".
+        rel_path = (
+            result.archive.split(read_pipeline.ARCHIVE_SEPARATOR)[0]
+            if result.archive
+            else location.rel_path
+        )
+        reason = (
+            result.warning
+            if rel_path == location.rel_path
+            else f"{location.rel_path}: {result.warning}"
+        )
+        without.append(manifest.WithoutResult(rel_path=rel_path, reason=reason))
+        if result.checksum is None:
+            return None
+        line = _line(location, result.checksum, phases, series=_series_rel_path(series))
+        if result.error_type is domain.Result.ERROR:
+            # An error at the file: the page already calls it "not readable" (index
+            # "without text", inventory, number of documents); it is given up only after the
+            # second.
+            not_readable[location.rel_path] = tally_rule.FailType.ERROR
+            return dataclasses.replace(line, warning=result.warning, remark=remark)
+        return line if series is not None else None
+
+    # --- Extras ---
+
+    def occurrences(self, was_read: _ReadResult) -> manifest.Occurrences | None:
+        values = self.features.parties
+        if values is None:
+            return None
+        find = None
+        name = self.folder.folder_name
+        what = wording.text("heartbeat.occurrences", name=name)
+        with log.by_product(what, __name__, log_as=f"occurrences of {name}"):
+            find = parties_occurrences.find(
+                [(line, was_read.texts.get(line.rel_path)) for line in was_read.files],
+                values=values,
+            )
+        return find
+
+    def document_index(self, was_read: _ReadResult) -> None:
+        name = self.folder.folder_name
+        what = wording.text("heartbeat.document_index", name=name)
+        with log.by_product(what, __name__, log_as=f"document index of {name}"):
+            text = document_index.create(
+                number=self.name.number,
+                folder_name=Path(self.folder.path).name,
+                with_dossier=self.is_dossier,
+                state=self.was_read_around,
+                files=was_read.files,
+                series_list=was_read.series_list.series_list,
+                # An unreadable file stays "without text", even if the same content was read at
+                # another location (in the archive).
+                with_text={
+                    line.checksum
+                    for line in was_read.files
+                    if document_rule.has_text(was_read.texts.get(line.rel_path))
+                }
+                - {
+                    line.checksum
+                    for line in was_read.files
+                    if line.rel_path in was_read.not_readable
+                },
+                keywords=self.keywords(),
+                phases=self.round.value("read.phases"),
+                group_starting_at=self.round.value("read.index_group_starting_at"),
+                group_names=self.round.value("read.index_group_names"),
+                tag=self.round.value("company.tag"),
+                loose=was_read.loose,
+            )
+            dossier_sheets.write(self.dossier, dossier_sheets.DOCUMENT_INDEX, text)
+
+    def keywords(self) -> dict[str, list[str]]:
+        """The keywords from the store, as the documents run also writes them into the index;
+        switch off: none."""
+        if not self.round.enabled("deep_scan"):
+            return {}
+        return {s: list(z.keywords) for s, z in ai_cache.keywords_load(self.book).items()}
+
+    def sidecar(self, was_read: _ReadResult) -> None:
+        values = self.features.sidecar
+        if values is None:
+            return
+        name = self.folder.folder_name
+        what = wording.text("heartbeat.sidecar", name=name)
+        with log.by_product(what, __name__, log_as=f"list of logs and images of {name}"):
+            text = side_sheets.sidecar(
+                files=was_read.files,
+                gives_it=os.path.isfile(files.long(self.dossier / values.file_name)),
+                number=self.name.number,
+                name=self.name.name,
+                case_path=Path(self.folder.path),
+                state=self.was_read_around,
+                log_words=self.round.value("read.protocol_folder"),
+                image_names=self.round.value("read.image_folder"),
+                title=values.title or wording.text("side_sheets.sidecar.title"),
+                name_logs=values.name_logs or wording.text("side_sheets.sidecar.name_logs"),
+                name_images=values.name_images or wording.text("side_sheets.sidecar.name_images"),
+                group_folder=values.group_folder,
+                identifier_pattern=values.identifier_pattern,
+                name_identifier=values.name_identifier
+                or wording.text("side_sheets.sidecar.name_identifier"),
+                tag=self.round.value("company.tag"),
+            )
+            if text is not None:
+                dossier_sheets.write(self.dossier, values.file_name, text)
+
+    # --- Inventory, state, page ---
+
+    def publish(self, was_read: _ReadResult) -> None:
+        inventory = side_sheets.inventory(
+            files=was_read.files,
+            series_list=was_read.series_list.series_list,
+            not_readable=was_read.not_readable,
+            number=self.name.number or self.name.name,
+            loose=was_read.loose,
+        )
+        lists = [self.features.sidecar.file_name] if self.features.sidecar else []
+
+        def calculate(parts: dossier_parts.Parts) -> dossier_parts.Change:
+            return dossier_parts.Change(
+                state={
+                    "type": self.folder.type,
+                    "num": self.name.number,
+                    "name": self.name.name,
+                    "folder_path": os.fspath(self.folder.path),
+                    "count_documents": document_rule.count_documents(
+                        was_read.files, was_read.loose
+                    ),
+                    "still_not_incorporated": self._still_not_incorporated(parts.state, was_read),
+                },
+                texts={dossier_parts.INVENTORY: inventory},
+            )
+
+        dossier_publish.change(
+            self.dossier,
+            calculate,
+            dossier_id=self.dossier_id,
+            values=dossier_publish.values(self.round, lists=lists),
+        )
+
+    def _still_not_incorporated(
+        self, state_: Mapping[str, object] | None, was_read: _ReadResult
+    ) -> str | None:
+        """Day of the newest core document that is not in the basis — only for a
+        filled dossier; an unfilled one is filled completely by the initial fill anyway."""
+        if not dossier_parts.is_filled(state_):
+            return None
+        base = set(state_["base"])
+        cores = document_rule.core_documents(
+            [
+                document_rule.Document(
+                    rel_path=line.rel_path,
+                    date=line.date_mail or line.date,
+                    checksum=line.checksum,
+                    with_text=document_rule.has_text(was_read.texts.get(line.rel_path)),
+                    series=line.series,
+                )
+                for line in document_rule.tally(was_read.files)
+            ],
+            self.round.value("read.core_documents"),
+        )
+        open_ = [core.date for core in cores if core.checksum not in base]
+        return max(open_).date().isoformat() if open_ else None
+
+    # --- Manifest ---
+
+    def manifest_build(
+        self, was_read: _ReadResult, occurrences: manifest.Occurrences | None
+    ) -> manifest.Manifest:
+        phases = self.round.value("read.phases")
+        candidates = {_series_rel_path(s) for s in was_read.series_list.series_list} | {
+            a.rel_path or STEM_FOLDER for a in was_read.series_list.reject
+        }
+        return manifest.Manifest(
+            header=manifest.Header(
+                dossier_id=self.dossier_id,
+                dossier=self.assignment.dossier_name,
+                type=self.folder.type,
+                number=self.name.number,
+                folder_name=self.folder.folder_name,
+                folder_path=Path(self.folder.path),
+                folder_time=self.items.folder_time,
+                was_read=self.was_read_around,
+                rating=change.rating(self.round.value),
+            ),
+            folder=tuple(
+                manifest.Folder(
+                    rel_path=rel_path,
+                    phase_hint=document_rule.phase(rel_path, phases),
+                    bulk_data_candidate=rel_path in candidates,
+                )
+                for rel_path in self.items.folder
+            ),
+            files=was_read.files,
+            without_result=was_read.without_result,
+            series_list=tuple(_manifest_series(s) for s in was_read.series_list.series_list),
+            series_reject=tuple(
+                manifest.SeriesReject(
+                    rel_path=a.rel_path or STEM_FOLDER, pattern=a.pattern, similar=a.similar
+                )
+                for a in was_read.series_list.reject
+            ),
+            duplicates=tuple(
+                manifest.Duplicate(checksum=d.checksum, rel_paths=d.rel_paths)
+                for d in change.duplicates(was_read.files)
+            ),
+            occurrences=occurrences,
+        )
+
+
+# --- Helpers ------------------------------------------------------------------------------------
+
+
+@_fixed
+class _Location:
+    """Where a file lies: path in the case (archive member: `<archive> › <path>`), name, date,
+    size."""
+
+    rel_path: str
+    name: str
+    date: datetime
+    size: int
+
+
+def _line(
+    location: _Location, total: str, phases: Iterable[Mapping[str, object]], *, series: str | None
+) -> domain.ManifestEntry:
+    """A file whose text was not read: type from the extension, without text source."""
+    extension = _extension(location.name)
+    return domain.ManifestEntry(
+        rel_path=location.rel_path,
+        name=location.name,
+        extension=extension,
+        date=location.date,
+        size=location.size,
+        checksum=total,
+        kind=extension or WITHOUT_EXTENSION,
+        phase_hint=document_rule.phase(location.rel_path, phases),
+        series=series,
+    )
+
+
+def _manifest_series(series: series_rule.Series) -> manifest.Series:
+    return manifest.Series(
+        rel_path=_series_rel_path(series),
+        count=series.count,
+        period=manifest.Period(from_=series.period.from_, until=series.period.until),
+        pattern=series.pattern,
+        extension=series.extension,
+        example=series.example,
+        sample=series.sample,
+        similar=series.similar,
+        without_text=series.without_text,
+        remark=wording.text(series.remark) if series.remark else None,
+        via_term=series.via_term,
+    )
+
+
+def _series_rel_path(series: series_rule.Series | None) -> str | None:
+    if series is None:
+        return None
+    return series.rel_path or STEM_FOLDER
+
+
+def _text(result: read_pipeline.Result | None) -> str | None:
+    if isinstance(result, read_pipeline.WasRead):
+        return result.entry.text
+    return None
+
+
+def _extension(name: str) -> str:
+    stem, point, extension = name.rpartition(".")
+    return extension.lower() if point and stem else ""

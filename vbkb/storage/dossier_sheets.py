@@ -1,0 +1,261 @@
+"""Dossier and free-folder folders in the memory and the generated sheets in them.
+
+Creates the folders (never the memory itself), renames them or moves them to another
+type, and writes or deletes the sheets that the program generates: page, web page,
+document index, parties and the list of logs and images (name configurable, `_<…>.md`).
+Only these sheets are written — what humans write belongs to `human_task` —, always
+whole and atomic, and only if the text changes. The page of a new dossier is created
+exclusively. Of the page only the header is read (for the lists), never back into the
+parts.
+"""
+
+import contextlib
+import errno
+import json
+import os
+import re
+import shutil
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+from vbkb.base import files, rel_path_text
+from vbkb.storage import dossier_parts, human_task
+
+PAGE = "_Project.md"
+WEB_PAGE = "_Project.html"
+DOCUMENT_INDEX = "_Document_Index.md"
+PARTIES = "_Parties.md"
+SHEETS = (PAGE, WEB_PAGE, DOCUMENT_INDEX, PARTIES)
+
+_INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_LIST = re.compile(r"_[^<>:\"/\\|?*\x00-\x1f]+\.md")
+_HUMAN = frozenset(n.lower() for n in (human_task.NOTES, human_task.PLACEHOLDER))
+
+
+# --- Folders ----------------------------------------------------------------------------------
+
+
+def dossier(dossier_folder: Path, dossier_name: str) -> Path:
+    """The folder of a dossier: `<dossier folder of the type>\\<dossier name>`, flat, name as
+    stored."""
+    return Path(dossier_folder) / _name(dossier_name)
+
+
+def dossier_create(dossier_folder: Path, dossier_name: str) -> Path:
+    """Creates the folder of a dossier (and the dossier folder of the type if it is missing)."""
+    folder = dossier(dossier_folder, dossier_name)
+    _create(Path(dossier_folder).parent, folder)
+    return folder
+
+
+def unit(root: Path, rel_path: str) -> Path:
+    """The folder of a free folder: its full path below the root, mirrored as on the server."""
+    return Path(root).joinpath(*_parts(rel_path))
+
+
+def free_folder_create(root: Path, rel_path: str) -> Path:
+    """Creates the folder of a free folder (and the root if it is missing)."""
+    folder = unit(root, rel_path)
+    _create(Path(root).parent, folder)
+    return folder
+
+
+def subfolder_create(dossier_folder: Path, rel_paths: Iterable[str], placeholder_text: str) -> None:
+    """Creates, per subfolder of the case, a folder in the dossier, with a placeholder if it
+    is missing. `placeholder_text` comes from the caller (its language file).
+
+    A subfolder that vanishes on the server stays.
+    """
+    folder = [Path(dossier_folder).joinpath(*_parts(rel_path)) for rel_path in rel_paths]
+    for subfolder in folder:
+        _create(Path(dossier_folder), subfolder)
+        human_task.placeholder_create(subfolder, placeholder_text)
+
+
+def rename(old: Path, new: Path) -> None:
+    """Renames a dossier or free-folder folder or moves it to another type.
+
+    An existing target is never overwritten (`FileExistsError`); it creates the dossier
+    folder of the new
+    type if it is missing.
+    """
+    _name(Path(new).name)
+    if os.path.lexists(files.long(new)):
+        raise FileExistsError(errno.EEXIST, "target already exists", os.fspath(new))
+    _create(Path(new).parent.parent, Path(new).parent)
+    os.rename(files.long(old), files.long(new))
+
+
+def free_folder_remove(root: Path, rel_path: str) -> bool:
+    """Deletes the folder of a free folder completely and then the empty intermediate folders
+    above it, up to the
+    root (which stays). `False` if the folder was not there."""
+    folder = unit(root, rel_path)
+    if not os.path.isdir(files.long(folder)):
+        return False
+    shutil.rmtree(files.long(folder))
+    above = folder.parent
+    while above != Path(root) and _is_empty(above):
+        os.rmdir(files.long(above))
+        above = above.parent
+    return True
+
+
+def empty_subfolder_remove(
+    dossier_folder: Path, abandon: Callable[[str], bool], placeholder_text: str
+) -> tuple[str, ...]:
+    """Deletes subfolders of the dossier for which `abandon(rel_path)` applies and which are
+    empty.
+
+    Empty means: nothing in it except the placeholder `_Folder.md` in its original form
+    (`placeholder_text`, as the caller would write it now)
+    and empty subfolders. What a human put in or changed in the placeholder
+    stays. `_Parts` is never entered. Result: the paths (with `/`) of the deleted folders.
+    """
+    remove: list[str] = []
+    _empty_remove(Path(dossier_folder), "", abandon, remove, placeholder_text)
+    return tuple(remove)
+
+
+def _empty_remove(
+    folder: Path,
+    rel_path: str,
+    abandon: Callable[[str], bool],
+    remove: list[str],
+    placeholder_text: str,
+) -> None:
+    for name in _subfolder_names(folder):
+        if not rel_path and name == dossier_parts.PARTS:
+            continue
+        mobile = f"{rel_path}/{name}" if rel_path else name
+        _empty_remove(folder / name, mobile, abandon, remove, placeholder_text)
+        under = folder / name
+        if abandon(mobile) and _is_empty(under, placeholder_text):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(files.long(under / human_task.PLACEHOLDER))
+            os.rmdir(files.long(under))
+            remove.append(mobile)
+
+
+def _subfolder_names(folder: Path) -> list[str]:
+    with os.scandir(files.long(folder)) as entries:
+        return sorted(e.name for e in entries if e.is_dir(follow_symlinks=False))
+
+
+def _is_empty(folder: Path, placeholder_text: str | None = None) -> bool:
+    with os.scandir(files.long(folder)) as entries:
+        names = [e.name for e in entries]
+    if placeholder_text is not None and human_task.PLACEHOLDER in names:
+        text = files.read_text(folder / human_task.PLACEHOLDER)
+        if text == human_task.placeholder_content(placeholder_text):
+            names.remove(human_task.PLACEHOLDER)
+    return not names
+
+
+def _create(must_present_be: Path, folder: Path) -> None:
+    if not os.path.isdir(files.long(must_present_be)):
+        raise FileNotFoundError(errno.ENOENT, "Folder missing", os.fspath(must_present_be))
+    os.makedirs(files.long(folder), exist_ok=True)
+
+
+def _name(name: str) -> str:
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or name in (".", "..")
+        or _INVALID.search(name)
+    ):
+        raise ValueError(f"not a folder name: {name!r}")
+    return name
+
+
+def _parts(rel_path: str) -> list[str]:
+    """The segments of a path with `/` or `\\`; each a valid folder name."""
+    if not isinstance(rel_path, str) or rel_path_text.volume(rel_path):
+        raise ValueError(f"not a path below the folder: {rel_path!r}")
+    return [_name(part) for part in re.split(r"[\\/]", rel_path)]
+
+
+# --- Sheets -----------------------------------------------------------------------------------
+
+
+def page(dossier_folder: Path) -> Path:
+    """Location of the page of a dossier."""
+    return Path(dossier_folder) / PAGE
+
+
+def page_create(dossier_folder: Path, text: str) -> bool:
+    """Creates the page of a new dossier if it is missing; an existing one stays (`False`)."""
+    return files.create(page(dossier_folder), text)
+
+
+def write(dossier_folder: Path, sheet: str, text: str) -> bool:
+    """Writes a generated sheet completely anew if the text changes; `True` if written.
+
+    Allowed are `SHEETS` and the list `_<…>.md`; the folder must be there.
+    """
+    location = Path(dossier_folder) / _sheet(sheet)
+    data = text.encode("utf-8", "backslashreplace")
+    if files.read_bytes(location) == data:
+        return False
+    files.write_bytes(location, data)
+    return True
+
+
+def delete(dossier_folder: Path, sheet: str) -> bool:
+    """Deletes a generated sheet; `False` if it was not there."""
+    location = Path(dossier_folder) / _sheet(sheet)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(files.long(location))
+        return True
+    return False
+
+
+def _sheet(sheet: str) -> str:
+    if sheet in SHEETS:
+        return sheet
+    if isinstance(sheet, str) and _LIST.fullmatch(sheet) and sheet.lower() not in _HUMAN:
+        return sheet
+    raise ValueError(f"not a generated sheet of the dossier: {sheet!r}")
+
+
+# --- Header of the page -----------------------------------------------------------------------
+
+
+def header_read(dossier_folder: Path) -> dict[str, Any] | None:
+    """The fields in the header of the page (between `---` at the very top); `None` without a
+    page, `{}` without a header.
+
+    Values: `"…"` and `'…'` without quotes, `[a, b]` as a list, `null` and empty as `None`,
+    everything else as text.
+    """
+    text = files.read_text(page(dossier_folder))
+    if text is None:
+        return None
+    lines = text.split("\n")
+    if not lines or lines[0].rstrip() != "---":
+        return {}
+    header: dict[str, Any] = {}
+    for line in lines[1:]:
+        if line.rstrip() == "---":
+            return header
+        name, separator, value = line.partition(":")
+        if separator and name.strip() and not line[:1].isspace():
+            header[name.strip()] = _value(value.strip())
+    return {}
+
+
+def _value(text: str) -> Any:
+    if text in ("", "null", "~"):
+        return None
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text[1:-1]
+    if len(text) >= 2 and text[0] == text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    if text.startswith("[") and text.endswith("]"):
+        return [_value(part.strip()) for part in text[1:-1].split(",") if part.strip()]
+    return text

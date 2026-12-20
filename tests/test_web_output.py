@@ -1,0 +1,962 @@
+"""Tests for `tasks.web_output`: overview pages, General, dossier structure and the web pages of
+the read dossiers, and the page "KI-Kontingent".
+
+The cases are really read in (`case_read`), the clock is fixed. The AI page with the neutral
+test connector (core part) and with the Claude connector via the stand-in program (display).
+"""
+
+import dataclasses
+import itertools
+import json
+import logging
+import os
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from tests import connector_example as example
+from tests.environment import locations as test_locations
+from tests.environment.fake_clock import FakeClock
+from vbkb import domain
+from vbkb.base import clock, log
+from vbkb.config import locations, settings
+from vbkb.rules import tally_rule
+from vbkb.storage import (
+    dossier_key,
+    dossier_parts,
+    dossier_sheets,
+    file_store,
+    inbox,
+    ledger,
+    manifest,
+    web_folder,
+)
+from vbkb.tasks import (
+    case_read,
+    deep_scan,
+    dossier_assignment,
+    dossier_publish,
+    heartbeat,
+    parties_occurrences,
+    task_list,
+    web_output,
+)
+
+PATTERN = r"^(?P<number>\d{4,5})[ _](?P<name>.+)$"
+TIME = datetime(2030, 3, 4, 10, 20, 30)
+START = datetime(2030, 6, 1, 3, 0, 0)
+_RUNS = itertools.count(1)
+
+
+def _run(kind: str = "case") -> str:
+    return f"{kind}-20300604T{next(_RUNS):06d}-a1b2c3"
+
+
+@dataclasses.dataclass
+class World:
+    location: test_locations.Locations
+    book: ledger.Ledger
+    general: Path
+    fake_clock: FakeClock
+
+    @property
+    def round(self) -> settings.Settings:
+        return settings.for_round(settings.start(self.location.config))
+
+    @property
+    def web(self) -> Path:
+        return self.location.memory / "Web"
+
+    def case(self, kind: str, rel_path: str, files: dict[str, str | bytes] | None = None) -> Path:
+        return self.location.case_create(
+            kind, rel_path, files or {"Brief.txt": "Brief\n"}, time=TIME
+        )
+
+    def unit(self, rel_path: str, files: dict[str, str | bytes]) -> Path:
+        folder = self.general.joinpath(*rel_path.split("/"))
+        folder.mkdir(parents=True)
+        for name, content in files.items():
+            (folder / name).write_bytes(test_locations.as_bytes(content))
+        return folder
+
+    def ingest(
+        self, kind: str, rel_path: str, features: case_read.Features | None = None
+    ) -> dossier_assignment.Assignment:
+        round_ = self.round
+        root = self.general if kind == "Allgemein" else self.location.volume(kind)
+        path = root.joinpath(*rel_path.split("/"))
+        listed = {o.name: o for o in file_store.subfolder(path.parent)}
+        folder = dossier_assignment.Folder(
+            type=kind, folder_name=rel_path, path=path, identifier=listed[path.name].identifier
+        )
+        (assignment,) = dossier_assignment.assign([folder], round_=round_, book=self.book)
+        items = case_read.list_files(assignment.folder, round_=round_)
+        case_read.read(
+            assignment,
+            items,
+            round_=round_,
+            book=self.book,
+            run=_run(),
+            features=features or case_read.Features(),
+        )
+        return assignment
+
+    def full_text(self, assignment: dossier_assignment.Assignment) -> None:
+        deep_scan.scan(assignment, round_=self.round, book=self.book, run=_run("depth"))
+
+    def write(self, **values) -> tuple[str, ...]:
+        return web_output.overview_write(self.round, book=self.book, **values)
+
+    def page(self, name: str) -> str:
+        return (self.web / name).read_text(encoding="utf-8")
+
+
+def _world(
+    tmp_path: Path, fake_clock: FakeClock, sources: list[dict], config: dict | None = None
+) -> World:
+    location = test_locations.fresh_locations(
+        tmp_path / "locations",
+        config={"storage": {"sources": sources}, **(config or {})},
+        example=False,
+    )
+    general = location.file_store / "Allgemein"
+    general.mkdir()
+    volumes = [{"type": kind, "path": str(location.volume(kind))} for kind in location.types]
+    volumes.append({"type": "Allgemein", "path": str(general)})
+    location.config_change({"machine": {"volumes": volumes}})
+    return World(
+        location=location,
+        book=ledger.open_ledger(location.log_folder),
+        general=general,
+        fake_clock=fake_clock,
+    )
+
+
+def _sources(*extra: dict) -> list[dict]:
+    reason = [
+        {"type": kind, "number_pattern": PATTERN, "name_underscores": False}
+        for kind in ("Projekt", "Angebot")
+    ]
+    return [*reason, *extra]
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    posed = FakeClock(START)
+    posed.insert(monkeypatch, clock)
+    return posed
+
+
+@pytest.fixture
+def world(tmp_path: Path, fake_clock: FakeClock):
+    built = _world(tmp_path, fake_clock, _sources())
+    yield built
+    ledger.close(built.book)
+
+
+@pytest.fixture
+def world_with_free_folders(tmp_path: Path, fake_clock: FakeClock):
+    built = _world(
+        tmp_path,
+        fake_clock,
+        _sources({"type": "Allgemein", "only_text": True}),
+        {"features": {"full_text": {"enabled": True}, "deep_scan": {"extensions": ["txt"]}}},
+    )
+    yield built
+    ledger.close(built.book)
+
+
+# --- Overview ---------------------------------------------------------------------------------
+
+
+def test_start_page_activity_and_one_list_per_source(world):
+    """Projects and quotes cleanly separated; each dossier only in the list of its source."""
+    world.case("Projekt", "6436 Torfeldaue")
+    world.case("Angebot", "25001 Brueckenlager")
+    world.ingest("Projekt", "6436 Torfeldaue")
+    world.ingest("Angebot", "25001 Brueckenlager")
+
+    written = world.write()
+
+    assert written == ("index.html", "Activity.html", "Projekt.html", "Angebot.html")
+    assert "6436 Torfeldaue" in world.page("Projekt.html")
+    assert "Brueckenlager" not in world.page("Projekt.html")
+    assert "Brueckenlager" in world.page("Angebot.html")
+    assert "6436" not in world.page("Angebot.html")
+
+
+def test_list_shows_number_name_and_links_to_dossier_web_page(world):
+    """Relative from the web folder: `../Projekt/<dossier>/_Project.html`."""
+    world.case("Projekt", "6436 Torfeldaue")
+    world.ingest("Projekt", "6436 Torfeldaue")
+    world.write()
+    items = world.page("Projekt.html")
+    assert "<td>6436</td>" in items
+    assert 'href="../Projekt/6436 Torfeldaue/_Project.html"' in items
+    assert ">Torfeldaue</a>" in items
+
+
+def test_start_page_counts_cases_per_source(world):
+    world.case("Projekt", "6436 Torfeldaue")
+    world.case("Projekt", "6437 Ostau")
+    world.ingest("Projekt", "6436 Torfeldaue")
+    world.ingest("Projekt", "6437 Ostau")
+    world.write()
+    start = world.page("index.html")
+    assert "2 Vorgänge · durchsuchbar" in start
+    assert 'href="Projekt.html"' in start
+    assert "Activity.html" in start
+
+
+def test_start_page_carries_night_run_with_old_from_config(world):
+    """The start page loads the file of the night reconcile under the name used by the storage and
+    collapses hits from `reconcile.old_starting_at_days`; it does not read the file itself."""
+    world.write()
+    start = world.page("index.html")
+    assert f'<script src="{web_folder.RECONCILE}" charset="utf-8"></script>' in start
+    assert 'data-old-starting-at-days="30"' in start
+
+    world.location.config_change({"reconcile": {"old_starting_at_days": 5}})
+    world.write()
+    assert 'data-old-starting-at-days="5"' in world.page("index.html")
+    assert not (world.web / web_folder.RECONCILE).exists()
+
+
+@pytest.mark.parametrize(
+    ("language", "heading"), [("de", "Wissensdatenbank"), ("en", "Knowledge base")]
+)
+def test_empty_start_page_heading_comes_from_language_file(world, language, heading):
+    """`company.page_title` is empty by default; then the text of the chosen language applies."""
+    world.location.config_change({"language": language})
+    world.write()
+    assert f"<h1>{heading}</h1>" in world.page("index.html")
+
+
+def test_configured_start_page_heading_takes_precedence(world):
+    world.location.config_change({"language": "en", "company": {"page_title": "Firmenwissen"}})
+    world.write()
+    start = world.page("index.html")
+    assert "<h1>Firmenwissen</h1>" in start and "Knowledge base</h1>" not in start
+
+
+def test_empty_ledger_means_no_timeline(world):
+    """Without events there is no timeline."""
+    world.write()
+    assert "<h2" not in world.page("Activity.html")
+
+
+def test_activity_names_the_new_case(world):
+    world.case("Projekt", "6436 Torfeldaue")
+    world.ingest("Projekt", "6436 Torfeldaue")
+    world.write()
+    page = world.page("Activity.html")
+    assert '<span class="badge b-case_new">Neu angelegt</span>' in page
+    assert "6436 Torfeldaue" in page
+
+
+def test_overview_period_from_config(world):
+    """`times.overview_days` shows on the start page and the activity page."""
+    world.location.config_change({"times": {"overview_days": 7}})
+    world.write()
+    assert "letzte 7 Tage" in world.page("index.html")
+    assert "7 Tage" in world.page("Activity.html")
+    assert "30 Tage" not in world.page("Activity.html")
+
+
+def test_without_lists_only_start_page_and_activity(world):
+    """After a deep scan the expensive lists are not rewritten."""
+    world.case("Projekt", "6436 Torfeldaue")
+    world.ingest("Projekt", "6436 Torfeldaue")
+    assert world.write(with_lists=False) == ("index.html", "Activity.html")
+    assert not (world.web / "Projekt.html").exists()
+
+
+def test_unchanged_pages_are_not_rewritten(world):
+    world.case("Projekt", "6436 Torfeldaue")
+    world.ingest("Projekt", "6436 Torfeldaue")
+    world.write()
+    times = {p.name: p.stat().st_mtime_ns for p in world.web.iterdir()}
+    assert world.write() == ()
+    assert {p.name: p.stat().st_mtime_ns for p in world.web.iterdir()} == times
+
+
+def test_sources_with_own_page_name_symbol_and_rank(tmp_path, fake_clock):
+    """Name from `page`, otherwise dossier folder plus ".html"; tiles by rank, with symbol."""
+    sources = [
+        {
+            "type": "Technik",
+            "number_pattern": PATTERN,
+            "page": "Technik-Liste.html",
+            "icon": "🔧",
+            "order": 1,
+        },
+        {"type": "Vertrieb", "number_pattern": PATTERN, "dossier_folder": "Anfragen", "order": 3},
+        {"type": "Service", "number_pattern": PATTERN, "order": 2},
+    ]
+    location = test_locations.fresh_locations(
+        tmp_path / "locations", config={"storage": {"sources": sources}}, example=False
+    )
+    volumes = []
+    for kind in ("Technik", "Vertrieb", "Service"):
+        (location.file_store / kind).mkdir()
+        volumes.append({"type": kind, "path": str(location.file_store / kind)})
+    location.config_change({"machine": {"volumes": volumes}})
+    book = ledger.open_ledger(location.log_folder)
+    try:
+        round_ = settings.for_round(settings.start(location.config))
+        written = web_output.overview_write(round_, book=book)
+    finally:
+        ledger.close(book)
+
+    assert written == (
+        "index.html",
+        "Activity.html",
+        "Technik-Liste.html",
+        "Service.html",
+        "Anfragen.html",
+    )
+    start = (location.memory / "Web" / "index.html").read_text(encoding="utf-8")
+    # Shape of the record: the tile carries the title of the list (dossier folder, else the type)
+    assert start.index("Technik") < start.index("Service") < start.index("Anfragen")
+    assert "🔧" in start
+    assert not (location.memory / "Web" / "Projekte.html").exists()
+    technology = (location.memory / "Web" / "Technik-Liste.html").read_text(encoding="utf-8")
+    assert "<title>Technik</title>" in technology
+    assert "<h1>Technik</h1>" in technology
+
+
+def test_list_descending_by_number_titled_by_dossier_folder(tmp_path, fake_clock):
+    """Shape of the record: "Projekte" as title of tile and list, newest number first, subline
+    and start page with the time of the page."""
+    sources = [
+        {"type": "Projekt", "dossier_folder": "Projekte", "number_pattern": PATTERN},
+        {"type": "Angebot", "number_pattern": PATTERN},
+    ]
+    built = _world(tmp_path, fake_clock, sources)
+    try:
+        for rel_path in ("6378 Rotheck", "6440 Gartenhaus", "6405 Eichum"):
+            built.case("Projekt", rel_path)
+            built.ingest("Projekt", rel_path)
+        built.write()
+        items = built.page("Projekte.html")
+        start = built.page("index.html")
+    finally:
+        ledger.close(built.book)
+    assert "<title>Projekte</title>" in items
+    assert "<h1>Projekte</h1>" in items
+    places = [items.index(f"<td>{num}</td>") for num in ("6440", "6405", "6378")]
+    assert places == sorted(places)
+    assert "3 Vorgänge · durchsuchbar · erzeugt 01.06.2030 03:00" in items
+    assert '<div class="t">Projekte</div>' in start
+    assert '<div class="t">Angebot</div>' in start
+    assert "Übersicht des Scan-Rechners · erzeugt 01.06.2030 03:00" in start
+
+
+def test_excluded_dossiers_are_not_in_the_list(world):
+    world.case("Projekt", "6436 Torfeldaue")
+    assignment = world.ingest("Projekt", "6436 Torfeldaue")
+    page = assignment.dossier / dossier_sheets.PAGE
+    text = page.read_text(encoding="utf-8")
+    assert "excluded: null" not in text
+    page.write_text(text.replace("tags:", "excluded: 2030-03-01\ntags:", 1), "utf-8")
+    world.write()
+    assert "Torfeldaue" not in world.page("Projekt.html")
+
+
+# --- Update -----------------------------------------------------------------------------------
+
+
+def test_update_without_processed_cases_writes_nothing(world):
+    """The web pages stay identical in bytes and time."""
+    world.case("Projekt", "6436 Torfeldaue")
+    assignment = world.ingest("Projekt", "6436 Torfeldaue")
+    web_output.maintain(world.round, book=world.book, process=[assignment.dossier_id])
+    pages = [world.web / n for n in ("index.html", "Activity.html", "Projekt.html")]
+    pages.append(assignment.dossier / dossier_sheets.WEB_PAGE)
+    beforehand = [(p.read_bytes(), p.stat().st_mtime_ns) for p in pages]
+
+    result = web_output.maintain(world.round, book=world.book, process=[])
+
+    assert result == web_output.Result()
+    assert [(p.read_bytes(), p.stat().st_mtime_ns) for p in pages] == beforehand
+
+
+def test_update_writes_case_web_page_and_overview(world):
+    world.case("Projekt", "6436 Torfeldaue")
+    assignment = world.ingest("Projekt", "6436 Torfeldaue")
+
+    result = web_output.maintain(
+        world.round, book=world.book, process=[assignment.dossier_id], now=START
+    )
+
+    assert result.pages == ("index.html", "Activity.html", "Projekt.html", "Angebot.html")
+    html = (assignment.dossier / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
+    assert "6436 — Torfeldaue" in html
+    assert "Brief.txt" in html
+    assert 'href="../../Web/index.html"' in html
+
+
+def test_update_passes_lists_through(world):
+    world.case("Projekt", "6436 Torfeldaue")
+    assignment = world.ingest("Projekt", "6436 Torfeldaue")
+    result = web_output.maintain(
+        world.round, book=world.book, process=[assignment.dossier_id], with_lists=False
+    )
+    assert result.pages == ("index.html", "Activity.html")
+
+
+def test_dossier_pages_counts_the_written_ones(world):
+    """The number of pages written is right; a second time nothing is written."""
+    for rel_path in ("6436 Torfeldaue", "6437 Ostau"):
+        world.case("Projekt", rel_path)
+        world.ingest("Projekt", rel_path)
+    ids = None
+    first = web_output.dossier_page_write(world.round, ids)
+    secondary = web_output.dossier_page_write(world.round, ids)
+    assert (first, secondary) == (2, 0)
+
+
+def test_unread_dossier_has_no_web_page(world):
+    assert web_output.dossier_page_write(world.round, ["0123456789ab"]) == 0
+
+
+# --- General ----------------------------------------------------------------------------------
+
+
+def _five_free_folders(world: World) -> list[dossier_assignment.Assignment]:
+    assignments = []
+    for number in range(1, 6):
+        rel_path = f"Ordner {number}"
+        world.unit(rel_path, {"Notiz.txt": f"Inhalt {number}\n"})
+        assignments.append(world.ingest("Allgemein", rel_path))
+    world.case("Projekt", "101 Vorgang")
+    world.ingest("Projekt", "101 Vorgang")
+    return assignments
+
+
+def test_general_lists_the_free_folders_not_the_cases(world_with_free_folders):
+    """Columns Name, Dokumente, Volltext, Stand; "ausstehend (1)"; start page "0 von 5"."""
+    world = world_with_free_folders
+    _five_free_folders(world)
+    world.write()
+
+    page = world.page("Allgemein.html")
+    for number in range(1, 6):
+        assert f"Ordner {number}" in page
+    assert "101 Vorgang" not in page
+    for header in ("Name", "Dokumente", "Volltext", "Stand"):
+        assert f"<th>{header}</th>" in page
+    assert page.count("ausstehend (1)") == 5
+    start = world.page("index.html")
+    assert "0 von 5 Ordnern gelesen" in start
+    assert 'href="Allgemein.html"' in start
+
+
+def test_general_done_after_full_text_and_pending_again_on_change(
+    world_with_free_folders,
+):
+    world = world_with_free_folders
+    assignments = _five_free_folders(world)
+    for assignment in assignments:
+        world.full_text(assignment)
+    world.write()
+    assert world.page("Allgemein.html").count("fertig") == 5
+    assert "5 von 5 Ordnern gelesen" in world.page("index.html")
+
+    file = world.general / "Ordner 1" / "Notiz.txt"
+    file.write_bytes("geändert\n".encode())
+    os.utime(file, (TIME.timestamp() + 60, TIME.timestamp() + 60))
+    world.ingest("Allgemein", "Ordner 1")
+    world.write()
+    assert world.page("Allgemein.html").count("ausstehend (1)") == 1
+    assert "4 von 5 Ordnern gelesen" in world.page("index.html")
+
+
+def test_free_folder_has_web_page_linking_to_general(world_with_free_folders):
+    world = world_with_free_folders
+    world.unit("Geräte", {"Anleitung.txt": "Anleitung\n"})
+    assignment = world.ingest("Allgemein", "Geräte")
+    web_output.dossier_page_write(world.round, [assignment.dossier_id])
+    html = (assignment.dossier / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
+    assert "Anleitung.txt" in html
+    assert 'href="../../Web/Allgemein.html"' in html
+    assert "Projektübersicht" not in html
+    assert 'id="view-hub"' not in html
+
+
+def test_general_lists_files_that_could_not_be_read(world_with_free_folders):
+    """ "<file> — ließ sich nicht lesen" with a note about "nochmal"."""
+    world = world_with_free_folders
+    world.location.config_change({"read": {}})
+    world.unit("Geräte", {"Anleitung.txt": "Anleitung\n"})
+    assignment = world.ingest("Allgemein", "Geräte")
+    case = manifest.read(world.location.work_dir, assignment.dossier_id)
+    broken = dataclasses.replace(
+        case, without_result=(manifest.WithoutResult(rel_path="kaputt.pdf", reason="error"),)
+    )
+    manifest.write(world.location.work_dir, broken)
+
+    world.write()
+
+    page = world.page("Allgemein.html")
+    assert "Nicht lesbar (1)" in page
+    assert "kaputt.pdf — ließ sich nicht lesen" in page
+    assert "versuch&#x27;s nochmal bei Projekt Geräte" in page
+    assert "Bitte am Arbeitsplatz" not in page
+
+
+def test_general_lists_files_that_could_not_be_read_in_english(world_with_free_folders):
+    """The reason "nicht lesbar" comes from the catalog under `en`, not as a German copy."""
+    world = world_with_free_folders
+    world.location.config_change({"read": {}, "language": "en"})
+    world.unit("Geräte", {"Anleitung.txt": "Anleitung\n"})
+    assignment = world.ingest("Allgemein", "Geräte")
+    case = manifest.read(world.location.work_dir, assignment.dossier_id)
+    broken = dataclasses.replace(
+        case, without_result=(manifest.WithoutResult(rel_path="kaputt.pdf", reason="timeout"),)
+    )
+    manifest.write(world.location.work_dir, broken)
+
+    world.write()
+
+    page = world.page("Allgemein.html")
+    assert "kaputt.pdf — took too long twice" in page
+    assert "zu lange" not in page
+
+
+def test_without_full_text_it_is_pending(tmp_path, fake_clock):
+    built = _world(
+        tmp_path,
+        fake_clock,
+        _sources({"type": "Allgemein", "only_text": True}),
+        {"features": {"full_text": {"enabled": False}}},
+    )
+    try:
+        built.unit("Geräte", {"Anleitung.txt": "Anleitung\n"})
+        built.ingest("Allgemein", "Geräte")
+        built.write()
+        assert "<td>aus</td>" in built.page("Allgemein.html")
+    finally:
+        ledger.close(built.book)
+
+
+# --- Dossier structure ------------------------------------------------------------------------
+
+STRUCTURE_CONFIG = {
+    "dossier": {
+        "header_fields": [
+            {"name": "auftraggeber", "type": "text", "caption": "Auftraggeber", "header": True},
+            {"name": "condition", "type": "value", "value_list": "conditions"},
+        ],
+        "value_lists": [{"name": "conditions", "values": ["läuft", "rests", "finished"]}],
+        "page": [
+            {
+                "title": "Kurzbild",
+                "source": "ai",
+                "snippet": [
+                    {
+                        "part": "short_image",
+                        "instruction": "Ein Satz.",
+                        "fields": [{"name": "summary", "type": "text"}],
+                    }
+                ],
+            },
+            {
+                "title": "Termine",
+                "source": "ai",
+                "snippet": [
+                    {
+                        "part": "appointments",
+                        "instruction": "Termine.",
+                        "fields": [{"name": "begin", "type": "date", "caption": "Beginn"}],
+                    }
+                ],
+                "links": True,
+            },
+        ],
+    }
+}
+
+
+def _structure(world: World) -> dict:
+    return json.loads(
+        (world.location.memory / "_Dossier_Structure.json").read_text(encoding="utf-8")
+    )
+
+
+def test_dossier_structure_lists_parts_fields_header_and_value_lists(world):
+    """Without instructions, without empty keys, without `kopf` marker."""
+    world.location.config_change(STRUCTURE_CONFIG)
+    world.write()
+    structure = _structure(world)
+
+    assert structure["header"]["file"] == "header.json"
+    assert structure["header"]["fields"] == [
+        {"name": "auftraggeber", "type": "text", "caption": "Auftraggeber"},
+        {"name": "condition", "type": "value", "value_list": "conditions"},
+    ]
+    assert [(s["file"], s["section"]) for s in structure["snippet"]] == [
+        ("short_image.json", "Kurzbild"),
+        ("appointments.json", "Termine"),
+    ]
+    assert structure["value_lists"]["conditions"] == ["läuft", "rests", "finished"]
+    assert "_Parts" in structure["hint"]
+    assert "header.json" in structure["hint"]
+    text = json.dumps(structure, ensure_ascii=False)
+    assert "instruction" not in text
+    assert '"header": true' not in text
+    assert '""' not in text
+    assert [f["name"] for f in structure["snippet"][0]["fields"]][0] == "summary"
+
+
+def test_dossier_structure_lists_parties_when_feature_is_on(world):
+    """Block `beteiligte` with the file of the list and its fields (without
+    instructions), between snippets and value lists."""
+    world.location.config_change(STRUCTURE_CONFIG)
+    parties = {"enabled": True, "fields": test_locations.GERMAN_PARTY_FIELDS}
+    world.location.config_change({"features": {"parties": parties}})
+    world.write()
+    structure = _structure(world)
+
+    assert list(structure)[1:4] == ["snippet", "parties", "value_lists"]
+    assert structure["parties"] == {
+        "file": "parties_list.json",
+        "fields": [
+            {"name": "role", "type": "values", "caption": "Rolle", "value_list": "roles"},
+            {"name": "company", "type": "text", "caption": "Firma"},
+        ],
+    }
+    assert "instruction" not in json.dumps(structure, ensure_ascii=False)
+
+
+def test_dossier_structure_without_parties_when_feature_is_off(world):
+    world.location.config_change(STRUCTURE_CONFIG)
+    world.write()
+    assert "parties" not in _structure(world)
+
+
+def test_dossier_structure_written_only_on_change(world):
+    """Same content leaves the file time; a changed one is rewritten."""
+    world.location.config_change(STRUCTURE_CONFIG)
+    world.write()
+    file = world.location.memory / "_Dossier_Structure.json"
+    time_beforehand = file.stat().st_mtime_ns
+
+    world.write()
+    assert file.stat().st_mtime_ns == time_beforehand
+
+    world.location.config_change(
+        {"dossier": {"value_lists": [{"name": "conditions", "values": ["läuft"]}]}}
+    )
+    world.write()
+    assert _structure(world)["value_lists"]["conditions"] == ["läuft"]
+
+
+def test_error_in_dossier_structure_does_not_stop_the_pages(world, caplog):
+    """The remaining pages are written, the warning is in the log."""
+    world.location.config_change({"dossier": {"page": []}})
+    with caplog.at_level(logging.WARNING):
+        written = world.write()
+    assert "index.html" in written
+    assert not (world.location.memory / web_folder.DOSSIER_STRUCTURE).exists()
+    assert any("dossier structure skipped" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("language", "shown"), [("de", "Aktenaufbau"), ("en", "Dossier structure")]
+)
+def test_error_in_dossier_structure_name_comes_from_catalog(world, language, shown):
+    """Remainder search R1: the name in the list of failed by-products, in the language."""
+    world.location.config_change({"language": language, "dossier": {"page": []}})
+    log.forget_by_products()
+    world.write()
+    assert [what for what, _ in log.failure_by_products()] == [shown]
+    log.forget_by_products()
+
+
+@pytest.mark.parametrize(
+    ("language", "shown"),
+    [("de", "Webseite von 6436 Torfeldaue"), ("en", "Web page of 6436 Torfeldaue")],
+)
+def test_failed_dossier_web_page_name_comes_from_catalog(
+    world, monkeypatch, caplog, language, shown
+):
+    """Remainder search R1: display in the language, log line fixed in English."""
+    world.case("Projekt", "6436 Torfeldaue")
+    assignment = world.ingest("Projekt", "6436 Torfeldaue")
+    world.location.config_change({"language": language})
+
+    def breaks(*arguments, **more):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(dossier_publish, "web_page", breaks)
+    log.forget_by_products()
+    with caplog.at_level(logging.WARNING):
+        written = web_output.dossier_page_write(world.round, [assignment.dossier_id])
+    assert written == 0
+    assert [what for what, _ in log.failure_by_products()] == [shown]
+    assert "web page of 6436 Torfeldaue skipped (broken)" in caplog.text
+    log.forget_by_products()
+
+
+def test_dossier_structure_with_malformed_shape_is_a_unit_error(world):
+    world.location.config_change({"dossier": {"page": []}})
+    with pytest.raises(domain.UnitError):
+        web_output.dossier_structure(world.round)
+
+
+def test_the_pages_need_a_memory(world):
+    """If the memory is missing, the web output does not create it."""
+    round_ = world.round
+    memory = locations.compose(round_).memory
+    for path in sorted(memory.rglob("*"), reverse=True):
+        path.rmdir() if path.is_dir() else path.unlink()
+    memory.rmdir()
+    with pytest.raises(FileNotFoundError):
+        web_output.overview_write(round_, book=world.book)
+    assert not memory.exists()
+
+
+def test_all_dossiers_are_found_in_the_directory(world):
+    """The links of the activity lead to dossiers that exist."""
+    world.case("Projekt", "6436 Torfeldaue")
+    assignment = world.ingest("Projekt", "6436 Torfeldaue")
+    directory = dossier_key.read_all(locations.compose(world.round))
+    assert assignment.dossier_id in directory.dossiers
+    world.write()
+    assert "../Projekt/6436 Torfeldaue/_Project.html" in world.page("Activity.html")
+
+
+# --- Page "KI-Kontingent" ---------------------------------------------------------------------
+
+AI_PAGE = "AI-Quota.html"
+
+
+def _ai(world: World, connector=example.CONNECTOR) -> heartbeat.Ai:
+    return heartbeat.Ai(connector=connector, lock=world.location.work_dir / "ai-lock.lock")
+
+
+def _ai_page(world: World, ai: heartbeat.Ai, round_=None) -> str:
+    web_output.ai_page_write(round_ or world.round, book=world.book, ai=ai)
+    return world.page(AI_PAGE)
+
+
+def _request(world: World, case: str, dossier_id: str | None = None) -> None:
+    """A dossier request in the inbox; with a dossier ID also read in (`nochmal` line)."""
+    box = locations.compose(world.round).inbox
+    (box / "hub").mkdir(parents=True, exist_ok=True)
+    content = {"case": case, "type": domain.RequestType.HUB.value, "time": "2030-06-01"}
+    (box / "hub" / f"{case}.json").write_text(json.dumps(content), encoding="utf-8")
+    if dossier_id is not None:
+        [request] = [a for a in inbox.requests(box, domain.RequestType.HUB) if a.case == case]
+        ledger.once_more_enter(world.book, dossier_id=dossier_id, who="PC-07", request=request.file)
+
+
+def test_with_ai_round_the_page_comes_last_and_start_page_links_it(world):
+    """Start page, activity, lists, then KI-Kontingent;
+    the start page carries the card."""
+    written = world.write(ai=_ai(world))
+    assert written == (
+        "index.html",
+        "Activity.html",
+        "Projekt.html",
+        "Angebot.html",
+        AI_PAGE,
+    )
+    assert f'href="{AI_PAGE}"' in world.page("index.html")
+    assert "KI-Anschluss: example" in world.page(AI_PAGE)
+
+
+def test_ai_page_written_only_when_content_changed(world):
+    """Five minutes later with the same values it stays as it is; if a value
+    changes, it is rewritten."""
+    ai = _ai(world)
+    assert web_output.ai_page_write(world.round, book=world.book, ai=ai) is True
+    file = world.web / AI_PAGE
+    beforehand = file.stat().st_mtime_ns
+    world.fake_clock.before_places(timedelta(minutes=5))
+    assert web_output.ai_page_write(world.round, book=world.book, ai=ai) is False
+    assert file.stat().st_mtime_ns == beforehand
+    no = _ai(world, example.connector(no=True))
+    _request(world, "6223")
+    assert web_output.ai_page_write(world.round, book=world.book, ai=no) is True
+    assert "6223 · wartet: Beispiel-Anschluss sagt nein" in world.page(AI_PAGE)
+
+
+def test_without_ai_round_neither_page_nor_card(world):
+    """Off means off: an existing page disappears together with the card."""
+    world.write(ai=_ai(world))
+    world.write()
+    assert not (world.web / AI_PAGE).exists()
+    assert "KI-Kontingent" not in world.page("index.html")
+
+
+def test_request_with_dossier_size_and_decline(world):
+    """The request already read in, listed by the dossier name with the amount
+    of text of its core documents and the connector's decline; one not yet read in, with the
+    case as requested."""
+    world.location.config_change({"read": {"core_documents": ["vertrag"]}})
+    world.case("Projekt", "6223 Ostau", {"Vertrag.txt": "v" * 3000, "Brief.txt": "Brief\n"})
+    assignment = world.ingest("Projekt", "6223 Ostau")
+    _request(world, "6223", assignment.dossier_id)
+    _request(world, "6224")
+    until = START + timedelta(hours=2)
+    no = example.connector(no=True, until=until, reason="Anbieter lehnt ab")
+    page = _ai_page(world, _ai(world, no))
+    assert "6223 Ostau · 3 KB · wartet bis 05:00: Anbieter lehnt ab" in page
+    assert "6224 · wartet bis 05:00: Anbieter lehnt ab" in page
+    assert "2 offen" in page
+    assert assignment.dossier_id not in page
+
+
+def test_parties_to_catch_up_and_old_stock(world):
+    """ "1 Beteiligte nachzuholen" (filled dossier, occurrences without list); the
+    old stock with state and forecast only at "Altbestand aufbereiten", otherwise it rests."""
+    world.location.config_change({"features": {"parties": {"enabled": True}}})
+    world.case(
+        "Projekt", "6223 Ostau", {"Brief.txt": "Muster GmbH\nHafenweg 1\n24103 Ostau\nGruss\n"}
+    )
+    occurrences = parties_occurrences.values(
+        world.round, enabled=True, context_char=80, postal_code_pattern=r"\b\d{5}\b"
+    )
+    assignment = world.ingest("Projekt", "6223 Ostau", case_read.Features(parties=occurrences))
+    dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
+
+    page = _ai_page(world, _ai(world))
+    assert "1 Beteiligte nachzuholen" in page
+    assert "Der Altbestand ruht" in page
+
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    page = _ai_page(world, _ai(world))
+    assert "1 befüllt, 0 offen; nichts offen" in page  # the files are older than 75 days
+
+
+def _declining(
+    *categories: domain.AiCategory, until: datetime | None = None, reason: str
+) -> domain.AiConnector:
+    """The example connector that refuses only the given categories, like the brake outside
+    the time window (`legacy` no, maintenance yes)."""
+
+    def may_launch(settings, category: domain.AiCategory, size: int) -> domain.AiRelease:
+        if category in categories:
+            return domain.AiRelease(allowed=False, until=until, reason=reason)
+        return domain.AiRelease(allowed=True)
+
+    return dataclasses.replace(example.connector(), may_launch=may_launch)
+
+
+def _skeleton(world: World, *, active: bool = True) -> dossier_assignment.Assignment:
+    """A read-in dossier that is not filled yet; `active`: changed a day ago (its initial fill
+    is due), otherwise resting (files of `TIME`, older than the active days)."""
+    time = START - timedelta(days=1) if active else TIME
+    world.location.case_create("Projekt", "6223 Ostau", {"Brief.txt": "Brief\n"}, time=time)
+    return world.ingest("Projekt", "6223 Ostau")
+
+
+def test_initial_fill_line_missing_when_no_initial_fill_is_open(world):
+    """The brake refuses `legacy` (outside the window), maintenance runs; without an open
+    initial fill nothing waits → no line "Erstbefüllung wartet", also with a filled dossier."""
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    page = _ai_page(world, _ai(world, no))
+    assert "Erstbefüllung wartet" not in page
+
+    assignment = _skeleton(world)
+    dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
+    page = _ai_page(world, _ai(world, no))
+    assert "Erstbefüllung wartet" not in page
+
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    page = _ai_page(world, _ai(world, no))
+    assert "Erstbefüllung wartet" not in page
+
+
+def test_initial_fill_of_a_resting_case_waits_only_with_preparing_the_legacy(world):
+    """A resting dossier not yet filled gets its initial fill only with "Altbestand
+    aufbereiten" (`task_list.build`); without it nothing waits for the brake → no line."""
+    _skeleton(world, active=False)
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    page = _ai_page(world, _ai(world, no))
+    assert "Erstbefüllung wartet" not in page
+
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    page = _ai_page(world, _ai(world, no))
+    assert "<p>Erstbefüllung wartet: nur im Zeitfenster</p>" in page
+    assert "0 befüllt, 1 offen" in page
+
+
+def test_initial_fill_line_missing_for_a_dossier_without_documents(world):
+    """An empty case folder gets a dossier that stays unfilled, but the task list never
+    plans its initial fill → no line, also with "Altbestand aufbereiten"."""
+    world.location.case_create("Projekt", "6223 Ostau", {})
+    world.ingest("Projekt", "6223 Ostau")
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    page = _ai_page(world, _ai(world, no))
+    assert "Erstbefüllung wartet" not in page
+
+
+def test_initial_fill_line_missing_when_the_initial_fill_was_given_up(world):
+    """An initial fill given up after `LIMIT` failures is no longer on the task list
+    → no line; the page counts from the same list as the AI round."""
+    assignment = _skeleton(world)
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    assert "Erstbefüllung wartet" in _ai_page(world, _ai(world, no))
+
+    listed = task_list.build(world.round, world.book, now=START, switch=task_list.Switch())
+    [item] = [
+        i
+        for i in listed.item
+        if i.dossier_id == assignment.dossier_id and i.step is domain.AiStep.INITIAL_FILL
+    ]
+    for number in range(tally_rule.LIMIT):
+        attempt = ledger.attempt_begin(
+            world.book,
+            kind=domain.AttemptType.AI,
+            dossier_id=assignment.dossier_id,
+            run=f"ki_runde-20300601T00000{number}-aaaaaa",
+            unit=domain.AttemptAi(step=domain.AiStep.INITIAL_FILL, inputs=item.inputs),
+        )
+        ledger.attempt_finish(world.book, attempt.id, domain.Result.ERROR, "kaputt")
+    assert "Erstbefüllung wartet" not in _ai_page(world, _ai(world, no))
+
+
+def test_initial_fill_waits_on_its_own_line_when_one_is_open(world):
+    """With an open initial fill the refusal of `legacy` stands on its own line
+    "Erstbefüllung wartet[ bis …]: <reason>", also without "Altbestand aufbereiten"; "Der
+    Altbestand ruht" stays below it. Maintenance is allowed and shows no wait."""
+    _skeleton(world)
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    page = _ai_page(world, _ai(world, no))
+    assert "<p>Erstbefüllung wartet: nur im Zeitfenster</p>" in page
+    assert "Der Altbestand ruht" in page
+    assert page.index("Erstbefüllung wartet") < page.index("Der Altbestand ruht")
+
+    until = START + timedelta(hours=2)
+    no = _declining(domain.AiCategory.LEGACY, until=until, reason="Tagesanteil voll")
+    page = _ai_page(world, _ai(world, no))
+    assert "<p>Erstbefüllung wartet bis 05:00: Tagesanteil voll</p>" in page
+    assert page.count("Tagesanteil voll") == 1
+
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    page = _ai_page(world, _ai(world, no))
+    assert "<p>Erstbefüllung wartet bis 05:00: Tagesanteil voll</p>" in page
+
+    page = _ai_page(world, _ai(world))
+    assert "Erstbefüllung wartet" not in page
+
+
+def test_initial_fill_line_missing_when_only_maintenance_is_refused(world):
+    """An open initial fill, but only maintenance is refused → the refusal stands with
+    maintenance, no line "Erstbefüllung wartet"."""
+    _skeleton(world)
+    no = _declining(domain.AiCategory.MAINTENANCE, reason="Pflegefenster voll")
+    page = _ai_page(world, _ai(world, no))
+    assert "Pflegefenster voll" in page
+    assert "Erstbefüllung wartet" not in page
+
+
+def test_ai_page_without_connector_says_switched_off(world):
+    page = _ai_page(world, _ai(world, connector=None))
+    assert "KI abgeschaltet: kein KI-Anschluss eingestellt" in page
+    assert "KI-Anschluss:" not in page

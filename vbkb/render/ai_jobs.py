@@ -1,0 +1,851 @@
+"""AI jobs: the text of each job for the AI, as plain text; answers are JSON.
+
+Pure: everything a job needs is passed in (shape of the page, facts list, occurrences, config
+values); nothing is read or written, nothing provider-specific appears in it. The jobs always
+name the case by its number or folder name, never by the dossier ID, and never give a path.
+Domain words come only from the config (lists, hints, words for "case" and "dossiers").
+
+- Dossier jobs: `initial_fill`, `update`, `refill` (the AI writes parts into its working
+  copy) and `key_facts` (the AI answers with JSON).
+- Others: `document_job` (keywords and/or facts per bundle, also the notes), `parties`,
+  `calibration`.
+
+Corrections from the notes take precedence over the documents and go into every dossier job,
+also for the text sections.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date, datetime
+from pathlib import PurePath
+from typing import Any, Protocol
+
+from vbkb.base import catalog, rel_path_text
+from vbkb.config import page_shape
+from vbkb.rules import facts_list
+
+_fixed = dataclasses.dataclass(frozen=True, kw_only=True)
+
+HEADER = "header"
+VERSION_LENGTH = 12
+EXAMPLE_COUNT = 3
+INDENT = 2
+
+_TYPE = {
+    "text": "text",
+    "texts": "list of texts",
+    "date": "date (YYYY, YYYY-MM or YYYY-MM-DD)",
+    "period": "period with from and until (dates)",
+    "value": "one term from the list",
+    "values": "list of terms from the list",
+    "case": "number of another case (text)",
+    "entries": "list of entries with the subfields",
+}
+_DATE_GERMAN = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
+_WHITESPACE = re.compile(r"\s+")
+
+
+@_fixed
+class Company:
+    """Name of the own company (empty = none) and its tag (prefix of the skills)."""
+
+    name: str = ""
+    tag: str = ""
+
+
+WITHOUT_COMPANY = Company()
+
+
+@_fixed
+class Dossier:
+    """What every dossier job needs.
+
+    `number` is the number of the case. `skill` is the name of the skill from the config (with
+    `{tag}`; empty = none). `index_file` and `core_document_file` name the files owned by the
+    store (document index of the dossier, core document excerpt of the working copy).
+    `corrections` are the corrections from the notes, `hints` the extra hints of the config
+    (`features.facts.hint_dossier`).
+    """
+
+    number: str
+    shape: page_shape.PageShape
+    index_file: str
+    core_document_file: str
+    company: Company = WITHOUT_COMPANY
+    skill: str = ""
+    corrections: tuple[str, ...] = ()
+    hints: tuple[str, ...] = ()
+
+
+class Occurrence(Protocol):
+    rel_path: str
+    date: date | None
+    anchor: Sequence[str]
+    text: str
+    count: int
+    further_occurrence_locations: Sequence[str]
+
+
+class MailHeader(Protocol):
+    rel_path: str
+    sender: str | None
+    subject: str | None
+    date: datetime | None
+
+
+@_fixed
+class MailField:
+    """The fields of a mail that stand before its text start in the excerpt."""
+
+    from_: str = ""
+    enabled: str = ""
+    subject: str = ""
+    date: str = ""
+
+
+@_fixed
+class Document:
+    """A document for a bundle: checksum, path, type, date, text; `mail` for mails;
+    `change` is the day of the last change of the file."""
+
+    checksum: str
+    rel_path: str
+    kind: str
+    date: str
+    text: str
+    mail: MailField | None = None
+    change: date | None = None
+
+
+@_fixed
+class Lists:
+    """The allowed terms of the facts (`features.facts.*`); `None` = no restriction."""
+
+    appointment_types: tuple[str, ...] | None = None
+    roles: tuple[str, ...] | None = None
+    document_type: tuple[str, ...] | None = None
+    amount_type: tuple[str, ...] | None = None
+
+
+@_fixed
+class KeywordValue:
+    """The values of the keyword job: word for the dossiers, themes, maximum count per document."""
+
+    dossier_type: str = "dossiers"
+    theme: str = ""
+    max_keywords: int = 8
+
+
+@_fixed
+class FactsValue:
+    """The values of the facts part: lists, word for the case in the genitive, reference and hints.
+
+    `location` is the key of the location field in the stored facts; the
+    job tells it to the AI so that the answer fits the facts list."""
+
+    location: str
+    lists: Lists = Lists()
+    case: str = "case of a company"
+    reference: str = ""
+    hints: tuple[str, ...] = ()
+
+
+@_fixed
+class BundleJob:
+    """Text of the job, version (`version`, 12 characters) and the number of dates that were marked
+    "not a real date"."""
+
+    text: str
+    version: str
+    date_fields: int
+
+
+@_fixed
+class Series:
+    rel_path: str
+    count: int
+    pattern: str
+    similar: float | None = None
+
+
+# --- Building blocks ---------------------------------------------------------------------------
+
+
+def language_line() -> str:
+    return f"Write all text values in {catalog.language_name()}."
+
+
+def skill_name(template: str, company: Company) -> str:
+    """The skill name from the config; `{tag}` becomes the tag of the company."""
+    name = template.replace("{tag}", company.tag)
+    return name if company.tag else name.lstrip("-_ ")
+
+
+def _own_company(company: Company) -> list[str]:
+    return [f"Your own company is {company.name}.", ""] if company.name.strip() else []
+
+
+def _skill(dossier: Dossier) -> list[str]:
+    name = skill_name(dossier.skill, dossier.company).strip()
+    if not name:
+        return []
+    return [
+        f"Work by the method of the skill “{name}” (only by its method: read the core "
+        "documents, invent nothing).",
+        "",
+    ]
+
+
+def _corrections(corrections: Iterable[str]) -> list[str]:
+    items = [k.strip() for k in corrections if k.strip()]
+    if not items:
+        return []
+    return [
+        "## Corrections from the notes",
+        "",
+        "They take precedence over anything the documents say. Apply them in every section "
+        "they concern:",
+        *(f"- {k}" for k in items),
+        "",
+    ]
+
+
+def _hints(hints: Iterable[str]) -> list[str]:
+    items = [h.strip() for h in hints if h.strip()]
+    return ["## Hints", "", *(f"- {h}" for h in items), ""] if items else []
+
+
+def _paragraph(lines: Iterable[str]) -> str:
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def field_description(
+    fields: Sequence[page_shape.Field],
+    value_lists: Mapping[str, Sequence[str]],
+    indent: int = INDENT,
+) -> str:
+    """The fields, one line each: name, type, instruction (without colon if none) and, for
+    values, the allowed terms; subfields are indented below."""
+    lines: list[str] = []
+    _fields(lines, fields, value_lists, indent, 0)
+    return "\n".join(lines)
+
+
+def _fields(
+    lines: list[str],
+    fields: Sequence[page_shape.Field],
+    value_lists: Mapping[str, Sequence[str]],
+    indent: int,
+    depth: int,
+) -> None:
+    for field in fields:
+        line = f"{' ' * (indent * depth)}- {field.name} ({_TYPE.get(field.type, field.type)})"
+        if field.instruction.strip():
+            line += f": {field.instruction.strip()}"
+        if field.type in ("value", "values"):
+            allowed = ", ".join(value_lists.get(field.value_list, ()))
+            line += f" — allowed terms: {allowed}" if allowed else " — no terms allowed"
+        lines.append(line)
+        _fields(lines, field.subfields, value_lists, indent, depth + 1)
+
+
+def _part(snippet: page_shape.Snippet, shape: page_shape.PageShape) -> list[str]:
+    return [
+        f"### `{snippet.part}.json` — {snippet.section}",
+        "",
+        snippet.instruction.strip(),
+        "",
+        "Fields:",
+        field_description(snippet.fields, shape.value_lists),
+        "",
+    ]
+
+
+def _header(shape: page_shape.PageShape) -> list[str]:
+    return [
+        f"### `{HEADER}.json` — Header of the dossier",
+        "",
+        "Fields:",
+        field_description(shape.header_fields, shape.value_lists),
+        "",
+    ]
+
+
+def _json(value: Any) -> list[str]:
+    return ["```json", json.dumps(value, ensure_ascii=False, indent=2), "```", ""]
+
+
+_ONLY_PARTS = (
+    "Write each part as a JSON object to the file `<part>.json` in your working folder. "
+    "JSON only, no Markdown. Use only the fields named, and terms only from the lists named; "
+    "leave empty what you cannot support. Do not create any other files and do not change any "
+    "other file."
+)
+
+
+def _files(dossier: Dossier, *, new: bool = False) -> list[str]:
+    extract = (
+        "The extracts of the new core documents" if new else "The extracts of the core documents"
+    )
+    return [
+        "## Files",
+        "",
+        f"- {extract} are in `{dossier.core_document_file}`.",
+        f"- The document index `{dossier.index_file}` can be large: only search it for a "
+        "specific document, never read it in full.",
+        "- The script sets `_Project.md`; do not write it.",
+        "- The script sets the inventory, the number of documents, the ingest status and the "
+        "links; do not write them and invent nothing.",
+        "",
+    ]
+
+
+def _header_lines(dossier: Dossier, kind: str) -> list[str]:
+    return [
+        f"# {kind} of the dossier for case {dossier.number}",
+        "",
+        *_own_company(dossier.company),
+    ]
+
+
+def initial_fill(dossier: Dossier) -> str:
+    """All AI parts and the header, from empty."""
+    lines = [*_header_lines(dossier, "Initial fill"), *_skill(dossier), *_files(dossier)]
+    lines += ["## Parts", "", _ONLY_PARTS, "", language_line(), ""]
+    for snippet in dossier.shape.snippet("ai"):
+        lines += _part(snippet, dossier.shape)
+    lines += _header(dossier.shape)
+    lines += [*_corrections(dossier.corrections), *_hints(dossier.hints)]
+    return _paragraph(lines)
+
+
+def update(dossier: Dossier, *, parts: Mapping[str, Any], header: Any) -> str:
+    """Only parts with "update" and the header, each with its current content, to be supplemented.
+
+    `parts` are the current parts of the dossier (`None` or missing = no file); a missing
+    or invalid part and an invalid header are not named (the refill fetches them).
+    An existing, empty part appears as "still empty"."""
+    shape = dossier.shape
+    lines = [
+        *_header_lines(dossier, "Update"),
+        *_skill(dossier),
+        *_files(dossier, new=True),
+    ]
+    lines += [
+        "## Parts",
+        "",
+        _ONLY_PARTS,
+        "",
+        language_line(),
+        "",
+        "Add what is new from the new core documents: add to it, do not replace it. What is "
+        "still correct stays.",
+        "",
+    ]
+    for snippet in shape.snippet("ai"):
+        if not snippet.update:
+            continue
+        today = parts.get(snippet.part)
+        if page_shape.missing(today, snippet.fields, shape.value_lists):
+            continue
+        lines += _part(snippet, shape)
+        lines += _today(today)
+    if not shape.header_missing(header):
+        lines += _header(shape)
+        lines += _today(header)
+    lines += [*_corrections(dossier.corrections), *_hints(dossier.hints)]
+    return _paragraph(lines)
+
+
+def _today(value: Any) -> list[str]:
+    if not page_shape.has_content(value):
+        return ["Current content: still empty", ""]
+    return ["Current content:", *_json(value)]
+
+
+def refill(dossier: Dossier, *, missing: Sequence[str], header_missing: bool = False) -> str:
+    """Only the missing parts (and the header, if it is missing), with instruction and fields."""
+    lines = [*_header_lines(dossier, "Refill"), *_skill(dossier), *_files(dossier)]
+    lines += [
+        "## Parts",
+        "",
+        _ONLY_PARTS,
+        "",
+        language_line(),
+        "",
+        "The following parts are missing from the dossier; write only these.",
+        "",
+    ]
+    for snippet in dossier.shape.snippet("ai"):
+        if snippet.part in missing:
+            lines += _part(snippet, dossier.shape)
+    if header_missing:
+        lines += _header(dossier.shape)
+    lines += [*_corrections(dossier.corrections), *_hints(dossier.hints)]
+    return _paragraph(lines)
+
+
+# --- Key facts ---------------------------------------------------------------------------------
+
+
+def key_facts(
+    *,
+    folder_name: str,
+    shape: page_shape.PageShape,
+    items: facts_list.FactsList,
+    company: Company = WITHOUT_COMPANY,
+    case: str = "case of a company",
+    hints: Sequence[str] = (),
+) -> str:
+    """The key-facts session (without tools): facts list, parts, rules, answer shape."""
+    lines = [
+        f"# Key facts for “{folder_name}”",
+        "",
+        *_own_company(company),
+        f"Below are the facts from the documents and notes of the {case}. Write the sections of "
+        "the dossier from them.",
+        "",
+        "## Facts",
+        "",
+        items.text or "(no facts)",
+        "",
+        "## Parts",
+        "",
+    ]
+    parts = [snippet.part for snippet in shape.snippet("facts")]
+    for snippet in shape.snippet("facts"):
+        lines += _part(snippet, shape)
+    lines += [
+        "## Rules",
+        "",
+        "- Enter only what the facts above support. Invent nothing and calculate nothing.",
+        "- Take over every supported fact on quote, order, supplement, invoice, number, "
+        "appointment, condition, duration and performance. You may leave out only what has "
+        "nothing to do with the case.",
+        "- Several versions of the same thing (such as quote, order and supplement, or a "
+        "postponed appointment) are not a contradiction: enter each with its date.",
+        "- Take the meaning of an appointment or amount from the wording of the fact.",
+        "- Facts from notes take precedence over facts from documents.",
+        "- Never enter anything revoked.",
+        "- It is a contradiction only if the same occasion with the same date has different "
+        "values or the meaning of a fact is ambiguous. Do not enter it; list it under "
+        "`uncertain` instead: at most five points, one short sentence each.",
+        "- A term that is not in the allowed list of a field is left out.",
+        "",
+        *_hints(hints),
+        "## Answer",
+        "",
+        "Answer only with JSON, without Markdown and without any text before or after it:",
+        '{"parts": {"<part>": {<fields>}}, "uncertain": ["<point>"]}',
+        "",
+        "The keys under `parts` are exactly the names of the parts without `.json`: "
+        + ", ".join(f"`{part}`" for part in parts)
+        + ".",
+        "",
+        language_line(),
+        "",
+    ]
+    return _paragraph(lines)
+
+
+# --- Documents: keywords and facts -------------------------------------------------------------
+
+
+def version(values: FactsValue) -> str:
+    """Version of the facts job: 12 characters of checksum over the finished facts part (for
+    documents and for notes) and the answer shape. So lists, word for the case, reference,
+    hints, location field, fields and the fixed text all count on their own."""
+    parts = [
+        _facts_part(values, notes=False),
+        _facts_part(values, notes=True),
+        _answer(keywords=False, facts=True),
+    ]
+    text = json.dumps(parts, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:VERSION_LENGTH]
+
+
+def bundle(
+    documents: Iterable[Document], *, max_documents: int, max_char: int
+) -> list[list[Document]]:
+    """Splits into bundles with at most `max_documents` and `max_char` of text; each checksum
+    appears only once (the first document counts). A single document over the limit stays
+    alone in its bundle."""
+    seen: set[str] = set()
+    result: list[list[Document]] = []
+    current: list[Document] = []
+    char = 0
+    for document in documents:
+        if document.checksum in seen:
+            continue
+        seen.add(document.checksum)
+        if current and (len(current) >= max_documents or char + len(document.text) > max_char):
+            result.append(current)
+            current, char = [], 0
+        current.append(document)
+        char += len(document.text)
+    if current:
+        result.append(current)
+    return result
+
+
+def _fold(text: str) -> str:
+    return _WHITESPACE.sub(" ", text).strip()
+
+
+def extract(document: Document, limit: int) -> str:
+    """The text excerpt: whitespace folded, for mails From/To/Subject/Date first; together at most
+    `limit` characters."""
+    text = _fold(document.text)
+    if document.mail is not None:
+        mail = document.mail
+        header = (
+            f"From: {mail.from_} | To: {mail.enabled} | Subject: {mail.subject} | Date: {mail.date}"
+        )
+        text = f"{_fold(header)} {text}".strip()
+    return text[:limit]
+
+
+def _mark(text: str, document: Document, read_day: date, days: int, counter: list[int]) -> str:
+    def replace(hit: re.Match[str]) -> str:
+        try:
+            day = date(int(hit[3]), int(hit[2]), int(hit[1]))
+        except ValueError:
+            return hit[0]
+        nearby = abs((day - read_day).days) <= days
+        if not nearby or document.change is None or day <= document.change:
+            return hit[0]
+        counter[0] += 1
+        return f"{hit[0]} [K{counter[0]}: not a real date]"
+
+    return _DATE_GERMAN.sub(replace, text)
+
+
+def _keyword_part(values: KeywordValue) -> list[str]:
+    lines = [
+        "## Keywords",
+        "",
+        f"For each document, give up to {values.max_keywords} keywords that an employee can use "
+        f"to find the document again in the {values.dossier_type}.",
+    ]
+    if values.theme.strip():
+        lines.append(f"Pay special attention to these topics: {values.theme.strip()}")
+    return [*lines, ""]
+
+
+def _facts_part(values: FactsValue, *, notes: bool) -> list[str]:
+    lists = values.lists
+    lines = [
+        "## Facts",
+        "",
+        f"From each entry, read the facts of the {values.case}. Write dates as YYYY-MM-DD; if "
+        "only month and year are given, as YYYY-MM. Enter only what is there; invent nothing.",
+        "",
+        "Fields of the facts:",
+        "- document_type: " + _list_or_free(lists.document_type) + " (otherwise empty)",
+        "- document_date: YYYY-MM-DD or empty",
+    ]
+    if values.reference.strip():
+        lines.append(f"- reference: {values.reference.strip()}")
+    lines += [
+        "- appointments: list with type ("
+        + _list_or_free(lists.appointment_types)
+        + "), from, until (YYYY-MM-DD or YYYY-MM), change (yes/no), what",
+        "- parties: list with role (" + _list_or_free(lists.roles) + "), name, postal_address",
+        f"- {values.location}: street, postal_code, location",
+        "- numbers: list with type, value",
+        "- amounts: list with type ("
+        + _list_or_free(lists.amount_type)
+        + "), value (with currency), net (yes/no)",
+        "- criteria: list with type, value — durations, deadlines without a day, conditions; "
+        "with a date it belongs under appointments",
+        "- performance: text or empty",
+        "",
+        "A term that is not in the respective list is left out.",
+        "For appointments, record under `what` whose appointment it is; “our” and “we” mean the "
+        "sender of the document.",
+        "",
+    ]
+    if notes:
+        lines += [
+            "The entries are notes by employees. If a note revokes an earlier fact, enter it "
+            "under `revokes`: list with group (appointment, party, location, number, amount, "
+            "criterion or performance), type and value.",
+            "",
+        ]
+    lines += _hints(values.hints)
+    return lines
+
+
+def _answer(*, keywords: bool, facts: bool) -> list[str]:
+    result = ["{", '  "<checksum>": {']
+    if keywords:
+        result.append('    "keywords": ["<keyword>"]' + ("," if facts else ""))
+    if facts:
+        result.append('    "facts": {<fields>}')
+    result += ["  }", "}"]
+    return [
+        "## Answer",
+        "",
+        "Answer only with JSON, without Markdown and without any text before or after it, one "
+        "entry per checksum:",
+        *result,
+        "",
+    ]
+
+
+def _list_or_free(items: Sequence[str] | None) -> str:
+    return "only " + ", ".join(items) if items is not None else "free"
+
+
+def document_job(
+    bundle: Sequence[Document],
+    *,
+    keywords: KeywordValue | None = None,
+    facts: FactsValue | None = None,
+    company: Company = WITHOUT_COMPANY,
+    extract_char: int = 2000,
+    read_day: date | None = None,
+    date_field_days: int = 5,
+    notes: bool = False,
+) -> BundleJob:
+    """A bundle of documents (or note entries): keywords and/or facts per entry.
+
+    Without `facts` it is the pure keyword job. The marks `K1`, `K2` ... of the dates that
+    are probably fields of a template (close to the read day, after the last change of the
+    file) are counted anew in every bundle."""
+    if keywords is None and facts is None:
+        raise ValueError("a job needs keywords or facts")
+    seen: set[str] = set()
+    entries = [d for d in bundle if not (d.checksum in seen or seen.add(d.checksum))]
+    counter = [0]
+    lines = ["# Read documents", "", *_own_company(company)]
+    if keywords is not None:
+        lines += _keyword_part(keywords)
+    if facts is not None:
+        lines += _facts_part(facts, notes=notes)
+    lines += _answer(keywords=keywords is not None, facts=facts is not None)
+    lines += [language_line(), ""]
+    if read_day is not None:
+        lines += [
+            "Dates marked `[K<n>: not a real date]` are probably fields of a template (an “as "
+            "of” date), not a real date; do not take them as the date of the document.",
+            "",
+        ]
+    lines += [f"## Entries ({len(entries)})", ""]
+    for number, document in enumerate(entries, start=1):
+        text = extract(document, extract_char)
+        if read_day is not None:
+            text = _mark(text, document, read_day, date_field_days, counter)
+        lines += [
+            f"### Entry {number}",
+            f"Checksum: {document.checksum}",
+            f"Path: {document.rel_path}",
+            f"Type: {document.kind}",
+            f"Date: {document.date}",
+            "",
+            text,
+            "",
+        ]
+    edition = version(facts) if facts is not None else ""
+    return BundleJob(text=_paragraph(lines), version=edition, date_fields=counter[0])
+
+
+# --- Parties -----------------------------------------------------------------------------------
+
+
+def template_insert(template: str, company: Company) -> str:
+    """Inserts `{company}` and `{tag}`. The line with `{tag}` (the tag line) is dropped if the
+    company has no tag, also with Windows line endings and as the last line without a break."""
+    lines = []
+    for line in template.splitlines(keepends=True):
+        if "{tag}" in line and not company.tag:
+            continue
+        lines.append(line.replace("{tag}", company.tag).replace("{company}", company.name))
+    return "".join(lines)
+
+
+def template_rel_paths(
+    template: str, company: Company, *, work_dir: str | PurePath, user_profile: str | PurePath
+) -> tuple[PurePath, ...]:
+    """Where the template is looked for, in fixed order: a relative one in the work dir, above it
+    and in the user profile; an absolute one only there. `{tag}` in the path is inserted."""
+    rel_path = template.replace("{tag}", company.tag)
+    if rel_path_text.absolute(rel_path):
+        return (PurePath(rel_path),)
+    tasks = PurePath(work_dir)
+    rel_paths = (tasks / rel_path, tasks.parent / rel_path, PurePath(user_profile) / rel_path)
+    return tuple(dict.fromkeys(rel_paths))
+
+
+def occurrence_sort(occurrences: Iterable[Occurrence]) -> tuple[Occurrence, ...]:
+    """Newest first, without date at the end; nothing is cut."""
+    return tuple(
+        sorted(
+            occurrences,
+            key=lambda f: (f.date is None, -(f.date.toordinal() if f.date else 0), f.rel_path),
+        )
+    )
+
+
+def mail_header_sort(headers: Iterable[MailHeader]) -> tuple[MailHeader, ...]:
+    """Oldest first, without date at the end."""
+    return tuple(
+        sorted(headers, key=lambda k: (k.date is None, k.date or datetime.min, k.rel_path))
+    )
+
+
+def _occurrence(number: int, place: Occurrence) -> list[str]:
+    when = f"{place.date:%Y-%m-%d}" if place.date else "no date"
+    lines = [f"### Occurrence {number}: {place.rel_path} ({when})"]
+    facts = [f"Anchor: {', '.join(place.anchor)}", f"found {place.count}×"]
+    if place.further_occurrence_locations:
+        facts.append(f"also found in: {', '.join(place.further_occurrence_locations)}")
+    return [*lines, " · ".join(facts), "", place.text.strip(), ""]
+
+
+def _mail_header(header: MailHeader) -> str:
+    when = f"{header.date:%Y-%m-%d %H:%M}" if header.date else "no date"
+    return (
+        f"- {when} | From: {header.sender or '—'} | Subject: {header.subject or '—'} | "
+        f"{header.rel_path}"
+    )
+
+
+def parties(
+    *,
+    number: str,
+    template: str,
+    occurrences: Iterable[Occurrence],
+    mail_headers: Iterable[MailHeader],
+    fields: Sequence[page_shape.Field],
+    value_lists: Mapping[str, Sequence[str]],
+    company: Company = WITHOUT_COMPANY,
+    case: str = "case",
+    known: Sequence[str] = (),
+    hints: Sequence[str] = (),
+) -> str:
+    """The parties session (without tools): the template is in the text, as are all
+    occurrences and mail headers; the AI only returns new parties as JSON."""
+    lines = [
+        f"# Parties for case {number}",
+        "",
+        *_own_company(company),
+        f"Below are occurrences from the documents of the {case}: postal addresses with postcode "
+        "and mail addresses, each with its surroundings. Assign roles to the parties. Return "
+        "only parties that are not yet on the list.",
+        "",
+        "## Template of the list",
+        "",
+        template_insert(template, company).rstrip("\n"),
+        "",
+    ]
+    if known:
+        lines += ["## Already on the list", "", *(f"- {name}" for name in known), ""]
+    lines += ["## Occurrences", ""]
+    find = occurrence_sort(occurrences)
+    for num, place in enumerate(find, start=1):
+        lines += _occurrence(num, place)
+    if not find:
+        lines += ["(none)", ""]
+    headers = mail_header_sort(mail_headers)
+    if headers:
+        lines += ["## Mail headers", "", *(_mail_header(k) for k in headers), ""]
+    lines += [
+        "## Fields per party",
+        "",
+        field_description(fields, value_lists),
+        "",
+        *_hints(hints),
+        "## Answer",
+        "",
+        "Answer only with JSON, without Markdown and without any text before or after it:",
+        '{"parties": [{<fields>}]}',
+        "",
+        language_line(),
+        "",
+    ]
+    return _paragraph(lines)
+
+
+# --- Calibration -------------------------------------------------------------------------------
+
+
+def example(
+    lists: Mapping[str, Sequence[str]], own: Mapping[str, Sequence[str]] | None = None
+) -> dict[str, tuple[str, ...]]:
+    """Per list the example words: the config's own, otherwise the first three of the list."""
+    own = own or {}
+    return {
+        name: tuple(own[name]) if own.get(name) else tuple(terms[:EXAMPLE_COUNT])
+        for name, terms in lists.items()
+    }
+
+
+def calibration(
+    *,
+    folder_name: str,
+    series_list: Sequence[Series],
+    reject: Sequence[Series],
+    folder_term: Sequence[str],
+    lists: Mapping[str, Sequence[str]],
+    own_example: Mapping[str, Sequence[str]] | None = None,
+    thresholds: Mapping[str, Any] | None = None,
+    company: Company = WITHOUT_COMPANY,
+) -> str:
+    """The calibration job: the sort result of a case (series, rejected candidates,
+    folder terms, never the file list) and the term lists of the config with examples."""
+    lines = [
+        f"# Calibration on case “{folder_name}”",
+        "",
+        *_own_company(company),
+        "Suggest terms that are missing from the lists of the configuration and that occur in "
+        "this case.",
+        "",
+        "## Sorting result",
+        "",
+    ]
+    if thresholds:
+        lines += ["Thresholds:", *(f"- {name}: {value}" for name, value in thresholds.items()), ""]
+    lines += [
+        "Series:",
+        *(_series(s) for s in series_list),
+        *(["- (none)"] if not series_list else []),
+        "",
+    ]
+    lines += [
+        "Rejected candidates:",
+        *(_series(s) for s in reject),
+        *(["- (none)"] if not reject else []),
+        "",
+        "Terms in the folder names:",
+        *(f"- {b}" for b in folder_term),
+        *(["- (none)"] if not folder_term else []),
+        "",
+        "## Term lists of the configuration",
+        "",
+    ]
+    choose = example(lists, own_example)
+    for name, terms in lists.items():
+        lines.append(f"- {name}: {', '.join(terms) if terms else '(empty)'}")
+        lines.append(f"  Examples: {', '.join(choose[name]) if choose[name] else '—'}")
+    lines += [
+        "",
+        "## Answer",
+        "",
+        "Answer only with JSON, without Markdown and without any text before or after it: for "
+        'each list the suggested terms, {"<list>": ["<term>"]}.',
+        "",
+        language_line(),
+        "",
+    ]
+    return _paragraph(lines)
+
+
+def _series(series: Series) -> str:
+    similar = f", similarity {series.similar:.2f}" if series.similar is not None else ""
+    return f"- {series.rel_path}: {series.count} files, pattern {series.pattern}{similar}"

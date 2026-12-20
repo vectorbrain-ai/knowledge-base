@@ -1,0 +1,49 @@
+{
+  "_config_reference": "Settings of the addon questions with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
+  "questions": {
+    "_job": "Text. Job for the AI per question; {question}, {company} (company.name), {memory} (machine.memory) and {language} (the sentence naming the answer language) are filled in. The answer comes as JSON with text and files.",
+    "job": "An employee of the company {company} asks ONE question while on the road. Answer it BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n\nOutput only a JSON object, with no text before or after it:\n{\"text\": \"<your answer>\", \"files\": []}\nIf the employee explicitly asks for a document, give its path in \"files\" relative to the root of the data server, as it follows from the dossier: without drive letter and without machine, separated by /. If several files qualify (for example a draft and the signed version), give all of them; do not guess. Otherwise the list stays empty.\n\n{language}\n\nThe question:\n{question}",
+    "_answer_time_s": "Whole number (at least 1). Computing time of the AI per question in seconds, then the notice “too complex”.",
+    "answer_time_s": 180,
+    "_deadline_ai_min": "Whole number (at least 1). Minutes during which a message is retried from its first failure while the AI is not reachable; after that “not answerable”.",
+    "deadline_ai_min": 5,
+    "_deadline_drive_min": "Whole number (at least 1). Minutes during which a message is retried from its first failure while the data server or drive is not reachable; after that the fixed notice that the drive is not available.",
+    "deadline_drive_min": 5,
+    "_deadline_blockade_min": "Whole number (at least 1). Minutes during which a message is retried from its first failure when sending is stuck (mail or Telegram not reachable), the message cannot be fetched or any other error occurs; after that “not answerable” or skipped. The AI and the drive have their own deadlines.",
+    "deadline_blockade_min": 60,
+    "texts": {
+      "_timeout": "Text. Answer when the AI exceeds the answer time; {minutes} = answer time in minutes. Empty = the text in the configured language.",
+      "timeout": "",
+      "_not_answerable": "Text. Answer when a message could not be answered within the deadline. Empty = the text in the configured language.",
+      "not_answerable": "",
+      "_too_long": "Text. Answer to a voice message that is too long. Empty = the text in the configured language.",
+      "too_long": "",
+      "_nothing_understood": "Text. Answer to a voice message in which nothing was recognized. Empty = the text in the configured language.",
+      "nothing_understood": "",
+      "_not_retrievable": "Text. Answer to a message (voice message or file) that could not be retrieved. Empty = the text in the configured language.",
+      "not_retrievable": "",
+      "_understood": "Text. Line before every answer to a voice message; {text} = the recognized text. Empty = the text in the configured language.",
+      "understood": "",
+      "_forwarding_not_store": "Text. Line below the storage answer when a mail was forwarded normally (not as an attachment): only its attachments are stored, not the mail itself. Empty = the text in the configured language.",
+      "forwarding_not_store": ""
+    },
+    "_citation_pattern": "List of texts. Regular expressions, each for one line: from the first line one of them matches, the rest of the message counts as a citation and is cut off; [] = cut off nothing. The default (from the language file) recognizes German and English headers (“Am … schrieb …:”, “-- Ursprüngliche …”, “On … wrote:”, “-----Original Message-----”, “>”), whatever language the installation uses.",
+    "citation_pattern": [
+      "^\\s*Am\\s.*\\sschrieb\\s.*:\\s*$",
+      "^\\s*-{2,}\\s*Ursprüngliche",
+      "^\\s*On\\s.*\\swrote\\s*:\\s*$",
+      "^\\s*-{2,}\\s*Original Message",
+      "^\\s*>"
+    ],
+    "send": {
+      "_enabled": "Switch (true or false). Send originals from the file store to the person asking on request; off = text only.",
+      "enabled": true,
+      "_per_day": "Whole number (at least 0). At most this many sent files per identifier and day.",
+      "per_day": 20,
+      "_selection_min": "Whole number (at least 1). Minutes during which an answer with the number from a list of several hits sends that file.",
+      "selection_min": 30
+    },
+    "_admin_idle_min": "Whole number (at least 1). Minutes without use after which the administration page (vbkb admin) closes.",
+    "admin_idle_min": 30
+  }
+}
