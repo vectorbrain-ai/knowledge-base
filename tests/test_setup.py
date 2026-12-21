@@ -570,7 +570,7 @@ def _quota_run(
 
 
 @only_windows
-def test_quota_comes_first_and_only_shows_without_a_real_setup(location, tmp_path):
+def test_agent_comes_before_quota_and_both_only_show(location, tmp_path):
     for arguments in (("-Setup", "-DryRun"), ()):
         folder = tmp_path / f"run{len(arguments)}"
         folder.mkdir()
@@ -586,15 +586,14 @@ def test_quota_comes_first_and_only_shows_without_a_real_setup(location, tmp_pat
 
 
 @only_windows
-def test_quota_without_dry_run_is_called_without_show(location, tmp_path):
-    """Plain `-Setup` lets the program ask; the stand-in answers 1, so nothing is set up."""
+def test_agent_and_quota_are_always_shown_even_with_a_real_setup(location, tmp_path):
+    """Plain `-Setup` only shows too: it never asks again; the stand-in of ai-quota answers 1, so
+    the setup stops after both."""
     result, calls = _quota_run(tmp_path, "-Setup", "-Config", str(location.config), code=1)
 
     assert result.returncode == 1
-    assert calls[0].startswith("ai-agent")
-    assert "--show" not in calls[0]
-    assert calls[1].startswith("ai-quota")
-    assert "--show" not in calls[1]
+    assert calls[0].startswith("ai-agent --show")
+    assert calls[1].startswith("ai-quota --show")
 
 
 @pytest.mark.parametrize("arguments", [("-Setup", "-DryRun"), ("-Setup",), ()])

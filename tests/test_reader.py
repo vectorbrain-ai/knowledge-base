@@ -701,21 +701,74 @@ def test_real_pdftotext_reads_a_text_pdf_under_a_long_path(tmp_path):
     assert TEXT in was_read.text
 
 
-def _real_tesseract() -> tuple[str, str] | None:
-    """Program and an existing language (deu before eng)."""
+LINUX_TESSDATA_ROOTS = (
+    Path("/usr/share/tesseract-ocr"),
+    Path("/usr/share"),
+    Path("/usr/local/share"),
+)
+
+
+def _tessdata_folders(
+    program: str, environ: dict[str, str], roots: tuple[Path, ...] = LINUX_TESSDATA_ROOTS
+) -> list[Path]:
+    """Candidate language-data folders: next to the program, TESSDATA_PREFIX, Linux locations."""
+    folders = [Path(program).parent / "tessdata"]
+    prefix = environ.get("TESSDATA_PREFIX", "").strip()
+    if prefix:
+        folders += [Path(prefix), Path(prefix) / "tessdata"]
+    for root in roots:  # e.g. /usr/share/tesseract-ocr/5/tessdata, /usr/share/tessdata
+        folders.append(root / "tessdata")
+        if root.is_dir():
+            folders += sorted(root.glob("*/tessdata"), reverse=True)
+    return folders
+
+
+def _find_language(
+    program: str, environ: dict[str, str], roots: tuple[Path, ...] = LINUX_TESSDATA_ROOTS
+) -> tuple[str, Path] | None:
+    """An existing language (deu before eng) and its folder."""
+    for folder in _tessdata_folders(program, environ, roots):
+        for language in ("deu", "eng"):
+            if (folder / f"{language}.traineddata").is_file():
+                return language, folder
+    return None
+
+
+def _real_tesseract() -> tuple[str, str, Path] | None:
+    """Program, an existing language (deu before eng) and the folder holding it."""
     for candidate in (shutil.which("tesseract"), r"C:\Program Files\Tesseract-OCR\tesseract.exe"):
         if candidate and os.path.isfile(candidate):
-            for language in ("deu", "eng"):
-                if (Path(candidate).parent / "tessdata" / f"{language}.traineddata").is_file():
-                    return candidate, language
+            found = _find_language(candidate, dict(os.environ))
+            if found:
+                return candidate, found[0], found[1]
     return None
+
+
+def test_tessdata_is_found_in_a_linux_style_layout(tmp_path):
+    folder = tmp_path / "share" / "tesseract-ocr" / "5" / "tessdata"
+    folder.mkdir(parents=True)
+    (folder / "deu.traineddata").write_bytes(b"")
+    found = _find_language("/nowhere/bin/tesseract", {}, (tmp_path / "share" / "tesseract-ocr",))
+    assert found == ("deu", folder)
+
+
+def test_tessdata_prefix_is_honoured(tmp_path):
+    folder = tmp_path / "data"
+    folder.mkdir()
+    (folder / "eng.traineddata").write_bytes(b"")
+    found = _find_language("/nowhere/bin/tesseract", {"TESSDATA_PREFIX": str(folder)}, ())
+    assert found == ("eng", folder)
 
 
 @pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext nicht auf dem Rechner")
 @pytest.mark.skipif(_real_tesseract() is None, reason="Tesseract nicht auf dem Rechner")
 def test_real_text_recognition_of_a_scan(tmp_path):
-    program, language = _real_tesseract()
-    values = _values(tmp_path, machine={"tesseract": program}, read={"ocr_language": language})
+    program, language, tessdata = _real_tesseract()
+    values = _values(
+        tmp_path,
+        machine={"tesseract": program, "tessdata": str(tessdata)},
+        read={"ocr_language": language},
+    )
     template = pypdfium2.PdfDocument(_pdf_bytes((_page("Abschnitt Wasserhaltung", font_size=36),)))
     bitmap = template[0].render(
         scale=150 / 72, grayscale=True, force_bitmap_format=pypdfium2.raw.FPDFBitmap_Gray

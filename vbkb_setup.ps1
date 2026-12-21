@@ -2,7 +2,8 @@
 .SYNOPSIS
 Setup path of the scan machine, in one place: task scheduler (service, AI process, nightly
 reconcile), restart after a crash, waiting for the memory, start log, docs into the memory,
-check of the locations and reset of the config folder. Asks vbkb ai-agent and vbkb ai-quota first.
+check of the locations and reset of the config folder. Shows vbkb ai-agent and vbkb ai-quota
+first (set before with those commands).
 
 .DESCRIPTION
 The program itself does not know the task scheduler: it is started and ends. Everything that
@@ -10,7 +11,8 @@ starts it from outside is here.
 
 Without a switch the script shows the tasks it would set up and checks the locations; it changes
 nothing. Before anything else, without a switch and with -Setup, it calls vbkb ai-agent and then vbkb ai-quota
-(with -Setup they ask, otherwise they only show); if one fails, nothing is set up.
+(they only show, they never ask; set them before, or any time, with vbkb ai-agent and
+vbkb ai-quota); if one fails, nothing is set up.
 
   -Setup                checks the locations, creates the log folder if it is missing, sets up
                         the three tasks and puts the docs into the memory (vbkb docs). On a
@@ -310,8 +312,8 @@ function New-LogFolder {
 }
 
 function Invoke-AiQuota {
-    # vbkb ai-quota (only with an AI connector) with the console (no output files): it may ask.
-    # Only -Setup without -DryRun lets it ask; otherwise it only shows (--show).
+    # vbkb ai-quota --show (only with an AI connector) with the console (no output files): it only
+    # shows, it never asks.
     # Without an AI connector (ai.connector empty) there is no ai-quota: the AI is off, nothing is
     # used up. A connector that cannot be read stops the setup. The command comes from the quota
     # calculator (ai.quota); without one it does not exist, the call fails and the setup stops.
@@ -324,10 +326,7 @@ function Invoke-AiQuota {
     if (-not $connector.Value) {
         return
     }
-    $quotaArgs = @('ai-quota')
-    if (-not ($Setup -and -not $DryRun)) {
-        $quotaArgs += '--show'
-    }
+    $quotaArgs = @('ai-quota', '--show')
     if ($Config) {
         $quotaArgs += @('--config', (Format-Quoted $Config))
     }
@@ -339,13 +338,9 @@ function Invoke-AiQuota {
 }
 
 function Invoke-AiAgent {
-    # vbkb ai-agent before ai-quota, with the console (no output files): it may ask which AI agent
-    # fills the dossiers. Only -Setup without -DryRun lets it ask; otherwise it only shows (--show).
-    # It writes ai.connector (and ai.quota), so it runs before the connector is read.
-    $agentArgs = @('ai-agent')
-    if (-not ($Setup -and -not $DryRun)) {
-        $agentArgs += '--show'
-    }
+    # vbkb ai-agent --show before ai-quota, with the console (no output files): it only shows which
+    # AI agent fills the dossiers, it never asks. It comes first, before ai.connector is read.
+    $agentArgs = @('ai-agent', '--show')
     if ($Config) {
         $agentArgs += @('--config', (Format-Quoted $Config))
     }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Setup path of the scan machine under Linux, in one place: systemd user units (service, AI
 # process, nightly reconcile), the command vbkb as a link, waiting for the memory, start log, docs
-# into the memory, check of the locations and reset of the config folder. Asks vbkb ai-agent and
-# vbkb ai-quota first.
+# into the memory, check of the locations and reset of the config folder. Shows vbkb ai-agent and
+# vbkb ai-quota first (set before with those commands).
 #
 # The program itself does not know systemd: it is started and ends. Everything that starts it
 # from outside is here. Switches and exit codes: vbkb_setup.sh --help. The script contains only
@@ -35,8 +35,8 @@ vbkb_setup.sh - setup path of the scan machine under Linux (systemd user units).
 
 Without a switch the script shows the units it would set up and checks the locations; it
 changes nothing. Before anything else, without a switch and with --setup, it calls vbkb ai-agent
-and then vbkb ai-quota (with --setup they ask, otherwise they only show); if one fails, nothing is
-set up.
+and then vbkb ai-quota; they only show, they never ask (set them before, or any time, with
+vbkb ai-agent and vbkb ai-quota); if one fails, nothing is set up.
 
   --setup               checks the locations, creates the log folder if it is missing, writes
                         the three units (service and timer each), links the command vbkb in
@@ -373,13 +373,12 @@ check_executable() {
 
 # --- Actions -------------------------------------------------------------------------------------
 
-ask_quota() {
-    # vbkb ai-quota (only with an AI connector) with the console: it may ask. Only --setup without
-    # --dry-run lets it ask; otherwise it only shows (--show).
+show_quota() {
+    # vbkb ai-quota --show (only with an AI connector): it only shows, it never asks.
     # Without an AI connector (ai.connector empty) there is no ai-quota: the AI is off, nothing is
     # used up. A connector that cannot be read stops the setup. The command comes from the quota
     # calculator (ai.quota); without one it does not exist, the call fails and the setup stops.
-    local -a quota_args=(ai-quota)
+    local -a quota_args=(ai-quota --show)
     local code=0
     vbkb_value ai.connector
     if [[ $VALUE_CODE -ne 0 ]]; then
@@ -389,9 +388,6 @@ ask_quota() {
     if [[ -z $VALUE ]]; then
         return 0
     fi
-    if [[ $SETUP -ne 1 || $DRY_RUN -eq 1 ]]; then
-        quota_args+=(--show)
-    fi
     "$STARTER" "${quota_args[@]}" "${CONFIG_ARGS[@]}" || code=$?
     if [[ $code -ne 0 ]]; then
         finish "Nothing set up: vbkb ai-quota ended with exit code $code. First vbkb check," \
@@ -399,15 +395,11 @@ ask_quota() {
     fi
 }
 
-ask_agent() {
-    # vbkb ai-agent before ai-quota, with the console: it may ask which AI agent fills the
-    # dossiers. Only --setup without --dry-run lets it ask; otherwise it only shows (--show).
-    # It writes ai.connector (and ai.quota), so it runs before the connector is read.
-    local -a agent_args=(ai-agent)
+show_agent() {
+    # vbkb ai-agent --show before ai-quota, with the console: it only shows which AI agent fills the
+    # dossiers, it never asks. It comes first, before ai.connector is read.
+    local -a agent_args=(ai-agent --show)
     local code=0
-    if [[ $SETUP -ne 1 || $DRY_RUN -eq 1 ]]; then
-        agent_args+=(--show)
-    fi
     "$STARTER" "${agent_args[@]}" "${CONFIG_ARGS[@]}" || code=$?
     if [[ $code -ne 0 ]]; then
         finish "Nothing set up: vbkb ai-agent ended with exit code $code. First vbkb check," \
@@ -417,8 +409,8 @@ ask_agent() {
 
 do_setup() {
     local message code=0
-    ask_agent
-    ask_quota
+    show_agent
+    show_quota
     show_units
     check_locations
     for message in "${MESSAGES[@]}"; do

@@ -420,7 +420,7 @@ def _quota_run(
 
 
 @pytest.mark.parametrize("arguments", [("--setup", "--dry-run"), ()])
-def test_quota_comes_first_and_only_shows_without_a_real_setup(bench, arguments):
+def test_agent_comes_before_quota_and_both_only_show(bench, arguments):
     result, calls = _quota_run(bench, *arguments)
 
     output = _output(result)
@@ -432,15 +432,14 @@ def test_quota_comes_first_and_only_shows_without_a_real_setup(bench, arguments)
     assert output.index(AGENT_MARK) < output.index(QUOTA_MARK) < output.index("OnBootSec")
 
 
-def test_quota_without_dry_run_is_called_without_show(bench):
-    """Plain `--setup` lets the program ask; the stand-in answers 1, so nothing is set up."""
+def test_agent_and_quota_are_always_shown_even_with_a_real_setup(bench):
+    """Plain `--setup` only shows too: it never asks again; the stand-in of ai-quota answers 1, so
+    the setup stops after both."""
     result, calls = _quota_run(bench, "--setup", code=1)
 
     assert result.returncode == 1
-    assert calls[0].startswith("ai-agent")
-    assert "--show" not in calls[0]
-    assert calls[1].startswith("ai-quota")
-    assert "--show" not in calls[1]
+    assert calls[0].startswith("ai-agent --show")
+    assert calls[1].startswith("ai-quota --show")
 
 
 @pytest.mark.parametrize("arguments", [("--setup", "--dry-run"), ("--setup",), ()])
