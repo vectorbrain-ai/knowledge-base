@@ -163,7 +163,8 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     # The watcher: one attempt of the package kind per message, its log, the time of the run; as
     # a service through the core helper of the tick, the config read like a round (module
     # directory, usual location, location of the secrets file), the ledger with package kinds and
-    # tables; files from a channel it puts whole or not at all into the intermediate folder.
+    # tables; files from a channel it puts whole or not at all into the intermediate folder; the
+    # machine held awake while fetched messages are answered (energy saving mode).
     "addons.questions.watcher": frozenset(
         {
             "domain",
@@ -177,6 +178,7 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
             "base.files",
             "base.log",
             "base.clock",
+            "base.processes",
         }
     ),
     # Its texts: the catalog of the display texts per language.
@@ -654,8 +656,9 @@ CHRONICLE = (
 # --- Layout of the code folder (G7) ----------------------------------------------------------
 
 # The repository is code folder and workshop at once; these entries belong to the workshop.
+# `.git` as a file: the pointer of a git worktree (feature branches are built in one).
 DEVELOPMENT_FILES = frozenset(
-    {"uv.lock", ".gitignore", ".gitattributes", "CLAUDE.md", "entscheidungen-im-bau.md"}
+    {"uv.lock", ".gitignore", ".gitattributes", ".git", "CLAUDE.md", "entscheidungen-im-bau.md"}
 )
 # `lauf`: locations of local test runs (memory, work folder, log, config), never checked in.
 DEVELOPMENT_FOLDER = frozenset({"tests", "bericht", "plan", "tools", "lauf"})

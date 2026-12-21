@@ -1,5 +1,6 @@
-"""Tick of the service: write the heartbeat and start the add-on daemons, each at most once per
-tick (`times.tick_s`), also in the middle of long runs.
+"""Tick of the service: write the heartbeat at most once per tick (`times.tick_s`) and start the
+add-on daemons at most once per their own interval (`times.daemon_s`), also in the middle of long
+runs.
 
 A `Tick` belongs to the process, not to the round: it only remembers when heartbeat and daemons
 were last due, each with its own counter. The round gives it its settings at
@@ -121,7 +122,7 @@ class Tick:
             return []
         try:
             with self._lock:
-                if not self._daemons.due(round_.value("times.tick_s")):
+                if not self._daemons.due(round_.value("times.daemon_s")):
                     return []
                 if not _memory_present(round_):
                     return []

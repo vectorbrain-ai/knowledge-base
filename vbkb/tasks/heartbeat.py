@@ -17,6 +17,10 @@ the like are known only to it).
 If the ledger cannot be read, `_pulse.json` stays unchanged (never "ok" or empty from a failed
 read); `_state.js` is written anyway and names this as the first incident. If writing itself
 fails, the `OSError` goes to the caller; neither file creates its folder.
+
+In energy saving mode on a system where keeping awake works, the alarm threshold reaches to the
+next planned wake time plus six ticks, so that a sleeping computer does not turn the start page
+red.
 """
 
 import dataclasses
@@ -27,10 +31,10 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import clock, locks, log
+from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.render import web_pages, wording
-from vbkb.rules import fault_state, tally_rule
+from vbkb.rules import fault_state, tally_rule, time_rule
 from vbkb.storage import ai_ledger, ledger, manifest, pulse, web_folder
 from vbkb.tasks import feedback
 
@@ -78,10 +82,30 @@ class AiSituation:
     display: str = ""
 
 
-def alarm_min(round_: settings.Settings) -> int:
+def alarm_min(round_: settings.Settings, now: datetime | None = None) -> int:
     """The alarm threshold in minutes: six ticks (rounded up so that the alarm never comes too
-    early)."""
-    return math.ceil(ALARM_TICKS * round_.value("times.tick_s") / 60)
+    early). In energy saving mode, if a wake time is planned and keeping awake works on this
+    system (`processes.awake_effective`), it is the time from `now` (default: `clock.now()`) to
+    the next wake time plus six ticks, rounded up; the computer sleeps in between."""
+    ticks = ALARM_TICKS * round_.value("times.tick_s")
+    rest = time_rule.Rest(
+        start=round_.value("times.quiet_window_start"),
+        end=round_.value("times.quiet_window_end"),
+        rest_days=frozenset(round_.value("times.rest_days")),
+        holiday=frozenset(),
+    )
+    if time_rule.energy_saving(rest) and processes.awake_effective():
+        moment = clock.now() if now is None else now
+        wake = time_rule.Wake(
+            every_h=round_.value("times.wake_every_h"),
+            start=round_.value("times.wake_window_start"),
+            end=round_.value("times.wake_window_end"),
+        )
+        following = time_rule.next_wake(moment, wake)
+        if following is not None:
+            # By `timestamp` (local time): a change of summer time in between counts
+            ticks += following.timestamp() - moment.timestamp()
+    return math.ceil(ticks / 60)
 
 
 # --- _pulse.json ------------------------------------------------------------------------------
@@ -373,7 +397,7 @@ def state_write(
     content: dict[str, Any] = {
         "time": clock.time_fact(now),
         "time_text": wording.time_text(now),
-        "alarm_min": alarm_min(round_),
+        "alarm_min": alarm_min(round_, now),
         "incident": incident,
     }
     if running is not None:

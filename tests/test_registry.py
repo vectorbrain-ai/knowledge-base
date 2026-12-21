@@ -354,6 +354,16 @@ def test_times_with_the_defaults_of_the_configurability_spec():
     assert default["times.incident_days"] == 7
 
 
+def test_times_of_the_energy_saving_mode_with_their_defaults():
+    """Daemons every 60 s, waking every 2 hours from 8 to 20 o'clock, 15 min afterglow."""
+    default = _defaults()
+    assert default["times.daemon_s"] == 60
+    assert default["times.wake_every_h"] == 2
+    assert default["times.wake_window_start"] == 8
+    assert default["times.wake_window_end"] == 20
+    assert default["times.afterglow_min"] == 15
+
+
 def test_new_key_incident_days_in_the_registry():
     """What was fixed stays green for 7 days on the home page: a number, the explanation names the
     home page."""
@@ -610,6 +620,12 @@ def test_lists_of_numbers_and_dates_have_their_own_types():
         ("times.active_days", 0),
         ("times.overview_days", 0),
         ("times.incident_days", -1),
+        ("times.daemon_s", 0),
+        ("times.wake_every_h", -1),
+        ("times.wake_every_h", 25),
+        ("times.wake_window_start", 24),
+        ("times.wake_window_end", -1),
+        ("times.afterglow_min", -1),
         ("suspicion.last", 0),
         ("suspicion.share_percent", -0.5),
         ("suspicion.share_percent", 101),
@@ -634,6 +650,12 @@ def test_nonsensical_value_is_an_error_with_the_name(name, value):
     ("name", "value"),
     [
         ("times.tick_s", 1),
+        ("times.daemon_s", 1),
+        ("times.wake_every_h", 0),
+        ("times.wake_every_h", 24),
+        ("times.wake_window_start", 0),
+        ("times.wake_window_end", 23),
+        ("times.afterglow_min", 0),
         ("times.quiet_window_start", 0),
         ("times.quiet_window_end", 23),
         ("times.rest_days", []),

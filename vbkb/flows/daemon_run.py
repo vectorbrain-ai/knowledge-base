@@ -13,9 +13,12 @@ does nothing and only writes "Ende".
 is held longer than the limit (since the time in the lock file), the daemon is **stuck**. If it
 is free but the log last has "Start" without a following "Ende", it has **crashed**; if the next
 run is already running (lock held, under the limit), the crash of the previous one still counts
-until a run finishes with "Ende". Only the lines "Start" and "Ende" that this helper forms
-(`line`) are counted, in the current log; without a lock nothing can be recognized. There is
-no monitoring process or restart: the next tick starts anyway.
+until a run finishes with "Ende". The "Start" lines since the last "Ende" count as a crash only
+once the first of them is older than `CRASH_GRACE`: the tick writes "Start" before the process
+runs, and the process takes the lock only after starting the interpreter and its imports. Only
+the lines "Start" and "Ende" that this helper forms (`line`) are counted, in the current log, with
+the time of their line; without a lock nothing can be recognized. There is no monitoring process
+or restart: the next tick starts anyway.
 """
 
 import dataclasses
@@ -36,9 +39,17 @@ END = "End"
 LOCK_VARIABLE = "VBKB_DAEMON_LOCK"
 CONFIG_VARIABLE = "VBKB_DAEMON_CONFIG"
 
+# A run whose "Start" line is younger than this has not crashed yet, it may still be starting
+# (cold start of Python with a virus scanner). Five minutes: the former interval of the
+# daemons, far above a normal start of seconds. Measured by the wall clock in local time: a
+# sleep right after the start, or the clock put forward, can still give a false crash that the
+# next tick closes again.
+CRASH_GRACE = timedelta(seconds=300)
+
 _log = log.logger(__name__)
+_STAMP = "%Y-%m-%d %H:%M:%S,%f"
 _MARK = re.compile(
-    r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} INFO " + re.escape(__name__) + f": ({START}|{END})"
+    r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) INFO " + re.escape(__name__) + f": ({START}|{END})"
 )
 
 
@@ -123,32 +134,52 @@ def outage(
     daemon: domain.Daemon, log_file: Path, *, now: datetime, limit: timedelta
 ) -> Outage | None:
     """Whether the daemon is stuck (lock held longer than `limit`) or crashed (lock free, last run
-    without "Ende"; with a run in progress: the previous one without "Ende"); otherwise `None`."""
+    without "Ende"; with a run in progress: the previous one without "Ende"; in both cases only
+    once the first "Start" since the last "Ende" is older than `CRASH_GRACE`); otherwise
+    `None`."""
     if daemon.lock is None:
         return None
-    marks = _marks(log_file)
+    open_ = _open_starts(_marks(log_file))
+    overdue = bool(open_) and now - open_[0] > CRASH_GRACE
     if locks.occupied(daemon.lock):
         since = _held_since(daemon.lock)
         if since is not None and now - since > limit:
             return Outage(daemon=daemon, type=Type.STUCK, since=since)
-        if marks[-2:] == [START, START]:
+        if len(open_) >= 2 and overdue:
             return Outage(daemon=daemon, type=Type.CRASHED)
         return None
-    if marks[-1:] == [START]:
+    if overdue:
         return Outage(daemon=daemon, type=Type.CRASHED)
     return None
 
 
-def _marks(log_file: Path) -> list[str]:
-    """The lines "Start" and "Ende" of this helper in the log, in their order."""
+def _open_starts(marks: list[tuple[str, datetime]]) -> list[datetime]:
+    """The times of the "Start" lines after the last "Ende", oldest first."""
+    open_: list[datetime] = []
+    for mark, time in marks:
+        if mark == START:
+            open_.append(time)
+        else:
+            open_.clear()
+    return open_
+
+
+def _marks(log_file: Path) -> list[tuple[str, datetime]]:
+    """The lines "Start" and "Ende" of this helper in the log, in their order, each with the time
+    of its line."""
     data = files.read_bytes(log_file)
     if data is None:
         return []
     marks = []
     for line_ in data.decode("utf-8", "replace").splitlines():
         hit = _MARK.fullmatch(line_)
-        if hit is not None:
-            marks.append(hit.group(1))
+        if hit is None:
+            continue
+        try:
+            moment = datetime.strptime(hit.group(1), _STAMP)
+        except ValueError:
+            continue  # a damaged line (impossible date) must not stop the check of the others
+        marks.append((hit.group(2), moment))
     return marks
 
 

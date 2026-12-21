@@ -308,6 +308,13 @@ def test_keep_awake_does_nothing_outside_windows(monkeypatch):
     assert processes.awake_depth() == 0
 
 
+def test_awake_effective_follows_the_system(monkeypatch):
+    monkeypatch.setattr(processes, "WINDOWS", False)
+    assert processes.awake_effective() is False
+    monkeypatch.setattr(processes, "WINDOWS", True)
+    assert processes.awake_effective() is True
+
+
 @only_windows
 def test_keep_awake_real():
     with processes.awake_held():

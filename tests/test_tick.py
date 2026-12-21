@@ -31,6 +31,7 @@ from vbkb.tasks import heartbeat, web_output
 
 START = datetime(2026, 10, 5, 10, 0, 0)
 TICK_S = 300
+DAEMON_S = 60  # default of `times.daemon_s`, the own interval of the daemons
 
 
 @pytest.fixture(autouse=True)
@@ -255,10 +256,11 @@ def test_missing_volume_does_not_stop_daemons(environment, starts):
 
 
 def test_at_most_one_start_per_tick(environment, starts, fake_clock):
-    """Calls within a tick do not start, the first one after it does."""
+    """Calls within the interval of the daemons (`times.daemon_s`, not `times.tick_s`) do not
+    start, the first one after it does."""
     counter = tick.Tick(daemons=[environment.daemon()])
     assert counter.daemons(environment.round) == ["example"]
-    fake_clock.before_places(timedelta(seconds=TICK_S - 1))
+    fake_clock.before_places(timedelta(seconds=DAEMON_S - 1))
     assert counter.daemons(environment.round) == []
     fake_clock.before_places(timedelta(seconds=1))
     assert counter.daemons(environment.round) == ["example"]
@@ -269,9 +271,9 @@ def test_tick_reads_interval_on_every_use(environment, starts, fake_clock):
     """The interval comes from the round on every use."""
     counter = tick.Tick(daemons=[environment.daemon()])
     counter.daemons(environment.round)
-    environment.locations.config_change({"times": {"tick_s": 60}})
+    environment.locations.config_change({"times": {"daemon_s": 30}})
     environment.new_read()
-    fake_clock.before_places(timedelta(seconds=60))
+    fake_clock.before_places(timedelta(seconds=30))
     assert counter.daemons(environment.round) == ["example"]
 
 
@@ -338,13 +340,26 @@ def test_heartbeat_does_not_shift_daemon_tick(environment, starts, fake_clock):
     """Each task has its own tick."""
     counter = tick.Tick(daemons=[environment.daemon()])
     counter.daemons(environment.round)
-    fake_clock.before_places(timedelta(seconds=100))
+    fake_clock.before_places(timedelta(seconds=40))
     counter.checkmark(environment.round)()  # writes the first heartbeat, does not start
     assert len(starts.calls) == 1
-    fake_clock.before_places(timedelta(seconds=TICK_S - 100))
+    fake_clock.before_places(timedelta(seconds=DAEMON_S - 40))
     counter.checkmark(environment.round)()  # daemons due, heartbeat not yet
     assert len(starts.calls) == 2
-    assert environment.state()["time"] == "2026-10-05T10:01:40"
+    assert environment.state()["time"] == "2026-10-05T10:00:40"
+
+
+def test_daemons_in_their_own_interval_heartbeat_per_tick(environment, starts, fake_clock):
+    """Over one tick (`times.tick_s`) the daemons start every `times.daemon_s`, the heartbeat
+    only once."""
+    counter = tick.Tick(daemons=[environment.daemon()])
+    written = []
+    for _ in range(TICK_S // DAEMON_S):
+        counter.daemons(environment.round)
+        written.append(counter.heartbeat(environment.round))
+        fake_clock.before_places(timedelta(seconds=DAEMON_S))
+    assert len(starts.calls) == TICK_S // DAEMON_S
+    assert written.count(True) == 1
 
 
 def test_no_memory_means_no_heartbeat(environment):

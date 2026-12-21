@@ -6,9 +6,11 @@ directly. Reading uses the real reader for text files; the deep scan reads `txt`
 board is switched on.
 """
 
+import contextlib
 import dataclasses
 import json
 import logging
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,7 +19,7 @@ import pytest
 from tests.environment import fake_clock, places
 from tests.environment import locations as test_locations
 from vbkb import domain
-from vbkb.base import clock, locks, log
+from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.flows import deep_scan_trace, requests, run
 from vbkb.storage import analyses, dossier_key, inbox, ledger, manifest, notice_folder
@@ -741,3 +743,97 @@ def test_ai_part_waits_only_with_a_waiting_reason(world, state):
     with pytest.raises(ValueError):
         requests.dossier_wait(world.round, request, state)
     assert world.located(DOSSIER) == ["6437.json"]
+
+
+# === Awake ======================================================================================
+
+
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+@pytest.fixture
+def holds(monkeypatch) -> Holds:
+    recorded = Holds()
+    monkeypatch.setattr(processes, "awake_held", recorded.held)
+    return recorded
+
+
+def _depth_at(monkeypatch, holds: Holds, *names: str) -> dict[str, list[int]]:
+    """The depth of the hold at every call of the named places."""
+    seen: dict[str, list[int]] = {name: [] for name in names}
+    for name in names:
+        places.feed(
+            monkeypatch,
+            name,
+            error=None,
+            action=lambda name=name: seen[name].append(holds.depth),
+            permanent=True,
+        )
+    return seen
+
+
+def test_deep_scan_request_is_held_while_served(world, holds, monkeypatch):
+    """A deep scan request: held over ingest, deep scan and web output, once (the ingest nests
+    inside)."""
+    world.case("4779 Halle")
+    world.request(DEPTH, "4779")
+    seen = _depth_at(
+        monkeypatch, holds, "vbkb.tasks.deep_scan.scan", "vbkb.tasks.web_output.maintain"
+    )
+
+    (served,) = world.depth().served
+
+    assert served.outcome is requests.Outcome.FINISHED
+    assert seen == {"vbkb.tasks.deep_scan.scan": [1], "vbkb.tasks.web_output.maintain": [1]}
+    assert holds.events == ["take", "release"]
+
+
+def test_dossier_request_is_held_while_served(world, holds, monkeypatch):
+    """A dossier request: held over reading and web output."""
+    world.case("6437 Torfeld")
+    world.request(DOSSIER, "6437")
+    seen = _depth_at(monkeypatch, holds, "vbkb.tasks.web_output.maintain")
+
+    (served,) = world.dossiers().served
+
+    assert served.outcome is requests.Outcome.WAIT
+    assert seen == {"vbkb.tasks.web_output.maintain": [1]}
+    assert holds.events == ["take", "release"]
+
+
+def test_no_request_no_hold(world, holds):
+    """Looking for requests in an empty inbox does not hold the machine awake."""
+    world.case("4779 Halle")
+
+    assert world.depth().served == () and world.dossiers().served == ()
+    assert holds.events == []
+
+
+def test_hold_is_released_after_a_crash(world, holds, monkeypatch):
+    """An abort while serving passes through; the hold is released."""
+    world.case("4779 Halle")
+    world.request(DEPTH, "4779")
+    places.feed(monkeypatch, "vbkb.tasks.deep_scan.scan")
+
+    with pytest.raises(places.ProcessDies):
+        world.depth()
+
+    assert holds.events == ["take", "release"]
+    assert holds.depth == 0

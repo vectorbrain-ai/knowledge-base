@@ -5,12 +5,14 @@ reader for text files. How many rounds a service runs is set by the test (`round
 otherwise it would run forever.
 """
 
+import contextlib
 import dataclasses
 import json
 import logging
 import shutil
 import sys
 import threading
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -35,6 +37,8 @@ TUESDAY_10 = datetime(2030, 6, 4, 10, 0, 0)
 TUESDAY_23 = datetime(2030, 6, 4, 23, 0, 0)
 SATURDAY_10 = datetime(2030, 6, 8, 10, 0, 0)
 TICK_S = 300
+DAEMON_S = 60  # default of `times.daemon_s`: the step of the pause
+STEPS = TICK_S // DAEMON_S
 TRIGGER = domain.FaultTrigger
 DEPTH_CASE = domain.AttemptType.DEPTH_CASE
 
@@ -200,8 +204,9 @@ def test_second_service_does_nothing(world, caplog, monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Wachzustand gibt es nur unter Windows")
 def test_service_keeps_the_machine_awake_between_runs_too(world, monkeypatch):
-    """Between runs the machine stays awake; only the end of the
-    service releases it. Outside the service the end of a run releases it."""
+    """In continuous operation the machine stays awake between runs, at every step of the pause;
+    only the end of the service releases it. Outside the service the end of a run releases
+    it."""
     world.case("1001_Halle")
     conditions: list[int] = []
     monkeypatch.setattr(processes, "_execution_condition", conditions.append)
@@ -216,7 +221,7 @@ def test_service_keeps_the_machine_awake_between_runs_too(world, monkeypatch):
 
     world.launch(rounds=3)
 
-    assert in_pause == [1, 1]
+    assert in_pause == [1] * (2 * STEPS)
     assert conditions == [
         processes.IT_CONTINUOUS | processes.IT_SYSTEM_REQUIRED,
         processes.IT_CONTINUOUS,
@@ -485,7 +490,7 @@ def test_night_sequence_without_pause_after_remaining_work(world, monkeypatch):
     result = world.launch(rounds=3)
 
     assert steps == ["sweep", "full_text", "poll", "full_text", "poll"]
-    assert world.fake_clock.pauses == [TICK_S]
+    assert world.fake_clock.pauses == [DAEMON_S] * STEPS
     assert [r.pause for r in result.rounds] == [True, False, True]
 
 
@@ -669,7 +674,7 @@ def test_an_error_in_a_round_does_not_end_the_service(world, monkeypatch):
         domain.Event.FAULT_DETECT,
         domain.Event.FAULT_PAST,
     ]
-    assert world.fake_clock.pauses == [TICK_S]
+    assert world.fake_clock.pauses == [DAEMON_S] * STEPS
     assert len(world.reading()) == 1
 
 
@@ -1049,3 +1054,381 @@ def test_error_in_the_alert_costs_only_it(world, monkeypatch, caplog):
     assert result.rounds[0].failed is None
     assert world.runs() == ["poll"]
     assert "Alert skipped" in caplog.text
+
+
+# --- Awake: per round and per step of the pause -------------------------------------------------
+
+ALL_DAYS = list(range(7))
+ADDON_TYPE = domain.AddonType(name="example_message", addon="example", fields=("sender",))
+
+
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release; the depth
+    at every start of a round and at every sleep of the pause."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+        self.at_round: list[int] = []
+        self.at_sleep: list[int] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+@pytest.fixture
+def holds(world, monkeypatch) -> Holds:
+    recorded = Holds()
+    monkeypatch.setattr(processes, "awake_held", recorded.held)
+    run_round = service.run_round
+
+    def round_(*arguments):
+        recorded.at_round.append(recorded.depth)
+        return run_round(*arguments)
+
+    monkeypatch.setattr(service, "run_round", round_)
+    return recorded
+
+
+def _sleep_hook(world: World, monkeypatch, holds: Holds, hook=None) -> None:
+    """Records the depth at every sleep; `hook(number)` runs before the sleep with its number."""
+    sleep = clock.sleep
+
+    def pause(seconds: float) -> None:
+        holds.at_sleep.append(holds.depth)
+        if hook is not None:
+            hook(len(holds.at_sleep))
+        sleep(seconds)
+
+    monkeypatch.setattr(clock, "sleep", pause)
+
+
+def _energy_saving(world: World, on: bool = True, **times) -> None:
+    world.location.config_change({"times": {"rest_days": ALL_DAYS if on else [5, 6], **times}})
+
+
+def test_continuous_operation_holds_once_without_gap(world, holds, monkeypatch):
+    """Continuous operation: over the rounds and every step of the pauses the hold is taken once
+    and released only at the end; the pause runs in steps of `times.daemon_s`."""
+    world.case("1001_Halle")
+    _sleep_hook(world, monkeypatch, holds)
+
+    world.launch(rounds=3)
+
+    assert holds.events == ["take", "release"]
+    assert holds.at_round == [1, 1, 1]
+    assert holds.at_sleep == [1] * (2 * STEPS)
+    assert world.fake_clock.pauses == [DAEMON_S] * (2 * STEPS)
+    assert holds.depth == 0
+
+
+def test_energy_saving_holds_only_the_first_round(world, holds, monkeypatch):
+    """Energy saving mode without afterglow: the first round after the start is held, the pause
+    and the next round are not."""
+    _energy_saving(world)
+    _sleep_hook(world, monkeypatch, holds)
+
+    world.launch(rounds=2)
+
+    assert holds.at_round == [1, 0]
+    assert holds.at_sleep == [0] * STEPS
+    assert holds.depth == 0
+
+
+def test_afterglow_after_an_addon_attempt(world, holds, monkeypatch):
+    """Energy saving mode with an addon attempt that ended five minutes ago: the pause is held
+    until `times.afterglow_min` (15) after its end, then released; the next round is not held."""
+    _energy_saving(world, tick_s=20 * 60)
+    book = ledger.open_ledger(world.location.log_folder, addons=[ADDON_TYPE])
+    attempt = ledger.attempt_begin(
+        book,
+        kind=ADDON_TYPE.name,
+        dossier_id=None,
+        run="example-1",
+        unit=domain.AttemptAddon(values=(("sender", "a"),)),
+    )
+    ledger.attempt_finish(book, attempt.id, domain.Result.OK)
+    world.fake_clock.before_places(timedelta(minutes=5))
+    afterglow = service._Afterglow
+    monkeypatch.setattr(service, "_Afterglow", lambda kinds: afterglow([*kinds, ADDON_TYPE]))
+    _sleep_hook(world, monkeypatch, holds)
+
+    world.launch(rounds=2)
+
+    # steps at 5, 6, …, 24 minutes after the end: held while less than 15 minutes
+    assert holds.at_sleep == [1] * 10 + [0] * 10
+    assert holds.at_round == [1, 0]
+    assert holds.events[:2] == ["take", "release"]
+
+
+def test_afterglow_reads_only_new_and_still_open_attempts(world):
+    """The afterglow keeps the latest end; an attempt still open is read again until it ends;
+    a later attempt of the core does not count."""
+    book = ledger.open_ledger(world.location.log_folder, addons=[ADDON_TYPE])
+    unit = domain.AttemptAddon(values=(("sender", "a"),))
+    first = ledger.attempt_begin(book, kind=ADDON_TYPE.name, dossier_id=None, run="r", unit=unit)
+    still = ledger.attempt_begin(book, kind=ADDON_TYPE.name, dossier_id=None, run="r", unit=unit)
+    ledger.attempt_finish(book, first.id, domain.Result.OK)
+    glow = service._Afterglow([ADDON_TYPE])
+
+    assert glow.end(world.round) == TUESDAY_10
+    assert glow.to == first.id
+    world.fake_clock.before_places(timedelta(minutes=3))
+    ledger.attempt_finish(book, still.id, domain.Result.OK)
+    assert glow.end(world.round) == TUESDAY_10 + timedelta(minutes=3)
+    assert glow.to == still.id
+
+    world.fake_clock.before_places(timedelta(minutes=2))
+    case = domain.AttemptCase(folder_name="1001_Halle", state="3" * 64)
+    core = ledger.attempt_begin(book, kind="case", dossier_id="0f9e8d7c6b5a", run="r", unit=case)
+    ledger.attempt_finish(book, core.id, domain.Result.OK)
+    assert glow.end(world.round) == TUESDAY_10 + timedelta(minutes=3)
+
+
+def test_afterglow_passes_an_attempt_open_longer_than_a_daemon_may_be_stuck(world):
+    """An addon attempt never ended (crash), begun longer ago than `times.daemon_stuck_min` (60):
+    it counts as done, `to` moves on past it; one open for less is still read again."""
+    book = ledger.open_ledger(world.location.log_folder, addons=[ADDON_TYPE])
+    unit = domain.AttemptAddon(values=(("sender", "a"),))
+    crashed = ledger.attempt_begin(book, kind=ADDON_TYPE.name, dossier_id=None, run="r", unit=unit)
+    world.fake_clock.before_places(timedelta(minutes=30))
+    later = ledger.attempt_begin(book, kind=ADDON_TYPE.name, dossier_id=None, run="r", unit=unit)
+    ledger.attempt_finish(book, later.id, domain.Result.OK)
+    glow = service._Afterglow([ADDON_TYPE])
+
+    assert glow.end(world.round) == TUESDAY_10 + timedelta(minutes=30)
+    assert glow.to == crashed.id - 1
+    world.fake_clock.before_places(timedelta(minutes=31))
+    glow.end(world.round)
+    assert glow.to == later.id
+
+
+def test_afterglow_with_unreadable_ledger_warns_once(world, monkeypatch, caplog):
+    """An unreadable ledger means no afterglow and one warning per pause, never an abort."""
+    places.feed(
+        monkeypatch,
+        "vbkb.storage.ledger.attempts",
+        error=ledger.NotReadable("broken"),
+        permanent=True,
+    )
+    glow = service._Afterglow([ADDON_TYPE])
+    assert glow.end(world.round) is None
+    assert glow.end(world.round) is None
+    assert caplog.text.count("Afterglow: ledger not readable") == 1
+
+
+@pytest.mark.parametrize("tick_s", [TICK_S, 3 * 3600])
+def test_waking_ends_the_pause_next_round_held(world, holds, monkeypatch, caplog, tick_s):
+    """The wall clock jumps an hour within one step (the machine slept), past the end of the
+    pause or within it: the pause ends at once, the next round follows and is held as a whole."""
+    _energy_saving(world, tick_s=tick_s)
+
+    def asleep(number: int) -> None:
+        if number == 2:
+            world.fake_clock.before_places(timedelta(hours=1))
+
+    _sleep_hook(world, monkeypatch, holds, asleep)
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        world.launch(rounds=2)
+
+    assert world.fake_clock.pauses == [DAEMON_S, DAEMON_S]
+    assert holds.at_round == [1, 1]
+    assert "Machine woke after" in caplog.text
+
+
+def test_switching_the_mode_works_from_the_next_step(world, holds, monkeypatch):
+    """Energy saving mode switched to continuous operation during the pause: held from the next
+    step on, without a restart."""
+    _energy_saving(world)
+
+    def switch(number: int) -> None:
+        if number == 2:
+            _energy_saving(world, on=False)
+
+    _sleep_hook(world, monkeypatch, holds, switch)
+
+    world.launch(rounds=2)
+
+    assert holds.at_sleep == [0, 0] + [1] * (STEPS - 2)
+    assert holds.at_round == [1, 1]
+
+
+def test_switching_to_energy_saving_releases_from_the_next_step(world, holds, monkeypatch):
+    """Continuous operation switched to energy saving mode during the pause: released from the
+    next step on, without a restart; the next round does not start held."""
+
+    def switch(number: int) -> None:
+        if number == 2:
+            _energy_saving(world)
+
+    _sleep_hook(world, monkeypatch, holds, switch)
+
+    world.launch(rounds=2)
+
+    assert holds.at_sleep == [1, 1] + [0] * (STEPS - 2)
+    assert holds.at_round == [1, 0]
+    # released in the pause; the sweep of round 2 then holds itself while it works
+    assert holds.events == ["take", "release", "take", "release"]
+
+
+def test_round_without_pause_decides_with_the_config_read_anew(world, holds, monkeypatch):
+    """A round without a pause (full text budget used up) is followed at once by the next; the
+    mode switched to continuous operation during the first round counts for the second."""
+    _energy_saving(world)
+    run_round = service.run_round
+
+    def first_without_pause(*arguments):
+        result = run_round(*arguments)
+        if len(holds.at_round) == 1:
+            _energy_saving(world, on=False)
+            return dataclasses.replace(result, pause=False)
+        return result
+
+    monkeypatch.setattr(service, "run_round", first_without_pause)
+
+    world.launch(rounds=2)
+
+    assert holds.at_round == [1, 1]
+
+
+def test_wake_time_passed_in_the_pause_ends_it_next_round_held(world, holds, monkeypatch, caplog):
+    """Energy saving mode, the machine awake: the planned wake time 12:00 passes in the pause (no
+    gap shows it). The pause ends there, the next round follows at once, held as a whole, and
+    writes a new heartbeat with the threshold to the wake time after it (14:00)."""
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    world.fake_clock.places(TUESDAY_10 + timedelta(hours=1, minutes=58))
+    _energy_saving(world)
+    _sleep_hook(world, monkeypatch, holds)
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        world.launch(rounds=2)
+
+    assert holds.at_round == [1, 1]
+    assert world.fake_clock.pauses == [DAEMON_S, DAEMON_S]
+    assert "Planned wake time 2030-06-04T12:00:00 passed" in caplog.text
+    assert "Machine woke after" not in caplog.text
+    assert _pulse(world)["alarm_min"] == 2 * 60 + 30
+
+
+def test_wake_time_passed_during_a_round_holds_the_next(world, holds, monkeypatch, caplog):
+    """The wake time passes during an unheld round (the machine slept there and was woken): the
+    pause ends at its first step, the next round is held."""
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    world.fake_clock.places(TUESDAY_10 + timedelta(hours=1, minutes=50))
+    _energy_saving(world)
+    run_round = service.run_round
+
+    def over_the_wake_time(*arguments):
+        result = run_round(*arguments)
+        if len(holds.at_round) == 2:
+            world.fake_clock.before_places(timedelta(minutes=20))
+        return result
+
+    monkeypatch.setattr(service, "run_round", over_the_wake_time)
+    _sleep_hook(world, monkeypatch, holds)
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        world.launch(rounds=3)
+
+    assert holds.at_round == [1, 0, 1]
+    assert "Planned wake time 2030-06-04T12:00:00 passed" in caplog.text
+
+
+def test_no_wake_time_where_keeping_awake_does_not_work(world, holds, monkeypatch, caplog):
+    """Where keeping awake does not work, no wake time is remembered: it passes unnoticed."""
+    monkeypatch.setattr(processes, "awake_effective", lambda: False)
+    world.fake_clock.places(TUESDAY_10 + timedelta(hours=1, minutes=58))
+    _energy_saving(world)
+    _sleep_hook(world, monkeypatch, holds)
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        world.launch(rounds=2)
+
+    assert holds.at_round == [1, 0]
+    assert "Planned wake time" not in caplog.text
+
+
+def test_failed_hold_is_a_warning_the_loop_goes_on(world, monkeypatch, caplog):
+    """`SetThreadExecutionState` fails on taking the hold: a warning, the service runs on; on
+    releasing it as well."""
+
+    @contextlib.contextmanager
+    def failing() -> Iterator[None]:
+        raise OSError(87, "the parameter is incorrect")
+        yield
+
+    monkeypatch.setattr(processes, "awake_held", failing)
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        result = world.launch(rounds=2)
+    assert len(result.rounds) == 2
+    assert "Keeping the machine awake failed" in caplog.text
+
+    @contextlib.contextmanager
+    def release_fails() -> Iterator[None]:
+        yield
+        raise OSError(87, "the parameter is incorrect")
+
+    monkeypatch.setattr(processes, "awake_held", release_fails)
+
+    def switch(number: int) -> None:
+        if number == 2:
+            _energy_saving(world)
+
+    holds = Holds()
+    _sleep_hook(world, monkeypatch, holds, switch)
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        result = world.launch(rounds=2)
+    assert len(result.rounds) == 2
+    assert "Releasing the awake hold failed" in caplog.text
+
+
+def test_pause_step_is_at_most_a_minute(world, monkeypatch):
+    """`times.daemon_s` = 300: the pause still runs in steps of 60 s (`clock.PAUSE_STEP_MAX_S`),
+    so that waking by the wake timer is noticed before Windows sends the machine back to sleep."""
+    world.location.config_change({"times": {"daemon_s": 300}})
+
+    world.launch(rounds=2)
+
+    assert clock.PAUSE_STEP_MAX_S == 60
+    assert world.fake_clock.pauses == [60] * (TICK_S // 60)
+
+
+def test_waking_is_measured_against_the_short_step(world, holds, monkeypatch, caplog):
+    """`times.daemon_s` = 300, the wall clock jumps three minutes within one step: with the step
+    of 60 s that is waking (above `clock.SLEPT_MIN_S`), the pause ends, the next round is held."""
+    _energy_saving(world, daemon_s=300)
+
+    def asleep(number: int) -> None:
+        if number == 2:
+            world.fake_clock.before_places(timedelta(minutes=3))
+
+    _sleep_hook(world, monkeypatch, holds, asleep)
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        world.launch(rounds=2)
+
+    assert world.fake_clock.pauses == [60, 60]
+    assert holds.at_round == [1, 1]
+    assert "Machine woke after" in caplog.text
+
+
+def test_daemons_start_in_the_pause_per_daemon_s(world, monkeypatch):
+    """In the pause the daemons start every `times.daemon_s`, not only once per tick."""
+    started: list[int] = []
+    monkeypatch.setattr(processes, "detached", lambda command, **more: started.append(1) or 1)
+    daemon = domain.Daemon(name="example", addon="example", module="tests.addon_example.daemon")
+
+    world.launch(rounds=2, daemons=[daemon])
+
+    # round 1, the steps at 60, 120, 180 and 240 s, round 2
+    assert len(started) == 1 + (STEPS - 1) + 1

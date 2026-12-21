@@ -17,7 +17,9 @@ does not matter, then the most recently changed first). The queue comes from the
 type and path from the header, never from the volume —; a folder that is no longer there is
 dropped. Skipped is what was already scanned completely this night or failed (attempts
 `depth_case` since the start of the quiet window in the ledger; no marker in the process), and
-a case whose last complete deep scan (`deep_scan_state`) is not before its last reading.
+a case whose last complete deep scan (`deep_scan_state`) is not before its last reading. In
+energy saving mode (every day a rest day) the quiet window never ends; there "this night" is
+the current day from `times.quiet_window_start` on (`time_rule.day_begin`).
 Before each case and after the last one, pending requests are served, in the same run (type
 `full_text`) under the same lock. Before each case and before each piece of documents the stop
 check asks budget and quiet window; a halted case does not count as done and comes first in the
@@ -29,6 +31,7 @@ The checkmark `meanwhile` runs before each case. Nobody writes a heartbeat here;
 does that.
 """
 
+import contextlib
 import dataclasses
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -193,23 +196,30 @@ class _FullText:
     failed: list[str] = dataclasses.field(default_factory=list)
     served: list[requests.Served] = dataclasses.field(default_factory=list)
     units: bool = False
+    # The awake hold of the queue (`hold`): taken at the first case really scanned
+    awake: contextlib.ExitStack | None = None
+    holding: bool = False
 
     def work(self) -> FullText:
+        """The queue; the machine is kept awake from the first case really scanned to the end of
+        the queue (`hold`), the requests in between hold it themselves."""
         row = self.row()
         _log.info("Full text %s: %d in the queue.", self.run_identifier, len(row))
-        for place, item in enumerate(row):
+        with contextlib.ExitStack() as awake:
+            self.awake = awake
+            for place, item in enumerate(row):
+                self.requests()
+                reason = self.halt()
+                if reason:
+                    return self.result(reason, remainder=len(row) - place)
+                if self.meanwhile is not None:
+                    self.meanwhile()
+                try:
+                    self.scan(item)
+                except deep_scan.Halted as halt:
+                    return self.result(halt.reason, remainder=len(row) - place, halted=item)
             self.requests()
-            reason = self.halt()
-            if reason:
-                return self.result(reason, remainder=len(row) - place)
-            if self.meanwhile is not None:
-                self.meanwhile()
-            try:
-                self.scan(item)
-            except deep_scan.Halted as halt:
-                return self.result(halt.reason, remainder=len(row) - place, halted=item)
-        self.requests()
-        return self.result(None)
+            return self.result(None)
 
     def result(
         self, reason: str | None, *, remainder: int = 0, halted: _Item | None = None
@@ -262,7 +272,7 @@ class _FullText:
                 round_=self.round,
                 book=self.book,
                 run=self.run_identifier,
-                halt=self.halt,
+                halt=self.halt_holding,
             )
         except deep_scan.Halted:
             self.units = self.units or assignment.dossier_name is None
@@ -277,6 +287,32 @@ class _FullText:
         if result.scanned:
             self.scanned.append(item.named)
             self.units = self.units or assignment.dossier_name is None
+
+    def halt_holding(self) -> str | None:
+        """The halt check of a pass. The deep scan asks it only when the pass really works (after
+        the manifest and the tally: a case given up at its state does not get here) and before
+        each piece of documents; without a reason to halt, the machine is held (`hold`)."""
+        reason = self.halt()
+        if not reason:
+            self.hold()
+        return reason
+
+    def hold(self) -> None:
+        """Keeps the machine awake from the first case really scanned on; not for a queue that is
+        only halted, left out or given up, so that it does not reset the idle timer of the system
+        every round (it would never sleep in energy saving mode). If the system refuses, that is
+        a warning, not an error of the case; the next case tries again."""
+        if self.awake is None or self.holding:
+            return
+        try:
+            self.awake.enter_context(processes.awake_held())
+        except OSError as error:
+            _log.warning(
+                "Keeping the machine awake failed (%s); next try at the next case.",
+                log.error_text(error),
+            )
+        else:
+            self.holding = True
 
     # --- The queue ---
 
@@ -374,7 +410,10 @@ def _newest_initially(
 
 
 def _night_begin(now: datetime, times: time_rule.Rest) -> datetime:
-    """Start of the quiet window in which `now` lies (full hour)."""
+    """Start of the quiet window in which `now` lies (full hour); in energy saving mode, where it
+    never ends, the start of the current day (`time_rule.day_begin`)."""
+    if time_rule.energy_saving(times):
+        return time_rule.day_begin(now, times.start)
     begin = now.replace(minute=0, second=0, microsecond=0)
     for _ in range(_LONGEST_NIGHT):
         beforehand = begin - _HOUR
@@ -404,17 +443,16 @@ class _Locked:
             _log.info("Deep-scan trace locked (%s) — skipped.", locks.holder(file))
             return occupied
         try:
-            with processes.awake_held():
-                identifier = run.run_identifier(self.run_type)
-                self.event(book, domain.Event.RUN_BEGIN, identifier, None)
-                try:
-                    result = tasks(book, identifier)
-                except (Exception, domain.RunImpossible) as error:
-                    text = log.error_text(error)
-                    self.event(book, domain.Event.RUN_FINISH, identifier, text)
-                    raise
-                self.event(book, domain.Event.RUN_FINISH, identifier, None)
-                return result
+            identifier = run.run_identifier(self.run_type)
+            self.event(book, domain.Event.RUN_BEGIN, identifier, None)
+            try:
+                result = tasks(book, identifier)
+            except (Exception, domain.RunImpossible) as error:
+                text = log.error_text(error)
+                self.event(book, domain.Event.RUN_FINISH, identifier, text)
+                raise
+            self.event(book, domain.Event.RUN_FINISH, identifier, None)
+            return result
         finally:
             locks.release(lock)
 

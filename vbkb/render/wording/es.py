@@ -1360,18 +1360,51 @@ TEXTS: dict[str, str] = {
         "nocturna, solo días de descanso y festivos."
     ),
     "config.times.rest_days": (
-        "Días de la semana que son ventana de reposo todo el día (0 = lunes … 6 = domingo)."
+        "Días de la semana que son ventana de reposo todo el día (0 = lunes … 6 = domingo); los "
+        "siete = modo de ahorro de energía. En Windows, después de cambiarlo, vuelve a ejecutar la "
+        "instalación; si no, el Programador de tareas no despierta el equipo o lo despierta según "
+        "el plan anterior."
     ),
     "config.times.holiday": (
         "Días (AAAA-MM-DD) que son ventana de reposo todo el día, como los días de descanso."
     ),
     "config.times.tick_s": (
-        "Segundos entre dos rondas del servicio; también el ciclo de los daemons y de la señal de "
-        "vida (válida durante 3 ciclos, alarma de caída tras 6 ciclos)."
+        "Segundos entre dos rondas del servicio, también en el modo de ahorro de energía; también "
+        "el ciclo de la señal de vida (válida durante 3 ciclos, alarma de caída tras 6 ciclos). "
+        "Los daemons de los complementos arrancan a su propio intervalo `times.daemon_s`."
     ),
     "config.times.daemon_stuck_min": (
         "Minutos máximos que un daemon de complemento puede funcionar de una vez; si mantiene su "
         "bloqueo más tiempo, está atascado y el equipo de escaneo avisa de un fallo."
+    ),
+    "config.times.daemon_s": (
+        "Segundos entre dos arranques de los daemons de los complementos (por ejemplo, la "
+        "recogida de preguntas); se aplica siempre, independientemente del intervalo entre rondas "
+        "(`times.tick_s`)."
+    ),
+    "config.times.wake_every_h": (
+        "En el modo de ahorro de energía, despierta el equipo cada tantas horas dentro de la "
+        "ventana de activación; 0 = no despertarlo nunca. Solo se aplica en Windows en el modo de "
+        "ahorro de energía (los siete días son días de descanso). Después de cambiarlo, vuelve a "
+        "ejecutar la instalación; si no, el Programador de tareas despierta según el plan "
+        "anterior."
+    ),
+    "config.times.wake_window_start": (
+        "Hora de la primera activación del día. Solo se aplica en Windows en el modo de ahorro "
+        "de energía (los siete días son días de descanso). Después de cambiarla, vuelve a "
+        "ejecutar la instalación; si no, el Programador de tareas despierta según el plan "
+        "anterior."
+    ),
+    "config.times.wake_window_end": (
+        "Hora antes de la cual se produce la última activación; igual al inicio = las 24 horas. "
+        "Solo se aplica en Windows en el modo de ahorro de energía (los siete días son días de "
+        "descanso). Después de cambiarla, vuelve a ejecutar la instalación; si no, el "
+        "Programador de tareas despierta según el plan anterior."
+    ),
+    "config.times.afterglow_min": (
+        "Minutos que el equipo sigue despierto después de que termine un intento de un "
+        "complemento, por ejemplo para preguntas de seguimiento. Solo se aplica en Windows en el "
+        "modo de ahorro de energía (los siete días son días de descanso)."
     ),
     "config.times.active_days": (
         "Los casos con algún cambio dentro de estos días cuentan como activos."

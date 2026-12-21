@@ -2,7 +2,8 @@
 plus everything `vbkb check` reports, and write the report.
 
 **Flow** (`running`, a process of its own, started by the task scheduler; no lock — the task
-scheduler prevents two at once):
+scheduler prevents two at once; it keeps the computer awake while it works, in energy saving
+mode nothing else does):
 
 1. Read the config with the keys of the chosen AI connector (module directory); if it is
    missing, the reconciliation is impossible.
@@ -28,6 +29,7 @@ Only the report and the home page file are written; otherwise the reconciliation
 memory, work folder and manifests.
 """
 
+import contextlib
 import dataclasses
 import enum
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -36,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import clock, log
+from vbkb.base import clock, log, processes
 from vbkb.config import locations, module_directory, settings
 from vbkb.render import reconcile_report, wording
 from vbkb.rules import name_rule, reconcile_rule, tally_rule
@@ -85,6 +87,14 @@ def running(config: Path, *, load: Load) -> Result:
         notice = str(error) or type(error).__name__
         _log.error("[Reconcile] does not start: %s", notice)
         return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
+    awake = contextlib.ExitStack()
+    try:
+        awake.enter_context(processes.awake_held())
+    except OSError as error:
+        _log.warning(
+            "[Reconcile] keeping the machine awake failed (%s); runs without.",
+            log.error_text(error),
+        )
     try:
         return _Night(round_, location, directory.connector, load).running()
     except domain.RunImpossible as error:
@@ -95,6 +105,11 @@ def running(config: Path, *, load: Load) -> Result:
         notice = wording.text("reconcile.notice.failed", reason=_error_type(error))
         _log.error("[Reconcile] failed: %s", _error_type(error), exc_info=error)
         return Result(outcome=Outcome.FAILED, notice=notice)
+    finally:
+        try:
+            awake.close()
+        except OSError as error:
+            _log.warning("[Reconcile] releasing the awake hold failed (%s).", log.error_text(error))
 
 
 def _error_type(error: BaseException) -> str:

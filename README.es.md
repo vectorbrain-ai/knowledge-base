@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Licencia: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Estado: beta abierta 0.8" src="https://img.shields.io/badge/status-open%20beta%200.8-orange">
+  <img alt="Estado: beta abierta 0.8.1.0" src="https://img.shields.io/badge/status-open%20beta%200.8.1.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Pruebas en Windows y Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -36,7 +36,7 @@ archivos no se tocan.
 [Dos formas de instalarlo](#dos-formas-de-instalarlo).
 
 > [!NOTE]
-> **Beta abierta, versión 0.8.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
+> **Beta abierta, versión 0.8.1.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
 > Los ajustes y los formatos de la memoria aún pueden cambiar antes de la 1.0: lee las notas de la versión
 > antes de actualizar. ¿Has encontrado un fallo?
 > [Avísanos](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Las preguntas

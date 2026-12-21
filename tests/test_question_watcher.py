@@ -12,6 +12,7 @@ import dataclasses
 import json
 import logging
 import types
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,7 +24,7 @@ from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.addons import questions
 from vbkb.addons.questions import channel, state, watcher, wording
-from vbkb.base import clock, locks, log
+from vbkb.base import clock, locks, log, processes
 from vbkb.config import settings
 from vbkb.flows import daemon_run
 from vbkb.storage import ledger
@@ -1349,3 +1350,83 @@ def test_file_put_per_message_and_number_without_overwriting(tmp_path):
     assert one.parent.parent == two.parent.parent == tmp_path and one.parent != two.parent
     with pytest.raises(FileExistsError):
         watcher.file_put(tmp_path, "11:555:9", 1, "anders.pdf", b"three")
+
+
+# --- Awake ------------------------------------------------------------------------------------
+
+
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+@pytest.fixture
+def holds(monkeypatch) -> Holds:
+    recorded = Holds()
+    monkeypatch.setattr(processes, "awake_held", recorded.held)
+    return recorded
+
+
+def _depth_seen(world, holds: Holds) -> dict[str, list[int]]:
+    """The depth of the hold at every fetch, AI start and send of the stand-ins."""
+    seen: dict[str, list[int]] = {"fetch": [], "ai": [], "send": []}
+    for name, owner, attribute in (
+        ("fetch", world.channel, "fetch"),
+        ("ai", world.ai, "_launch"),
+        ("send", world.channel, "_send"),
+    ):
+        real = getattr(owner, attribute)
+
+        def recorded(*arguments, real=real, name=name):
+            seen[name].append(holds.depth)
+            return real(*arguments)
+
+        setattr(owner, attribute, recorded)
+    return seen
+
+
+def test_messages_are_answered_held_fetching_is_not(world, holds):
+    """Fetched messages are worked off with the machine held awake (AI and sending); fetching
+    itself is not held. One place for every channel: the watcher names none."""
+    world.create()
+    world.new(11)
+    world.new(12, sender=SECONDARY)
+    seen = _depth_seen(world, holds)
+
+    balance = world.run()
+
+    assert balance.answered == 2
+    assert seen == {"fetch": [0], "ai": [1, 1], "send": [1, 1]}
+    assert holds.events == ["take", "release"]
+
+
+def test_empty_inbox_is_not_held(world, holds):
+    """Nothing fetched: the machine is not held awake."""
+    world.create("10")
+    assert world.run().seen == 0
+    assert holds.events == []
+
+
+def test_hold_is_released_when_the_run_stops_with_an_error(world, holds):
+    """An unexpected error ends the run; the hold is released."""
+    world.create()
+    world.new(11, text=b"%PDF-1.7")
+    with pytest.raises(TypeError):
+        world.run()
+    assert holds.events == ["take", "release"]
+    assert holds.depth == 0

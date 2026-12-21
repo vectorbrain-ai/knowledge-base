@@ -7,11 +7,12 @@ come from the test quota calculator (`tests.quota_example`, chosen via `ai.quota
 themselves check is covered in their tests.
 """
 
+import contextlib
 import dataclasses
 import json
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from tests.environment import locations as test_locations
 from tests.environment import places
 from tests.environment.fake_clock import FakeClock
 from vbkb import cli, domain
-from vbkb.base import clock, locks, log
+from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, page_shape, settings
 from vbkb.flows import ai_round, requests
 from vbkb.flows import run as run_module
@@ -1104,7 +1105,7 @@ def test_unreadable_ledger_ends_the_round_loudly(world, monkeypatch, caplog):
 
 def test_exception_in_round_does_not_end_the_loop(world, monkeypatch):
     """An exception ends only the round;
-    the next one runs after the tick."""
+    the next one runs after the tick (in steps of `times.daemon_s`)."""
     world.case(3301)
     places.feed(monkeypatch, "vbkb.tasks.start_check.check", error=RuntimeError("broken"), on=1)
     try:
@@ -1113,7 +1114,7 @@ def test_exception_in_round_does_not_end_the_loop(world, monkeypatch):
         log.setup()
 
     assert [r.end for r in result.rounds] == [END.FAILED, END.FINISHED]
-    assert world.fake_clock.pauses == [300]
+    assert world.fake_clock.pauses == [60] * 5
     assert not locks.occupied(ai_round.lock_file(world.location.work_dir))
 
 
@@ -1135,6 +1136,251 @@ def test_startup_check_without_volumes(world, caplog):
     assert "[AI] Start check failed (" in caplog.text and "round ends quietly" in caplog.text
     assert "Gedächtnis" not in caplog.text
     assert "[AI] Round over: quiet (0 items)." in caplog.text
+
+
+# --- Awake: per round and per step of the pause --------------------------------------------------
+
+
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release; the depth
+    at every start of a round and at every sleep of the pause."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+        self.at_round: list[int] = []
+        self.at_sleep: list[int] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+def _loop(world: World, monkeypatch, rounds: int = 2, hook=None) -> Holds:
+    """Runs the AI process for `rounds` rounds with the recording hold; `hook(number)` runs before
+    every sleep with its number."""
+    holds = Holds()
+    monkeypatch.setattr(processes, "awake_held", holds.held)
+    run_round = ai_round.run_round
+
+    def round_(*arguments):
+        holds.at_round.append(holds.depth)
+        return run_round(*arguments)
+
+    sleep = clock.sleep
+
+    def pause(seconds: float) -> None:
+        holds.at_sleep.append(holds.depth)
+        if hook is not None:
+            hook(len(holds.at_sleep))
+        sleep(seconds)
+
+    monkeypatch.setattr(ai_round, "run_round", round_)
+    monkeypatch.setattr(clock, "sleep", pause)
+    try:
+        ai_round.launch(world.location.config, load=world.ai.load, rounds=rounds)
+    finally:
+        log.setup()
+    return holds
+
+
+def _energy_saving(world: World, on: bool = True) -> None:
+    world.location.config_change({"times": {"rest_days": list(range(7)) if on else [5, 6]}})
+
+
+def test_ai_process_continuous_operation_holds_once(world, monkeypatch):
+    """Continuous operation: the hold is taken once over rounds and every step of the pause and
+    released only at the end."""
+    holds = _loop(world, monkeypatch, rounds=3)
+
+    assert holds.events == ["take", "release"]
+    assert holds.at_round == [1, 1, 1]
+    assert holds.at_sleep == [1] * 10
+    assert world.fake_clock.pauses == [60] * 10
+
+
+def test_ai_process_energy_saving_holds_only_the_first_round(world, monkeypatch):
+    """Energy saving mode: the first round after the start is held, pause and next round are
+    not — the AI process has no afterglow (the service keeps it)."""
+    _energy_saving(world)
+
+    holds = _loop(world, monkeypatch)
+
+    assert holds.at_round == [1, 0]
+    assert holds.at_sleep == [0] * 5
+    assert holds.depth == 0
+
+
+def test_ai_process_waking_ends_the_pause(world, monkeypatch, caplog):
+    """The wall clock jumps an hour within one step: the pause ends, the next round follows at
+    once and is held."""
+    _energy_saving(world)
+
+    def asleep(number: int) -> None:
+        if number == 2:
+            world.fake_clock.before_places(timedelta(hours=1))
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        holds = _loop(world, monkeypatch, hook=asleep)
+
+    assert world.fake_clock.pauses == [60, 60]
+    assert holds.at_round == [1, 1]
+    assert "Machine woke after" in caplog.text
+
+
+def test_ai_process_switching_the_mode_works_from_the_next_step(world, monkeypatch):
+    """Switched to continuous operation during the pause: held from the next step on."""
+    _energy_saving(world)
+
+    def switch(number: int) -> None:
+        if number == 2:
+            _energy_saving(world, on=False)
+
+    holds = _loop(world, monkeypatch, hook=switch)
+
+    assert holds.at_sleep == [0, 0, 1, 1, 1]
+    assert holds.at_round == [1, 1]
+
+
+def test_ai_process_waking_within_the_pause(world, monkeypatch, caplog):
+    """The wall clock jumps an hour within one step of a long pause (three hours): the pause
+    ends at once, before its end, the next round follows and is held."""
+    _energy_saving(world)
+    world.location.config_change({"times": {"tick_s": 3 * 3600}})
+
+    def asleep(number: int) -> None:
+        if number == 2:
+            world.fake_clock.before_places(timedelta(hours=1))
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        holds = _loop(world, monkeypatch, hook=asleep)
+
+    assert world.fake_clock.pauses == [60, 60]
+    assert holds.at_round == [1, 1]
+    assert "Machine woke after" in caplog.text
+
+
+def _recorded(monkeypatch) -> Holds:
+    holds = Holds()
+    monkeypatch.setattr(processes, "awake_held", holds.held)
+    return holds
+
+
+def test_round_with_items_holds_over_the_items(world, monkeypatch):
+    """A round with work holds the machine awake over its items (the AI runs held) and
+    releases it at the end."""
+    world.case(3301)
+    world.request(3301)
+    holds = _recorded(monkeypatch)
+    during: list[int] = []
+    world.ai.on_start = lambda: during.append(holds.depth)
+
+    round_ = world.round(DAY)
+
+    assert round_.end is END.FINISHED
+    assert during and set(during) == {1}
+    assert holds.events == ["take", "release"]
+
+
+def test_round_without_items_does_not_hold(world, monkeypatch):
+    """Nothing to do: the round does not hold the machine awake."""
+    holds = _recorded(monkeypatch)
+
+    round_ = world.round(DAY)
+
+    assert round_.end is END.FINISHED
+    assert holds.events == []
+
+
+def test_round_releases_the_hold_after_an_error(world, monkeypatch):
+    """An unreadable ledger in the middle of the items ends the round; the hold is released."""
+    world.case(3301)
+    world.case(3302)
+    places.feed(
+        monkeypatch, "vbkb.tasks.task_list.still_open", error=ledger.NotReadable("broken"), on=2
+    )
+    holds = _recorded(monkeypatch)
+
+    round_ = world.round(NIGHT)
+
+    assert round_.end is END.FAILED
+    assert holds.events == ["take", "release"]
+    assert holds.depth == 0
+
+
+def test_round_whose_first_item_is_locked_does_not_hold(tmp_path, monkeypatch):
+    """Energy saving mode, legacy refused by the quota and locked in the process: the next round
+    finds only locked legacy items and does not hold at all (holding would reset the idle timer
+    of the system every round, the machine would never sleep)."""
+    world = _world(tmp_path, monkeypatch, ai={"legacy_prepare": True})
+    _energy_saving(world)
+    world.case(3301, time_=DORMANT)
+    world.ai.release = lambda category: domain.AiRelease(
+        allowed=category is not CATEGORY.LEGACY, reason="Woche verbraucht"
+    )
+    first = world.round(NIGHT)
+    assert first.end is END.WAIT and first.category is CATEGORY.LEGACY
+    holds = _recorded(monkeypatch)
+
+    again = world.round(NIGHT + timedelta(minutes=5))
+
+    assert again.end is END.WAIT and again.category is CATEGORY.LEGACY
+    assert holds.events == []
+
+
+def test_round_whose_items_are_done_does_not_hold(world, monkeypatch):
+    """The fresh check finds the item already done: no work, no hold."""
+    world.case(3301)
+    monkeypatch.setattr("vbkb.tasks.task_list.still_open", lambda *arguments, **more: None)
+    holds = _recorded(monkeypatch)
+
+    round_ = world.round(NIGHT)
+
+    assert round_.end is END.FINISHED
+    assert holds.events == []
+
+
+def test_ai_process_wake_time_passed_in_the_pause(world, monkeypatch, caplog):
+    """Energy saving mode, keeping awake works: the planned wake time 12:00 passes in the pause of
+    the AI process; the pause ends there and the next round is held."""
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    world.fake_clock.places(DAY + timedelta(hours=1, minutes=58))
+    _energy_saving(world)
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        holds = _loop(world, monkeypatch)
+
+    assert holds.at_round == [1, 1]
+    assert world.fake_clock.pauses == [60, 60]
+    assert "Planned wake time 2026-11-23T12:00:00 passed" in caplog.text
+
+
+def test_ai_process_failed_hold_is_a_warning(world, monkeypatch, caplog):
+    """`SetThreadExecutionState` fails on taking the hold: a warning, the process goes on with
+    its rounds."""
+
+    @contextlib.contextmanager
+    def failing() -> Iterator[None]:
+        raise OSError(87, "the parameter is incorrect")
+        yield
+
+    monkeypatch.setattr(processes, "awake_held", failing)
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        try:
+            result = ai_round.launch(world.location.config, load=world.ai.load, rounds=2)
+        finally:
+            log.setup()
+
+    assert len(result.rounds) == 2
+    assert "Keeping the machine awake failed" in caplog.text
 
 
 # --- Command `vbkb ai-run` ----------------------------------------------------------------------

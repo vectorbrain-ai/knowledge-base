@@ -4,9 +4,9 @@
 start ends with the message. Then the log `_service.log` in the log folder (rotated like any log
 from `machine.log_max_mb`, archive `machine.log_archive`, empty = the log folder). Take the lock
 `running\\service.lock` without waiting; if another holds it, this start ends ("läuft
-bereits"). After that the process keeps the machine awake until it ends, starts the notices tick
-(only with feature `notices`, once at once, then every `times.tick_s` in a thread of its own) and
-runs round after round. It does not know the task scheduler: it is started and ends.
+bereits"). After that it starts the notices tick (only with feature `notices`, once at once, then
+every `times.tick_s` in a thread of its own) and runs round after round. It does not know the
+task scheduler: it is started and ends.
 
 **Round** (`round`), config once per round:
 
@@ -29,21 +29,32 @@ error goes through the round, the fault "round" is open ("<error type>: <text>")
 with the first round whose sweep or poll goes through. If ingest is occupied (run by hand),
 reading is skipped in this round, without a fault.
 
-**Pause:** one tick after the end of the round; if the full text has used up its budget (something
-is still open), the next round follows at once. `RunImpossible` is caught only here (and in the
-run): the round reports it as a fault, the service never ends on a round. An abort
-(Ctrl+C, crash) goes through; lock, wake state and notices tick are released.
+**Pause:** one tick (`times.tick_s`) after the end of the round, by the wall clock in steps of
+`times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S` (so that waking by the wake timer is noticed
+before Windows sends the machine back to sleep); at every step the daemons start that are due by
+their own interval (`times.daemon_s`). If the full text has used up its budget
+(something is still open), the next round follows at once. `RunImpossible` is caught only here
+(and in the run): the round reports it as a fault, the service never ends on a round. An abort
+(Ctrl+C, crash) goes through; lock, awake hold and notices tick are released.
+
+**Awake** (`ai_round.Awake`): before every round and at every step of the pause the rule
+`time_rule.stay_awake` decides with the config read last. In continuous operation the machine
+stays awake throughout, without a gap. In energy saving mode (all seven days rest days) only the
+first round after the start or after waking is held (waking: a gap far longer than a step; the
+pause ends, the next round follows at once), and the pause while the afterglow
+(`times.afterglow_min`) after the end of the last addon attempt in the ledger runs. The places
+that work hold the machine awake themselves while they work.
 """
 
 import dataclasses
 import enum
 import threading
 from collections.abc import Callable, Iterable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from vbkb import domain
-from vbkb.base import clock, locks, log, processes
+from vbkb.base import clock, locks, log
 from vbkb.config import locations, module_directory, settings
 from vbkb.flows import ai_round, deep_scan_trace, requests, run, tick
 from vbkb.render import wording
@@ -138,11 +149,11 @@ def launch(
         return Result(outcome=Outcome.OCCUPIED, notice=notice)
     notify_tick = _NotifyTick(start)
     try:
-        with processes.awake_held():
-            _log.info("Service started (config %s).", start.config)
-            notify_tick.launch(first)
-            tick_ = tick.Tick(daemons=(*daemons, *directory.daemons), load=load)
-            running = _Loop(start, tick_, first).running(rounds)
+        _log.info("Service started (config %s).", start.config)
+        notify_tick.launch(first)
+        tick_ = tick.Tick(daemons=(*daemons, *directory.daemons), load=load)
+        afterglow = _Afterglow(directory.addon_types)
+        running = _Loop(start, tick_, first, afterglow).running(rounds)
     finally:
         notify_tick.stop()
         locks.release(lock)
@@ -163,31 +174,86 @@ def _log_setup(round_: settings.Settings) -> None:
 
 @dataclasses.dataclass
 class _Loop:
-    """Round after round with a tick; the pause is the tick of the last config read."""
+    """Round after round with a tick; the pause is the tick of the last config read, the awake
+    hold is decided per round and per step of the pause (`ai_round.Awake`)."""
 
     start: settings.Start
     tick: tick.Tick
     last: settings.Settings
+    afterglow: "_Afterglow | None" = None
 
     def running(self, rounds: int | None) -> list[Round]:
         running: list[Round] = []
         number = 0
-        while True:
-            result = run_round(self.start, self.tick)
-            number += 1
-            if rounds is not None:
-                running.append(result)
-                if number >= rounds:
-                    return running
-            if result.pause:
-                clock.sleep(self.tick_s())
+        woke = True  # the first round after the start is held as a whole
+        addon_end = None if self.afterglow is None else self.afterglow.end
+        with ai_round.Awake(addon_end=addon_end) as awake:
+            while True:
+                # Read anew: a round without a pause (full text with its budget used up) follows
+                # at once, and the mode of operation may have changed in the meantime
+                awake.decide(self.read(), woke=woke)
+                result = run_round(self.start, self.tick)
+                number += 1
+                if rounds is not None:
+                    running.append(result)
+                    if number >= rounds:
+                        return running
+                woke = False
+                if result.pause:
+                    if self.afterglow is not None:
+                        self.afterglow.warned = False
+                    woke = awake.pause(self.read, self.tick.daemons)
 
-    def tick_s(self) -> int:
+    def read(self) -> settings.Settings:
+        """The config anew; unreadable: the one read last counts."""
         try:
             self.last = module_directory.for_round(self.start)
         except domain.RunImpossible:
-            pass  # the round has already reported it as a fault; the last tick counts
-        return self.last.value("times.tick_s")
+            pass  # the round has already reported it as a fault; the last config counts
+        return self.last
+
+
+class _Afterglow:
+    """The end of the latest addon attempt in the ledger, for the afterglow of the energy saving
+    mode; generic over the attempt types of the switched-on add-ons, never by their name.
+
+    It remembers in the process (never on disk) the attempts up to which everything is finished
+    (`to`) and the latest end seen; attempts still open are read again next time. An unreadable
+    ledger means no new end (a warning, once per pause), never an abort."""
+
+    def __init__(self, addon_types: Iterable[domain.AddonType]) -> None:
+        self.addon_types = tuple(addon_types)
+        self.to: int | None = None
+        self.latest: datetime | None = None
+        self.warned = False
+
+    def end(self, round_: settings.Settings) -> datetime | None:
+        try:
+            book = ledger.open_ledger(round_.start.log_folder, addons=self.addon_types)
+            types = list(book.addons)
+            if not types:
+                return self.latest
+            found = ledger.attempts(book, types=types, to=self.to)
+        except (Exception, domain.RunImpossible) as error:
+            if not self.warned:
+                _log.warning("Afterglow: ledger not readable (%s)", _error_type(error))
+                self.warned = True
+            return self.latest
+        # An attempt open longer than a daemon may be stuck is taken as broken off (a crash
+        # never ends it) and counts as done here, so that `to` moves on past it
+        stuck = timedelta(minutes=round_.value("times.daemon_stuck_min"))
+        now = clock.now()
+        still_open = [
+            attempt.id
+            for attempt in found
+            if attempt.end is None and now - attempt.beginning <= stuck
+        ]
+        if found:
+            self.to = min(still_open) - 1 if still_open else found[-1].id
+        for attempt in found:
+            if attempt.end is not None and (self.latest is None or attempt.end > self.latest):
+                self.latest = attempt.end
+        return self.latest
 
 
 # --- Round --------------------------------------------------------------------------------------

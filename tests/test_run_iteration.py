@@ -7,10 +7,12 @@ what is due, the newest file first; start and end are in the system log with the
 Manual runs write no heartbeat.
 """
 
+import contextlib
 import dataclasses
 import logging
 import re
 import sys
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -837,18 +839,114 @@ def test_meanwhile_callback_before_each_case(world, monkeypatch):
     assert {e.process for e in world.events()} == {domain.Process.SERVICE}
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Wachhalten gibt es nur unter Windows")
-def test_machine_is_released_after_the_run(world, monkeypatch):
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+@pytest.fixture
+def holds(monkeypatch) -> Holds:
+    recorded = Holds()
+    monkeypatch.setattr(processes, "awake_held", recorded.held)
+    return recorded
+
+
+def _depth_at(monkeypatch, holds: Holds, *names: str) -> dict[str, list[int]]:
+    """The depth of the hold at every call of the named places."""
+    seen: dict[str, list[int]] = {name: [] for name in names}
+    for name in names:
+        places.feed(
+            monkeypatch,
+            name,
+            error=None,
+            action=lambda name=name: seen[name].append(holds.depth),
+            permanent=True,
+        )
+    return seen
+
+
+def test_sweep_holds_the_machine_awake_as_a_whole(world, holds, monkeypatch):
+    """The sweep is held from the clean-up to the folder directory, once, and released after the
+    run (replaces the depth check that only ran under Windows)."""
     world.case("Projekt", "1001_Halle")
-    depth: list[int] = []
-    places.feed(
+    seen = _depth_at(
         monkeypatch,
+        holds,
+        "vbkb.tasks.clean_up.in_sweep",
         "vbkb.tasks.case_read.read",
-        error=None,
-        action=lambda: depth.append(processes.awake_depth()),
+        "vbkb.tasks.folder_directory.maintain",
     )
+
     world.sweep()
-    assert depth == [1] and processes.awake_depth() == 0
+
+    assert seen == {
+        "vbkb.tasks.clean_up.in_sweep": [1],
+        "vbkb.tasks.case_read.read": [1],
+        "vbkb.tasks.folder_directory.maintain": [1],
+    }
+    assert holds.events == ["take", "release"]
+
+
+def test_sweep_without_due_cases_is_held_too(world, holds):
+    """The sweep is held also when nothing is due (clean-up and folder directory are work)."""
+    world.sweep()
+    assert holds.events == ["take", "release"]
+
+
+def test_poll_with_due_cases_holds_reading_and_byproducts(world, holds, monkeypatch):
+    """A poll that finds a due case holds over reading and the web output."""
+    world.case("Projekt", "1001_Halle")
+    world.sweep()
+    world.case("Projekt", "1002_Neu", time=DORMANT)
+    holds.events.clear()
+    seen = _depth_at(
+        monkeypatch, holds, "vbkb.tasks.case_read.read", "vbkb.tasks.web_output.maintain"
+    )
+
+    result = world.poll()
+
+    assert result.was_read == ("Projekt 1002_Neu",)
+    assert seen == {"vbkb.tasks.case_read.read": [1], "vbkb.tasks.web_output.maintain": [1]}
+    assert holds.events == ["take", "release"]
+
+
+def test_poll_without_due_cases_does_not_hold(world, holds):
+    """A poll that finds nothing due does not hold the machine awake."""
+    world.case("Projekt", "1001_Halle")
+    world.sweep()
+    holds.events.clear()
+
+    result = world.poll()
+
+    assert result.outcome is run.Outcome.FINISHED and result.was_read == ()
+    assert holds.events == []
+
+
+def test_poll_releases_the_hold_after_a_crash(world, holds, monkeypatch):
+    """An abort while reading passes through; the hold is released all the same."""
+    world.case("Projekt", "1001_Halle")
+    places.feed(monkeypatch, "vbkb.tasks.case_read.read")
+
+    with pytest.raises(places.ProcessDies):
+        world.poll()
+
+    assert holds.events == ["take", "release"]
+    assert holds.depth == 0
 
 
 def test_deep_scan_request_stays_in_place(world):

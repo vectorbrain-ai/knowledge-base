@@ -5,9 +5,12 @@ reader for text files, the deep scan reads `txt`. Where the full text should sto
 stop check answers.
 """
 
+import contextlib
 import dataclasses
 import json
 import logging
+import types
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,11 +20,12 @@ from tests.environment import locations as test_locations
 from tests.environment import places
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
-from vbkb.base import clock, locks, log
+from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.flows import deep_scan_trace, run
+from vbkb.rules import time_rule
 from vbkb.storage import analyses, dossier_parts, inbox, ledger, manifest
-from vbkb.tasks import deep_scan, reader, web_output
+from vbkb.tasks import deep_scan, dossier_assignment, reader, web_output
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
 SATURDAY = datetime(2030, 6, 1, 3, 0, 0)
@@ -430,6 +434,53 @@ def test_failed_case_does_not_stop_the_full_text(world, monkeypatch):
     assert world.depth() == ["1001 Halle", "1002 Lager"]
 
 
+WEEK = [0, 1, 2, 3, 4, 5, 6]
+
+
+def _rest(rest_days: list[int]) -> time_rule.Rest:
+    return time_rule.Rest(start=22, end=4, rest_days=frozenset(rest_days), holiday=frozenset())
+
+
+@pytest.mark.parametrize(
+    ("rest_days", "now", "begin"),
+    [
+        # Continuous operation: the quiet window, over a weekend of rest days back to Friday
+        ([5, 6], TUESDAY_10.replace(hour=3, minute=30), datetime(2030, 6, 3, 22, 0)),
+        ([5, 6], SATURDAY_13, datetime(2030, 5, 31, 22, 0)),
+        # Energy saving mode: the window never ends, the night is the current day from 22 on
+        (WEEK, TUESDAY_10, datetime(2030, 6, 3, 22, 0)),
+        (WEEK, TUESDAY_10.replace(hour=23), datetime(2030, 6, 4, 22, 0)),
+        (WEEK, SATURDAY, datetime(2030, 5, 31, 22, 0)),
+    ],
+)
+def test_night_begin(rest_days, now, begin):
+    """In energy saving mode the night begins at the start of the current day, not 31 days back;
+    in continuous operation (also over rest days) at the start of the quiet window as before."""
+    assert deep_scan_trace._night_begin(now, _rest(rest_days)) == begin
+
+
+def test_energy_saving_failed_case_again_the_next_day(world, monkeypatch):
+    """In energy saving mode a failed case counts as done only for the current day; the next day
+    it is tried again (not only after 31 days)."""
+    world.location.config_change({"times": {"rest_days": WEEK}})
+    world.case("1001 Halle")
+    world.sweep()
+    _clean_up_fails(monkeypatch)
+
+    assert len(world.full_text().failed) == 1
+    assert world.full_text().failed == ()
+    world.fake_clock.before_places(timedelta(days=1))
+    assert len(world.full_text().failed) == 1
+    assert world.depth() == ["1001 Halle", "1001 Halle"]
+
+
+def _clean_up_fails(monkeypatch) -> None:
+    def clean_up(round_, *, folder, dossier):
+        raise ValueError("broken")
+
+    monkeypatch.setattr(deep_scan.clean_up, "analysis_clean_up", clean_up)
+
+
 # === Requests and lock ==========================================================================
 
 
@@ -502,3 +553,156 @@ def test_no_ai_process_and_nothing_queued(world, monkeypatch):
 
     assert world.full_text().scanned == ("Projekt 1001 Halle",)
     assert manifest.stock(world.location.work_dir)
+
+
+# === Awake ======================================================================================
+
+
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+@pytest.fixture
+def holds(monkeypatch) -> Holds:
+    recorded = Holds()
+    monkeypatch.setattr(processes, "awake_held", recorded.held)
+    return recorded
+
+
+def _depth_at(monkeypatch, holds: Holds, *names: str) -> dict[str, list[int]]:
+    """The depth of the hold at every call of the named places."""
+    seen: dict[str, list[int]] = {name: [] for name in names}
+    for name in names:
+        places.feed(
+            monkeypatch,
+            name,
+            error=None,
+            action=lambda name=name: seen[name].append(holds.depth),
+            permanent=True,
+        )
+    return seen
+
+
+def test_full_text_holds_only_with_a_queue(world, holds, monkeypatch):
+    """With a queue the full text holds the machine awake over the scans; with an empty queue
+    (everything done this night) it does not hold; the trace itself takes no hold. The hold
+    begins when the pass really works (its first halt question), so it covers the reading."""
+    world.case("1001 Halle")
+    world.sweep()
+    holds.events.clear()
+    seen = _depth_at(monkeypatch, holds, "vbkb.tasks.read_pipeline.read")
+
+    assert world.full_text().scanned == ("Projekt 1001 Halle",)
+    assert seen["vbkb.tasks.read_pipeline.read"] == [1]
+    assert holds.events == ["take", "release"]
+
+    holds.events.clear()
+    assert world.full_text().scanned == ()
+    assert holds.events == []
+
+
+def test_full_text_with_a_case_left_out_does_not_hold(world, holds, monkeypatch, caplog):
+    """A case in the queue that is no longer assigned to its dossier is left out without a scan:
+    no hold (it stays in the queue, holding would reset the idle timer every round)."""
+    world.case("1001 Halle")
+    world.sweep()
+    holds.events.clear()
+    other = types.SimpleNamespace(dossier_id="other", dossier=None)
+    monkeypatch.setattr(dossier_assignment, "assign", lambda folders, **more: [other])
+
+    result = world.full_text()
+
+    assert result.scanned == ()
+    assert "not assigned — left out" in caplog.text
+    assert holds.events == []
+
+
+def test_given_up_case_in_the_queue_does_not_hold(world, holds, monkeypatch, caplog):
+    """A case given up at its state comes into the queue every day in energy saving mode; the
+    deep scan leaves it untouched, and it does not hold (that would reset the idle timer every
+    round)."""
+    world.location.config_change({"times": {"rest_days": WEEK}})
+    world.case("1001 Halle")
+    world.sweep()
+    _clean_up_fails(monkeypatch)
+    world.full_text()
+    world.fake_clock.before_places(timedelta(days=1))
+    world.full_text()
+    world.fake_clock.before_places(timedelta(days=1))
+    holds.events.clear()
+
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        result = world.full_text()
+
+    assert "given up at this state" in caplog.text
+    assert result.scanned == () and result.failed == ()
+    assert world.depth() == ["1001 Halle", "1001 Halle"]
+    assert holds.events == []
+
+
+def test_refused_hold_is_a_warning_not_a_failure_of_the_case(world, monkeypatch, caplog):
+    """If the system refuses to keep the machine awake, the case is scanned anyway and does not
+    count as failed; the log has a warning."""
+    world.case("1001 Halle")
+    world.sweep()
+
+    @contextlib.contextmanager
+    def refused() -> Iterator[None]:
+        raise OSError(5, "Zugriff verweigert")
+        yield
+
+    monkeypatch.setattr(processes, "awake_held", refused)
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        result = world.full_text()
+
+    assert result.scanned == ("Projekt 1001 Halle",)
+    assert result.failed == ()
+    assert "Keeping the machine awake failed" in caplog.text
+
+
+def test_request_in_the_trace_is_held_by_the_requests(world, holds, monkeypatch):
+    """A deep scan request without a full text: held by the requests (the trace no longer
+    holds); without a request the trace does not even begin."""
+    world.case("1001 Halle")
+    world.sweep()
+    holds.events.clear()
+    assert deep_scan_trace.request_serve(world.round, service=True).served == ()
+    assert holds.events == []
+    world.request("1001")
+    seen = _depth_at(monkeypatch, holds, "vbkb.tasks.deep_scan.scan")
+
+    (served,) = deep_scan_trace.request_serve(world.round, service=True).served
+
+    assert served.request.case == "1001"
+    assert seen["vbkb.tasks.deep_scan.scan"] == [1]
+    assert holds.events == ["take", "release"]
+
+
+def test_full_text_releases_the_hold_after_a_crash(world, holds, monkeypatch):
+    """An abort in the middle of the queue passes through; the hold is released."""
+    world.case("1001 Halle")
+    world.sweep()
+    holds.events.clear()
+    places.feed(monkeypatch, "vbkb.tasks.read_pipeline.read")
+
+    with pytest.raises(places.ProcessDies):
+        world.full_text()
+
+    assert holds.events == ["take", "release"]
+    assert holds.depth == 0

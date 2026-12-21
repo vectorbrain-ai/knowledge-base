@@ -1330,16 +1330,44 @@ TEXTS: dict[str, str] = {
         "Fenster, nur Ruhetage und Feiertage."
     ),
     "config.times.rest_days": (
-        "Wochentage, die ganztägig Ruhefenster sind (0 = Montag … 6 = Sonntag)."
+        "Wochentage, die ganztägig Ruhefenster sind (0 = Montag … 6 = Sonntag); alle sieben = "
+        "Energiesparmodus. Führen Sie unter Windows nach dem Ändern die Einrichtung erneut aus, "
+        "sonst weckt die Aufgabenplanung den Rechner nicht oder nach dem alten Plan."
     ),
     "config.times.holiday": "Tage (JJJJ-MM-TT), die wie Ruhetage ganztägig Ruhefenster sind.",
     "config.times.tick_s": (
-        "Sekunden zwischen zwei Runden des Dauerbetriebs; zugleich der Takt der Dienste und des "
-        "Lebenszeichens (Gültigkeit 3 Takte, Ausfallalarm 6 Takte)."
+        "Sekunden zwischen zwei Runden des Dienstes, auch im Energiesparmodus; zugleich der "
+        "Takt des Lebenszeichens (Gültigkeit 3 Takte, Ausfallalarm 6 Takte). Die Dienste der "
+        "Pakete starten im eigenen Abstand `times.daemon_s`."
     ),
     "config.times.daemon_stuck_min": (
         "Minuten, die ein Dienst eines Pakets höchstens am Stück läuft; hält er seine Sperre "
         "länger, hängt er, und der Scan-Rechner meldet eine Störung."
+    ),
+    "config.times.daemon_s": (
+        "Sekunden zwischen zwei Starts der Dienste der Pakete (etwa der Abruf von Fragen); gilt "
+        "immer, unabhängig vom Abstand der Runden (`times.tick_s`)."
+    ),
+    "config.times.wake_every_h": (
+        "Im Energiesparmodus den Rechner alle so viele Stunden im Weckfenster wecken; 0 = nie "
+        "wecken. Wirkt nur unter Windows im Energiesparmodus (alle sieben Tage Ruhetag). "
+        "Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt die Aufgabenplanung "
+        "nach dem alten Plan."
+    ),
+    "config.times.wake_window_start": (
+        "Stunde der ersten Weckzeit des Tages. Wirkt nur unter Windows im Energiesparmodus "
+        "(alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst "
+        "weckt die Aufgabenplanung nach dem alten Plan."
+    ),
+    "config.times.wake_window_end": (
+        "Stunde, vor der zuletzt geweckt wird; gleich dem Beginn = rund um die Uhr. Wirkt nur "
+        "unter Windows im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem "
+        "Ändern die Einrichtung erneut aus, sonst weckt die Aufgabenplanung nach dem alten Plan."
+    ),
+    "config.times.afterglow_min": (
+        "Minuten, die der Rechner nach dem Ende eines Versuchs eines Pakets noch wach bleibt, "
+        "etwa für Rückfragen. Wirkt nur unter Windows im Energiesparmodus (alle sieben Tage "
+        "Ruhetag)."
     ),
     "config.times.active_days": "Vorgänge mit Änderung in so vielen Tagen gelten als aktiv.",
     "config.times.overview_days": "Zeitraum des Aktivitätslogs auf der Startseite in Tagen.",

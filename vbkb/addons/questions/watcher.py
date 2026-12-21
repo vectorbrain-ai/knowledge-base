@@ -55,7 +55,7 @@ from typing import Any
 from vbkb import domain
 from vbkb.addons import questions
 from vbkb.addons.questions import answer, channel, latch, send, state, wording
-from vbkb.base import clock, files, log
+from vbkb.base import clock, files, log, processes
 from vbkb.config import locations, module_directory, secret_store, settings
 from vbkb.flows import daemon_run
 from vbkb.storage import ledger
@@ -343,6 +343,8 @@ def cycle(access: Access, context: Context) -> Balance:
             text = wording.FETCH_FAILED.format(channel=name, reason=log.error_text(error))
             return _abort(balance, text)
         balance = dataclasses.replace(balance, seen=len(incoming_items))
+        if incoming_items:
+            stack.enter_context(processes.awake_held())
         for incoming in incoming_items:
             try:
                 result = _a(run, open_, incoming)

@@ -36,6 +36,7 @@ end — "ist aufbereitet", "ist noch leer" or "nicht möglich" — with the ackn
 the service when ingesting.
 """
 
+import contextlib
 import dataclasses
 import enum
 from collections.abc import Callable, Sequence
@@ -258,16 +259,23 @@ class _Tasks:
         kind: domain.RequestType,
         single: Callable[[domain.Request], Served],
     ) -> Result:
+        """Serves the pending requests of `kind` with `single`. The machine is kept awake while
+        they are served (with the web pages afterwards), not while looking for them: without a
+        request it is not held."""
         served: list[Served] = []
         reason = None
-        for request in inbox.requests(self.location.inbox, kind):
-            try:
-                served.append(single(request))
-            except _Occupied:
-                reason = OCCUPIED
-                _log.warning("Ingest is busy — requests wait until the next round.")
-                break
-        self.afterwards()
+        pending = inbox.requests(self.location.inbox, kind)
+        with contextlib.ExitStack() as awake:
+            if pending:
+                awake.enter_context(processes.awake_held())
+            for request in pending:
+                try:
+                    served.append(single(request))
+                except _Occupied:
+                    reason = OCCUPIED
+                    _log.warning("Ingest is busy — requests wait until the next round.")
+                    break
+            self.afterwards()
         return Result(reason=reason, served=tuple(served), run=self.run_identifier)
 
     # --- Deep scan ---

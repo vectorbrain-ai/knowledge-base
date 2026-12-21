@@ -6,11 +6,13 @@ rules themselves are checked by `test_reconcile_rule.py`, the form of the report
 `test_reconcile_report.py`.
 """
 
+import contextlib
 import json
 import logging
 import os
 import shutil
 import sys
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,7 +22,7 @@ from tests.environment import access, places
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import cli, domain
-from vbkb.base import clock, log
+from vbkb.base import clock, log, processes
 from vbkb.config import module_directory
 from vbkb.flows import reconcile, run
 from vbkb.render import reconcile_report
@@ -447,6 +449,65 @@ def test_reconcile_takes_no_lock(location, monkeypatch):
     places.trap(monkeypatch, "vbkb.base.locks.short")
 
     run_reconcile(location)
+
+
+class Holds:
+    """Replacement for `processes.awake_held`: records the outermost take and release."""
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.events: list[str] = []
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        if self.depth == 0:
+            self.events.append("take")
+        self.depth += 1
+        try:
+            yield
+        finally:
+            self.depth -= 1
+            if self.depth == 0:
+                self.events.append("release")
+
+
+def test_reconcile_keeps_the_machine_awake_over_its_run(location, monkeypatch):
+    """In energy saving mode nothing else holds the machine while the reconcile runs (the service
+    releases in its pause): the reconcile holds from the overall check to the written report."""
+    holds = Holds()
+    monkeypatch.setattr(processes, "awake_held", holds.held)
+    seen: dict[str, list[int]] = {}
+    for name in ("vbkb.tasks.overall_check.check", "vbkb.storage.web_folder.reconcile_write"):
+        seen[name] = []
+        places.feed(
+            monkeypatch,
+            name,
+            error=None,
+            action=lambda name=name: seen[name].append(holds.depth),
+            permanent=True,
+        )
+
+    run_reconcile(location)
+
+    assert seen == {
+        "vbkb.tasks.overall_check.check": [1],
+        "vbkb.storage.web_folder.reconcile_write": [1],
+    }
+    assert holds.events == ["take", "release"]
+
+
+def test_reconcile_runs_on_if_holding_awake_fails(location, monkeypatch, caplog):
+    """If the system refuses the hold, that is a warning; the reconcile still writes its report."""
+
+    @contextlib.contextmanager
+    def refused() -> Iterator[None]:
+        raise OSError(5, "Zugriff verweigert")
+        yield
+
+    monkeypatch.setattr(processes, "awake_held", refused)
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        run_reconcile(location)
+    assert "keeping the machine awake failed" in caplog.text
 
 
 # --- Failures: never hits from a failure --------------------------------------------------------

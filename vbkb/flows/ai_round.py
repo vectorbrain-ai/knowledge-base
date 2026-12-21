@@ -5,6 +5,14 @@ then the lock `running\\ai.lock` without waiting; if another holds it, this star
 bereits"). Then round after round with a pause of one tick (`times.tick_s`), or exactly one
 round (`once`).
 
+**Awake:** the process does not keep the machine awake for its whole life. Before every round and
+at every step of the pause (`times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S`, by the wall
+clock) `Awake` asks the rule
+`time_rule.stay_awake` with the config read last — in continuous operation always yes, so the
+hold stays taken without a gap; in energy saving mode only the first round after the start or
+after waking (a gap far longer than a step in the pause: the pause ends, the next round follows at
+once). The AI process has no afterglow (the service keeps it) and no daemons.
+
 **Round** (`round`): config with the keys of the connector that
 `ai.connector` names — loaded by the caller (`load`), no connector means "AI switched off".
 
@@ -38,6 +46,7 @@ requests, state and forecast of the dormant cases, given-up dossiers) and below 
 display of the connector, unread; without a round, without writing anything.
 """
 
+import contextlib
 import dataclasses
 import enum
 import math
@@ -329,9 +338,8 @@ def launch(
         _log.warning("AI process does not start: already running (%s).", holder or "unknown")
         return Result(outcome=Outcome.OCCUPIED, notice=notice)
     try:
-        with processes.awake_held():
-            _log.info("AI process started (config %s).", start.config)
-            running = _Loop(start, load, first).running(1 if once else rounds)
+        _log.info("AI process started (config %s).", start.config)
+        running = _Loop(start, load, first).running(1 if once else rounds)
     finally:
         locks.release(lock)
     notice = wording.text("ai_process.finished", count=len(running))
@@ -360,20 +368,151 @@ class _Loop:
 
     def running(self, rounds: int | None) -> list[Round]:
         running: list[Round] = []
-        while True:
-            running.append(run_round(self.start, self.load, self.lock_time))
-            if rounds is not None and len(running) >= rounds:
-                return running
-            if rounds is None:
-                running.clear()  # without a limit the process remembers no rounds
-            clock.sleep(self.tick_s())
+        woke = True  # the first round after the start is held as a whole
+        with Awake() as awake:
+            while True:
+                awake.decide(self.last, woke=woke)
+                running.append(run_round(self.start, self.load, self.lock_time))
+                if rounds is not None and len(running) >= rounds:
+                    return running
+                if rounds is None:
+                    running.clear()  # without a limit the process remembers no rounds
+                woke = awake.pause(self.read)
 
-    def tick_s(self) -> int:
+    def read(self) -> settings.Settings:
+        """The config anew; unreadable: the one read last counts."""
         try:
             self.last = module_directory.for_round(self.start, ai_load=self.load)
         except domain.RunImpossible:
-            pass  # the round has already reported it; the last tick counts
-        return self.last.value("times.tick_s")
+            pass  # the round has already reported it; the last config counts
+        return self.last
+
+
+@dataclasses.dataclass
+class Awake:
+    """The awake hold of a long-lived loop (AI process, service): decided by
+    `time_rule.stay_awake` before every round and at every step of the pause, with the config
+    read last, so that switching the mode of operation works without a restart.
+
+    The hold stays taken as long as the decision stays yes: taken on no to yes, released on yes
+    to no, never released and taken again between two steps; the end of the block (also by an
+    exception) releases it. `addon_end` gives the end of the last addon attempt for the afterglow
+    (only the service has one); it is asked only in energy saving mode.
+
+    In energy saving mode, where keeping awake works (`processes.awake_effective`), it remembers
+    in the process (never on disk) the next planned wake time (`time_rule.next_wake`). Has it
+    passed when deciding, that counts as waking: the machine may have slept in a part of the
+    round that was not held, and the wake timer woke it there, where no gap of the pause shows.
+    A failed take or release of the hold (`OSError`) is a warning, never the end of the
+    process; `held` follows the real state, and the next decision tries again."""
+
+    addon_end: Callable[[settings.Settings], datetime | None] | None = None
+    held: bool = dataclasses.field(init=False, default=False)
+    wake_at: datetime | None = dataclasses.field(init=False, default=None)
+    _stack: contextlib.ExitStack = dataclasses.field(
+        init=False, default_factory=contextlib.ExitStack
+    )
+
+    def __enter__(self) -> "Awake":
+        return self
+
+    def __exit__(self, *error: object) -> None:
+        self._stack.close()
+        self.held = False
+
+    def decide(self, round_: settings.Settings, *, woke: bool) -> bool:
+        """Takes or releases the hold according to the rule; returns the decision. A planned wake
+        time passed since the last decision counts as `woke`."""
+        saving = time_rule.energy_saving(deep_scan_trace.rest(round_))
+        woke = self.wake_passed(round_, saving=saving) or woke
+        end = self.addon_end(round_) if saving and self.addon_end is not None else None
+        awake = time_rule.stay_awake(
+            saving=saving,
+            now=clock.now(),
+            last_addon_end=end,
+            afterglow=timedelta(minutes=round_.value("times.afterglow_min")),
+            woke=woke,
+        )
+        if awake and not self.held:
+            try:
+                self._stack.enter_context(processes.awake_held())
+            except OSError as error:
+                _log.warning(
+                    "Keeping the machine awake failed (%s); next try at the next step.",
+                    log.error_text(error),
+                )
+            else:
+                self.held = True
+        elif not awake and self.held:
+            self.held = False  # also if the release fails: the depth is already back to 0
+            try:
+                self._stack.close()
+            except OSError as error:
+                _log.warning("Releasing the awake hold failed (%s).", log.error_text(error))
+        return awake
+
+    def wake_passed(self, round_: settings.Settings, *, saving: bool | None = None) -> bool:
+        """Whether the remembered wake time has passed (a log line); then, and every time, the
+        next one is remembered with the config `round_` (none outside energy saving mode or where
+        keeping awake does not work)."""
+        if saving is None:
+            saving = time_rule.energy_saving(deep_scan_trace.rest(round_))
+        now = clock.now()
+        planned = self.wake_at
+        passed = planned is not None and now >= planned
+        self.wake_at = None
+        if saving and processes.awake_effective():
+            wake = time_rule.Wake(
+                every_h=round_.value("times.wake_every_h"),
+                start=round_.value("times.wake_window_start"),
+                end=round_.value("times.wake_window_end"),
+            )
+            self.wake_at = time_rule.next_wake(now, wake)
+        if passed:
+            _log.info(
+                "Planned wake time %s passed; next round at once, held.", clock.time_fact(planned)
+            )
+        return passed
+
+    def pause(
+        self,
+        read: Callable[[], settings.Settings],
+        step: Callable[[settings.Settings], object] | None = None,
+    ) -> bool:
+        """The pause of one tick (`times.tick_s`) after a round, in steps of `times.daemon_s`, at
+        most `clock.PAUSE_STEP_MAX_S`, by the wall clock (`clock.sleep_until`); `read` reads the
+        config anew. Per step: if the gap since the previous step shows that the machine slept
+        (`clock.SLEPT_MIN_S`, measured against the step width), the pause ends at once and returns
+        True (the next round is the first after waking); otherwise `step` (the due daemons of
+        the service), then the decision for the next step. The last step is checked as well: a
+        sleep usually lasts far beyond the end of the pause. A planned wake time passed
+        (`wake_passed`) ends the pause in the same way. Tick and step width count from the
+        config read at the start of the pause."""
+        round_ = read()
+        step_s = min(round_.value("times.daemon_s"), clock.PAUSE_STEP_MAX_S)
+        slept_s = max(2 * step_s, clock.SLEPT_MIN_S)
+        deadline = clock.now() + timedelta(seconds=round_.value("times.tick_s"))
+        last = clock.now()
+        for number, gap in enumerate(clock.sleep_until(deadline, step_s)):
+            if gap.total_seconds() > slept_s:
+                return self.woke(gap)
+            if number:
+                round_ = read()
+            if self.wake_passed(round_):
+                return True
+            if step is not None:
+                step(round_)
+            self.decide(round_, woke=False)
+            last = clock.now()
+        gap = clock.now() - last
+        return self.woke(gap) if gap.total_seconds() > slept_s else False
+
+    def woke(self, gap: timedelta) -> bool:
+        """The machine slept: a log line; the wake time that woke it is not reported again (the
+        next decision remembers the next one)."""
+        self.wake_at = None
+        _log.info("Machine woke after %d s asleep; next round at once.", gap.total_seconds())
+        return True
 
 
 # --- Round --------------------------------------------------------------------------------------
@@ -445,6 +584,9 @@ class _Round:
         self.edit: list[Edit] = []
         self.running: dict[str, domain.Request] = {}
         self.finish: set[str] = set()
+        # The awake hold of the items (`hold`): taken at the first item really worked on
+        self.awake: contextlib.ExitStack | None = None
+        self.holding = False
 
     # --- Flow ---
 
@@ -495,17 +637,27 @@ class _Round:
         items = task_list.build(
             self.round, self.book, now=now, switch=self.features.switch, run=self.run
         )
-        for item in items.item:
-            if item.category is not domain.AiCategory.REQUEST and self.request_located():
-                _log.info("[AI] A request is waiting — maintenance and dormant cases follow.")
-                break
-            locked = self.locked(item.category, clock.now())
-            if locked is not None:
-                return self.end(End.WAIT, category=item.category, until=locked)
-            outcome = self.item(item)
-            if outcome.end:
-                return self.end_to(outcome)
-        return self.end(End.FINISHED)
+        with contextlib.ExitStack() as awake:
+            self.awake = awake
+            for item in items.item:
+                if item.category is not domain.AiCategory.REQUEST and self.request_located():
+                    _log.info("[AI] A request is waiting — maintenance and dormant cases follow.")
+                    break
+                locked = self.locked(item.category, clock.now())
+                if locked is not None:
+                    return self.end(End.WAIT, category=item.category, until=locked)
+                outcome = self.item(item)
+                if outcome.end:
+                    return self.end_to(outcome)
+            return self.end(End.FINISHED)
+
+    def hold(self) -> None:
+        """Keeps the machine awake from the first item really worked on to the end of the items;
+        not before, so that a round that only finds its items locked or done does not reset the
+        idle timer of the system (it would never sleep in energy saving mode)."""
+        if self.awake is not None and not self.holding:
+            self.awake.enter_context(processes.awake_held())
+            self.holding = True
 
     def maintenance_wait(self, now: datetime) -> Round | None:
         """At night without a request: may maintenance start at all? Otherwise the round ends
@@ -549,6 +701,7 @@ class _Round:
             self.request_finish(fresh)
             self.edit.append(Edit(dossier_id=fresh.dossier_id, step=None, end=fresh.end))
             return _Outcome(result=None)
+        self.hold()
         request = fresh.request
         if request is not None and request.file not in self.running:
             requests.dossier_running(self.round, request, since=clock.now())

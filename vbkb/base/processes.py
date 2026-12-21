@@ -485,6 +485,11 @@ def awake_held() -> Iterator[None]:
                 _execution_condition(IT_CONTINUOUS)
 
 
+def awake_effective() -> bool:
+    """Whether `awake_held` keeps the computer awake on this system (only on Windows)."""
+    return WINDOWS
+
+
 def awake_depth() -> int:
     """How many blocks currently keep the computer awake."""
     return _awake_depth

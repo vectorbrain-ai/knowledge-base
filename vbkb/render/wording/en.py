@@ -1306,15 +1306,44 @@ TEXTS: dict[str, str] = {
         "Hour (0–23) until which work is done at night; equal to the start = no nightly window, "
         "only rest days and holidays."
     ),
-    "config.times.rest_days": "Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday).",
+    "config.times.rest_days": (
+        "Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy "
+        "saving mode. Under Windows, run the setup again after a change, otherwise the task "
+        "scheduler does not wake the computer or wakes it by the old plan."
+    ),
     "config.times.holiday": "Days (YYYY-MM-DD) that are quiet windows all day, like rest days.",
     "config.times.tick_s": (
-        "Seconds between two rounds of the service; also the tick of the daemons and of the "
-        "heartbeat (valid for 3 ticks, outage alarm after 6 ticks)."
+        "Seconds between two rounds of the service, also in energy saving mode; also the tick of "
+        "the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start "
+        "at their own interval `times.daemon_s`."
     ),
     "config.times.daemon_stuck_min": (
         "Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is "
         "stuck and the scan computer reports a fault."
+    ),
+    "config.times.daemon_s": (
+        "Seconds between two starts of the addon daemons (such as fetching questions); always "
+        "applies, independent of the interval between rounds (`times.tick_s`)."
+    ),
+    "config.times.wake_every_h": (
+        "In energy saving mode, wake the computer every this many hours within the wake window; "
+        "0 = never wake. Only applies under Windows in energy saving mode (all seven days rest "
+        "days). Run the setup again after a change, otherwise the task scheduler wakes by the old "
+        "plan."
+    ),
+    "config.times.wake_window_start": (
+        "Hour of the first wake time of the day. Only applies under Windows in energy saving "
+        "mode (all seven days rest days). Run the setup again after a change, otherwise the task "
+        "scheduler wakes by the old plan."
+    ),
+    "config.times.wake_window_end": (
+        "Hour before which the last wake happens; equal to the start = around the clock. "
+        "Only applies under Windows in energy saving mode (all seven days rest days). Run the "
+        "setup again after a change, otherwise the task scheduler wakes by the old plan."
+    ),
+    "config.times.afterglow_min": (
+        "Minutes the computer stays awake after an addon attempt ends, for instance for follow-up "
+        "questions. Only applies under Windows in energy saving mode (all seven days rest days)."
     ),
     "config.times.active_days": "Cases with a change within this many days count as active.",
     "config.times.overview_days": "Period of the activity log on the start page, in days.",

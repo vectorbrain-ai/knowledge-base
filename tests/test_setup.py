@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,6 +19,7 @@ import pytest
 from tests.environment import locations as test_locations
 from vbkb import cli
 from vbkb.base import log
+from vbkb.rules import time_rule
 from vbkb.tasks import docs as docs_task
 
 CODE_FOLDER = Path(__file__).resolve().parent.parent
@@ -289,8 +290,321 @@ def test_removal_as_dry_run_names_the_three_and_removes_nothing(location):
     assert result.returncode == 0, output
     for name in NAMES:
         assert name in output
+    assert f"would take out: {WAKE}" in output
     assert "Trial: nothing taken out" in output
     assert _task_in_computer() == beforehand
+
+
+# --- Wake task of the energy saving mode ----------------------------------------------------------
+
+WAKE = "vbkb-wake"
+WEEK = list(range(7))
+WAKE_TRIGGER = re.compile(r"Trigger:  daily at ([\d:, ]+) \(one trigger per wake time\)")
+
+
+def _wake_location(tmp_path, **times):
+    return test_locations.fresh_locations(
+        tmp_path / "locations",
+        config={"ai": {"connector": "claude", "quota": "brake"}, "times": times},
+        example=False,
+    )
+
+
+def _wake_block(output: str) -> str:
+    """The display of the wake task, up to the next task or the end of its lines."""
+    assert f'Task "{WAKE}"' in output, output
+    return output.split(f'Task "{WAKE}"', 1)[1].split('Task "', 1)[0]
+
+
+def _scheduler_times(block: str) -> list[int]:
+    """The hours at which the Task Scheduler starts the wake task during one day, from the
+    triggers as displayed: one daily trigger per wake time, no repetition."""
+    return [int(text[:2]) for text in WAKE_TRIGGER.search(block).group(1).split(", ")]
+
+
+def _rule_times(every_h: int, start: int, end: int) -> list[int]:
+    """The wake hours of one day according to `time_rule.next_wake`."""
+    wake = time_rule.Wake(every_h=every_h, start=start, end=end)
+    moment = datetime(2026, 1, 5, start) - timedelta(minutes=1)
+    hours = []
+    while True:
+        moment = time_rule.next_wake(moment, wake)
+        if moment >= datetime(2026, 1, 5, start) + timedelta(days=1):
+            return hours
+        hours.append(moment.hour)
+
+
+@only_windows
+def test_no_wake_task_in_continuous_operation(location):
+    """Continuous operation behaves as before: no wake task, one line why."""
+    result = _script("-Config", str(location.config))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f'Task "{WAKE}"' not in output
+    assert f'No wake task "{WAKE}": continuous operation' in output
+    assert "run the setup again" in output
+
+
+@only_windows
+def test_no_wake_task_if_never_waking(tmp_path):
+    place = _wake_location(tmp_path, rest_days=WEEK, wake_every_h=0)
+
+    result = _script("-Config", str(place.config))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f'Task "{WAKE}"' not in output
+    assert f'No wake task "{WAKE}": times.wake_every_h is 0' in output
+
+
+@only_windows
+@pytest.mark.parametrize(
+    ("every_h", "start", "end", "trigger"),
+    [
+        (2, 8, 20, "daily at 08:00, 10:00, 12:00, 14:00, 16:00, 18:00 (one trigger"),
+        (3, 22, 6, "daily at 22:00, 01:00, 04:00 (one trigger"),
+        (4, 5, 5, "daily at 05:00, 09:00, 13:00, 17:00, 21:00, 01:00 (one trigger"),
+        (6, 8, 12, "daily at 08:00 (one trigger"),
+        (1, 8, 11, "daily at 08:00, 09:00, 10:00 (one trigger per wake time)"),
+        (1, 0, 0, "daily at 00:00, 01:00, 02:00"),
+        (24, 8, 20, "daily at 08:00 (one trigger"),
+    ],
+)
+def test_wake_task_in_energy_saving_mode(tmp_path, every_h, start, end, trigger):
+    """Energy saving mode: the wake task wakes the computer and starts the service like
+    vbkb-service; its trigger gives the same wake times as `time_rule.next_wake`."""
+    place = _wake_location(
+        tmp_path,
+        rest_days=WEEK,
+        wake_every_h=every_h,
+        wake_window_start=start,
+        wake_window_end=end,
+    )
+    beforehand = _task_in_computer()
+
+    result = _script("-Config", str(place.config))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    block = _wake_block(output)
+    assert trigger in block
+    assert "WakeToRun" in block
+    assert "-Run Service" in block
+    assert "vbkb.cmd service" in block
+    assert "at logon of" not in block
+    assert "WakeToRun" not in output.split(f'Task "{WAKE}"', 1)[0]
+    assert _scheduler_times(block) == _rule_times(every_h, start, end)
+    assert "run the setup again" in output
+    assert _task_in_computer() == beforehand
+
+
+def _power_bench(tmp_path: Path, **answers: str) -> dict[str, str]:
+    """A stand-in `powercfg` first on the path: it notes every call and answers with the
+    reading of the wake timers (`STAND_IN_RTC_AC`, `STAND_IN_RTC_DC`, hexadecimal) and the
+    sleep states (`STAND_IN_S0` set: Modern Standby); `STAND_IN_POWER_CODE` makes it fail."""
+    folder = tmp_path / "power"
+    folder.mkdir()
+    (folder / "powercfg.cmd").write_text(
+        "@echo off\r\n"
+        'echo %*>>"%POWER_LOG%"\r\n'
+        "if defined STAND_IN_POWER_CODE exit /b %STAND_IN_POWER_CODE%\r\n"
+        'if /i "%~1"=="/query" goto query\r\n'
+        'if /i "%~1"=="/a" goto states\r\n'
+        "echo There are no active wake timers in the system.\r\n"
+        "exit /b 0\r\n"
+        ":query\r\n"
+        "echo     GUID Alias: RTCWAKE\r\n"
+        "echo       Possible Setting Index: 000\r\n"
+        "echo       Possible Setting Friendly Name: Disable\r\n"
+        "echo     Current AC Power Setting Index: 0x%STAND_IN_RTC_AC%\r\n"
+        "echo     Current DC Power Setting Index: 0x%STAND_IN_RTC_DC%\r\n"
+        "exit /b 0\r\n"
+        ":states\r\n"
+        "echo The following sleep states are available on this system:\r\n"
+        "if defined STAND_IN_S0 echo     Standby (S0 Low Power Idle) Network Connected\r\n"
+        "if not defined STAND_IN_S0 echo     Standby (S3)\r\n"
+        "echo     Hibernate\r\n"
+        "echo.\r\n"
+        "echo The following sleep states are not available on this system:\r\n"
+        "if defined STAND_IN_S0 echo     Standby (S3)\r\n"
+        "if not defined STAND_IN_S0 echo     Standby (S0 Low Power Idle)\r\n"
+        "exit /b 0\r\n",
+        encoding="ascii",
+    )
+    return _environment(
+        PATH=str(folder) + os.pathsep + os.environ["PATH"],
+        POWER_LOG=str(tmp_path / "power.log"),
+        **answers,
+    )
+
+
+def _power_calls(tmp_path: Path) -> list[str]:
+    log_file = tmp_path / "power.log"
+    return [c.strip() for c in log_file.read_text(encoding="ascii").splitlines()]
+
+
+@only_windows
+def test_setup_as_dry_run_checks_the_wake_timers_only_reading(tmp_path):
+    """With the wake task the setup reads the power options and says what they mean; it
+    changes nothing, and in a trial it does not look for the task among the wake timers."""
+    place = _wake_location(tmp_path, rest_days=WEEK)
+    environment = _power_bench(
+        tmp_path, STAND_IN_RTC_AC="00000000", STAND_IN_RTC_DC="00000002", STAND_IN_S0="1"
+    )
+    beforehand = _task_in_computer()
+
+    result = _script("-Setup", "-DryRun", "-Config", str(place.config), environment=environment)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f'Task "{WAKE}"' in output
+    assert "Trial: no task created" in output
+    assert "Wake timers on mains power: off" in output
+    assert "will not wake" in output
+    assert "Allow wake timers" in output
+    assert "Wake timers on battery: important wake timers only" in output
+    assert "Modern Standby" in output
+    assert _power_calls(tmp_path) == ["/query SCHEME_CURRENT SUB_SLEEP RTCWAKE", "/a"]
+    assert _task_in_computer() == beforehand
+
+
+@only_windows
+def test_a_failing_powercfg_is_only_a_hint(tmp_path):
+    place = _wake_location(tmp_path, rest_days=WEEK)
+    environment = _power_bench(tmp_path, STAND_IN_POWER_CODE="1")
+
+    result = _script("-Setup", "-DryRun", "-Config", str(place.config), environment=environment)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "Wake timers: setting not readable" in output
+    assert "Sleep states: not readable" in output
+    assert "Done." in output
+
+
+@only_windows
+def test_without_wake_task_no_powercfg(location, tmp_path):
+    environment = _power_bench(tmp_path)
+
+    result = _script("-Setup", "-DryRun", "-Config", str(location.config), environment=environment)
+
+    assert result.returncode == 0, _output(result)
+    assert not (tmp_path / "power.log").exists()
+
+
+def test_powercfg_only_reads():
+    """The script never changes the power options: powercfg only with reading switches."""
+    script = SCRIPT.read_text(encoding="ascii")
+    calls = re.findall(r"Invoke-PowerQuery\s+@\(([^)]*)\)", script)
+    assert len(calls) == 3
+    switches = {re.findall(r"'([^']*)'", call)[0].lower() for call in calls}
+    assert switches == {"/query", "/a", "/waketimers"}
+    code = "\n".join(
+        line for line in script.split("#>", 1)[1].splitlines() if not line.lstrip().startswith("#")
+    )
+    assert len(re.findall(r"&\s*powercfg\b", code, re.IGNORECASE)) == 1
+    for changing in ("/change", "/set", "/requestsoverride", "/hibernate", "/import", "/delete"):
+        assert changing not in code.lower()
+
+
+def test_wake_to_run_only_for_the_wake_task():
+    """WakeToRun hangs only on the wake task; vbkb-service repeats every 15 minutes and would
+    wake the computer each time."""
+    script = SCRIPT.read_text(encoding="ascii")
+    body = script.split("function Register-VbkbTask", 1)[1].split("\nfunction ", 1)[0]
+    assert body.count("WakeToRun") == 1
+    place = body.index("WakeToRun")
+    assert body[body.rfind("if (", 0, place) :].startswith("if ($Task.Wake)")
+
+
+def test_daily_triggers_start_in_local_time_without_zone():
+    """New-ScheduledTaskTrigger -Daily converts to UTC (...Z) under Windows PowerShell 5.1: the
+    task would start at a fixed UTC time, an hour off half of the year. Every daily trigger gets
+    its StartBoundary without zone."""
+    script = SCRIPT.read_text(encoding="ascii")
+    body = script.split("function Register-VbkbTask", 1)[1].split("\nfunction ", 1)[0]
+    assert len(re.findall(r"New-ScheduledTaskTrigger\s+-Daily\b", body)) == 2
+    boundaries = re.findall(r"\.StartBoundary\s*=\s*([^\n]*)", body)
+    assert len(boundaries) == 2
+    for boundary in boundaries:
+        assert "'yyyy-MM-ddTHH:mm:ss'" in boundary
+        assert "ToUniversalTime" not in boundary
+    # Culture-independent: a set culture (th-TH, fi-FI ...) must not change the digits or
+    # separators.
+    assert len(re.findall(r"\[Globalization\.CultureInfo\]::InvariantCulture", body)) == 2
+    for text in re.findall(r"\.StartBoundary\s*=\s*([^\n]*\n[^\n]*)", body):
+        assert "InvariantCulture" in text
+
+
+def test_only_the_wake_task_runs_in_parallel():
+    """A service restarted by vbkb-wake runs as long as the service; with IgnoreNew the later wake
+    triggers would be dropped. The other tasks keep IgnoreNew."""
+    script = SCRIPT.read_text(encoding="ascii")
+    body = script.split("function Register-VbkbTask", 1)[1].split("\nfunction ", 1)[0]
+    assert body.count("'IgnoreNew'") == 1
+    assert body.count("'Parallel'") == 1
+    place = body.index("'Parallel'")
+    assert body[body.rfind("if (", 0, place) :].startswith("if ($Task.Wake)")
+    assert "MultipleInstances Parallel" in script.split("function Show-Task", 1)[1]
+
+
+def test_the_waketimers_message_names_the_exit_code():
+    script = SCRIPT.read_text(encoding="ascii")
+    place = script.index("Invoke-PowerQuery @('/waketimers')")
+    message = script[place : place + 500]
+    assert "exit code $($r.Code)" in message
+    assert "probably admin rights are missing" in message
+    assert "not readable without admin rights" not in script
+
+
+def test_the_help_names_the_wake_task_as_optional():
+    script = SCRIPT.read_text(encoding="ascii")
+    head = script.split("#>", 1)[0]
+    assert "the three tasks" not in head
+    assert "vbkb-wake only in" in head
+
+
+def test_wake_task_has_one_daily_trigger_per_wake_time_without_repetition():
+    """Windows arms the wake timer only for a trigger itself, not for its repetitions: every
+    wake time gets its own daily trigger."""
+    script = SCRIPT.read_text(encoding="ascii")
+    body = script.split("function Register-VbkbTask", 1)[1].split("\nfunction ", 1)[0]
+    wake = body.split("} elseif ($Task.Wake) {", 1)[1].split("} else {", 1)[0]
+    assert "foreach ($time in $Plan.Times)" in wake
+    assert "$triggers += $trigger" in wake or "$triggers = @(" in wake
+    assert "Repetition" not in wake
+    plan = script.split("function Get-WakePlan", 1)[1].split("function Get-SetupTask", 1)[0]
+    assert "Repeat" not in plan
+    assert "DurationMinutes" not in script
+
+
+def test_tasks_start_without_a_window_through_conhost_headless():
+    """-WindowStyle Hidden does not work when Windows Terminal is the default terminal: the
+    action starts powershell.exe through `conhost.exe --headless`, one place for action and
+    display."""
+    script = SCRIPT.read_text(encoding="ascii")
+    assert (
+        "--headless powershell.exe "
+        in script.split("function Get-TaskList", 1)[1].split("\nfunction ", 1)[0]
+    )
+    body = script.split("function Register-VbkbTask", 1)[1].split("\nfunction ", 1)[0]
+    assert "-Execute $Task.Program" in body
+    assert "-Execute 'powershell.exe'" not in script
+    assert "Starts:   $($Task.Program) $($Task.Arguments)" in script
+
+
+@only_windows
+def test_the_display_names_the_headless_start(location):
+    result = _script("-Config", str(location.config))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    starts = re.findall(r"Starts:   (.*)", output)
+    assert len(starts) >= 3
+    for line in starts:
+        assert line.startswith("conhost.exe --headless powershell.exe -NoProfile ")
+        assert "-Run " in line
 
 
 @only_windows

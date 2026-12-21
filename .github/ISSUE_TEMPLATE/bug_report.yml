@@ -13,7 +13,7 @@ body:
     attributes:
       label: vbkb version
       description: The release you installed, or `version` in pyproject.toml.
-      placeholder: "0.8.0"
+      placeholder: "0.8.1.0"
     validations:
       required: true
 

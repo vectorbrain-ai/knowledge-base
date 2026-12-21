@@ -181,3 +181,157 @@ def _event(number, time, event, run_type, run, text=None):
         run_type=run_type,
         text=text,
     )
+
+
+# --- Energy saving mode, wake plan, "stay awake?" ---------------------------------------------
+
+ALL_DAYS = frozenset(range(7))
+DAYTIME = time_rule.Wake(every_h=2, start=8, end=20)
+
+
+@pytest.mark.parametrize(
+    ("rest_days", "saving"),
+    [
+        (ALL_DAYS, True),
+        (frozenset({5, 6}), False),
+        (frozenset({0, 1, 2, 3, 4, 5}), False),
+        (frozenset(), False),
+    ],
+)
+def test_energy_saving_only_with_all_seven_rest_days(rest_days, saving):
+    times = time_rule.Rest(start=22, end=4, rest_days=rest_days, holiday=frozenset())
+    assert time_rule.energy_saving(times) is saving
+
+
+@pytest.mark.parametrize(
+    ("now", "wake"),
+    [
+        (around(8, 3, 0), around(8, 8, 0)),  # before the window: its start
+        (around(8, 8, 30), around(8, 10, 0)),
+        (around(8, 17, 59), around(8, 18, 0)),
+        (around(8, 18, 0), around(9, 8, 0)),  # exactly on the last wake time: next day
+        (around(8, 19, 0), around(9, 8, 0)),
+        (around(8, 23, 0), around(9, 8, 0)),
+    ],
+)
+def test_next_wake_in_a_window_by_day(now, wake):
+    assert time_rule.next_wake(now, DAYTIME) == wake
+
+
+def test_next_wake_exactly_on_a_wake_time_is_the_following_one():
+    assert time_rule.next_wake(around(8, 10, 0), DAYTIME) == around(8, 12, 0)
+    assert time_rule.next_wake(around(8, 8, 0), DAYTIME) == around(8, 10, 0)
+
+
+@pytest.mark.parametrize(
+    ("now", "wake"),
+    [
+        (around(8, 21, 0), around(8, 22, 0)),
+        (around(8, 22, 0), around(9, 1, 0)),
+        (around(8, 23, 30), around(9, 1, 0)),
+        (around(9, 1, 0), around(9, 4, 0)),  # 4 o'clock lies before the end (5 o'clock)
+        (around(9, 4, 0), around(9, 22, 0)),
+        (around(9, 12, 0), around(9, 22, 0)),
+    ],
+)
+def test_next_wake_in_a_window_across_midnight(now, wake):
+    night = time_rule.Wake(every_h=3, start=22, end=5)
+    assert time_rule.next_wake(now, night) == wake
+
+
+def test_next_wake_with_equal_start_and_end_runs_around_the_clock():
+    day_and_night = time_rule.Wake(every_h=5, start=6, end=6)
+    # 6, 11, 16, 21, 2 (next day) — then 6 again; the gap before 6 is shorter
+    assert time_rule.next_wake(around(8, 21, 0), day_and_night) == around(9, 2, 0)
+    assert time_rule.next_wake(around(9, 2, 0), day_and_night) == around(9, 6, 0)
+    assert time_rule.next_wake(around(9, 5, 0), day_and_night) == around(9, 6, 0)
+    hourly = time_rule.Wake(every_h=1, start=0, end=0)
+    assert time_rule.next_wake(around(8, 23, 10), hourly) == around(9, 0, 0)
+
+
+def test_next_wake_with_every_larger_than_the_window_only_at_the_start():
+    once = time_rule.Wake(every_h=24, start=8, end=20)
+    assert time_rule.next_wake(around(8, 8, 0), once) == around(9, 8, 0)
+    assert time_rule.next_wake(around(8, 7, 0), once) == around(8, 8, 0)
+
+
+def test_next_wake_never_with_every_0():
+    assert time_rule.next_wake(around(8, 7, 0), time_rule.Wake(every_h=0, start=8, end=20)) is None
+
+
+AFTERGLOW = timedelta(minutes=15)
+
+
+def test_stay_awake_always_in_continuous_operation():
+    for woke in (True, False):
+        for last in (None, around(1, 0, 0), around(8, 9, 59)):
+            assert (
+                time_rule.stay_awake(
+                    saving=False,
+                    now=around(8, 10, 0),
+                    last_addon_end=last,
+                    afterglow=AFTERGLOW,
+                    woke=woke,
+                )
+                is True
+            )
+
+
+def test_stay_awake_when_energy_saving_in_the_first_round_after_waking():
+    assert (
+        time_rule.stay_awake(
+            saving=True, now=around(8, 10, 0), last_addon_end=None, afterglow=AFTERGLOW, woke=True
+        )
+        is True
+    )
+
+
+@pytest.mark.parametrize(
+    ("last_addon_end", "awake"),
+    [
+        (None, False),
+        (around(8, 10, 0), True),
+        (around(8, 9, 45) + timedelta(seconds=1), True),
+        (around(8, 9, 45), False),  # exactly the afterglow ago: over
+        (around(8, 9, 0), False),
+    ],
+)
+def test_stay_awake_when_energy_saving_while_the_afterglow_runs(last_addon_end, awake):
+    assert (
+        time_rule.stay_awake(
+            saving=True,
+            now=around(8, 10, 0),
+            last_addon_end=last_addon_end,
+            afterglow=AFTERGLOW,
+            woke=False,
+        )
+        is awake
+    )
+
+
+def test_stay_awake_without_afterglow_only_after_waking():
+    assert (
+        time_rule.stay_awake(
+            saving=True,
+            now=around(8, 10, 0),
+            last_addon_end=around(8, 10, 0),
+            afterglow=timedelta(0),
+            woke=False,
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize(
+    ("now", "begin"),
+    [
+        (datetime(2030, 6, 5, 10, 30), datetime(2030, 6, 4, 22, 0)),
+        (datetime(2030, 6, 5, 21, 59), datetime(2030, 6, 4, 22, 0)),
+        (datetime(2030, 6, 5, 22, 0), datetime(2030, 6, 5, 22, 0)),
+        (datetime(2030, 6, 5, 23, 15), datetime(2030, 6, 5, 22, 0)),
+    ],
+)
+def test_day_begin_is_the_last_start_of_the_quiet_window(now, begin):
+    """The day runs from the start hour of the quiet window (22); the next one 24 hours later."""
+    assert time_rule.day_begin(now, 22) == begin
+    assert time_rule.next_day(now, 22) == begin + timedelta(days=1)

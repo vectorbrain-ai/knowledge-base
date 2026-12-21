@@ -42,6 +42,7 @@ reading comes back with a full traceback. An abort (Ctrl+C, crash) goes through;
 then stays open in the system log. The lock and the wake state of the machine are always released.
 """
 
+import contextlib
 import dataclasses
 import enum
 import secrets
@@ -376,17 +377,16 @@ def traverse(
         _log.warning("Run %s skipped: another read holds the lock (%s).", run_type, file)
         return Iteration(outcome=Outcome.OCCUPIED, notice=notice, run_type=run_type)
     try:
-        with processes.awake_held():
-            walk = _Cycle(
-                round=round_,
-                run_type=run_type,
-                process=process,
-                all=all_,
-                one=one,
-                meanwhile=meanwhile,
-                features=features,
-            )
-            return walk.locked()
+        walk = _Cycle(
+            round=round_,
+            run_type=run_type,
+            process=process,
+            all=all_,
+            one=one,
+            meanwhile=meanwhile,
+            features=features,
+        )
+        return walk.locked()
     finally:
         locks.release(lock)
 
@@ -467,21 +467,27 @@ class _Cycle:
     # --- Flow ---
 
     def work(self, book: ledger.Ledger, identifier: str) -> None:
-        """Clean up (sweep), select, assign, list, read, then the byproducts."""
+        """Clean up (sweep), select, assign, list, read, then the byproducts. The machine is kept
+        awake for the whole sweep; in the poll only once due cases are found (reading and the
+        byproducts), so that a poll without work does not hold it."""
         round_ = self.round
         location = locations.compose(round_)
-        if self.is_sweep:
-            what = wording.text("heartbeat.clean_up")
-            with log.by_product(what, __name__, log_as="clean-up"):
-                cleaned_up = clean_up.in_sweep(round_)
-                self.cleaned_up = cleaned_up != clean_up.Result()
-        stock = manifest.stock(round_.start.work_dir)
-        candidates = self.selection(location, stock)
-        due_items = self.due_items(candidates, book)
-        for assignment, items in due_items[:1] if self.one else due_items:
-            self.checkmark()
-            self.read(assignment, items, book, identifier)
-        self.afterwards(book)
+        with contextlib.ExitStack() as awake:
+            if self.is_sweep:
+                awake.enter_context(processes.awake_held())
+                what = wording.text("heartbeat.clean_up")
+                with log.by_product(what, __name__, log_as="clean-up"):
+                    cleaned_up = clean_up.in_sweep(round_)
+                    self.cleaned_up = cleaned_up != clean_up.Result()
+            stock = manifest.stock(round_.start.work_dir)
+            candidates = self.selection(location, stock)
+            due_items = self.due_items(candidates, book)
+            if due_items and not self.is_sweep:
+                awake.enter_context(processes.awake_held())
+            for assignment, items in due_items[:1] if self.one else due_items:
+                self.checkmark()
+                self.read(assignment, items, book, identifier)
+            self.afterwards(book)
 
     def checkmark(self) -> None:
         if self.meanwhile is not None:

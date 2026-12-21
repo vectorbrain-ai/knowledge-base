@@ -29,7 +29,8 @@ from vbkb.storage import ledger
 from vbkb.tasks import alert
 
 START = datetime(2026, 10, 5, 10, 0, 0)
-TICK = timedelta(seconds=300)
+# A tick lies beyond the grace for a crash (`daemon_run.CRASH_GRACE`).
+TICK = timedelta(seconds=360)
 TRIGGER = domain.FaultTrigger.DAEMON
 EVENT = domain.Event
 RECIPIENT = ["admin@example.org"]
@@ -222,6 +223,50 @@ def test_crashed_one_fault_with_addon_name(environment):
     assert event.text == crashed
     assert "Paket example" in event.text and "abgestürzt" in event.text
     assert len(environment.starts) == 2
+
+
+def test_start_younger_than_the_grace_is_no_crash(environment):
+    """The tick writes "Start" before the process takes the lock: "Start" without "End" with a free
+    lock counts as a crash only once the first "Start" since the last "End" is older than
+    `CRASH_GRACE`, also if ticks in between started the daemon again."""
+    counter = tick.Tick(daemons=[environment.daemon()])
+    environment.tick(counter)
+    environment.fake_clock.before_places(daemon_run.CRASH_GRACE)
+    assert counter.daemons(environment.round()) == ["example"]
+    assert environment.events() == []
+    environment.fake_clock.before_places(timedelta(seconds=60))  # the next due tick
+    counter.daemons(environment.round())
+    assert [e.event for e in environment.events()] == [EVENT.FAULT_DETECT]
+
+
+def test_a_damaged_mark_line_is_skipped(tmp_path):
+    """A line in the form of a mark but with an impossible date is skipped; the other marks still
+    count, so the outage check of the daemon goes on."""
+    log_file = tmp_path / "_example.log"
+    name = daemon_run.__name__
+    log_file.write_text(
+        f"2026-13-40 10:00:00,000 INFO {name}: Start\n2026-12-20 10:00:00,000 INFO {name}: Start\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    assert daemon_run._marks(log_file) == [("Start", datetime(2026, 12, 20, 10, 0))]
+
+
+def test_run_in_progress_after_a_young_start_is_no_crash(environment):
+    """A second "Start" while the first run already holds the lock (it was slow to take it): no
+    crash as long as the first "Start" is younger than the grace."""
+    daemon = environment.daemon()
+    counter = tick.Tick(daemons=[daemon])
+    environment.tick(counter)
+    environment.fake_clock.before_places(timedelta(seconds=60))
+    counter.daemons(environment.round())
+    with locks.held(daemon.lock):
+        environment.fake_clock.before_places(timedelta(seconds=60))
+        assert counter.daemons(environment.round()) == []
+        assert environment.events() == []
+        environment.fake_clock.before_places(daemon_run.CRASH_GRACE)
+        counter.daemons(environment.round())
+    assert [e.event for e in environment.events()] == [EVENT.FAULT_DETECT]
 
 
 def test_same_failure_writes_nothing_new(environment):

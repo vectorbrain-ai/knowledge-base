@@ -51,10 +51,15 @@ Every setting with its default and explanation: the core first, then the fields 
 |---|---|---|
 | `times.quiet_window_start` | `22` | Whole number (0 to 23). Hour (0–23) from which work is done at night. |
 | `times.quiet_window_end` | `4` | Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays. |
-| `times.rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday). |
+| `times.rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy saving mode. Under Windows, run the setup again after a change, otherwise the task scheduler does not wake the computer or wakes it by the old plan. |
 | `times.holiday` | `[]` | List of days (YYYY-MM-DD). Days (YYYY-MM-DD) that are quiet windows all day, like rest days. |
-| `times.tick_s` | `300` | Whole number (at least 1). Seconds between two rounds of the service; also the tick of the daemons and of the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). |
+| `times.tick_s` | `300` | Whole number (at least 1). Seconds between two rounds of the service, also in energy saving mode; also the tick of the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start at their own interval `times.daemon_s`. |
 | `times.daemon_stuck_min` | `60` | Whole number (at least 1). Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is stuck and the scan computer reports a fault. |
+| `times.daemon_s` | `60` | Whole number (at least 1). Seconds between two starts of the addon daemons (such as fetching questions); always applies, independent of the interval between rounds (`times.tick_s`). |
+| `times.wake_every_h` | `2` | Whole number (0 to 24). In energy saving mode, wake the computer every this many hours within the wake window; 0 = never wake. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan. |
+| `times.wake_window_start` | `8` | Whole number (0 to 23). Hour of the first wake time of the day. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan. |
+| `times.wake_window_end` | `20` | Whole number (0 to 23). Hour before which the last wake happens; equal to the start = around the clock. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan. |
+| `times.afterglow_min` | `15` | Whole number (at least 0). Minutes the computer stays awake after an addon attempt ends, for instance for follow-up questions. Only applies under Windows in energy saving mode (all seven days rest days). |
 | `times.active_days` | `75` | Whole number (at least 1). Cases with a change within this many days count as active. |
 | `times.overview_days` | `30` | Whole number (at least 1). Period of the activity log on the start page, in days. |
 | `times.incident_days` | `7` | Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page. |

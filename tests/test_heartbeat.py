@@ -6,7 +6,9 @@ with the neutral test connector; the tick belongs to the service.
 """
 
 import json
+import math
 import re
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +18,7 @@ from tests import connector_example as example
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
-from vbkb.base import clock, locks
+from vbkb.base import clock, locks, processes
 from vbkb.config import locations, settings
 from vbkb.storage import ai_ledger, ledger, pulse, web_folder
 from vbkb.tasks import heartbeat
@@ -287,6 +289,75 @@ def test_alarm_is_six_ticks_in_minutes(build, tick, alarm):
     env.state_write()
     assert env.pulse()["alarm_min"] == alarm
     assert env.state()["alarm_min"] == alarm
+
+
+_SAVING = {"rest_days": [0, 1, 2, 3, 4, 5, 6], "tick_s": 300, "wake_every_h": 2}
+
+
+def test_alarm_in_energy_saving_reaches_to_next_wake(build, monkeypatch):
+    # next wake 10:00 (08, 10, ...) is 90 min after 08:30 -> 90 + 6 * 5
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    env = build({"times": _SAVING})
+    env.state_write(now=datetime(2026, 10, 5, 8, 30))
+    assert env.state()["alarm_min"] == 120
+
+
+def test_alarm_in_energy_saving_uses_the_clock_for_the_pulse(build, monkeypatch, fake_clock):
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    env = build({"times": _SAVING})
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 10, 5, 8, 30))
+    env.pulse_write()
+    assert env.pulse()["alarm_min"] == 120
+
+
+@pytest.fixture
+def summer_time(monkeypatch):
+    """A local zone with summer time: Europe/Berlin where the zone can be set (`time.tzset`),
+    otherwise the zone of the machine."""
+    if hasattr(time, "tzset"):
+        monkeypatch.setenv("TZ", "Europe/Berlin")
+        time.tzset()
+        yield
+        monkeypatch.undo()
+        time.tzset()
+    else:
+        yield
+
+
+def test_alarm_in_energy_saving_counts_the_change_of_summer_time(build, monkeypatch, summer_time):
+    """Saturday 19:55 before the end of summer time to the wake time Sunday 08:00: the threshold
+    is the real time in between (one hour more than by the wall clock) plus six ticks."""
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    moment = datetime(2026, 10, 24, 19, 55)
+    wake = datetime(2026, 10, 25, 8, 0)
+    real_s = wake.timestamp() - moment.timestamp()
+    if real_s == (wake - moment).total_seconds():
+        pytest.skip("the local zone has no change of summer time")
+    env = build({"times": _SAVING})
+    env.state_write(now=moment)
+    assert env.state()["alarm_min"] == math.ceil((real_s + 6 * 300) / 60)
+    assert env.state()["alarm_min"] == 12 * 60 + 5 + 60 + 30
+
+
+def test_alarm_unchanged_in_continuous_operation(build, monkeypatch):
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    env = build({"times": {"tick_s": 300, "rest_days": [5, 6]}})
+    env.state_write(now=datetime(2026, 10, 5, 8, 30))
+    assert env.state()["alarm_min"] == 30
+
+
+def test_alarm_unchanged_without_waking(build, monkeypatch):
+    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    env = build({"times": {**_SAVING, "wake_every_h": 0}})
+    env.state_write(now=datetime(2026, 10, 5, 8, 30))
+    assert env.state()["alarm_min"] == 30
+
+
+def test_alarm_unchanged_where_keeping_awake_does_not_work(build, monkeypatch):
+    monkeypatch.setattr(processes, "awake_effective", lambda: False)
+    env = build({"times": _SAVING})
+    env.state_write(now=datetime(2026, 10, 5, 8, 30))
+    assert env.state()["alarm_min"] == 30
 
 
 def test_notices_off(env):
