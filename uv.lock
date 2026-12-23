@@ -575,7 +575,7 @@ wheels = [
 
 [[package]]
 name = "vbkb"
-version = "0.8.1.0"
+version = "0.8.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "olefile" },

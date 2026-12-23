@@ -1,6 +1,6 @@
 [project]
 name = "vbkb"
-version = "0.8.1.0"
+version = "0.8.2.0"
 description = "VectorBrain Knowledge Base — your file server, readable for people and AI"
 requires-python = ">=3.14,<3.15"
 dependencies = [
