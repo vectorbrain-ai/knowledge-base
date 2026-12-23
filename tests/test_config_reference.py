@@ -289,6 +289,32 @@ def test_config_reference_names_type_choice_and_limits():
     assert sources.startswith("Liste von Objekten (Felder unter _parts.source).")
 
 
+@pytest.mark.parametrize(
+    ("code", "limits"),
+    [
+        ("de", "mindestens 0 oder -1"),
+        ("en", "at least 0 or -1"),
+        ("en_gb", "at least 0 or -1"),
+        ("es", "al menos 0 o -1"),
+    ],
+)
+def test_config_reference_names_a_special_value_beside_the_limits(code, limits):
+    """A value allowed outside the limits (`also_allowed`) stands behind them."""
+    setting = domain.AddonSettings(
+        key="ai_example.amount",
+        type="decimal",
+        default=0,
+        explanation="Example.",
+        smallest=0,
+        also_allowed=(-1,),
+    )
+    catalog.use(code)
+
+    slip = json.loads(config_reference.addon("ai_example", (setting,), wording.CORE))
+
+    assert f"({limits})." in slip["ai_example"]["_amount"]
+
+
 def test_config_reference_explains_the_source_fields():
     slip = json.loads(_core())
     source = slip["_parts"]["source"]
@@ -642,3 +668,100 @@ def test_core_reference_names_the_quota_calculator_after_the_connector():
         assert wording.CORE.text("config.ai.quota") in ai["_quota"]
         keys = [key for key in ai if not key.startswith("_")]
         assert keys[keys.index("connector") + 1] == "quota"
+
+
+# --- Page of the customization (`_Customization.md`) ------------------------------------------
+
+
+def _customization(changed=None, running=(), language="en"):
+    """The page from the defaults of `language` plus `changed`, with the running add-ons."""
+    catalog.use(language)
+    added = tuple(e for _, settings, _ in running for e in settings)
+    values = {
+        name: config_reference._raw(registry.default_value(name, entry, language))
+        for name, entry in registry.entries(added).items()
+    }
+    values["language"] = language
+    values.update(changed or {})
+    return config_reference.customization(values.__getitem__, wording.CORE, running=running)
+
+
+def _row(page: str, key: str) -> str:
+    return next(line for line in page.splitlines() if line.startswith(f"| `{key}` |"))
+
+
+def test_customization_names_a_deviation_with_value_and_explanation():
+    page = _customization({"times.tick_s": 120})
+    row = _row(page, "times.tick_s")
+    assert "`120`" in row
+    told = config_reference.explanation("times.tick_s", wording.CORE)
+    assert told.replace("|", "\\|").replace("\n", " ") in row
+    assert page.startswith(f"# {wording.text('config_reference.customization.title')}\n")
+
+
+def test_customization_leaves_out_settings_at_their_default():
+    """Also a default from the language file (month names) stays out."""
+    page = _customization({"times.tick_s": 120})
+    assert "times.quiet_window_start" not in page
+    assert "features.facts.months" not in page
+    assert [line for line in page.splitlines() if line.startswith("| `")] == [
+        _row(page, "times.tick_s")
+    ]
+
+
+def test_customization_without_deviation_and_add_ons_says_so():
+    page = _customization()
+    assert wording.text("config_reference.customization.no_settings") in page
+    assert wording.text("config_reference.customization.no_addons") in page
+    assert "| `" not in page
+
+
+def test_customization_shows_a_marked_setting_without_value():
+    lock = {"type": "Projekt", "rel_path": "Geheimakte", "identifier": ""}
+    page = _customization({"storage.blocklist": [lock]})
+    row = _row(page, "storage.blocklist")
+    assert wording.text("config_reference.customization.not_shown") in row
+    assert "Geheimakte" not in page
+
+
+def test_customization_hides_a_marked_field_of_an_object_list():
+    """The sources are shown, their excluded folders not."""
+    source = {
+        name: config_reference._raw(entry.default)
+        for name, entry in registry.PARTS["source"].items()
+    }
+    source |= {"type": "Projekt", "exclude": ["Personalakten"]}
+    page = _customization({"storage.sources": [source]})
+    row = _row(page, "storage.sources")
+    assert "Projekt" in row
+    assert "Personalakten" not in page
+    assert wording.text("config_reference.customization.not_shown") in row
+
+
+def test_customization_names_running_add_ons_and_their_deviations():
+    running = (("mail", mail.SETTINGS, mail.WORDING),)
+    changed = {
+        "mail.imap.host": "imap.example.org",
+        "mail.whitelist": [{"identifier": "chef@example.org", "name": "Chef"}],
+    }
+    page = _customization(changed, running)
+    assert "- `mail`" in page.splitlines()
+    row = _row(page, "mail.imap.host")
+    assert "imap.example.org" in row
+    assert mail.WORDING.text("config.mail.imap.host") in row
+    assert wording.text("config_reference.customization.not_shown") in _row(page, "mail.whitelist")
+    assert "chef@example.org" not in page
+
+
+def test_customization_leaves_out_a_hidden_add_on_setting():
+    hidden = domain.AddonSettings(
+        key="ai_example.secret", type="figure", default=2, explanation="Geheim.", hidden=True
+    )
+    page = _customization({"ai_example.secret": 3}, (("ai_example", (hidden,), None),))
+    assert "ai_example.secret" not in page
+    assert "- `ai_example`" in page.splitlines()
+
+
+def test_customization_is_in_the_configured_language():
+    page = _customization({"times.tick_s": 120}, language="de")
+    assert page.startswith("# Anpassung dieser Installation\n")

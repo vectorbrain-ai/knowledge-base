@@ -5,6 +5,7 @@ folder in the root of the memory, whose name comes from the wordings. A second c
 it completely, nothing outside the folder is touched.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -215,3 +216,100 @@ def test_command_without_config_returns_1(tmp_path, capsys, monkeypatch):
 
     assert cli.main(["docs", "--config", str(tmp_path / "missing.json")]) == 1
     assert _output(capsys)
+
+
+# --- Docs of the hung-in modules ---------------------------------------------------------------
+
+
+def _package(folder: Path, name: str, files: dict[str, str] | None) -> Path:
+    """A package `name` in `folder`; `files` are put under its `docs` (None: no docs folder)."""
+    package = folder / name
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "__init__.py").write_text("raise RuntimeError('never loaded')\n", encoding="utf-8")
+    if files is not None:
+        _source(package / "docs", files)
+    return package
+
+
+def test_module_docs_land_under_addons_name(tmp_path, memory):
+    source = _source(tmp_path / "docs", {"core.md": "kern\n"})
+    mounts = tmp_path / "mounts"
+    _package(mounts, "alpha", {"a.md": "a\n", "sub/b.md": "b\n"})
+
+    target = docs.store(memory, source, (mounts,))
+
+    assert _stock(target) == {
+        "core.md": b"kern\n",
+        "addons": None,
+        "addons/alpha": None,
+        "addons/alpha/a.md": b"a\n",
+        "addons/alpha/sub": None,
+        "addons/alpha/sub/b.md": b"b\n",
+    }
+
+
+def test_module_without_docs_leaves_nothing(tmp_path, memory):
+    source = _source(tmp_path / "docs", {"core.md": "kern\n"})
+    mounts = tmp_path / "mounts"
+    _package(mounts, "alpha", None)
+    (mounts / "plain" / "docs").mkdir(parents=True)  # no __init__.py: not a package
+
+    target = docs.store(memory, source, (mounts,))
+
+    assert _stock(target) == {"core.md": b"kern\n"}
+
+
+def test_missing_mount_folder_is_skipped(tmp_path, memory):
+    source = _source(tmp_path / "docs", {"core.md": "kern\n"})
+
+    target = docs.store(memory, source, (tmp_path / "gibt es nicht",))
+
+    assert _stock(target) == {"core.md": b"kern\n"}
+
+
+def test_same_package_name_first_folder_wins(tmp_path, memory):
+    source = _source(tmp_path / "docs", {"core.md": "kern\n"})
+    _package(tmp_path / "one", "alpha", {"a.md": "eins\n"})
+    _package(tmp_path / "two", "alpha", {"a.md": "zwei\n", "x.md": "x\n"})
+
+    target = docs.store(memory, source, (tmp_path / "one", tmp_path / "two"))
+
+    assert _stock(target / "addons") == {"alpha": None, "alpha/a.md": b"eins\n"}
+
+
+def test_failing_module_copy_keeps_the_old_state(tmp_path, memory, monkeypatch):
+    first = _source(tmp_path / "first", {"old.md": "alt\n"})
+    target = docs.store(memory, first)
+    beforehand = _stock(memory)
+    mounts = tmp_path / "mounts"
+    _package(mounts, "alpha", {"a.md": "a\n"})
+    real = docs.shutil.copytree
+
+    def failing(src, dst, *args, **kwargs):
+        if "alpha" in str(src):
+            raise OSError("boom")
+        return real(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(docs.shutil, "copytree", failing)
+    source = _source(tmp_path / "docs", {"core.md": "kern\n"})
+
+    with pytest.raises(OSError):
+        docs.store(memory, source, (mounts,))
+
+    assert _stock(memory) == beforehand
+    assert target.is_dir()
+
+
+def test_command_passes_the_addon_paths(tmp_path, location, monkeypatch):
+    source = _source(tmp_path / "docs", {"core.md": "kern\n"})
+    monkeypatch.setattr(docs, "SOURCE", source)
+    mounts = tmp_path / "mounts"
+    _package(mounts, "alpha", {"a.md": "a\n"})
+    config = json.loads(location.config.read_text(encoding="utf-8"))
+    config.setdefault("features", {})["addon_paths"] = [str(mounts), str(tmp_path / "none")]
+    location.config.write_text(json.dumps(config), encoding="utf-8")
+
+    assert cli.main(["docs", "--config", str(location.config)]) == 0
+
+    target = location.memory / "Knowledge-Base-Docs"
+    assert (target / "addons" / "alpha" / "a.md").read_bytes() == b"a\n"

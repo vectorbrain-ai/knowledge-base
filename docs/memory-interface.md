@@ -188,6 +188,7 @@ The file is read as UTF-8 or UTF-16, with or without BOM.
 | `<part>.json` | one building block of the page per part named in `dossier.page`, written by the AI |
 | `parties_list.json` | only with the parties feature |
 | `inventory.md`, `edit.md` | text blocks of the scan machine |
+| `errors.md` | one line of the scan machine in the language of the installation: how many documents the AI failed to evaluate twice, when, why and what to do. **Only there while that is so**; it goes when the documents succeed, are gone or someone requests anew |
 | `further.md` | free text by **people**, shown on the page |
 
 An AI at the workstation may fill `header.json` and the `<part>.json` files. The fields are

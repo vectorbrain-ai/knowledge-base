@@ -30,6 +30,7 @@ from vbkb.base import log
 from vbkb.config import config_reference, load, locations, module_directory, settings, write
 from vbkb.flows import ai_round, reconcile, run, service
 from vbkb.render import wording
+from vbkb.rules import time_rule
 from vbkb.storage import ledger, manifest
 from vbkb.tasks import alert, calibration, docs, overall_check, start_check
 
@@ -49,6 +50,9 @@ SEVERITY = {
     domain.Severity.WARNING: "cli.severity.warning",
     domain.Severity.FAULT: "cli.severity.fault",
 }
+# The weekdays in the output of `vbkb wake-times` (index as in `time_rule.wake_times`). The setup
+# scripts read them: always English, never from the language file.
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 HELP_HELP = "show this help"
 CONFIG_HELP = (
     "the config at this place instead of the one in the configuration folder next to the program"
@@ -354,7 +358,8 @@ def config_check(arguments: list[str]) -> int:
 
 def value_set(arguments: list[str]) -> int:
     """`vbkb set <key> <value> --reason "…"`: sets a value of the config of this computer, then
-    the check as `vbkb check`. 0/1 as there; 2: nothing written (key unknown, value wrong, reason
+    the check as `vbkb check`; after a change to the wake plan, the sentence that the setup has to
+    run again. 0/1 as there; 2: nothing written (key unknown, value wrong, reason
     missing, file broken) or argument error."""
     _start_part()
     reader = _arguments(
@@ -407,6 +412,8 @@ def value_set(arguments: list[str]) -> int:
     key, shown = values.key, _display(value)
     if new:
         print(wording.text("cli.set.done", setting=key, value=shown))
+        if key in time_rule.WAKE_KEYS:
+            print(wording.text("cli.set.setup_again"))
     else:
         print(wording.text("cli.set.unchanged", setting=key, value=shown))
     return _check(config, explicit)
@@ -455,6 +462,46 @@ def value_display(arguments: list[str]) -> int:
         print(wording.text("cli.value.not_in_registry", setting=values.key), file=sys.stderr)
         return 2
     print(_display(loaded.values[values.key]))
+    return 0
+
+
+# --- vbkb wake-times -----------------------------------------------------------------------
+
+
+def wake_times_display(arguments: list[str]) -> int:
+    """`vbkb wake-times`: the wake plan for the setup, one line per weekday with wake times:
+    `Mon 04:00 08:00 …`. No wake plan (continuous operation, never wake): nothing, and the reason
+    as the last line of the error output. 0 means calculated, also without a wake plan; 1: the
+    config is missing or not readable; 2: argument error."""
+    _start_part()
+    reader = _arguments(
+        "vbkb wake-times",
+        "Shows when the computer is to be woken in energy saving mode, for the setup: one line per "
+        "weekday with wake times, for example `Mon 04:00 08:00`. Without wake times the standard "
+        "output stays empty and the reason is on the error output.",
+    )
+    _config_argument(reader)
+    values = _execute(reader, arguments)
+    if isinstance(values, int):
+        return values
+    # As with `vbkb value`: the standard output carries only the result.
+    with contextlib.redirect_stdout(sys.stderr):
+        config, explicit = _config(values)
+        loaded, impossible = _attempt(lambda: _loaded(config)[0])
+    if loaded is None:
+        print(_notice(config, explicit, True, impossible or ""), file=sys.stderr)
+        return 1
+    value = loaded.values.__getitem__
+    if not time_rule.energy_saving(time_rule.quiet_rest(value)):
+        print(wording.text("cli.wake_times.continuous"), file=sys.stderr)
+        return 0
+    week = time_rule.wake_times(time_rule.wake_from(value))
+    if not any(week):
+        print(wording.text("cli.wake_times.never"), file=sys.stderr)
+        return 0
+    for day, hours in zip(WEEKDAYS, week, strict=True):
+        if hours:
+            print(day, *(f"{hour:02d}:00" for hour in hours))
     return 0
 
 
@@ -560,7 +607,8 @@ def test_mail_send(arguments: list[str]) -> int:
 
 
 def docs_store(arguments: list[str]) -> int:
-    """`vbkb docs`: puts the docs of the program into the fixed folder in the memory and replaces it
+    """`vbkb docs`: puts the docs of the program, and those of the hung-in modules found in the
+    valid folders of `features.addon_paths`, into the fixed folder in the memory and replaces it
     completely. 0 means stored; 1: impossible (config, memory or docs missing); 2: argument
     error."""
     _start_part()
@@ -574,7 +622,14 @@ def docs_store(arguments: list[str]) -> int:
     if isinstance(values, int):
         return values
     config, explicit = _config(values)
-    target, impossible = _attempt(lambda: docs.store(settings.start(config).memory))
+    target, impossible = _attempt(
+        lambda: docs.store(
+            settings.start(config).memory,
+            mount_folders=module_directory.addon_folders(
+                load.load(config).values[module_directory.ADDON_PATHS]
+            )[0],
+        )
+    )
     if target is None:
         print(_notice(config, explicit, True, impossible or ""))
         return 1
@@ -860,6 +915,7 @@ COMMANDS: dict[str, Command] = {
     "check": Command(target=config_check, preamble=(), help="cli.check.help"),
     "set": Command(target=value_set, preamble=(), help="cli.set.help"),
     "value": Command(target=value_display, preamble=(), help="cli.value.help"),
+    "wake-times": Command(target=wake_times_display, preamble=(), help="cli.wake_times.help"),
     "config-reference": Command(
         target=config_reference_create, preamble=(), help="cli.config_reference.help"
     ),

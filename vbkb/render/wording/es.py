@@ -647,12 +647,12 @@ TEXTS: dict[str, str] = {
         "al abrir el caso en tu IA."
     ),
     "web.dossier.nachzuegler_a": (
-        "Se ha añadido 1 documento desde el último escaneo profundo y aún no está en el índice de "
-        "palabras clave. Solicita un nuevo escaneo profundo al abrir el caso en tu IA."
+        "1 documento aún no está en el índice de palabras clave. Solicita un nuevo escaneo "
+        "profundo al abrir el caso en tu IA."
     ),
     "web.dossier.nachzuegler_more": (
-        "Se han añadido {count} documentos desde el último escaneo profundo y aún no están en el "
-        "índice de palabras clave. Solicita un nuevo escaneo profundo al abrir el caso en tu IA."
+        "{count} documentos aún no están en el índice de palabras clave. Solicita un nuevo "
+        "escaneo profundo al abrir el caso en tu IA."
     ),
     "web.index_ref": "[[INDEX|Resumen del proyecto (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
@@ -714,6 +714,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.sidecar": "Lista de registros e imágenes de {name}",
     "heartbeat.web_page": "Página web de {name}",
     "heartbeat.dossier_structure": "Estructura del expediente",
+    "heartbeat.customization": "Personalización",
     "heartbeat.web_output": "Salida web",
     "heartbeat.clean_up": "Limpieza",
     "heartbeat.quote_search": "Búsqueda de citas",
@@ -746,6 +747,12 @@ TEXTS: dict[str, str] = {
     "ai_report.without_dossier": "sin expediente",
     "ai_report.requests": "Peticiones: {count}",
     "ai_report.requests_none": "Peticiones: ninguna",
+    "ai_report.running_none": "En curso, aún sin preparar: ninguno",
+    "ai_report.running_one": "En curso, aún sin preparar: 1 expediente, {size} KB de texto",
+    "ai_report.running": "En curso, aún sin preparar: {count} expedientes, {size} KB de texto",
+    "ai_report.refill_none": "Por completar: ninguno",
+    "ai_report.refill_one": "Por completar: 1 expediente",
+    "ai_report.refill": "Por completar: {count} expedientes",
     "ai_report.legacy": "Fondo existente: {filled} cargados, {open} abiertos; {forecast}",
     "ai_report.abandoned": "Expedientes abandonados:",
     "ai_report.abandoned_none": "Expedientes abandonados: ninguno",
@@ -763,7 +770,7 @@ TEXTS: dict[str, str] = {
     # --- AI: categories and work steps in plain words -----------------------------------------
     "ai.category.request": "Petición",
     "ai.category.maintenance": "Mantenimiento",
-    "ai.category.legacy": "Carga inicial y fondo existente",
+    "ai.category.legacy": "Fondo existente",
     "ai.step.initial_fill": "Carga inicial",
     "ai.step.update": "Actualización",
     "ai.step.refill": "Recarga",
@@ -796,12 +803,12 @@ TEXTS: dict[str, str] = {
     "web.ai.wait_until": "en espera hasta {time}: {reason}",
     "web.ai.maintenance": "Mantenimiento",
     "web.ai.parties": "{count} partes pendientes de actualizar",
-    "web.ai.initial_fill_wait": "Carga inicial en espera: {reason}",
-    "web.ai.initial_fill_wait_until": "Carga inicial en espera hasta {time}: {reason}",
+    "web.ai.initial_fill_wait": "Fondo existente en espera: {reason}",
+    "web.ai.initial_fill_wait_until": "Fondo existente en espera hasta {time}: {reason}",
     "web.ai.legacy": "Fondo existente",
     "web.ai.legacy_rests": (
-        "Los casos del fondo existente están en reposo; los casos en reposo solo se preparan "
-        "automáticamente cuando «Preparar fondo existente» (ai.legacy_prepare) está activado."
+        "Los casos en reposo que nunca se han preparado siguen en reposo; no se preparan por sí "
+        "solos (ai.legacy_prepare está desactivado)."
     ),
     "web.ai.legacy_state": "{filled} cargados, {open} abiertos; {forecast}",
     "web.ai.connector": "Conector de IA: {name}",
@@ -853,6 +860,18 @@ TEXTS: dict[str, str] = {
     "side_sheets.edit.timeout": "la IA tardó demasiado.",
     "side_sheets.edit.error": "la sesión de la IA terminó con un error.",
     "side_sheets.edit.crashed": "la sesión de la IA se bloqueó.",
+    "side_sheets.errors.one": (
+        "Sin evaluar: 1 documento o nota. La evaluación de este caso falló dos veces "
+        "({at:%Y-%m-%d}, {reason}) y por eso está en pausa. Faltan las palabras clave y los "
+        "datos de ese documento o nota. Solicita una vez un nuevo escaneo profundo. Si después "
+        "vuelve a aparecer esta línea, informa al administrador."
+    ),
+    "side_sheets.errors.many": (
+        "Sin evaluar: {count} documentos o notas. La evaluación de este caso falló dos veces "
+        "({at:%Y-%m-%d}, {reason}) y por eso está en pausa. Faltan las palabras clave y los "
+        "datos de esos documentos o notas. Solicita una vez un nuevo escaneo profundo. Si después "
+        "vuelve a aparecer esta línea, informa al administrador."
+    ),
     "side_sheets.sidecar.hint": (
         "> [!note] Creado automáticamente en la importación — **no editar a mano** (se sobrescribe "
         "en cada ejecución). Una simple lista de los archivos que existen, sin contenido."
@@ -1129,6 +1148,10 @@ TEXTS: dict[str, str] = {
         'Fijar un valor de la configuración: <clave> <valor> --reason "…"; después comprobar.'
     ),
     "cli.value.help": "Mostrar un valor de la configuración, exactamente una línea.",
+    "cli.wake_times.help": (
+        "Mostrar las horas de despertar del modo de ahorro de energía por día "
+        "(para la instalación)."
+    ),
     "cli.config_reference.help": (
         "Crear de nuevo la referencia de ajustes (tras un cambio en el programa)."
     ),
@@ -1155,9 +1178,21 @@ TEXTS: dict[str, str] = {
     "cli.set.nothing_written": "no se escribió nada: {reason}",
     "cli.set.value_file_unreadable": "archivo de valor ilegible: {file} ({error})",
     "cli.set.done": "fijado: {setting} = {value}",
+    "cli.set.setup_again": (
+        "Ahora vuelve a ejecutar la instalación; si no, el equipo se despierta según "
+        "el plan anterior."
+    ),
     "cli.set.unchanged": "sin cambios: {setting} ya es {value}",
     "cli.value.not_in_registry": (
         "vbkb value: no está en el registro de la configuración: {setting}"
+    ),
+    "cli.wake_times.continuous": (
+        "Sin despertar: funcionamiento continuo (times.rest_days no contiene "
+        "los siete días de la semana)."
+    ),
+    "cli.wake_times.never": (
+        "Sin despertar: times.wake_every_h, times.wake_free_day_every_h y "
+        "times.wake_night_every_h no dan ninguna hora (0 = no despertar nunca)."
     ),
     "cli.config_reference.written": "Referencia de ajustes escrita: {location}",
     "cli.config_reference.not_written": "Referencia de ajustes no escrita: {folder} ({reason})",
@@ -1269,6 +1304,7 @@ TEXTS: dict[str, str] = {
     "config_reference.from_to": "{smallest:g} a {largest:g}",
     "config_reference.at_least": "al menos {smallest:g}",
     "config_reference.at_most": "como máximo {largest:g}",
+    "config_reference.or_also": "{limits} o {values}",
     "config_reference.with_default": "{type}, por defecto {value}",
     "config_reference.overview.title": "Configuración",
     "config_reference.overview.intro": (
@@ -1292,6 +1328,23 @@ TEXTS: dict[str, str] = {
     "config_reference.overview.default": "Por defecto",
     "config_reference.overview.explanation": "Explicación",
     "config_reference.overview.per_system": "Windows: {windows}<br>Linux: {linux}",
+    "config_reference.customization.title": "Personalización de esta instalación",
+    "config_reference.customization.intro": (
+        "Así está configurada esta instalación. El equipo de escaneo reescribe esta página en "
+        "cada ejecución en cuanto cambia la personalización. Nombra los módulos adicionales "
+        "activados y cada ajuste que difiere de su valor por defecto; todos los demás están en "
+        "su valor por defecto (ver Configuración). Algunos valores, por ejemplo las carpetas "
+        "excluidas y los datos de remitente y de acceso, están solo en el equipo de escaneo y "
+        "aquí aparecen únicamente como definidos, sin su valor."
+    ),
+    "config_reference.customization.addons": "Módulos adicionales activados",
+    "config_reference.customization.no_addons": "Ninguno.",
+    "config_reference.customization.settings": "Distinto del valor por defecto",
+    "config_reference.customization.no_settings": (
+        "Ninguno: todos los ajustes están en su valor por defecto."
+    ),
+    "config_reference.customization.value": "Valor",
+    "config_reference.customization.not_shown": "definido, valor no mostrado",
     # --- Settings: explanations (config reference) --------------------------------------------
     "config.language": (
         "Idioma de todo lo que se muestra (páginas, correos, comandos); un idioma por instalación."
@@ -1354,19 +1407,49 @@ TEXTS: dict[str, str] = {
     "config.storage.blocklist": (
         "Carpetas que nunca se importan; solo una persona puede añadir entradas."
     ),
-    "config.times.quiet_window_start": "Hora (0–23) a partir de la cual se trabaja por la noche.",
+    "config.times.quiet_window_start": (
+        "Hora (0–23) a partir de la cual se trabaja por la noche. En el modo de ahorro de energía "
+        "(los siete días son días de descanso), sin horario propio para el fondo existente estas "
+        "horas determinan también las activaciones nocturnas. Después de cambiarla, vuelve a "
+        "ejecutar la instalación; si no, el equipo se despierta según el plan anterior."
+    ),
     "config.times.quiet_window_end": (
         "Hora (0–23) hasta la cual se trabaja por la noche; igual que el inicio = sin ventana "
-        "nocturna, solo días de descanso y festivos."
+        "nocturna, solo días de descanso y festivos. En el modo de ahorro de energía (los siete "
+        "días son días de descanso), sin horario propio para el fondo existente estas horas "
+        "determinan también las activaciones nocturnas. Después de cambiarla, vuelve a ejecutar "
+        "la instalación; si no, el equipo se despierta según el plan anterior."
     ),
     "config.times.rest_days": (
         "Días de la semana que son ventana de reposo todo el día (0 = lunes … 6 = domingo); los "
-        "siete = modo de ahorro de energía. En Windows, después de cambiarlo, vuelve a ejecutar la "
-        "instalación; si no, el Programador de tareas no despierta el equipo o lo despierta según "
-        "el plan anterior."
+        "siete = modo de ahorro de energía. Después de cambiarlo, vuelve a ejecutar la "
+        "instalación; si no, el equipo no se despierta o se despierta según el plan anterior."
     ),
     "config.times.holiday": (
         "Días (AAAA-MM-DD) que son ventana de reposo todo el día, como los días de descanso."
+    ),
+    "config.times.legacy_window_start": (
+        "Hora (0–23) a partir de la cual la IA prepara el fondo existente; igual que el fin = sin "
+        "horario propio, se aplica la ventana de reposo con sus días de descanso. En el modo de "
+        "ahorro de energía (los siete días son días de descanso), las horas de un horario propio "
+        "determinan también las activaciones nocturnas. Después de cambiarla, vuelve a ejecutar "
+        "la instalación; si no, el equipo se despierta según el plan anterior."
+    ),
+    "config.times.legacy_window_end": (
+        "Hora (0–23) hasta la cual la IA prepara el fondo existente; igual que el inicio = sin "
+        "horario propio, se aplica la ventana de reposo con sus días de descanso. En el modo de "
+        "ahorro de energía (los siete días son días de descanso), las horas de un horario propio "
+        "determinan también las activaciones nocturnas. Después de cambiarla, vuelve a ejecutar "
+        "la instalación; si no, el equipo se despierta según el plan anterior."
+    ),
+    "config.times.legacy_rest_days": (
+        "Días libres (0 = lunes … 6 = domingo). Si el fondo existente tiene horario propio "
+        "(`times.legacy_window_start` distinto de `times.legacy_window_end`), la IA lo prepara "
+        "todo el día en estos días y en los festivos; los siete = las 24 horas. En el modo de "
+        "ahorro de energía, también sin horario propio, el equipo se despierta estos días de la "
+        "semana, no los festivos, con el intervalo `times.wake_free_day_every_h`; en ese modo, "
+        "después de cambiarlos, vuelve a ejecutar la instalación; si no, el equipo se despierta "
+        "según el plan anterior."
     ),
     "config.times.tick_s": (
         "Segundos entre dos rondas del servicio, también en el modo de ahorro de energía; también "
@@ -1383,28 +1466,46 @@ TEXTS: dict[str, str] = {
         "(`times.tick_s`)."
     ),
     "config.times.wake_every_h": (
-        "En el modo de ahorro de energía, despierta el equipo cada tantas horas dentro de la "
-        "ventana de activación; 0 = no despertarlo nunca. Solo se aplica en Windows en el modo de "
-        "ahorro de energía (los siete días son días de descanso). Después de cambiarlo, vuelve a "
-        "ejecutar la instalación; si no, el Programador de tareas despierta según el plan "
+        "En los días laborables, despierta el equipo cada tantas horas dentro de la ventana de "
+        "activación; 0 = no despertarlo nunca entonces. Son laborables todos los días salvo los "
+        "libres (`times.legacy_rest_days`). Solo se aplica en el modo de ahorro de energía (los "
+        "siete días son días de descanso). Después de cambiarlo, vuelve a ejecutar la instalación; "
+        "si no, el equipo se despierta según el plan anterior."
+    ),
+    "config.times.wake_free_day_every_h": (
+        "En los días libres (`times.legacy_rest_days`), despierta el equipo cada tantas horas "
+        "dentro de la ventana de activación; 0 = no despertarlo nunca entonces. Los festivos no "
+        "cuentan como días libres para despertarlo. Solo se aplica en el modo de ahorro de energía "
+        "(los siete días son días de descanso). Después de cambiarlo, vuelve a ejecutar la "
+        "instalación; si no, el equipo se despierta según el plan anterior."
+    ),
+    "config.times.wake_night_every_h": (
+        "Por la noche, despierta el equipo cada tantas horas, todos los días; 0 = no despertarlo "
+        "nunca por la noche. La noche es el horario propio del fondo existente "
+        "(`times.legacy_window_start` a `times.legacy_window_end`) y, sin horario propio, la "
+        "ventana de reposo; se cuenta desde el inicio. Solo se aplica en el modo de ahorro de "
+        "energía (los siete días son días de descanso). Después de cambiarlo, o de cambiar esas "
+        "horas, vuelve a ejecutar la instalación; si no, el equipo se despierta según el plan "
         "anterior."
     ),
     "config.times.wake_window_start": (
-        "Hora de la primera activación del día. Solo se aplica en Windows en el modo de ahorro "
-        "de energía (los siete días son días de descanso). Después de cambiarla, vuelve a "
-        "ejecutar la instalación; si no, el Programador de tareas despierta según el plan "
-        "anterior."
+        "Hora de la primera activación en la ventana de activación, en días laborables y libres. "
+        "Solo se aplica en el modo de ahorro de energía (los siete días son días de descanso). "
+        "Después de cambiarla, vuelve a ejecutar la instalación; si no, el equipo se despierta "
+        "según el plan anterior."
     ),
     "config.times.wake_window_end": (
-        "Hora antes de la cual se produce la última activación; igual al inicio = las 24 horas. "
-        "Solo se aplica en Windows en el modo de ahorro de energía (los siete días son días de "
-        "descanso). Después de cambiarla, vuelve a ejecutar la instalación; si no, el "
-        "Programador de tareas despierta según el plan anterior."
+        "Hora antes de la cual se produce la última activación en la ventana de activación; igual "
+        "que el inicio = las 24 horas. Si la ventana de activación pasa de medianoche, las horas "
+        "posteriores cuentan para el día del inicio. Solo se aplica en el modo de ahorro de "
+        "energía (los siete días son días de descanso). Después de cambiarla, vuelve a ejecutar "
+        "la instalación; si no, el equipo se despierta según el plan anterior."
     ),
     "config.times.afterglow_min": (
         "Minutos que el equipo sigue despierto después de que termine un intento de un "
-        "complemento, por ejemplo para preguntas de seguimiento. Solo se aplica en Windows en el "
-        "modo de ahorro de energía (los siete días son días de descanso)."
+        "complemento, por ejemplo para preguntas de seguimiento. Solo se aplica en el modo de "
+        "ahorro de energía (los siete días son días de descanso); en Linux, también en "
+        "funcionamiento continuo."
     ),
     "config.times.active_days": (
         "Los casos con algún cambio dentro de estos días cuentan como activos."
@@ -1439,7 +1540,7 @@ TEXTS: dict[str, str] = {
         "arrancar la IA; por defecto budget = un límite en dólares por día y mes."
     ),
     "config.ai.legacy_prepare": (
-        "Preparar por sí solo los casos inactivos; desactivado = solo peticiones y mantenimiento."
+        "Preparar por sí solo los casos en reposo que nunca se han preparado."
     ),
     "config.ai.deadline_s": "Límite de tiempo por sesión de IA, en segundos.",
     "config.ai.core_document_max_kb": (
@@ -1631,8 +1732,9 @@ TEXTS: dict[str, str] = {
         "Tipos de archivo (extensiones; mayúsculas y punto dan igual) que se leen a fondo."
     ),
     "config.features.full_text.enabled": (
-        "Texto completo por adelantado de noche: primero los casos activos, luego las carpetas sin "
-        "caso (requiere el escaneo profundo; para carpetas sin caso, un origen con `only_text`)."
+        "Texto completo por adelantado de noche: primero todos los casos, también los inactivos, "
+        "luego las carpetas sin caso (requiere el escaneo profundo; para carpetas sin caso, un "
+        "origen con `only_text`)."
     ),
     "config.features.full_text.budget_min": (
         "Minutos por ronda nocturna para el texto completo; 0 = solo a petición."
@@ -1879,7 +1981,8 @@ TEXTS: dict[str, str] = {
     "config.part.section.title": "Título de la sección en la página del caso.",
     "config.part.section.source": "Origen: ai, facts, script o fixed.",
     "config.part.section.snippet": (
-        "Fragmentos para ai y facts, un archivo de las partes por fragmento."
+        "Fragmentos para ai y facts, un archivo de las partes por fragmento. Un fragmento "
+        "nuevo se recarga en los expedientes terminados."
     ),
     "config.part.section.script": "Bloque de programa para script: inventory, further o edit.",
     "config.part.section.text": "Texto fijo para el origen fixed.",
@@ -1895,7 +1998,10 @@ TEXTS: dict[str, str] = {
     "config.part.snippet.update": (
         "Reescribir en las actualizaciones; desactivado = solo en la primera redacción."
     ),
-    "config.part.snippet.fields": "Campos del fragmento.",
+    "config.part.snippet.fields": (
+        "Campos del fragmento. Pon un dato nuevo para expedientes terminados en un "
+        "fragmento nuevo: solo se recarga un fragmento que falta."
+    ),
     "config.part.field.name": "Nombre del campo.",
     "config.part.field.type": "text, texts, date, period, value, values, case o entries.",
     "config.part.field.value_list": "Nombre de la lista de valores para los tipos value y values.",

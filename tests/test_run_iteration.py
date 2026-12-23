@@ -1006,6 +1006,37 @@ def test_web_output_after_a_run_with_work(world):
     assert (world.test_locations.memory / web_folder.DOSSIER_STRUCTURE).is_file()
 
 
+def test_customization_follows_in_a_run_without_work(world):
+    """A changed customization is on the page after the next run, even if it read nothing; an
+    unchanged one leaves the file as it is."""
+    world.case("Projekt", "1001_Halle")
+    world.sweep()
+    page = world.test_locations.memory / web_folder.CUSTOMIZATION
+    assert "`times.tick_s`" not in page.read_text(encoding="utf-8")
+
+    world.test_locations.config_change({"times": {"tick_s": 120}})
+    assert world.poll().was_read == ()
+    assert "| `times.tick_s` | `120` |" in page.read_text(encoding="utf-8")
+
+    time_beforehand = page.stat().st_mtime_ns
+    assert world.poll().was_read == ()
+    assert page.stat().st_mtime_ns == time_beforehand
+
+
+def test_customization_failing_in_a_run_without_work_costs_only_it(world, monkeypatch, caplog):
+    """Encapsulated like the other by-products: a line in English, the name in the list."""
+    world.test_locations.config_change({"language": "en"})
+    monkeypatch.setattr("vbkb.tasks.web_output.customization_write", _breaks)
+    log.forget_by_products()
+    caplog.set_level(logging.WARNING)
+
+    assert world.poll().outcome is run.Outcome.FINISHED
+
+    assert [what for what, _ in log.failure_by_products()] == ["Customization"]
+    assert "customization skipped (broken)" in caplog.text
+    log.forget_by_products()
+
+
 def test_folder_directory_only_in_the_sweep(world):
     """At the end of every sweep (also by hand), never in the poll."""
     world.test_locations.config_change({"features": {"folder_directory": {"enabled": True}}})

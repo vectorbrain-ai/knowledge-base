@@ -4,11 +4,11 @@ workstations.
 The web folder holds the pages (`index.html`, the lists, `Allgemein.html`, `Activity.html`,
 `AI-Quota.html`), the heartbeat of the start page `_state.js` and, from the nightly
 reconcile, the start page file `_reconcile.js` together with the reports
-`Reconcile\\Reconcile_<YYYY-MM-DD>.md`; at the top of the memory `_Dossier_Structure.json` and
-`_Folder_Directory.txt`. Here only location, form and writing are defined — other modules
-compute the content and pass it in. Writing is atomic and always whole; what stays unchanged
-is not rewritten (except `_state.js`, whose time changes, and the files of the reconcile,
-which are created anew every night).
+`Reconcile\\Reconcile_<YYYY-MM-DD>.md`; at the top of the memory `_Dossier_Structure.json`,
+`_Customization.md` and `_Folder_Directory.txt`. Here only location, form and writing are
+defined — other modules compute the content and pass it in. Writing is atomic and always whole;
+what stays unchanged is not rewritten (except `_state.js`, whose time changes, and the files of
+the reconcile, which are created anew every night).
 
 This module never creates the folder of the memory: if it is missing, it is a
 `FileNotFoundError` (otherwise the next start check would take a removed memory for
@@ -28,6 +28,7 @@ from vbkb.base import files
 STATE = "_state.js"
 STATE_VARIABLE = "VBKB_STATE"
 DOSSIER_STRUCTURE = "_Dossier_Structure.json"
+CUSTOMIZATION = "_Customization.md"
 FOLDER_DIRECTORY = "_Folder_Directory.txt"
 PAGE_EXTENSION = ".html"
 RECONCILE = "_reconcile.js"
@@ -171,6 +172,12 @@ def dossier_structure_write(memory: Path, content: Mapping[str, Any]) -> bool:
     """Writes `_Dossier_Structure.json` only if the content changed; `True` if written."""
     text = json.dumps(dict(content), ensure_ascii=False, indent=2) + "\n"
     return _write(Path(memory) / DOSSIER_STRUCTURE, _encoding(text))
+
+
+def customization_write(memory: Path, text: str) -> bool:
+    """Writes `_Customization.md` (the page of the customization, Markdown) only if the text
+    changed; `True` if written."""
+    return _write(Path(memory) / CUSTOMIZATION, _encoding(text))
 
 
 def folder_directory_write(

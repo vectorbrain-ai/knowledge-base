@@ -3,20 +3,25 @@
 Every round recomputes the list from inbox, manifests, dossiers, notes, AI cache and ledger;
 there is no queue and no memo list.
 
-**Levels and categories**:
+**Levels and categories**: what counts is whether the case is running or resting
+(`times.active_days`), not the kind of work.
 
 1. Dossier requests in order of arrival, plus the documents of the cases whose deep scan
    a staff member requested and which finished at most `FRESH` ago — category
    `request`, by day and by night. A deep scan in advance (full text) raises nothing.
-2. at night: documents and key facts of active cases, updates, parties — category
-   `maintenance`. An update is always level 2; a note that is not yet read or not yet
-   incorporated into the key facts raises documents and key facts of its dossier to level 2,
-   even if the case rests.
-3. at night: refill missing or invalid AI parts — category `maintenance`.
-4. at night: initial fills — category `legacy`, so they go through the same brake as the
-   legacy, but before it; that of a resting case only with `ai.legacy_prepare`.
-5. at night, only with `ai.legacy_prepare`: documents and key facts of resting cases —
-   category `legacy`.
+2. running: documents, key facts, updates, parties — category `maintenance`. Also of a resting
+   case what a note raises: documents and key facts as long as it is not yet read or not yet
+   incorporated into the key facts, the update as long as a correction is open.
+3. running: refill missing or invalid AI parts — category `maintenance`.
+4. running: initial fills — category `maintenance`.
+5. resting, dossier already prepared (it had its initial fill): all steps — category `legacy`.
+6. resting, never prepared: initial fills — category `legacy`, only with `ai.legacy_prepare`.
+7. resting, never prepared: documents and key facts — category `legacy`, only with
+   `ai.legacy_prepare`.
+
+Levels 2 to 4 are on the list in the quiet window, levels 5 to 7 in the quiet window or in the
+legacy window (`time_rule.legacy_rest`). The list only opens; whether the legacy may start now
+is decided by the connector.
 
 Within a level first come all documents, then all key facts, updates,
 initial fills, refills, parties; within these the most recently changed case first.
@@ -42,10 +47,19 @@ parties and the rules of the facts list are passed by the caller (`Switch`).
 A document or a note is open for facts as long as it has no facts or its facts were read with
 another version of the facts job (`ai_jobs.version` over the facts value in the
 `Switch`, computed once per list). A note of another version raises nothing.
+
+If no document and no note is open, the documents step is due all the same as long as the
+look-up of a total is (`look_up_due`, the same rule as in `document_ai`): the time was over,
+the connector said no or the AI did not answer right after the facts were stored. It has its
+own state (`look_up_inputs`); once given up it is not due any more and holds up no request.
+If the step of the open documents is given up, the look-up comes as a second documents step
+behind it: the given-up one stays in front, so that a request still ends with its reason.
 """
 
+import collections
 import dataclasses
 import enum
+import functools
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -94,16 +108,21 @@ class Level(enum.IntEnum):
     REFILL = 3
     INITIAL_FILL = 4
     LEGACY = 5
+    LEGACY_INITIAL_FILL = 6
+    LEGACY_DOCUMENTS = 7
 
 
 CATEGORY = {
     Level.REQUEST: domain.AiCategory.REQUEST,
     Level.MAINTENANCE: domain.AiCategory.MAINTENANCE,
     Level.REFILL: domain.AiCategory.MAINTENANCE,
-    # The initial fill goes through the brake like the legacy, but first.
-    Level.INITIAL_FILL: domain.AiCategory.LEGACY,
+    Level.INITIAL_FILL: domain.AiCategory.MAINTENANCE,
     Level.LEGACY: domain.AiCategory.LEGACY,
+    Level.LEGACY_INITIAL_FILL: domain.AiCategory.LEGACY,
+    Level.LEGACY_DOCUMENTS: domain.AiCategory.LEGACY,
 }
+# The levels of resting cases never prepared; only with `ai.legacy_prepare`.
+_NEVER_PREPARED = frozenset({Level.LEGACY_INITIAL_FILL, Level.LEGACY_DOCUMENTS})
 
 
 class End(enum.StrEnum):
@@ -123,13 +142,15 @@ class Switch:
     """The building blocks the task list knows: keywords, key facts, parties; plus the rules of the
     facts list — the same with which the key facts write the fingerprint, otherwise the dossier
     would be due again after every succeeded session. `facts_value`: the values with which the
-    documents read their facts; without them the version does not count."""
+    documents read their facts; without them the version does not count. `total_from`: the
+    document types whose missing total is looked up; empty = no look-up."""
 
     keywords: bool = False
     facts: bool = False
     parties: bool = False
     rules: facts_list.Rules = facts_list.Rules()
     facts_value: ai_jobs.FactsValue | None = None
+    total_from: tuple[str, ...] = ()
 
 
 @_fixed
@@ -137,8 +158,10 @@ class Item:
     """A step on a dossier, or (with `end`) the answer to a request without session.
 
     `inputs` is the state of the step for the tally (checksum over its inputs).
-    `documents`: open documents and notes (checksums); `core_documents`: the core documents
-    that are not in the base; `parts`: the AI parts the session writes;
+    `documents`: open documents and notes (checksums), empty in a documents step that is only
+    the look-up of totals (no document is open, or the open ones are given up);
+    `core_documents`: the core documents that are not in the base;
+    `parts`: the AI parts the session writes;
     `corrections`: checksums of the corrections that are not yet incorporated;
     `only_advance`: the key facts only advance the read position of the corrections, without AI.
     """
@@ -164,14 +187,36 @@ class Item:
 
 @_fixed
 class List:
-    """The items in order; `night`: whether levels 2 to 4 were on; `wait`: number of
-    dossier requests in the inbox (also those still waiting for the read);
-    `skipped`: dossiers that could not be read."""
+    """The items in order; `night`: whether levels 2 to 4 were on (quiet window; levels 5 to 7
+    can be on without it, in the legacy window); `wait`: number of dossier requests in the inbox
+    (also those still waiting for the read); `skipped`: dossiers that could not be read;
+    `errors`: of the dossiers read, those whose `errors.md` no longer says whether documents are
+    given up (the AI process died, or the given-up documents are gone)."""
 
     item: tuple[Item, ...]
     night: bool
     wait: int = 0
     skipped: tuple[str, ...] = ()
+    errors: tuple["DossierRef", ...] = ()
+
+
+@_fixed
+class DossierRef:
+    """A dossier without a step: ID, folder and name."""
+
+    dossier_id: str
+    dossier: Path
+    name: str
+
+
+@_fixed
+class DocumentsGivenUp:
+    """The documents step of a dossier is given up: number of documents and notes, and the type and
+    time of the last failure."""
+
+    count: int
+    type: tally_rule.FailType
+    time: datetime
 
 
 # --- Build the list ----------------------------------------------------------------------------
@@ -184,16 +229,22 @@ def build(
     now: datetime,
     switch: Switch,
     run: str | None = None,
+    legacy: bool = True,
 ) -> List:
     """The task list of this round; `run` is the run of the round (per step of a dossier at most
-    one attempt per run)."""
+    one attempt per run). Without `legacy` levels 5 to 7 are left out, whatever the time: the
+    caller knows that they may not start now."""
     context = _Context.load(round_, book, switch=switch, run=run)
-    night = time_rule.in_quiet_window(now, _rest(round_))
+    categories = open_categories(round_, now)
+    if not legacy:
+        categories -= {domain.AiCategory.LEGACY}
+    night = domain.AiCategory.MAINTENANCE in categories
     stock = manifest.stock(round_.start.work_dir)
     requests = inbox.requests(locations.compose(round_).inbox, domain.RequestType.HUB)
     item: list[Item] = []
     allocate: set[tuple[str, domain.AiStep | None]] = set()
     skipped: list[str] = []
+    errors: dict[str, DossierRef] = {}
 
     faulty: set[str] = set()
 
@@ -205,6 +256,10 @@ def build(
             dossier = None
         if dossier is None and dossier_id not in skipped:
             skipped.append(dossier_id)
+        if dossier is not None and _errors_differ(dossier, context):
+            errors[dossier_id] = DossierRef(
+                dossier_id=dossier_id, dossier=dossier.folder, name=dossier.name
+            )
         return dossier
 
     serve: set[str] = set()
@@ -233,12 +288,13 @@ def build(
                 item.append(_item(dossier, step, Level.REQUEST))
                 allocate.add((dossier_id, step.step))
 
-    if night:
+    if categories != {domain.AiCategory.REQUEST}:
         item += _night_items(
             round_,
             context,
             stock,
             now=now,
+            categories=categories,
             serve=serve,
             allocate=allocate,
             dossier_read=dossier_read,
@@ -248,7 +304,19 @@ def build(
         night=night,
         wait=len(requests),
         skipped=tuple(skipped),
+        errors=tuple(errors.values()),
     )
+
+
+def open_categories(round_: settings.Settings, now: datetime) -> frozenset[domain.AiCategory]:
+    """The categories whose time it is: requests always, maintenance in the quiet window, legacy
+    in the quiet window or in the legacy window."""
+    rest = _rest(round_)
+    if time_rule.in_quiet_window(now, rest):
+        return frozenset(domain.AiCategory)
+    if time_rule.in_quiet_window(now, _legacy_rest(round_, rest)):
+        return frozenset({domain.AiCategory.REQUEST, domain.AiCategory.LEGACY})
+    return frozenset({domain.AiCategory.REQUEST})
 
 
 def _night_items(
@@ -257,16 +325,17 @@ def _night_items(
     stock: Mapping[str, manifest.StockEntry],
     *,
     now: datetime,
+    categories: frozenset[domain.AiCategory],
     serve: set[str],
     allocate: set[tuple[str, domain.AiStep | None]],
     dossier_read: Callable[[str], "_Dossier | None"],
 ) -> list[Item]:
-    """The items of levels 2 to 5 (at night), sorted; without the dossiers in `serve` and the
-    steps in `allocate`. A resting case only with `ai.legacy_prepare` (initial fill unless
-    raised, legacy always)."""
+    """The items of levels 2 to 7 whose category is in `categories`, sorted; without the
+    dossiers in `serve` and the steps in `allocate`. Levels 6 and 7 only with
+    `ai.legacy_prepare`."""
     at_night: list[Item] = []
     active_days = round_.value("times.active_days")
-    legacy = round_.value("ai.legacy_prepare")
+    prepare = round_.value("ai.legacy_prepare")
     for dossier_id, entry in stock.items():
         if dossier_id in serve or entry.header.dossier is None:
             continue
@@ -277,21 +346,21 @@ def _night_items(
         for step in _due(dossier, context):
             if (dossier_id, step.step) in allocate or not context.may(dossier_id, step):
                 continue
-            level = _level(step, active)
-            dormant = level is Level.LEGACY or (
-                level is Level.INITIAL_FILL and not (active or step.raised)
-            )
-            if dormant and not legacy:
+            level = _level(step, active=active, prepared=dossier_parts.is_filled(dossier.state))
+            if level in _NEVER_PREPARED and not prepare:
+                continue
+            if CATEGORY[level] not in categories:
                 continue
             at_night.append(_item(dossier, step, level))
     return sorted(at_night, key=_order)
 
 
 def initial_fills(round_: settings.Settings, book: ledger.Ledger, *, now: datetime) -> int:
-    """How many initial fills the task list would plan at night (level 4, same rule as
-    `build`), at any time of day: without dossiers without documents, given-up ones and
-    resting ones without `ai.legacy_prepare`. Dossier requests are not taken off. For the
-    AI page: does an initial fill wait for the brake?"""
+    """How many initial fills of resting cases the task list would plan (level 6, same rule as
+    `build`), at any time of day: without dossiers without documents and given-up ones; none
+    without `ai.legacy_prepare`. Those of running cases are maintenance and do not count.
+    Dossier requests are not taken off. For the AI page: does an initial fill wait for the
+    brake?"""
     context = _Context.load(round_, book, switch=Switch(), run=None)
     stock = manifest.stock(round_.start.work_dir)
 
@@ -306,6 +375,7 @@ def initial_fills(round_: settings.Settings, book: ledger.Ledger, *, now: dateti
         context,
         stock,
         now=now,
+        categories=frozenset({domain.AiCategory.LEGACY}),
         serve=set(),
         allocate=set(),
         dossier_read=dossier_read,
@@ -392,6 +462,43 @@ def given_up(
     return None
 
 
+def documents_given_up(
+    round_: settings.Settings,
+    book: ledger.Ledger,
+    dossier_id: str,
+    *,
+    switch: Switch,
+    run: str | None = None,
+) -> DocumentsGivenUp | None:
+    """The given-up documents step of the dossier, else `None`; the look-up of totals does not
+    belong to it. Dossier not readable or gone: `terms.Environment`, it cannot be said."""
+    context = _Context.load(round_, book, switch=switch, run=run)
+    entry = manifest.stock(round_.start.work_dir).get(dossier_id)
+    dossier = _dossier_read(round_, context, entry, dossier_id)
+    if dossier is None:
+        raise domain.Environment(f"Dossier {dossier_id} without state or manifest")
+    return _documents_given_up(dossier, context)
+
+
+def _documents_given_up(dossier: "_Dossier", context: "_Context") -> DocumentsGivenUp | None:
+    for step in _due(dossier, context, provisional=False):
+        if step.step is not domain.AiStep.DOCUMENTS or not step.documents:
+            continue
+        tally = context.tally(dossier.dossier_id, step)
+        if tally.abandon:
+            last = tally.failures[-1]
+            return DocumentsGivenUp(count=len(step.documents), type=last.type, time=last.time)
+    return None
+
+
+def _errors_differ(dossier: "_Dossier", context: "_Context") -> bool:
+    """Whether `errors.md` lies there without given-up documents or is missing despite them; asked
+    in detail only where one of the two can be."""
+    if not dossier.errors and dossier.dossier_id not in context.book.documents_failed:
+        return False
+    return dossier.errors != (_documents_given_up(dossier, context) is not None)
+
+
 def _not_readable(
     round_: settings.Settings,
     entry: manifest.StockEntry | None,
@@ -452,8 +559,8 @@ def _sequence(dossier: "_Dossier", context: "_Context", request: domain.Request)
 
 @_fixed
 class _Step:
-    """A due step of a dossier before it gets a level; `raised`: a note raises
-    it to level 2."""
+    """A due step of a dossier before it gets a level; `raised`: a note or a correction
+    raises it to level 2."""
 
     step: domain.AiStep
     inputs: str
@@ -473,7 +580,8 @@ class _Dossier:
     of the core documents with text in order of precedence; `count`: number of documents of the
     case; `occurrences`: imprint of the occurrences of the manifest (without search `None`);
     `correction_since`: start of the last succeeded initial fill or update according to the
-    ledger.
+    ledger; `look_up`: checksums of the documents whose total is still to be looked up; `errors`:
+    whether `errors.md` lies in the dossier.
     """
 
     dossier_id: str
@@ -489,11 +597,13 @@ class _Dossier:
     occurrences: str | None
     deep_scan: bool
     correction_since: datetime | None
+    look_up: tuple[str, ...]
+    errors: bool
 
 
 def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) -> list[_Step]:
     """The due steps of the dossier in the order of a sequence; `provisional`: also the
-    key facts, which can become due only after open facts have been read."""
+    key facts, which can become due only after open facts or a missing total have been read."""
     switch, shape = context.switch, context.shape
     state = dossier.state
     filled = dossier_parts.is_filled(state)
@@ -518,6 +628,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
         if switch.facts and n.checksum in context.facts and context.facts_open(n.checksum)
     ]
     open_ = list(dict.fromkeys(without_keyword + without_facts + note_open + note_different))
+    look_up = _look_up_step(dossier, context)
 
     # Key facts.
     key_facts = None
@@ -526,9 +637,10 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
         fingerprint = _facts_list(dossier, notes, context).fingerprint
         missing = shape.missing("facts", dossier.parts)
         change = fingerprint != state.get("facts_fingerprint")
-        # If facts are still to be read, the step is provisional when building; before the session
-        # `still_open` recomputes it with the facts then read, without anything provisional.
-        too_read = provisional and bool(without_facts or note_open or note_different)
+        # If facts or a total are still to be read, the step is provisional when building; before
+        # the session `still_open` recomputes it with the facts then read, without anything
+        # provisional.
+        too_read = provisional and bool(without_facts or note_open or note_different or look_up)
         if change or missing or was_read or too_read:
             key_facts = _Step(
                 step=domain.AiStep.KEY_FACTS,
@@ -539,15 +651,21 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
                 raised=bool(note_open or was_read),
             )
 
+    documents = None
     if open_:
-        steps.append(
-            _Step(
-                step=domain.AiStep.DOCUMENTS,
-                inputs=_total(open_),
-                documents=tuple(open_),
-                raised=bool(note_open or was_read),
-            )
+        documents = _Step(
+            step=domain.AiStep.DOCUMENTS,
+            inputs=_total(open_),
+            documents=tuple(open_),
+            raised=bool(note_open or was_read),
         )
+        steps.append(documents)
+    # The step of the open documents looks up as well; only given up it no longer runs. It stays
+    # in front all the same: a request ends with its reason.
+    if look_up is not None and (
+        documents is None or context.tally(dossier.dossier_id, documents).abandon
+    ):
+        steps.append(dataclasses.replace(look_up, raised=bool(was_read)))
     if key_facts is not None:
         steps.append(key_facts)
 
@@ -574,6 +692,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
                     core_documents=new,
                     parts=ai_parts if corrections else shape.updatable(),
                     corrections=corrections,
+                    raised=bool(corrections),
                 )
             )
         missing = shape.missing("ai", dossier.parts)
@@ -593,6 +712,63 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
             if imprint != state.get("parties_base") or items is None:
                 steps.append(_Step(step=domain.AiStep.PARTIES, inputs=_total([imprint])))
     return steps
+
+
+def _look_up_step(dossier: _Dossier, context: "_Context") -> _Step | None:
+    """The documents step for the look-up of the missing totals alone; `None` if none is due or
+    it was given up — left out here already, so that it does not end a request."""
+    if not dossier.look_up:
+        return None
+    step = _Step(step=domain.AiStep.DOCUMENTS, inputs=look_up_inputs(dossier.look_up))
+    return None if context.tally(dossier.dossier_id, step).abandon else step
+
+
+def look_up_due(
+    work_dir: Path,
+    case: manifest.Manifest,
+    facts: Mapping[str, ai_cache.Facts],
+    total_from: Iterable[str],
+) -> tuple[domain.ManifestEntry, ...]:
+    """The documents of the case (counted, without series members, one per content) whose facts
+    carry a type from `total_from`, have no amount and have not yet been looked up, as far as
+    they have text. Looked up means asked, not amount found: every document is looked up at most
+    once. The task list and `document_ai` both ask here, so that they mean the same documents."""
+    types = {facts_list.normal(kind) for kind in total_from}
+    due: dict[str, domain.ManifestEntry] = {}
+    for line in document_rule.tally(case.files):
+        was_read = facts.get(line.checksum)
+        if line.series is not None or line.checksum in due:
+            continue
+        if was_read is None or was_read.total_look_up:
+            continue
+        if facts_list.normal(was_read.facts.get("document_type")) not in types:
+            continue
+        if _has_amount(was_read.facts.get("amounts")):
+            continue
+        if _any_text(work_dir, line.checksum):
+            due[line.checksum] = line
+    return tuple(due.values())
+
+
+def look_up_inputs(due: Iterable[str]) -> str:
+    """The state of the look-up for these documents (checksums), for the tally of its attempts."""
+    return _total(["look_up", *due])
+
+
+def _has_amount(amounts: Any) -> bool:
+    return isinstance(amounts, list) and any(
+        isinstance(amount, Mapping) and str(amount.get("value") or "").strip() for amount in amounts
+    )
+
+
+def _any_text(work_dir: Path, total: str) -> bool:
+    """Whether the content has text at any depth; the full text is opened only if the beginning
+    is empty (a scan that only the deep scan could read)."""
+    for depth in (text_cache.BEGINNING, text_cache.FULL):
+        entry = text_cache.read(work_dir, depth, total)
+        if entry is not None and document_rule.has_text(entry.text):
+            return True
+    return False
 
 
 def _read_result_corrections(dossier: _Dossier, context: "_Context") -> tuple[str, ...]:
@@ -657,27 +833,34 @@ def _facts_list(
     return facts_list.compose(sources, context.switch.rules)
 
 
-def _level(step: _Step, active: bool) -> Level:
-    """The level of a step at night."""
-    if step.step is domain.AiStep.REFILL:
-        return Level.REFILL
+def _level(step: _Step, *, active: bool, prepared: bool) -> Level:
+    """The level of a step without request; `prepared`: the dossier had its initial fill."""
+    if step.raised:
+        return Level.MAINTENANCE
+    if active:
+        if step.step is domain.AiStep.REFILL:
+            return Level.REFILL
+        if step.step is domain.AiStep.INITIAL_FILL:
+            return Level.INITIAL_FILL
+        return Level.MAINTENANCE
+    if prepared:
+        return Level.LEGACY
     if step.step is domain.AiStep.INITIAL_FILL:
-        return Level.INITIAL_FILL
-    if step.step in (domain.AiStep.UPDATE, domain.AiStep.PARTIES):
-        return Level.MAINTENANCE
-    if active or step.raised:
-        return Level.MAINTENANCE
-    return Level.LEGACY
+        return Level.LEGACY_INITIAL_FILL
+    return Level.LEGACY_DOCUMENTS
 
 
 def _level_again(item: Item, step: _Step) -> Level:
     """The level of the step checked again before the session: a request stays a request, the
     same step keeps its level. If an initial fill became an update or vice versa, the level of
-    the new step — the initial fill through the brake, the update without it. Whether the case
-    is active does not matter for these two steps."""
+    the new step; whether the case is running is read from the category of the item."""
     if item.level is Level.REQUEST or step.step is item.step:
         return item.level
-    return _level(step, active=False)
+    return _level(
+        step,
+        active=item.category is not domain.AiCategory.LEGACY,
+        prepared=step.step is not domain.AiStep.INITIAL_FILL,
+    )
 
 
 def _item(
@@ -717,10 +900,13 @@ def _item(
 
 
 def _order(item: Item) -> tuple[Any, ...]:
-    """Level, step, most recently changed case first (without file last), dossier ID."""
+    """Level, step, most recently changed case first (without file last), dossier ID. The change
+    is computed with the time itself, as in `flows.run`: under Windows `timestamp()` fails for
+    times around 1970 (gh-81708)."""
     rank = _RANK[item.step] if item.step is not None else -1
-    newest = -item.change.timestamp() if item.change is not None else 0.0
-    return (item.level, rank, newest, item.dossier_id)
+    without = item.change is None
+    newest = 0.0 if item.change is None else -(item.change - datetime(1970, 1, 1)).total_seconds()
+    return (item.level, rank, without, newest, item.dossier_id)
 
 
 def _total(parts: Iterable[str]) -> str:
@@ -734,6 +920,15 @@ def _rest(round_: settings.Settings) -> time_rule.Rest:
         end=round_.value("times.quiet_window_end"),
         rest_days=frozenset(round_.value("times.rest_days")),
         holiday=frozenset(date.fromisoformat(day) for day in round_.value("times.holiday")),
+    )
+
+
+def _legacy_rest(round_: settings.Settings, quiet: time_rule.Rest) -> time_rule.Rest:
+    return time_rule.legacy_rest(
+        quiet,
+        start=round_.value("times.legacy_window_start"),
+        end=round_.value("times.legacy_window_end"),
+        rest_days=frozenset(round_.value("times.legacy_rest_days")),
     )
 
 
@@ -776,6 +971,7 @@ def _dossier_read(
             _log.warning("[AI] %s: %s missing or invalid — skipped.", folder.name, what)
             return None
         documents, cores = _documents(case, context.core_terms, context.texts)
+        look_up = look_up_due(round_.start.work_dir, case, context.facts, context.switch.total_from)
     except OSError as error:
         _log.warning("[AI] %s: not readable (%s) — skipped.", folder.name, log.error_text(error))
         raise domain.Environment(f"Dossier {folder.name} not readable") from error
@@ -793,6 +989,8 @@ def _dossier_read(
         occurrences=manifest.occurrence_imprint(case),
         deep_scan=was_read.state.get("deep_scan_state") is not None,
         correction_since=context.book.text_session_since(dossier_id),
+        look_up=tuple(line.checksum for line in look_up),
+        errors=was_read.errors is not None,
     )
 
 
@@ -940,6 +1138,17 @@ class _Ledger:
                 e.run for e in begin if e.run_type == RUN_TYPE_DEEP_SCAN and e.run
             ),
         )
+
+    @functools.cached_property
+    def documents_failed(self) -> frozenset[str]:
+        """The dossiers whose documents step ended often enough without success that it can be given
+        up."""
+        failed = collections.Counter(
+            v.dossier_id
+            for v in self.attempts
+            if v.unit.step is domain.AiStep.DOCUMENTS and v.result is not domain.Result.OK
+        )
+        return frozenset(d for d, count in failed.items() if count >= tally_rule.LIMIT)
 
     def ready(self, request: domain.Request) -> str | None:
         """The dossier of a request as soon as a read succeeded after its `once_more` line;

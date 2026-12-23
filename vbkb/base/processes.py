@@ -7,11 +7,17 @@ deadline runs out, the whole tree ends; so no grandchild keeps the output open, 
 never waits forever. A timeout is no `OSError`: it counts as an attempt, whereas a missing
 program (`FileNotFoundError`) counts as environment. `machine_registry` reads a value of the
 Windows registry for programs that keep their settings there (none elsewhere).
+
+Keeping awake (`awake_held`): Windows notes it for the running thread, Linux by a lock process
+(`systemd-inhibit`) that ends with this one, however this one ends. `wake_set_up` tells whether
+something wakes the machine again, `held_in_continuous_operation` whether it is to stay awake in
+the pauses of continuous operation too.
 """
 
 import contextlib
 import ctypes
 import importlib
+import logging
 import os
 import queue
 import shutil
@@ -26,6 +32,8 @@ from pathlib import Path
 from typing import IO
 
 from vbkb.base import variables
+
+_log = logging.getLogger(__name__)
 
 PathLike = str | os.PathLike[str]
 
@@ -45,6 +53,19 @@ _winreg = importlib.import_module("winreg") if WINDOWS else None
 IT_SYSTEM_REQUIRED = 0x00000001
 # For this long after the end of the tree the rest of the output is still waited for.
 FOLLOW_UP_S = 5.0
+# Linux: keeps the machine from going idle as long as `cat` runs, and that is as long as its input
+# is open. `idle` needs no rights, unlike `sleep`.
+IDLE_LOCK_COMMAND: Sequence[str] = (
+    "systemd-inhibit",
+    "--what=idle",
+    "--mode=block",
+    "--who=vbkb",
+    "--why=vbkb is working",
+    "cat",
+)
+# For this long the answer that the lock is taken is waited for.
+IDLE_LOCK_ANSWER_S = 10.0
+WAKE_TIMER = "vbkb-wake.timer"
 
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
 _CREATE_NO_WINDOW = 0x08000000
@@ -462,19 +483,19 @@ def detached(
 
 _awake_lock = threading.Lock()
 _awake_depth = 0
+_idle_lock: subprocess.Popen | None = None
+_awake_warned = False
 
 
 @contextlib.contextmanager
 def awake_held() -> Iterator[None]:
-    """Keeps the computer awake as long as the block runs; nested, only the outer one releases,
-    also after an error. Outside Windows nothing happens."""
+    """Keeps the computer awake as long as the block runs; nested, only the outer one takes and
+    releases, also after an error. Under Linux a lock that cannot be taken is a warning (one until
+    it works again) and the block runs without; under Windows it is an `OSError`."""
     global _awake_depth
-    if not WINDOWS:
-        yield
-        return
     with _awake_lock:
         if _awake_depth == 0:
-            _execution_condition(IT_CONTINUOUS | IT_SYSTEM_REQUIRED)
+            _awake_take()
         _awake_depth += 1
     try:
         yield
@@ -482,11 +503,21 @@ def awake_held() -> Iterator[None]:
         with _awake_lock:
             _awake_depth -= 1
             if _awake_depth == 0:
-                _execution_condition(IT_CONTINUOUS)
+                _awake_release()
 
 
-def awake_effective() -> bool:
-    """Whether `awake_held` keeps the computer awake on this system (only on Windows)."""
+def wake_set_up() -> bool:
+    """Whether something wakes the computer at the planned times: under Windows always (the setup
+    creates the task), under Linux if the unit `vbkb-wake.timer` is in the usual folder of the
+    user, `~/.config/systemd/user`."""
+    if WINDOWS:
+        return True
+    return (Path.home() / ".config" / "systemd" / "user" / WAKE_TIMER).is_file()
+
+
+def held_in_continuous_operation() -> bool:
+    """Whether the computer is kept awake in the pauses of continuous operation too (only under
+    Windows). Under Linux it is held only for the work; when it sleeps is up to its settings."""
     return WINDOWS
 
 
@@ -498,3 +529,76 @@ def awake_depth() -> int:
 def _execution_condition(flags: int) -> None:
     if not _k32.SetThreadExecutionState(flags):
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _awake_take() -> None:
+    global _idle_lock, _awake_warned
+    if WINDOWS:
+        _execution_condition(IT_CONTINUOUS | IT_SYSTEM_REQUIRED)
+        return
+    try:
+        _idle_lock = _idle_lock_take()
+    except OSError as error:
+        if not _awake_warned:
+            _log.warning("The machine is not kept awake (%s); the work goes on.", error)
+        _awake_warned = True
+    else:
+        _awake_warned = False
+
+
+def _awake_release() -> None:
+    global _idle_lock
+    if WINDOWS:
+        _execution_condition(IT_CONTINUOUS)
+        return
+    process, _idle_lock = _idle_lock, None
+    if process is not None:
+        _idle_lock_end(process)
+
+
+def _idle_lock_take() -> subprocess.Popen:
+    """Starts the lock process and waits until the lock is taken; `OSError` if it is not.
+
+    The program (`cat`) starts only once the lock is taken, so its echo of one line is the proof.
+    Its input is a pipe whose other end only this process has: if this process ends, even by
+    SIGKILL, the system closes the pipe, `cat` ends and the lock with it. A session of its own
+    keeps a Ctrl+C in the terminal away from it, so the lock lasts to the end of the block."""
+    process = subprocess.Popen(
+        IDLE_LOCK_COMMAND,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        **_start_type(detached=False),
+    )
+    answer: list[bytes] = []
+    taken = False
+    try:
+        reader = threading.Thread(target=lambda: answer.append(process.stdout.read(1)), daemon=True)
+        reader.start()
+        with contextlib.suppress(OSError):  # already ended: the missing answer tells
+            process.stdin.write(b"\n")
+        reader.join(IDLE_LOCK_ANSWER_S)
+        if not answer:
+            raise OSError(f"{IDLE_LOCK_COMMAND[0]}: no answer after {IDLE_LOCK_ANSWER_S:g} s")
+        if not answer[0]:
+            reason = process.stderr.read(2000).decode("utf-8", "replace").strip()
+            raise OSError(f"{IDLE_LOCK_COMMAND[0]}: {reason or 'ended without a reason'}")
+        taken = True
+    finally:
+        if not taken:
+            _idle_lock_end(process)
+    return process
+
+
+def _idle_lock_end(process: subprocess.Popen) -> None:
+    """Ends the lock process by closing its input; if it does not end, its whole group is
+    killed."""
+    process.stdin.close()
+    try:
+        process.wait(FOLLOW_UP_S)
+    except subprocess.TimeoutExpired:
+        _Tree(process).finish()
+        process.wait()
+    process.stdout.close()
+    process.stderr.close()

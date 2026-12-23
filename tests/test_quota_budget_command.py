@@ -10,7 +10,7 @@ from tests.environment import locations as test_locations
 from vbkb.addons import quota_budget
 from vbkb.addons.quota_budget import command, defaults, wording
 from vbkb.base import catalog
-from vbkb.config import load, module_directory
+from vbkb.config import load, module_directory, write
 from vbkb.render import wording as core_wording
 
 LANGUAGES = ("de", "en", "en_gb", "es")
@@ -60,11 +60,14 @@ def _run(config, console: Console, *arguments: str, tty: bool = True) -> int:
     )
 
 
-def _values(config) -> dict:
-    directory = module_directory.directory(
+def _addons(config):
+    return module_directory.directory(
         [], "claude", "budget", config.parent, ai_load=module_directory.connector
-    )
-    return load.load(config, addons=directory.settings).values
+    ).settings
+
+
+def _values(config) -> dict:
+    return load.load(config, addons=_addons(config)).values
 
 
 def _starts_with_the_warning(console: Console) -> None:
@@ -102,7 +105,7 @@ def test_enter_keeps_every_value_and_writes_nothing(config):
     end = _values(config)["times.quiet_window_end"]
     assert "[22]" in console.asked[2] and f"[{end}]" in console.asked[3]
     assert wording.text("quota_budget.command.unchanged") in console.said
-    assert "vbkb set quota_budget.day_usd 0" in console.said
+    assert "vbkb set quota_budget.day_usd -1" in console.said
 
 
 def test_only_changed_values_are_written(config):
@@ -119,17 +122,33 @@ def test_only_changed_values_are_written(config):
     assert "month_usd" not in written and "quiet_window_start" not in written
 
 
-def test_zero_means_unlimited(config):
+def test_zero_spends_nothing(config):
     console = Console("0", "0")
     assert _run(config, console) == 0
     values = _values(config)
     assert values[defaults.DAY_USD] == 0 and values[defaults.MONTH_USD] == 0
     shown = Console()
     assert _run(config, shown, "--show") == 0
-    assert wording.text("quota_budget.no_limit") in shown.said
+    assert shown.said.count("$0.00") == 2
+    assert f": {wording.text('quota_budget.no_limit')}" not in shown.said
 
 
-@pytest.mark.parametrize("wrong", ["abc", "-1", "1e400x", "inf", "nan"])
+def test_minus_one_means_unlimited(config):
+    console = Console("-1", "-1,0")
+    assert _run(config, console) == 0
+    values = _values(config)
+    assert values[defaults.DAY_USD] == -1 and values[defaults.MONTH_USD] == -1
+    assert "quota_budget.day_usd = -1, quota_budget.month_usd = -1" in console.said
+    again = Console()
+    assert _run(config, again) == 0
+    assert again.asked[0].endswith("[-1]: ") and again.asked[1].endswith("[-1]: ")
+    assert wording.text("quota_budget.command.unchanged") in again.said
+    shown = Console()
+    assert _run(config, shown, "--show") == 0
+    assert shown.said.count(f": {wording.text('quota_budget.no_limit')}") == 2
+
+
+@pytest.mark.parametrize("wrong", ["abc", "-0.5", "-2", "1e400x", "inf", "nan"])
 def test_wrong_amount_asks_the_same_question_again(config, wrong):
     console = Console(wrong, "4")
     assert _run(config, console) == 0
@@ -157,7 +176,26 @@ def test_show_and_without_console_ask_nothing_and_write_nothing(config, argument
     assert "$2.00" in console.said and "$20.00" in console.said
     end = _values(config)["times.quiet_window_end"]
     assert wording.text("quota_budget.command.window", start=22, end=end) in console.said
-    assert "vbkb set quota_budget.day_usd 0" in console.said
+    assert "vbkb set quota_budget.day_usd -1" in console.said
+
+
+def test_a_legacy_window_of_its_own_is_shown_but_not_asked(config):
+    without = Console()
+    assert _run(config, without, "--show") == 0
+    line = wording.text("quota_budget.command.legacy_window", start=9, end=17)
+    assert line not in without.said
+    write.set_values(
+        config,
+        {"times.legacy_window_start": 9, "times.legacy_window_end": 17},
+        "test",
+        addons=_addons(config),
+    )
+    shown = Console()
+    assert _run(config, shown, "--show") == 0
+    assert line in shown.said
+    asked = Console()
+    assert _run(config, asked) == 0
+    assert len(asked.asked) == QUESTIONS
 
 
 def test_config_with_the_brake_writes_nothing_and_returns_1(tmp_path):
@@ -193,6 +231,16 @@ def test_help_comes_from_the_language_file(language, capsys):
     texts = wording.CATALOG.per_language[language]
     for key in ("help", "show", "config"):
         assert "".join(texts[f"quota_budget.cli.ai_quota.{key}"].split()) in out
+    catalog.use("en")
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_questions_and_hint_name_both_special_values(language):
+    catalog.use(language)
+    for key in ("ask_day", "ask_month", "invalid_at_least"):
+        text = wording.text(f"quota_budget.command.{key}", smallest=0)
+        assert "-1 = " in text and "0 = " in text.replace("-1 = ", "")
+        assert f"0 = {wording.text('quota_budget.no_limit')}" not in text.replace("-1 = ", "")
     catalog.use("en")
 
 

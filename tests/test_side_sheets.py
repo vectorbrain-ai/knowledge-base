@@ -568,3 +568,37 @@ def test_not_possible_prefix_per_language(language):
         assert line.startswith(prefix + " ")
     finally:
         wording.use("en")
+
+
+@pytest.mark.parametrize("language", ["de", "en", "en_gb", "es"])
+def test_errors_line_per_language(language):
+    """One line without file names, singular and plural, and never taken for "Not possible:"."""
+    wording.use(language)
+    try:
+        lines = [
+            side_sheets.errors(count=count, at=date(2026, 12, 22), reason=reason)
+            for count in (1, 12)
+            for reason in TYPE
+        ]
+        prefix = side_sheets.not_possible()
+        for line in lines:
+            assert line.count("\n") == 1 and line.endswith("\n") and "{" not in line
+            assert not line.startswith(prefix) and prefix not in line
+        assert len(set(lines)) == 6
+        assert "12" in lines[3] and "22" in lines[3]
+    finally:
+        wording.use("en")
+
+
+def test_errors_line_in_german():
+    wording.use("de")
+    try:
+        one = side_sheets.errors(count=1, at=date(2026, 12, 22), reason=TYPE.TIMEOUT)
+    finally:
+        wording.use("en")
+    assert one == (
+        "Nicht ausgewertet: 1 Dokument oder Notiz. Die Auswertung dieser Akte ist zweimal "
+        "gescheitert (22.12.2026, die KI hat zu lange gebraucht) und ruht deshalb. Stichwörter und "
+        "Angaben daraus fehlen. Bitte einmal einen neuen Tiefenscan anfordern. Kommt diese Zeile "
+        "danach wieder, bitte den Administrator informieren.\n"
+    )

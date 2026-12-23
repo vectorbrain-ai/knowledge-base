@@ -1,6 +1,7 @@
-"""Time rule: quiet window, rest days, holidays, "active" and "sweep due".
+"""Time rule: quiet window, rest days, holidays, legacy window, "active" and "sweep due".
 
-Pure: time, settings and system events are passed in.
+Pure: time, settings and system events are passed in. `quiet_rest` and `wake_from` fill `Rest` and
+`Wake` from a function that gives the value of a setting.
 
 The day of a daily share runs 24 hours from the start of the quiet window (`day_key`,
 `next_day`); the quota calculators share these helpers and `next_window_start`.
@@ -10,20 +11,25 @@ the start is greater than the end, it goes over midnight; if it is smaller, it l
 if both are equal, there is no nightly window. The sweep is due if, in the quiet window, the
 last complete sweep in the system log is longer ago than `SWEEP_INTERVAL` (or there is none).
 
+The legacy window (`legacy_rest`) says when the AI may prepare legacy cases. It is a `Rest` like
+the quiet window and is asked with the same helpers. Without hours of its own it is the quiet
+window.
+
 Energy saving mode: all seven weekdays are rest days (`energy_saving`); otherwise continuous
 operation. In energy saving mode the machine may sleep whenever nothing is to be done and is woken
-at the planned wake times (`next_wake`): from the start of the wake window every `every_h` hours,
-as long as before its end; the window goes over midnight like the quiet window, and if start and
-end are equal it runs around the clock. The same calculation stands in the setup (task
-`vbkb-wake`). Whether the machine stays awake now (`stay_awake`): always in continuous operation;
-in energy saving mode only in the first round after waking or while the afterglow after an addon
-attempt runs. Work found is not part of the rule; the places that work hold the machine awake
-themselves while they work.
+at the planned wake times. `wake_times` gives them per weekday from three distances: working day
+and free day in the wake window by day, and night in the hours of the legacy window; `next_wake`
+gives the next one. Whether the machine stays awake now (`stay_awake`): always in continuous
+operation; in energy saving mode only in the first round after waking or while the afterglow after
+an addon attempt runs. Where continuous operation does not hold the machine (Linux), the caller
+asks with the rule of the energy saving mode. Work found is not part of the rule; the places that
+work hold the machine awake themselves while they work.
 """
 
 import dataclasses
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from vbkb import domain
 
@@ -33,14 +39,32 @@ RUN_TYPE_SWEEP = "sweep"
 SEARCH_AT_MOST = timedelta(days=8)
 _HOUR = timedelta(hours=1)
 _WEEK = frozenset(range(7))
+# The settings that decide the wake plan: whether there is one (`times.rest_days`), and those
+# `wake_from` reads. After a change the setup has to run again.
+WAKE_KEYS = frozenset(
+    {
+        "times.rest_days",
+        "times.quiet_window_start",
+        "times.quiet_window_end",
+        "times.legacy_window_start",
+        "times.legacy_window_end",
+        "times.legacy_rest_days",
+        "times.wake_every_h",
+        "times.wake_free_day_every_h",
+        "times.wake_night_every_h",
+        "times.wake_window_start",
+        "times.wake_window_end",
+    }
+)
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
 
 @_fixed
 class Rest:
-    """The settings of the quiet window (`times.quiet_window_start`, `…_end`, `rest_days`,
-    `holiday`); weekdays with 0 = Monday."""
+    """The settings of a window that is open by the hours and all day on some days; weekdays with
+    0 = Monday. Either the quiet window (`times.quiet_window_start`, `…_end`, `rest_days`,
+    `holiday`) or the legacy window (`legacy_rest`)."""
 
     start: int
     end: int
@@ -50,12 +74,29 @@ class Rest:
 
 @_fixed
 class Wake:
-    """The wake plan of the energy saving mode (`times.wake_every_h`, `wake_window_start`,
-    `wake_window_end`); `every_h` 0 = never wake."""
+    """The settings of the wake plan in energy saving mode; a distance of 0 = never wake in this
+    range.
+
+    - `every_h`, `start`, `end`: the wake window by day (`times.wake_every_h`,
+      `wake_window_start`, `wake_window_end`); `every_h` holds on working days.
+    - `free_day_every_h`, `free_days`: the distance in the same window on free days
+      (`times.wake_free_day_every_h`, `times.legacy_rest_days`). Take the free days from the
+      setting, not from the result of `legacy_rest`: without hours of its own that has the rest
+      days of the quiet window, in energy saving mode all seven.
+    - `night_every_h`, `night_start`, `night_end`: the night on every day
+      (`times.wake_night_every_h`; `start` and `end` of the result of `legacy_rest`).
+
+    `wake_from` fills all of them from the settings.
+    """
 
     every_h: int
     start: int
     end: int
+    free_day_every_h: int
+    free_days: frozenset[int]
+    night_every_h: int
+    night_start: int
+    night_end: int
 
 
 def is_rest_day(time: datetime, times: Rest) -> bool:
@@ -70,6 +111,27 @@ def in_quiet_window(time: datetime, times: Rest) -> bool:
     if times.start > times.end:
         return time.hour >= times.start or time.hour < times.end
     return times.start <= time.hour < times.end
+
+
+def legacy_rest(quiet: Rest, *, start: int, end: int, rest_days: frozenset[int]) -> Rest:
+    """The legacy window: when the AI may prepare legacy cases. Ongoing work keeps to `quiet`.
+
+    `quiet` is the quiet window (`times.quiet_window_start`, `…_end`, `rest_days`, `holiday`); the
+    others are `times.legacy_window_start`, `times.legacy_window_end` and `times.legacy_rest_days`.
+
+    - `start` equal to `end`: no hours of its own, the result is `quiet` unchanged; `rest_days` is
+      then ignored.
+    - Otherwise: these hours, and all day on `rest_days` and on the holidays of `quiet`. The rest
+      days of `quiet` do not count, not even all seven of the energy saving mode.
+
+    Pass the result to `in_quiet_window` (open now?), `next_window_start` (when next?) and, with
+    its `start`, to `day_key`, `day_begin` and `next_day`. Not to `energy_saving` or `sweep_due`:
+    those ask about `quiet`. The free days of the legacy window are `rest_days` as passed in, not
+    those of the result, which without own hours are the rest days of `quiet`.
+    """
+    if start == end:
+        return quiet
+    return Rest(start=start, end=end, rest_days=rest_days, holiday=quiet.holiday)
 
 
 def day_key(now: datetime, quiet_window_start: int) -> date:
@@ -132,24 +194,86 @@ def energy_saving(times: Rest) -> bool:
     return _WEEK <= times.rest_days
 
 
-def next_wake(now: datetime, wake: Wake) -> datetime | None:
-    """The next planned wake time strictly after `now`; none if `every_h` is 0.
+def quiet_rest(value: Callable[[str], Any]) -> Rest:
+    """The quiet window from the settings; `value` gives the value of a key, for example
+    `Settings.value`."""
+    return Rest(
+        start=value("times.quiet_window_start"),
+        end=value("times.quiet_window_end"),
+        rest_days=frozenset(value("times.rest_days")),
+        holiday=frozenset(date.fromisoformat(day) for day in value("times.holiday")),
+    )
 
-    Wake times are the start of the window plus a multiple of `every_h` hours, as long as before
-    its end; the window lasts `(end - start) mod 24` hours, 24 hours if both are equal. The
-    window of the day before is included, because it can reach over midnight.
+
+def wake_from(value: Callable[[str], Any]) -> Wake:
+    """The settings of the wake plan, the only place that fills `Wake` from them; `value` as in
+    `quiet_rest`. The night is the legacy window, without hours of its own the quiet window.
+    Does not ask whether energy saving mode is on: `energy_saving(quiet_rest(value))`."""
+    free_days = frozenset(value("times.legacy_rest_days"))
+    night = legacy_rest(
+        quiet_rest(value),
+        start=value("times.legacy_window_start"),
+        end=value("times.legacy_window_end"),
+        rest_days=free_days,
+    )
+    return Wake(
+        every_h=value("times.wake_every_h"),
+        start=value("times.wake_window_start"),
+        end=value("times.wake_window_end"),
+        free_day_every_h=value("times.wake_free_day_every_h"),
+        free_days=free_days,
+        night_every_h=value("times.wake_night_every_h"),
+        night_start=night.start,
+        night_end=night.end,
+    )
+
+
+def _hours_from(start: int, length: int, every_h: int) -> range:
+    """The start hour plus multiples of `every_h`, as long as within `length` hours; hours from 24
+    on lie on the following day. Nothing if `every_h` is 0."""
+    return range(start, start + length, every_h) if every_h > 0 else range(0)
+
+
+def wake_times(wake: Wake) -> tuple[tuple[int, ...], ...]:
+    """The wake plan of a week: for each weekday (index, 0 = Monday) its full hours (0 to 23),
+    sorted, each once; empty = the machine is not woken on this day.
+
+    The only calculation of the wake times. Every range counts from its start in steps of its
+    distance, as long as before its end:
+
+    - wake window by day: `(end - start) mod 24` hours, 24 hours if both are equal; distance
+      `free_day_every_h` on `free_days`, otherwise `every_h`. If it goes over midnight, the hours
+      after midnight belong to the window of the day before and keep its distance.
+    - night: `(night_end - night_start) mod 24` hours on every day; none if both are equal.
+
+    Holidays are not known here. Whether the machine is woken at all is asked before, with
+    `energy_saving`: in continuous operation there is no wake plan.
     """
-    if wake.every_h <= 0:
-        return None
-    length = (wake.end - wake.start) % 24 or 24
-    following = None
-    for days in (-1, 0, 1):
+    window = (wake.end - wake.start) % 24 or 24
+    night = (wake.night_end - wake.night_start) % 24
+    week: list[set[int]] = [set() for _ in range(7)]
+    for day in range(7):
+        every_h = wake.free_day_every_h if day in wake.free_days else wake.every_h
+        for hour in (
+            *_hours_from(wake.start, window, every_h),
+            *_hours_from(wake.night_start, night, wake.night_every_h),
+        ):
+            week[(day + hour // 24) % 7].add(hour % 24)
+    return tuple(tuple(sorted(hours)) for hours in week)
+
+
+def next_wake(now: datetime, wake: Wake) -> datetime | None:
+    """The next planned wake time (`wake_times`) strictly after `now`, searched up to
+    `SEARCH_AT_MOST` ahead, so that a plan with a single weekday is found too; none if the plan is
+    empty."""
+    week = wake_times(wake)
+    for days in range(SEARCH_AT_MOST.days + 1):
         day = datetime.combine(now.date() + timedelta(days=days), datetime.min.time())
-        for hours in range(0, length, wake.every_h):
-            moment = day + timedelta(hours=wake.start + hours)
-            if moment > now and (following is None or moment < following):
-                following = moment
-    return following
+        for hour in week[day.weekday()]:
+            moment = day + timedelta(hours=hour)
+            if moment > now:
+                return moment
+    return None
 
 
 def stay_awake(

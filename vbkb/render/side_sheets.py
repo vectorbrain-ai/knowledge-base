@@ -155,7 +155,19 @@ def edit(
         what = wording.text("side_sheets.edit.papers", papers_from=papers_from, at=at)
     else:
         what = wording.text("side_sheets.edit.dossier", at=at)
-    return f"{not_possible()} {what} — {wording.text(_AI_REASON[reason])}\n"
+    return f"{not_possible()} {what} — {ai_reason(reason)}\n"
+
+
+def ai_reason(reason: tally_rule.FailType) -> str:
+    """Why the AI did not get it done, as a sentence for the staff."""
+    return wording.text(_AI_REASON[reason])
+
+
+def errors(*, count: int, at: datetime.date, reason: tally_rule.FailType) -> str:
+    """The text of `_Parts\\errors.md`: this many documents were given up on day `at`. It never
+    begins like the line of `edit.md` (`not_possible`): here a new request helps."""
+    key = "side_sheets.errors.one" if count == 1 else "side_sheets.errors.many"
+    return wording.text(key, count=count, at=at, reason=ai_reason(reason).rstrip(".")) + "\n"
 
 
 # --- List of logs and images ----------------------------------------------------------------

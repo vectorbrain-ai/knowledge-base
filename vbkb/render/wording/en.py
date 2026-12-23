@@ -643,12 +643,12 @@ TEXTS: dict[str, str] = {
         "request it when you open the case in your AI."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 document has been added since the last deep scan and is not in the keyword index "
-        "yet. Request a new deep scan when you open the case in your AI."
+        "1 document is not in the keyword index yet. Request a new deep scan when you open the "
+        "case in your AI."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} documents have been added since the last deep scan and are not in the keyword "
-        "index yet. Request a new deep scan when you open the case in your AI."
+        "{count} documents are not in the keyword index yet. Request a new deep scan when you "
+        "open the case in your AI."
     ),
     "web.index_ref": "[[INDEX|Project overview (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
@@ -710,6 +710,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.sidecar": "List of logs and images of {name}",
     "heartbeat.web_page": "Web page of {name}",
     "heartbeat.dossier_structure": "Dossier structure",
+    "heartbeat.customization": "Customization",
     "heartbeat.web_output": "Web output",
     "heartbeat.clean_up": "Clean-up",
     "heartbeat.quote_search": "Quote search",
@@ -740,6 +741,12 @@ TEXTS: dict[str, str] = {
     "ai_report.without_dossier": "no dossier",
     "ai_report.requests": "Requests: {count}",
     "ai_report.requests_none": "Requests: none",
+    "ai_report.running_none": "Running, not yet prepared: none",
+    "ai_report.running_one": "Running, not yet prepared: 1 dossier, {size} KB of text",
+    "ai_report.running": "Running, not yet prepared: {count} dossiers, {size} KB of text",
+    "ai_report.refill_none": "To be refilled: none",
+    "ai_report.refill_one": "To be refilled: 1 dossier",
+    "ai_report.refill": "To be refilled: {count} dossiers",
     "ai_report.legacy": "Legacy stock: {filled} filled, {open} open; {forecast}",
     "ai_report.abandoned": "Abandoned dossiers:",
     "ai_report.abandoned_none": "Abandoned dossiers: none",
@@ -757,7 +764,7 @@ TEXTS: dict[str, str] = {
     # --- AI: categories and work steps in plain words -----------------------------------------
     "ai.category.request": "Request",
     "ai.category.maintenance": "Maintenance",
-    "ai.category.legacy": "Initial fill and legacy",
+    "ai.category.legacy": "Legacy",
     "ai.step.initial_fill": "Initial fill",
     "ai.step.update": "Update",
     "ai.step.refill": "Refill",
@@ -788,12 +795,12 @@ TEXTS: dict[str, str] = {
     "web.ai.wait_until": "waiting until {time}: {reason}",
     "web.ai.maintenance": "Maintenance",
     "web.ai.parties": "{count} parties to catch up",
-    "web.ai.initial_fill_wait": "Initial fill waiting: {reason}",
-    "web.ai.initial_fill_wait_until": "Initial fill waiting until {time}: {reason}",
+    "web.ai.initial_fill_wait": "Legacy waiting: {reason}",
+    "web.ai.initial_fill_wait_until": "Legacy waiting until {time}: {reason}",
     "web.ai.legacy": "Legacy",
     "web.ai.legacy_rests": (
-        "The legacy cases are resting; resting cases are prepared automatically only once "
-        "“Prepare legacy” (ai.legacy_prepare) is on."
+        "Resting cases that have never been prepared stay as they are; they are not prepared on "
+        "their own (ai.legacy_prepare is off)."
     ),
     "web.ai.legacy_state": "{filled} filled, {open} open; {forecast}",
     "web.ai.connector": "AI connector: {name}",
@@ -844,6 +851,18 @@ TEXTS: dict[str, str] = {
     "side_sheets.edit.timeout": "the AI took too long.",
     "side_sheets.edit.error": "the AI session stopped with an error.",
     "side_sheets.edit.crashed": "the AI session crashed.",
+    "side_sheets.errors.one": (
+        "Not evaluated: 1 document or note. The evaluation of this case failed twice "
+        "({at:%Y-%m-%d}, {reason}) and is therefore paused. Keywords and facts from "
+        "this document or note are missing. Please request a new deep scan once. If this "
+        "line comes back afterwards, please inform the administrator."
+    ),
+    "side_sheets.errors.many": (
+        "Not evaluated: {count} documents or notes. The evaluation of this case failed twice "
+        "({at:%Y-%m-%d}, {reason}) and is therefore paused. Keywords and facts from "
+        "these documents or notes are missing. Please request a new deep scan once. If this "
+        "line comes back afterwards, please inform the administrator."
+    ),
     "side_sheets.sidecar.hint": (
         "> [!note] Created automatically during ingest — **do not edit by hand** (overwritten on "
         "every run). A pure list of which files exist, no content."
@@ -1107,6 +1126,9 @@ TEXTS: dict[str, str] = {
     ),
     "cli.set.help": 'Set a value of the config: <key> <value> --reason "…"; then check.',
     "cli.value.help": "Show a value of the config, exactly one line.",
+    "cli.wake_times.help": (
+        "Show the wake times of the energy saving mode per weekday (for the setup)."
+    ),
     "cli.config_reference.help": (
         "Create the config reference again (after a change to the program)."
     ),
@@ -1126,8 +1148,16 @@ TEXTS: dict[str, str] = {
     "cli.set.nothing_written": "nothing written: {reason}",
     "cli.set.value_file_unreadable": "value file not readable: {file} ({error})",
     "cli.set.done": "set: {setting} = {value}",
+    "cli.set.setup_again": ("Now run the setup again, otherwise the old plan wakes the computer."),
     "cli.set.unchanged": "unchanged: {setting} is already {value}",
     "cli.value.not_in_registry": "vbkb value: not in the registry of the config: {setting}",
+    "cli.wake_times.continuous": (
+        "No waking: continuous operation (times.rest_days does not hold all seven weekdays)."
+    ),
+    "cli.wake_times.never": (
+        "No waking: times.wake_every_h, times.wake_free_day_every_h and "
+        "times.wake_night_every_h give no wake time (0 = never wake)."
+    ),
     "cli.config_reference.written": "Config reference written: {location}",
     "cli.config_reference.not_written": "Config reference not written: {folder} ({reason})",
     "cli.config_reference.not_loaded": "Config reference of an add-on not written: {reason}",
@@ -1233,6 +1263,7 @@ TEXTS: dict[str, str] = {
     "config_reference.from_to": "{smallest:g} to {largest:g}",
     "config_reference.at_least": "at least {smallest:g}",
     "config_reference.at_most": "at most {largest:g}",
+    "config_reference.or_also": "{limits} or {values}",
     "config_reference.with_default": "{type}, default {value}",
     "config_reference.overview.title": "Configuration",
     "config_reference.overview.intro": (
@@ -1255,6 +1286,20 @@ TEXTS: dict[str, str] = {
     "config_reference.overview.default": "Default",
     "config_reference.overview.explanation": "Explanation",
     "config_reference.overview.per_system": "Windows: {windows}<br>Linux: {linux}",
+    "config_reference.customization.title": "Customization of this installation",
+    "config_reference.customization.intro": (
+        "How this installation is set. The scan computer rewrites this page in every run as "
+        "soon as the customization changes. It names the add-ons that are switched on and every "
+        "setting that differs from its default; all others are at their default (see "
+        "Configuration). Some values, for example excluded folders, sender and login details, "
+        "are kept only on the scan computer and appear here only as set, without their value."
+    ),
+    "config_reference.customization.addons": "Add-ons switched on",
+    "config_reference.customization.no_addons": "None.",
+    "config_reference.customization.settings": "Differing from the default",
+    "config_reference.customization.no_settings": "None — every setting is at its default.",
+    "config_reference.customization.value": "Value",
+    "config_reference.customization.not_shown": "set, value not shown",
     # --- Settings: explanations (config reference) --------------------------------------------
     "config.language": (
         "Language of everything shown (pages, mails, commands); one language per installation."
@@ -1301,17 +1346,43 @@ TEXTS: dict[str, str] = {
     "config.storage.blocklist": (
         "Folders that are never ingested; entries are made by a person only."
     ),
-    "config.times.quiet_window_start": "Hour (0–23) from which work is done at night.",
+    "config.times.quiet_window_start": (
+        "Hour (0–23) from which work is done at night. In energy saving mode (all seven days rest "
+        "days), without hours of their own for legacy cases these hours also set the night wake "
+        "times. Run the setup again after a change, otherwise the old plan wakes the computer."
+    ),
     "config.times.quiet_window_end": (
         "Hour (0–23) until which work is done at night; equal to the start = no nightly window, "
-        "only rest days and holidays."
+        "only rest days and holidays. In energy saving mode (all seven days rest days), without "
+        "hours of their own for legacy cases these hours also set the night wake times. Run the "
+        "setup again after a change, otherwise the old plan wakes the computer."
     ),
     "config.times.rest_days": (
         "Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy "
-        "saving mode. Under Windows, run the setup again after a change, otherwise the task "
-        "scheduler does not wake the computer or wakes it by the old plan."
+        "saving mode. Run the setup again after a change, otherwise the computer is not woken or "
+        "is woken by the old plan."
     ),
     "config.times.holiday": "Days (YYYY-MM-DD) that are quiet windows all day, like rest days.",
+    "config.times.legacy_window_start": (
+        "Hour (0–23) from which the AI prepares legacy cases; equal to the end = no hours of "
+        "their own, the quiet window with its rest days applies. In energy saving mode (all seven "
+        "days rest days), hours of their own also set the night wake times. Run the setup again "
+        "after a change, otherwise the old plan wakes the computer."
+    ),
+    "config.times.legacy_window_end": (
+        "Hour (0–23) until which the AI prepares legacy cases; equal to the start = no hours of "
+        "their own, the quiet window with its rest days applies. In energy saving mode (all seven "
+        "days rest days), hours of their own also set the night wake times. Run the setup again "
+        "after a change, otherwise the old plan wakes the computer."
+    ),
+    "config.times.legacy_rest_days": (
+        "Free days (0 = Monday … 6 = Sunday). If legacy cases have hours of their own "
+        "(`times.legacy_window_start` differs from `times.legacy_window_end`), the AI prepares "
+        "them all day on these days and on holidays; all seven = around the clock. In energy "
+        "saving mode, even without hours of their own, the computer is woken on these weekdays, "
+        "not on holidays, at the interval `times.wake_free_day_every_h`; there, run the setup "
+        "again after a change, otherwise the old plan wakes the computer."
+    ),
     "config.times.tick_s": (
         "Seconds between two rounds of the service, also in energy saving mode; also the tick of "
         "the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start "
@@ -1326,24 +1397,39 @@ TEXTS: dict[str, str] = {
         "applies, independent of the interval between rounds (`times.tick_s`)."
     ),
     "config.times.wake_every_h": (
-        "In energy saving mode, wake the computer every this many hours within the wake window; "
-        "0 = never wake. Only applies under Windows in energy saving mode (all seven days rest "
-        "days). Run the setup again after a change, otherwise the task scheduler wakes by the old "
-        "plan."
+        "On working days, wake the computer every this many hours within the wake window; 0 = "
+        "never wake then. Working days are all days except the free days "
+        "(`times.legacy_rest_days`). Only applies in energy saving mode (all seven days rest "
+        "days). Run the setup again after a change, otherwise the old plan wakes the computer."
+    ),
+    "config.times.wake_free_day_every_h": (
+        "On free days (`times.legacy_rest_days`), wake the computer every this many hours within "
+        "the wake window; 0 = never wake then. Holidays do not count as free days for waking. Only "
+        "applies in energy saving mode (all seven days rest days). Run the setup again after a "
+        "change, otherwise the old plan wakes the computer."
+    ),
+    "config.times.wake_night_every_h": (
+        "At night, wake the computer every this many hours, on all days; 0 = never wake at night. "
+        "Night means the hours of their own for legacy cases (`times.legacy_window_start` to "
+        "`times.legacy_window_end`), without them the quiet window; counted from the start. Only "
+        "applies in energy saving mode (all seven days rest days). Run the setup again after a "
+        "change, also of these hours, otherwise the old plan wakes the computer."
     ),
     "config.times.wake_window_start": (
-        "Hour of the first wake time of the day. Only applies under Windows in energy saving "
-        "mode (all seven days rest days). Run the setup again after a change, otherwise the task "
-        "scheduler wakes by the old plan."
+        "Hour of the first wake time in the wake window, on working days and free days. Only "
+        "applies in energy saving mode (all seven days rest days). Run the setup again after a "
+        "change, otherwise the old plan wakes the computer."
     ),
     "config.times.wake_window_end": (
-        "Hour before which the last wake happens; equal to the start = around the clock. "
-        "Only applies under Windows in energy saving mode (all seven days rest days). Run the "
-        "setup again after a change, otherwise the task scheduler wakes by the old plan."
+        "Hour before which the last wake in the wake window happens; equal to the start = around "
+        "the clock. If the wake window runs past midnight, the hours after it belong to the day "
+        "of the start. Only applies in energy saving mode (all seven days rest days). Run the "
+        "setup again after a change, otherwise the old plan wakes the computer."
     ),
     "config.times.afterglow_min": (
         "Minutes the computer stays awake after an addon attempt ends, for instance for follow-up "
-        "questions. Only applies under Windows in energy saving mode (all seven days rest days)."
+        "questions. Only applies in energy saving mode (all seven days rest days), under Linux in "
+        "continuous operation too."
     ),
     "config.times.active_days": "Cases with a change within this many days count as active.",
     "config.times.overview_days": "Period of the activity log on the start page, in days.",
@@ -1370,9 +1456,7 @@ TEXTS: dict[str, str] = {
         "Name of the quota calculator among the addons, which decides when the AI may start; "
         "default budget = a dollar limit per day and month."
     ),
-    "config.ai.legacy_prepare": (
-        "Prepare dormant cases on its own; off = only requests and maintenance."
-    ),
+    "config.ai.legacy_prepare": "Prepare resting cases that have never been prepared, on its own.",
     "config.ai.deadline_s": "Time limit per AI session in seconds.",
     "config.ai.core_document_max_kb": "Size of the core document excerpts per session in KB.",
     "config.ai.skill_initial_fill": (
@@ -1523,8 +1607,8 @@ TEXTS: dict[str, str] = {
         "File types (extensions; case and dot do not matter) that are read in depth."
     ),
     "config.features.full_text.enabled": (
-        "Full text in advance at night: first active cases, then folders without a case (needs the "
-        "deep scan; for folders without a case a source with `only_text`)."
+        "Full text in advance at night: first all cases, resting ones too, then folders without a "
+        "case (needs the deep scan; for folders without a case a source with `only_text`)."
     ),
     "config.features.full_text.budget_min": (
         "Minutes per night round for the full text; 0 = only on request."
@@ -1743,7 +1827,10 @@ TEXTS: dict[str, str] = {
     "config.part.phase.words": "Word parts in the path that mark this phase.",
     "config.part.section.title": "Heading of the section on the case page.",
     "config.part.section.source": "Origin: ai, facts, script or fixed.",
-    "config.part.section.snippet": "Snippets for ai and facts, one file of the parts per snippet.",
+    "config.part.section.snippet": (
+        "Snippets for ai and facts, one file of the parts per snippet. A new snippet is "
+        "refilled in finished dossiers."
+    ),
     "config.part.section.script": "Program block for script: inventory, further or edit.",
     "config.part.section.text": "Fixed text for source fixed.",
     "config.part.section.links": "The links of the dossier go below this section (exactly one).",
@@ -1754,7 +1841,10 @@ TEXTS: dict[str, str] = {
         "One or two sentences to the AI on what belongs in this snippet."
     ),
     "config.part.snippet.update": "Rewrite on updates; off = only at the initial fill.",
-    "config.part.snippet.fields": "Fields of the snippet.",
+    "config.part.snippet.fields": (
+        "Fields of the snippet. Put a new detail for finished dossiers into a new snippet: "
+        "only a missing snippet is refilled."
+    ),
     "config.part.field.name": "Name of the field.",
     "config.part.field.type": "text, texts, date, period, value, values, case or entries.",
     "config.part.field.value_list": "Name of the value list for the types value and values.",

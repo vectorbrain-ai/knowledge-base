@@ -261,17 +261,17 @@ def test_window_in_the_form_of_the_data_formats(env):
     env.pulse_write()
     assert env.pulse()["window"] == {
         "start": "22:00",
-        "end": "04:00",
+        "end": "06:00",
         "rest_days": ["saturday", "sunday"],
     }
 
 
 def test_window_carries_the_config(build):
-    env = build({"times": {"quiet_window_start": 20, "quiet_window_end": 6, "rest_days": [5, 6]}})
+    env = build({"times": {"quiet_window_start": 20, "quiet_window_end": 5, "rest_days": [5, 6]}})
     env.pulse_write()
     assert env.pulse()["window"] == {
         "start": "20:00",
-        "end": "06:00",
+        "end": "05:00",
         "rest_days": ["saturday", "sunday"],
     }
 
@@ -296,14 +296,30 @@ _SAVING = {"rest_days": [0, 1, 2, 3, 4, 5, 6], "tick_s": 300, "wake_every_h": 2}
 
 def test_alarm_in_energy_saving_reaches_to_next_wake(build, monkeypatch):
     # next wake 10:00 (08, 10, ...) is 90 min after 08:30 -> 90 + 6 * 5
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     env = build({"times": _SAVING})
     env.state_write(now=datetime(2026, 10, 5, 8, 30))
     assert env.state()["alarm_min"] == 120
 
 
+def test_alarm_in_energy_saving_reaches_to_the_wake_time_of_the_night(build, monkeypatch):
+    # quiet window from 22, every 6 hours: 22:00 and 04:00. 22:30 to 04:00 is 330 min, plus 6 * 5
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    env = build({"times": _SAVING})
+    env.state_write(now=datetime(2026, 10, 5, 22, 30))
+    assert env.state()["alarm_min"] == 360
+
+
+def test_alarm_in_energy_saving_uses_the_distance_of_the_free_day(build, monkeypatch):
+    # Saturday, every 4 hours from 08: 08:30 to 12:00 is 210 min, plus 6 * 5
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    env = build({"times": {**_SAVING, "wake_free_day_every_h": 4}})
+    env.state_write(now=datetime(2026, 10, 10, 8, 30))
+    assert env.state()["alarm_min"] == 240
+
+
 def test_alarm_in_energy_saving_uses_the_clock_for_the_pulse(build, monkeypatch, fake_clock):
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     env = build({"times": _SAVING})
     monkeypatch.setattr(clock, "now", lambda: datetime(2026, 10, 5, 8, 30))
     env.pulse_write()
@@ -325,36 +341,37 @@ def summer_time(monkeypatch):
 
 
 def test_alarm_in_energy_saving_counts_the_change_of_summer_time(build, monkeypatch, summer_time):
-    """Saturday 19:55 before the end of summer time to the wake time Sunday 08:00: the threshold
+    """Saturday 22:05 before the end of summer time to the wake time Sunday 04:00: the threshold
     is the real time in between (one hour more than by the wall clock) plus six ticks."""
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
-    moment = datetime(2026, 10, 24, 19, 55)
-    wake = datetime(2026, 10, 25, 8, 0)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    moment = datetime(2026, 10, 24, 22, 5)
+    wake = datetime(2026, 10, 25, 4, 0)
     real_s = wake.timestamp() - moment.timestamp()
     if real_s == (wake - moment).total_seconds():
         pytest.skip("the local zone has no change of summer time")
     env = build({"times": _SAVING})
     env.state_write(now=moment)
     assert env.state()["alarm_min"] == math.ceil((real_s + 6 * 300) / 60)
-    assert env.state()["alarm_min"] == 12 * 60 + 5 + 60 + 30
+    assert env.state()["alarm_min"] == 5 * 60 + 55 + 60 + 30
 
 
 def test_alarm_unchanged_in_continuous_operation(build, monkeypatch):
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     env = build({"times": {"tick_s": 300, "rest_days": [5, 6]}})
     env.state_write(now=datetime(2026, 10, 5, 8, 30))
     assert env.state()["alarm_min"] == 30
 
 
 def test_alarm_unchanged_without_waking(build, monkeypatch):
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
-    env = build({"times": {**_SAVING, "wake_every_h": 0}})
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    never = {"wake_every_h": 0, "wake_free_day_every_h": 0, "wake_night_every_h": 0}
+    env = build({"times": {**_SAVING, **never}})
     env.state_write(now=datetime(2026, 10, 5, 8, 30))
     assert env.state()["alarm_min"] == 30
 
 
-def test_alarm_unchanged_where_keeping_awake_does_not_work(build, monkeypatch):
-    monkeypatch.setattr(processes, "awake_effective", lambda: False)
+def test_alarm_unchanged_where_waking_is_not_set_up(build, monkeypatch):
+    monkeypatch.setattr(processes, "wake_set_up", lambda: False)
     env = build({"times": _SAVING})
     env.state_write(now=datetime(2026, 10, 5, 8, 30))
     assert env.state()["alarm_min"] == 30

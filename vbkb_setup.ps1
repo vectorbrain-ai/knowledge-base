@@ -2,7 +2,7 @@
 .SYNOPSIS
 Setup path of the scan machine, in one place: task scheduler (service, AI process, nightly
 reconcile, waking in energy saving mode), restart after a crash, waiting for the memory,
-start log, docs into the memory, check of the locations and reset of the config folder.
+start log, docs into the memory, check of the locations, reset of the config folder and update.
 Shows vbkb ai-agent and vbkb ai-quota first (set before with those commands).
 
 .DESCRIPTION
@@ -22,12 +22,13 @@ vbkb ai-quota); if one fails, nothing is set up.
                         completely; a running service or AI process is not restarted
                         (docs/setup-vbkb.md, Updating). Tasks with the names up to 0.8.0
                         are taken out.
-                        In energy saving mode (all seven days in times.rest_days) and with
-                        times.wake_every_h above 0 it also sets up vbkb-wake: it wakes the
-                        computer from sleep at the wake times (times.wake_window_start, every
-                        times.wake_every_h hours until times.wake_window_end) and starts the
-                        service like vbkb-service. Otherwise vbkb-wake is taken out. Only the
-                        setup reads these values: after changing them, run -Setup again. With
+                        In energy saving mode (all seven days in times.rest_days) it also sets
+                        up vbkb-wake: it wakes the computer from sleep at the wake times and
+                        starts the service like vbkb-service. The wake times come from vbkb
+                        wake-times, which shows them for each day of the week; without any,
+                        vbkb-wake is taken out. If they cannot be read, a present vbkb-wake
+                        stays as it is. The task keeps the times of the last setup: after
+                        changing the settings behind them, run -Setup again. With
                         vbkb-wake the setup reads the power options (powercfg, read only) and
                         says whether Windows may wake the computer; it changes none of them.
   -Setup -DryRun        like -Setup, but the tasks only as text; none is created or taken out.
@@ -40,10 +41,27 @@ vbkb ai-quota); if one fails, nothing is set up.
                         brings back the delivered state of the config folder from
                         PLACE.delivered next to it; the previous one is renamed
                         (PLACE.YYYY-MM-DD, then -2, -3), never deleted.
+  -Update [-Commit SHA] [-Extra NAME ...] [-DryRun]
+                        brings the code folder (a git clone) to the newest release tag, or to
+                        exactly this commit: stops the tasks of this installation, waits until
+                        nothing of it runs any more, git checkout, uv sync --frozen, -Setup with
+                        the new script, starts the tasks. Changes in the clone or an unknown
+                        target: nothing is changed. Already on this commit: only -Setup between
+                        stop and start (with -Extra also uv sync), for changed add-ons. If a step fails, the old state comes back.
+                        Without -Extra the extras that are installed now stay; config and time
+                        of the reconcile are taken from the present tasks. Tasks that were off
+                        stay off. What the tasks started gets a Ctrl+C, no process is killed.
+                        Ctrl+C on the update itself brings the old state back; if it is killed,
+                        the tasks stay off until -Setup switches them on.
+                        -DryRun only fetches from the remote and
+                        shows target, extras and steps.
   -Run Service|Ai|Reconcile
                         this is how the tasks start the program; not needed by hand.
-  -WaitSeconds N        how long the start of Service and Ai waits for the memory,
-                        default 600.
+  -EndConsole ID [-ConsoleBegan TICKS]
+                        internal, used by -Update: Ctrl+C to the console of this process, if it
+                        began at this time.
+  -WaitSeconds N        how long the start of Service and Ai waits for the memory, and -Update
+                        for the end of vbkb; default 600.
 
 Call: powershell -NoProfile -ExecutionPolicy Bypass -File vbkb_setup.ps1 -Setup
 
@@ -53,18 +71,25 @@ Exit code: 0 fine; 1 message or abort (when starting: the exit code of the progr
 The script contains only ASCII characters: Windows PowerShell reads a script without a byte
 order mark as ANSI.
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [switch]$Setup,
     [switch]$Remove,
+    [switch]$Update,
+    [string]$Commit,
+    [string[]]$Extra,
     [switch]$DryRun,
     [ValidateSet('Config')][string]$Reset,
     [string]$ConfigFolder,
     [ValidateSet('scan', 'arbeitsplatz')][string]$MachineType,
     [ValidateSet('Service', 'Ai', 'Reconcile')][string]$Run,
+    [ValidateRange(1, 2147483647)][int]$EndConsole,
+    [long]$ConsoleBegan,
     [ValidatePattern('^([01][0-9]|2[0-3]):[0-5][0-9]$')][string]$ReconcileAt = '04:30',
     [string]$Config,
-    [ValidateRange(0, 86400)][int]$WaitSeconds = 600
+    [ValidateRange(0, 86400)][int]$WaitSeconds = 600,
+    # The further names after -Extra: powershell -File hands them over one by one.
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,6 +105,14 @@ $StartLogs = @{
     Reconcile = '_reconcile.log'
 }
 $TickMinutes = 15
+# The days as vbkb wake-times names them, and as the task scheduler does.
+$WeekDays = @{
+    Mon = 'Monday'; Tue = 'Tuesday'; Wed = 'Wednesday'; Thu = 'Thursday'; Fri = 'Friday'
+    Sat = 'Saturday'; Sun = 'Sunday'
+}
+$ReconcileGiven = $PSBoundParameters.ContainsKey('ReconcileAt')
+$SetupHint = 'Name -Config and -ReconcileAt again if they were set.'
+$ExtraNames = @((@($Extra) + @($Rest)) -split ',' | Where-Object { $_ })
 
 # Task names up to 0.8.0: -Setup and -Remove take tasks of these names out, so that after an
 # update the old and the new tasks do not both run.
@@ -95,6 +128,11 @@ if ($Config -and -not (Split-Path -IsAbsolute $Config)) {
 function Exit-WithMessage([string]$Text, [int]$Code) {
     Write-Output $Text
     exit $Code
+}
+
+function Write-Line([string]$Text) {
+    # Past the pipeline: after a Ctrl+C, Write-Output would end the way back of the update.
+    [Console]::Out.WriteLine($Text)
 }
 
 function Format-Quoted([string]$Text) {
@@ -123,11 +161,11 @@ function Read-TextFile([string]$Path) {
     return @(Get-Content -LiteralPath $Path -Encoding UTF8)
 }
 
-function Get-Value([string]$Key) {
-    # One value of the config via vbkb value: code, value (text) and the last line of the message.
+function Get-Answer([string[]]$CommandArgs) {
+    # What a vbkb command says: code, value (text) and the last line of the message.
     $outFile = New-TemporaryFile
     $errFile = New-TemporaryFile
-    $code = Invoke-Vbkb @('value', $Key) $outFile.FullName $errFile.FullName
+    $code = Invoke-Vbkb $CommandArgs $outFile.FullName $errFile.FullName
     $text = Read-TextFile $outFile.FullName
     $messageLines = @(Read-TextFile $errFile.FullName | Where-Object { $_.Trim() })
     Remove-Item -LiteralPath $outFile.FullName, $errFile.FullName
@@ -136,6 +174,11 @@ function Get-Value([string]$Key) {
         $last = $messageLines[$messageLines.Count - 1].Trim()
     }
     return @{ Code = $code; Value = ($text -join "`n").Trim(); Error = $last }
+}
+
+function Get-Value([string]$Key) {
+    # One value of the config via vbkb value, as Get-Answer gives it.
+    return Get-Answer @('value', $Key)
 }
 
 function Write-LogLine([string]$File, [string]$Text) {
@@ -246,49 +289,43 @@ function Get-TaskList {
 }
 
 function Get-WakePlan {
-    # The wake plan of the energy saving mode, read from the config; only the setup reads it.
-    # Wake times: wake_window_start + k * wake_every_h, as long as before the end of the window;
-    # the window lasts (end - start) mod 24 hours, 24 hours if both are equal - the same rule
-    # as the wake times of the program (next_wake). Every wake time gets its own daily trigger
-    # (Windows arms the wake timer only for a trigger itself, not for its repetitions).
-    $plan = @{ Wanted = $false; Lines = @() }
-    $values = @{}
-    foreach ($key in @('rest_days', 'wake_every_h', 'wake_window_start', 'wake_window_end')) {
-        $r = Get-Value "times.$key"
-        if ($r.Code -ne 0) {
-            $plan.Lines = @("No wake task `"vbkb-wake`": config not readable (vbkb value " +
-                "times.$key, exit code $($r.Code)): $($r.Error)")
+    # The wake plan as vbkb wake-times gives it: one line per weekday ("Mon 04:00 08:00"), a day
+    # without wake time is missing. The program calculates it, here it is only turned round: per
+    # time of day one weekly trigger with its days, at most 24 (Windows arms the wake timer only
+    # for a trigger itself, not for its repetitions).
+    # Wanted: there are wake times. Known: the answer is certain. Exit code 0 without a line means
+    # no wake plan; every other exit code means unknown, and then a present task stays.
+    $plan = @{ Wanted = $false; Known = $false; Lines = @(); Times = @(); Days = @{} }
+    $unknown = 'Wake plan unknown, a present task "vbkb-wake" stays as it is'
+    $repeat = 'First vbkb check, then run the setup again.'
+    $r = Get-Answer @('wake-times')
+    if ($r.Code -ne 0) {
+        $plan.Lines = @("$unknown (vbkb wake-times, exit code $($r.Code)): $($r.Error)", $repeat)
+        return $plan
+    }
+    $again = 'After changing times.rest_days, times.wake_*, times.legacy_* or ' +
+        'times.quiet_window_* run the setup again; the task keeps the old wake times until then.'
+    if (-not $r.Value) {
+        $plan.Known = $true
+        $plan.Lines = @("No wake task `"vbkb-wake`". $($r.Error)", $again)
+        return $plan
+    }
+    $days = @{}
+    foreach ($line in ($r.Value -split "`n")) {
+        if ($line -notmatch '^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)( ([01][0-9]|2[0-3]):00)+$') {
+            $plan.Lines = @("$unknown (vbkb wake-times, line not understood): $line", $repeat)
             return $plan
         }
-        $values[$key] = $r.Value
+        $day, $times = -split $line
+        foreach ($time in @($times)) {
+            $days[$time] = @($days[$time] | Where-Object { $_ }) + $day
+        }
     }
-    $again = 'After changing times.rest_days or times.wake_* run the setup again; only the ' +
-        'setup reads them.'
-    $days = $values['rest_days'] | ConvertFrom-Json
-    $missing = @(0..6 | Where-Object { $days -notcontains $_ })
-    if ($missing.Count -gt 0) {
-        $plan.Lines = @(('No wake task "vbkb-wake": continuous operation (not all seven days ' +
-            'in times.rest_days); a computer put to sleep by hand is not woken.'), $again)
-        return $plan
-    }
-    $every = [int]$values['wake_every_h']
-    if ($every -le 0) {
-        $plan.Lines = @('No wake task "vbkb-wake": times.wake_every_h is 0 (never wake).', $again)
-        return $plan
-    }
-    $start = [int]$values['wake_window_start']
-    $length = ((([int]$values['wake_window_end'] - $start) % 24) + 24) % 24
-    if ($length -eq 0) {
-        $length = 24
-    }
-    $times = @()
-    for ($hours = 0; $hours -lt $length; $hours += $every) {
-        $times += '{0:D2}:00' -f (($start + $hours) % 24)
-    }
+    $plan.Known = $true
     $plan.Wanted = $true
-    $plan.Times = $times
-    $plan.Lines = @(('Wake task "vbkb-wake": energy saving mode (all seven days in ' +
-        'times.rest_days).'), $again)
+    $plan.Times = @($days.Keys | Sort-Object)
+    $plan.Days = $days
+    $plan.Lines = @('Wake task "vbkb-wake": energy saving mode.', $again)
     return $plan
 }
 
@@ -301,12 +338,17 @@ function Show-Task($Task, $Plan) {
     if ($Task.AtLogon) {
         $when = "at logon of $UserName, then every $TickMinutes minutes"
     } elseif ($Task.Wake) {
-        $when = "daily at $($Plan.Times -join ', ') (one trigger per wake time)"
+        $when = 'weekly, one trigger per time of day'
     } else {
         $when = "daily at $ReconcileAt"
     }
     Write-Output ('Task "' + $Task.Name + '"')
     Write-Output "  Trigger:  $when"
+    if ($Task.Wake) {
+        foreach ($time in $Plan.Times) {
+            Write-Output "            $time $($Plan.Days[$time] -join ' ')"
+        }
+    }
     Write-Output "  Starts:   $($Task.Program) $($Task.Arguments)"
     Write-Output "  Calls:    vbkb.cmd $($Task.Command) (in the folder $CodeDir)"
     if ($Task.Wake) {
@@ -332,7 +374,8 @@ function Register-VbkbTask($Task, $Plan) {
     } elseif ($Task.Wake) {
         $triggers = @()
         foreach ($time in $Plan.Times) {
-            $trigger = New-ScheduledTaskTrigger -Daily -At $time
+            $names = @($Plan.Days[$time] | ForEach-Object { $WeekDays[$_] })
+            $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $names -At $time
             # Windows PowerShell 5.1 converts -At to UTC (...Z): local time, without zone.
             $trigger.StartBoundary = (Get-Date $time).ToString('yyyy-MM-ddTHH:mm:ss',
                 [Globalization.CultureInfo]::InvariantCulture)
@@ -356,6 +399,10 @@ function Register-VbkbTask($Task, $Plan) {
         $settingArgs['MultipleInstances'] = 'Parallel'
         # Only here: vbkb-service repeats every few minutes and would wake the computer each time.
         $settingArgs['WakeToRun'] = $true
+    }
+    if ($env:VBKB_SETUP_HOLD) {
+        # Called by -Update: it switches the tasks on when everything is through.
+        $settingArgs['Disable'] = $true
     }
     $settings = New-ScheduledTaskSettingsSet @settingArgs
     $principal = New-ScheduledTaskPrincipal -UserId $UserName -LogonType Interactive -RunLevel Limited
@@ -388,7 +435,7 @@ function Remove-OldTask {
 }
 
 function Remove-WakeTask {
-    # Without the wake plan a present vbkb-wake goes; a trial only names it.
+    # Without wake times a present vbkb-wake goes; a trial only names it.
     $name = 'vbkb-wake'
     if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) {
         return
@@ -583,7 +630,7 @@ function Invoke-Setup {
     }
     New-LogFolder
     Remove-OldTask
-    if (-not $wake.Wanted) {
+    if ($wake.Known -and -not $wake.Wanted) {
         Remove-WakeTask
     }
     if ($DryRun) {
@@ -602,6 +649,10 @@ function Invoke-Setup {
     Remove-Item -LiteralPath $outFile.FullName
     if ($code -ne 0) {
         Exit-WithMessage "Docs not stored (vbkb docs, exit code $code)." 1
+    }
+    if (-not $wake.Known) {
+        Exit-WithMessage ('Done, but the wake plan is unknown (reason above). First vbkb check, ' +
+            'then run the setup again.') 0
     }
     Exit-WithMessage 'Done. Then vbkb check.' 0
 }
@@ -774,27 +825,691 @@ function Invoke-Reset {
 }
 
 
+# --- Update --------------------------------------------------------------------------------------
+
+function Invoke-Tool([string]$Program, [string[]]$Arguments) {
+    # git or uv in the code folder: exit code and lines (messages included).
+    $ErrorActionPreference = 'Continue'
+    Push-Location -LiteralPath $CodeDir
+    try {
+        $lines = @(& $Program @Arguments 2>&1 | ForEach-Object { "$_" })
+        return @{ Code = $LASTEXITCODE; Lines = $lines }
+    } finally {
+        Pop-Location
+    }
+}
+
+function Get-ToolError([string]$Call, $Result) {
+    $text = "$Call failed (exit code $($Result.Code))"
+    $last = @($Result.Lines | Where-Object { $_.Trim() } | Select-Object -Last 5)
+    if ($last.Count -gt 0) {
+        $text += ': ' + ($last -join ' / ')
+    }
+    return $text
+}
+
+function Get-PlainName([string]$Name) {
+    # The normal form of a package or extra name.
+    return ($Name.ToLowerInvariant() -replace '[-_.]+', '-')
+}
+
+function Get-ExtraTable([string[]]$Lines) {
+    # The extras of a pyproject.toml with the names of their direct packages.
+    $table = @{}
+    $inside = $false
+    $text = ''
+    foreach ($line in $Lines) {
+        if ($line -match '^\s*\[([^\[\]"'']+)\]\s*(#.*)?$') {
+            $inside = $Matches[1].Trim() -eq 'project.optional-dependencies'
+        } elseif ($inside -and $line -notmatch '^\s*#') {
+            $text += ' ' + ($line -replace '\s#[^"'']*$', '')
+        }
+    }
+    $entry = '([A-Za-z0-9._-]+)["'']?\s*=\s*\[((?:[^\]"'']|"[^"]*"|''[^'']*'')*)\]'
+    foreach ($hit in [regex]::Matches($text, $entry)) {
+        $packages = @()
+        foreach ($item in [regex]::Matches($hit.Groups[2].Value, '["'']\s*([A-Za-z0-9][A-Za-z0-9._-]*)[^"'']*["'']')) {
+            $packages += Get-PlainName $item.Groups[1].Value
+        }
+        $table[(Get-PlainName $hit.Groups[1].Value)] = $packages
+    }
+    return $table
+}
+
+function Get-InstalledExtra($Table) {
+    # An extra counts as set up when all its direct packages are installed.
+    $installed = @{}
+    $packages = Join-Path $CodeDir '.venv\Lib\site-packages'
+    if (Test-Path -LiteralPath $packages -PathType Container) {
+        foreach ($folder in (Get-ChildItem -LiteralPath $packages -Directory -Filter '*.dist-info')) {
+            $installed[(Get-PlainName ($folder.Name -split '-')[0])] = $true
+        }
+    }
+    foreach ($name in ($Table.Keys | Sort-Object)) {
+        $missing = @($Table[$name] | Where-Object { -not $installed.ContainsKey($_) })
+        if (@($Table[$name]).Count -gt 0 -and $missing.Count -eq 0) {
+            $name
+        }
+    }
+}
+
+function Get-SyncArgument([string[]]$Names) {
+    $arguments = @('sync', '--frozen')
+    foreach ($name in $Names) {
+        $arguments += @('--extra', $name)
+    }
+    return $arguments
+}
+
+function Get-UpdateTarget {
+    # The commit to switch to: Commit and Name, or Error. Without -Commit the newest release tag
+    # by version order; pre-releases do not count.
+    if ($Commit) {
+        $r = Invoke-Tool 'git' @('rev-parse', '--verify', '--quiet', ($Commit + '^{commit}'))
+        $found = "$(@($r.Lines)[0])"
+        if ($r.Code -ne 0 -or -not $found.StartsWith($Commit.ToLowerInvariant())) {
+            return @{ Error = "the commit $Commit is not there after git fetch --tags" }
+        }
+        return @{ Commit = $found; Name = "commit $found" }
+    }
+    $r = Invoke-Tool 'git' @('tag', '--list')
+    $tag = $r.Lines | Where-Object { $_ -match '^v\d+(\.\d+)*$' } | Sort-Object {
+        ($_.Substring(1).Split('.') | ForEach-Object { $_.PadLeft(12, '0') }) -join '.'
+    } | Select-Object -Last 1
+    if ($r.Code -ne 0 -or -not $tag) {
+        return @{ Error = 'no release tag found (vX.Y.Z); name a commit with -Commit' }
+    }
+    $r = Invoke-Tool 'git' @('rev-parse', '--verify', '--quiet', "refs/tags/$tag^{commit}")
+    if ($r.Code -ne 0) {
+        return @{ Error = "the release $tag names no commit" }
+    }
+    $found = "$(@($r.Lines)[0])"
+    return @{ Commit = $found; Name = "release $tag, commit $found"; Tag = $tag }
+}
+
+function Get-PresentTask {
+    # The tasks with the names of this script (also those up to 0.8.0) as they are now. Own: they
+    # start something in this code folder. Xml brings the definition back after a failed update.
+    $logon = @(Get-TaskList | Where-Object { $_.AtLogon } | ForEach-Object { $_.Name })
+    $names = @(Get-TaskList | ForEach-Object { $_.Name }) + $OldTaskNames
+    foreach ($name in $names) {
+        foreach ($task in @(Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) {
+            $place = ''
+            foreach ($action in @($task.Actions)) {
+                $place += " $($action.Arguments) $($action.WorkingDirectory)\"
+            }
+            $running = "$($task.State)" -eq 'Running'
+            $start = ''
+            if ($task.Triggers -and @($task.Triggers)[0].StartBoundary -match 'T(\d\d:\d\d)') {
+                $start = $Matches[1]
+            }
+            @{
+                Name      = $name
+                Path      = $task.TaskPath
+                Own       = $place.ToLowerInvariant().Contains((Get-NormalPath $CodeDir) + '\')
+                On        = "$($task.State)" -ne 'Disabled'
+                Running   = $running
+                Start     = $running -or $logon -contains $name
+                Arguments = $place
+                Time      = $start
+                Xml       = (Export-ScheduledTask -TaskName $name -TaskPath $task.TaskPath)
+            }
+        }
+    }
+}
+
+function Import-ConsoleCall {
+    Add-Type -Namespace VbkbSetup -Name Console -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern bool FreeConsole();
+[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint process);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
+[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);
+'@
+}
+
+function Send-ConsoleEnd {
+    # Ctrl+C to one console, as if pressed in its window. Runs as a process of its own (Stop-Program):
+    # a process has only one console, this one gives its own up for the foreign one.
+    Import-ConsoleCall
+    # The number may belong to another process by now: its start time tells (to the second).
+    $process = Get-Process -Id $EndConsole -ErrorAction SilentlyContinue
+    if (-not $process -or ($ConsoleBegan -and
+            [math]::Abs($process.StartTime.Ticks - $ConsoleBegan) -gt 10000000)) {
+        exit 1
+    }
+    [void][VbkbSetup.Console]::FreeConsole()
+    if (-not [VbkbSetup.Console]::AttachConsole($EndConsole)) {
+        exit 1
+    }
+    # Not for this process itself.
+    [void][VbkbSetup.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
+    $sent = [VbkbSetup.Console]::GenerateConsoleCtrlEvent(0, 0)
+    # The event needs a moment before this process leaves the console.
+    Start-Sleep -Milliseconds 500
+    exit [int](-not $sent)
+}
+
+function Stop-Program {
+    # Ctrl+C to what the tasks of this installation have started. Needed because ending a task ends
+    # only its first process, conhost.exe; the program below it would run on without a console.
+    # Only consoles of a headless start of this very script, never a window of the user.
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, CreationDate)
+    $script = $PSCommandPath.ToLowerInvariant()
+    foreach ($process in $all) {
+        $line = "$($process.CommandLine)".ToLowerInvariant()
+        if ($process.Name -ne 'conhost.exe' -or -not $line.Contains($script) -or
+            $line -notmatch '\s--headless\s.*\s-run\s') {
+            continue
+        }
+        $inside = @($all | Where-Object { $_.ParentProcessId -eq $process.ProcessId -and
+                $_.CreationDate -ge $process.CreationDate }) | Select-Object -First 1
+        if ($inside) {
+            $call = '-NoProfile -ExecutionPolicy Bypass -File ' + (Format-Quoted $PSCommandPath) +
+                " -EndConsole $($inside.ProcessId) -ConsoleBegan $($inside.CreationDate.Ticks)"
+            # If it fails, the wait for the end tells what still runs.
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $call -WindowStyle Hidden -Wait
+        }
+    }
+}
+
+function Stop-VbkbTask {
+    # Switched off as well: otherwise the repetition starts them again in between. First the
+    # Ctrl+C, then the end of the tasks: with conhost.exe the console goes, and with it the
+    # question of cmd whether to end the batch file.
+    $tasks = @(Get-PresentTask | Where-Object { $_.Own })
+    foreach ($task in ($tasks | Where-Object { $_.On })) {
+        Disable-ScheduledTask -TaskName $task.Name -TaskPath $task.Path | Out-Null
+    }
+    Stop-Program
+    foreach ($task in ($tasks | Where-Object { $_.Running })) {
+        Stop-ScheduledTask -TaskName $task.Name -TaskPath $task.Path
+    }
+}
+
+function Start-VbkbTask($Before) {
+    # Switches the present tasks on and starts them; those that were off before stay off.
+    $off = @($Before | Where-Object { -not $_.On } | ForEach-Object { $_.Name })
+    $start = @($Before | Where-Object { $_.Start } | ForEach-Object { $_.Name })
+    $known = @($Before | ForEach-Object { $_.Name })
+    foreach ($task in @(Get-PresentTask | Where-Object { $_.Own })) {
+        if ($off -contains $task.Name) {
+            if ($task.On) {
+                Disable-ScheduledTask -TaskName $task.Name -TaskPath $task.Path | Out-Null
+            }
+            Write-Line "Task stays off as before: $($task.Name)"
+            continue
+        }
+        if (-not $task.On) {
+            Enable-ScheduledTask -TaskName $task.Name -TaskPath $task.Path | Out-Null
+        }
+        if ($start -contains $task.Name -or ($known -notcontains $task.Name -and $task.Start)) {
+            Start-ScheduledTask -TaskName $task.Name -TaskPath $task.Path
+            Write-Line "Task started: $($task.Name)"
+        } else {
+            Write-Line "Task switched on: $($task.Name)"
+        }
+    }
+}
+
+function Restore-VbkbTask($Before) {
+    # The definitions from before a failed setup; what the setup created new goes again.
+    $known = @($Before | ForEach-Object { $_.Name })
+    foreach ($task in @(Get-PresentTask | Where-Object { $_.Own -and $known -notcontains $_.Name })) {
+        Unregister-ScheduledTask -TaskName $task.Name -TaskPath $task.Path -Confirm:$false
+    }
+    foreach ($task in $Before) {
+        Register-ScheduledTask -TaskName $task.Name -TaskPath $task.Path -Xml $task.Xml -Force | Out-Null
+    }
+}
+
+function Get-HeldLock([string]$WorkDir) {
+    # The held locks of the work folder. vbkb locks one byte far behind the content (2^30);
+    # reading it fails while the lock is held. The content names the process.
+    if (-not $WorkDir) {
+        return
+    }
+    $folder = Join-Path $WorkDir 'running'
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        return
+    }
+    foreach ($file in (Get-ChildItem -LiteralPath $folder -File -Filter '*.lock')) {
+        try {
+            $stream = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+        } catch {
+            continue
+        }
+        try {
+            $reader = New-Object IO.StreamReader($stream)
+            $holder = $reader.ReadToEnd().Trim()
+            [void]$stream.Seek(1073741824, 'Begin')
+            try {
+                [void]$stream.ReadByte()
+            } catch {
+                "lock $($file.Name) held by process $holder"
+            }
+        } finally {
+            $stream.Dispose()
+        }
+    }
+}
+
+function Get-VbkbProcess([string]$WorkDir, $Seen) {
+    # What still runs of this installation, one line each. The program itself does not name the code
+    # folder in its command line, so: starters with this folder and everything below them; what was
+    # seen before and still runs; a vbkb that has loaded something from this .venv; held locks.
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, CreationDate)
+    $starter = (Join-Path $CodeDir 'vbkb.cmd').ToLowerInvariant()
+    $script = $PSCommandPath.ToLowerInvariant()
+    $venv = (Get-NormalPath (Join-Path $CodeDir '.venv')) + '\'
+    $own = @{}
+    foreach ($process in $all) {
+        $line = "$($process.CommandLine)".ToLowerInvariant()
+        $key = "$($process.ProcessId) $($process.CreationDate.Ticks)"
+        $hit = $Seen.ContainsKey($key)
+        if (-not $hit -and @('conhost.exe', 'powershell.exe', 'cmd.exe') -contains $process.Name) {
+            $hit = $line.Contains($starter) -or ($line.Contains($script) -and $line -match '\s-run\s')
+        }
+        if (-not $hit -and $line -match '-m vbkb\.cli\b') {
+            $loaded = @()
+            try {
+                $loaded = @((Get-Process -Id $process.ProcessId -ErrorAction Stop).Modules |
+                        Where-Object { "$($_.FileName)".ToLowerInvariant().StartsWith($venv) })
+            } catch {
+                # Gone meanwhile, or not readable: the locks still tell.
+                $loaded = @()
+            }
+            $hit = $loaded.Count -gt 0
+        }
+        if ($hit -and $process.ProcessId -ne $PID) {
+            $own[$process.ProcessId] = $process
+        }
+    }
+    do {
+        $before = $own.Count
+        foreach ($process in $all) {
+            $parent = $own[$process.ParentProcessId]
+            if ($parent -and $process.ProcessId -ne $PID -and
+                -not $own.ContainsKey($process.ProcessId) -and
+                $process.CreationDate -ge $parent.CreationDate) {
+                $own[$process.ProcessId] = $process
+            }
+        }
+    } while ($own.Count -gt $before)
+    foreach ($process in $own.Values) {
+        $Seen["$($process.ProcessId) $($process.CreationDate.Ticks)"] = $true
+        "$($process.Name) (process $($process.ProcessId))"
+    }
+    Get-HeldLock $WorkDir
+}
+
+function Wait-VbkbEnd([string]$WorkDir, $Seen) {
+    # Waits until nothing of this installation runs any more; returns what is left at the limit.
+    # Nothing is killed.
+    $began = Get-Date
+    $told = $false
+    while ($true) {
+        $left = @(Get-VbkbProcess $WorkDir $Seen)
+        if ($left.Count -eq 0 -or ((Get-Date) - $began).TotalSeconds -ge $WaitSeconds) {
+            return $left
+        }
+        if (-not $told -and ((Get-Date) - $began).TotalSeconds -ge 5) {
+            # Not Write-Output: that would become part of the result.
+            [Console]::Out.WriteLine("Still running: $($left -join ', '). Waiting at most " +
+                "$WaitSeconds s; what does not end by itself can be ended in the Task Manager.")
+            $told = $true
+        }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+function Get-OffHint {
+    # For the end of an update, if no task is on: after a killed update the next one takes them for
+    # switched off on purpose.
+    $own = @(Get-PresentTask | Where-Object { $_.Own })
+    if ($own.Count -eq 0 -or @($own | Where-Object { $_.On }).Count -gt 0) {
+        return ''
+    }
+    return "`nAll tasks of vbkb are off, so vbkb stands still. -Setup switches them on. $SetupHint"
+}
+
+function Restore-OldState($State, [string]$Reason) {
+    # The way back after a failed step or a Ctrl+C, then the end with the reason.
+    $env:VBKB_SETUP_HOLD = $null
+    if ($State.Console) {
+        # From here on a further Ctrl+C is ignored, also by what is started now.
+        [void][VbkbSetup.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, $true)
+    }
+    if (-not $State.Switched) {
+        $hint = ''
+        try {
+            Start-VbkbTask $State.Tasks
+            $hint = Get-OffHint
+        } catch {
+            Write-Line ("Not all tasks are on again ($($_.Exception.Message)): -Setup " +
+                "switches them on. $SetupHint")
+        }
+        Write-Line "Update aborted, the code is unchanged: $Reason$hint"
+        exit 1
+    }
+    Write-Line "Update failed: $Reason"
+    Write-Line 'Going back to the old state ...'
+    $old = $State.Branch
+    if (-not $old) {
+        $old = $State.Head
+    }
+    $syncArgs = @(Get-SyncArgument $State.OldExtras)
+    try {
+        if ($State.SetupBegun) {
+            Stop-VbkbTask
+            $left = @(Wait-VbkbEnd $State.WorkDir $State.Seen)
+            if ($left.Count -gt 0) {
+                throw "still running after $WaitSeconds s: $($left -join ', ')"
+            }
+        }
+        if (-not $State.Renew) {
+            # The clone was clean before the update, so --force overwrites nothing of anyone.
+            $goBack = @('checkout', '--quiet', '--force')
+            if (-not $State.Branch) {
+                $goBack += '--detach'
+            }
+            $r = Invoke-Tool 'git' ($goBack + @($old, '--'))
+            if ($r.Code -ne 0) {
+                throw (Get-ToolError "git checkout $old" $r)
+            }
+        }
+        if ($State.Sync) {
+            $r = Invoke-Tool 'uv' $syncArgs
+            if ($r.Code -ne 0) {
+                throw (Get-ToolError "uv $($syncArgs -join ' ')" $r)
+            }
+        }
+        if ($State.SetupBegun) {
+            Restore-VbkbTask $State.Tasks
+        }
+        Start-VbkbTask $State.Tasks
+    } catch {
+        $setupCall = 'powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 ' +
+            ($State.SetupArgs -join ' ')
+        Write-Line (("The way back failed too: $($_.Exception.Message)`n" +
+                'vbkb stands still, its tasks may be switched off; -Setup (step 4) switches them ' +
+                "on. By hand, once the reason is gone, in ${CodeDir}:`n" +
+                "  1. End what still runs of vbkb in the Task Manager.`n" +
+                "  2. git checkout --force $old`n" +
+                "  3. uv $($syncArgs -join ' ')`n" +
+                "  4. $setupCall`n" +
+                "  5. Start-ScheduledTask vbkb-service, then vbkb-ai; then vbkb check.") +
+            "`nReason of the failed update: $Reason")
+        exit 1
+    }
+    if ($State.SetupBegun) {
+        Write-Line ('Docs the new setup has already put into the memory stay; vbkb docs brings ' +
+            'back those of the old state.')
+    }
+    Write-Line "Update aborted, the old state is back ($old). Reason: $Reason$(Get-OffHint)"
+    exit 1
+}
+
+function Invoke-Update {
+    $stop = 'Update aborted, nothing changed: '
+    foreach ($program in @('git', 'uv')) {
+        if (-not (Get-Command $program -CommandType Application -ErrorAction SilentlyContinue)) {
+            Exit-WithMessage "$stop$program not found on PATH." 1
+        }
+    }
+    # A question for a password would hang.
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $r = Invoke-Tool 'git' @('rev-parse', '--show-prefix')
+    if ($r.Code -ne 0 -or "$($r.Lines -join '')".Trim()) {
+        Exit-WithMessage "$stop$CodeDir is not a git clone of its own." 1
+    }
+    $r = Invoke-Tool 'git' @('status', '--porcelain')
+    if ($r.Code -ne 0) {
+        Exit-WithMessage ($stop + (Get-ToolError 'git status' $r)) 1
+    }
+    if ($r.Lines.Count -gt 0) {
+        Write-Output ($stop + 'the code folder has changes of its own:')
+        Exit-WithMessage ($r.Lines -join "`n") 1
+    }
+    $r = Invoke-Tool 'git' @('fetch', '--quiet', '--tags')
+    if ($r.Code -ne 0) {
+        Exit-WithMessage ($stop + (Get-ToolError 'git fetch --tags' $r)) 1
+    }
+    $target = Get-UpdateTarget
+    if ($target.Error) {
+        Exit-WithMessage "$stop$($target.Error)." 1
+    }
+    $r = Invoke-Tool 'git' @('rev-parse', 'HEAD')
+    if ($r.Code -ne 0) {
+        Exit-WithMessage ($stop + (Get-ToolError 'git rev-parse HEAD' $r)) 1
+    }
+    $state = @{ Head = "$($r.Lines[0])"; Switched = $false; SetupBegun = $false; Seen = @{} }
+    # On the named commit already: the setup is renewed all the same, add-ons outside the code
+    # folder may have changed and running processes still use their old state.
+    $state.Renew = $Commit -and $state.Head -eq $target.Commit
+    $state.Sync = -not $state.Renew -or $ExtraNames.Count -gt 0
+    if ($state.Head -eq $target.Commit -and -not $state.Renew) {
+        Exit-WithMessage "Already on the target ($($target.Name)); nothing changed.$(Get-OffHint)" 0
+    }
+    if ($target.Tag) {
+        $r = Invoke-Tool 'git' @('merge-base', '--is-ancestor', $target.Commit, $state.Head)
+        if ($r.Code -eq 0) {
+            Exit-WithMessage ("Already newer than the newest release ($($target.Name)); nothing " +
+                "changed. An older state only with -Commit.$(Get-OffHint)") 0
+        }
+    }
+    $r = Invoke-Tool 'git' @('symbolic-ref', '--quiet', '--short', 'HEAD')
+    if ($r.Code -eq 0) {
+        $state.Branch = "$($r.Lines[0])"
+    }
+    $r = Invoke-Tool 'git' @('cat-file', '-e', "$($target.Commit):vbkb_setup.ps1")
+    if ($r.Code -ne 0) {
+        Exit-WithMessage "${stop}the target ($($target.Name)) has no vbkb_setup.ps1." 1
+    }
+    $r = Invoke-Tool 'git' @('show', "$($target.Commit):pyproject.toml")
+    if ($r.Code -ne 0) {
+        Exit-WithMessage ($stop + (Get-ToolError 'git show pyproject.toml' $r)) 1
+    }
+    $newTable = Get-ExtraTable $r.Lines
+    $oldTable = Get-ExtraTable (Read-TextFile (Join-Path $CodeDir 'pyproject.toml'))
+    $found = @(Get-InstalledExtra $oldTable)
+    $wanted = $found
+    if ($ExtraNames.Count -gt 0) {
+        $wanted = @($ExtraNames | ForEach-Object { Get-PlainName $_ } | Select-Object -Unique)
+        $unknown = @($wanted | Where-Object {
+                -not $oldTable.ContainsKey($_) -and -not $newTable.ContainsKey($_) })
+        if ($unknown.Count -gt 0) {
+            Exit-WithMessage "${stop}unknown extra: $($unknown -join ', ')." 1
+        }
+    }
+    $extras = @($wanted | Where-Object { $newTable.ContainsKey($_) })
+    $gone = @($wanted | Where-Object { -not $newTable.ContainsKey($_) })
+    # Not the given ones: one of them may be what fails.
+    $state.OldExtras = $found
+
+    $state.Tasks = @(Get-PresentTask)
+    $foreign = @($state.Tasks | Where-Object { -not $_.Own } | ForEach-Object { $_.Name })
+    if ($foreign.Count -gt 0) {
+        Exit-WithMessage ("${stop}these tasks belong to another code folder and the setup would " +
+            "replace them: $($foreign -join ', '). If this folder is to take over, first run -Setup.") 1
+    }
+    # The setup sets the tasks up anew: config and time as in the present ones, unless given.
+    foreach ($task in $state.Tasks) {
+        if (-not $script:Config -and $task.Arguments -match '\s-Config\s+"([^"]+)"') {
+            $script:Config = $Matches[1]
+        }
+        if (-not $ReconcileGiven -and $task.Name -eq 'vbkb-reconcile' -and $task.Time) {
+            $script:ReconcileAt = $task.Time
+        }
+    }
+    $state.SetupArgs = @('-Setup', '-ReconcileAt', $script:ReconcileAt)
+    if ($script:Config) {
+        $state.SetupArgs += @('-Config', (Format-Quoted $script:Config))
+    }
+    # The setup would end with an error and the update go back again. A config that is not readable
+    # stops nothing here: the update may be the repair.
+    $check = Test-Locations
+    if ($check.Readable -and $check.Messages.Count -gt 0) {
+        Exit-WithMessage ($stop + ($check.Messages -join "`n")) 1
+    }
+    $syncArgs = @(Get-SyncArgument $extras)
+    $extraText = 'none'
+    if ($extras.Count -gt 0) {
+        $extraText = $extras -join ', '
+    }
+    $from = $state.Head
+    if ($state.Branch) {
+        $from += " (branch $($state.Branch))"
+    }
+    if ($state.Renew -and $DryRun) {
+        Write-Output "Already on the target ($($target.Name)): the code stays, setup would be renewed."
+    } elseif ($state.Renew) {
+        Write-Output "Already on the target ($($target.Name)): the code stays, setup renewed."
+    }
+    Write-Output "From:   $from"
+    Write-Output "Target: $($target.Name)"
+    Write-Output "Extras: $extraText"
+    if ($gone.Count -gt 0) {
+        Write-Output "Extra no longer there in the target, left out: $($gone -join ', ')"
+    }
+    if ($DryRun) {
+        $names = @($state.Tasks | Where-Object { $_.On } | ForEach-Object { $_.Name })
+        $steps = @("stop the tasks ($($names -join ', ')) and wait until vbkb has ended")
+        $which = ''
+        if (-not $state.Renew) {
+            $steps += "git checkout --detach $($target.Commit)"
+            $which = ' (the new script)'
+        }
+        if ($state.Sync) {
+            $steps += "uv $($syncArgs -join ' ')"
+        }
+        $steps += "vbkb_setup.ps1 $($state.SetupArgs -join ' ')$which"
+        $steps += 'start the tasks'
+        Write-Output 'Steps:'
+        for ($i = 0; $i -lt $steps.Count; $i++) {
+            Write-Output "  $($i + 1). $($steps[$i])"
+        }
+        Exit-WithMessage 'Trial: nothing changed.' 0
+    }
+
+    $workDir = Get-Value 'machine.work_dir'
+    if ($workDir.Code -eq 0) {
+        $state.WorkDir = $workDir.Value
+    } else {
+        Write-Output "Work folder not readable, its locks are not checked: $($workDir.Error)"
+    }
+    try {
+        # For Restore-OldState; loaded before, the way back needs it at once.
+        Import-ConsoleCall
+        $state.Console = $true
+    } catch {
+        $state.Console = $false
+    }
+    Write-Output 'Stopping the tasks; please do not interrupt from here on ...'
+    # A Ctrl+C runs only the finally, never the catch: then the reason is still the first one.
+    $reason = 'interrupted'
+    try {
+        try {
+            # Before the stop: a program whose starter is gone would no longer be recognized.
+            [void]@(Get-VbkbProcess $state.WorkDir $state.Seen)
+            try {
+                Stop-VbkbTask
+            } catch {
+                throw "stopping the tasks failed: $($_.Exception.Message)"
+            }
+            $left = @(Wait-VbkbEnd $state.WorkDir $state.Seen)
+            if ($left.Count -gt 0) {
+                throw ("vbkb still runs after $WaitSeconds s: $($left -join ', '). End it (Task " +
+                    'Manager), then repeat.')
+            }
+            $state.Switched = $true
+            if (-not $state.Renew) {
+                $r = Invoke-Tool 'git' @('checkout', '--quiet', '--detach', $target.Commit, '--')
+                if ($r.Code -ne 0) {
+                    throw (Get-ToolError 'git checkout' $r)
+                }
+            }
+            if ($state.Sync) {
+                Write-Output "uv $($syncArgs -join ' ') ..."
+                $r = Invoke-Tool 'uv' $syncArgs
+                if ($r.Code -ne 0) {
+                    throw (Get-ToolError "uv $($syncArgs -join ' ')" $r)
+                }
+            }
+            # A process of its own: this one still runs the old script. The new one leaves the
+            # tasks switched off (Register-VbkbTask), they start at the end.
+            $state.SetupBegun = $true
+            $env:VBKB_SETUP_HOLD = '1'
+            $setupLine = '-NoProfile -ExecutionPolicy Bypass -File ' +
+                (Format-Quoted $PSCommandPath) + ' ' + ($state.SetupArgs -join ' ')
+            $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $setupLine `
+                -WorkingDirectory $CodeDir -NoNewWindow -PassThru
+            # Without a hold on the handle there is no exit code. Not -Wait: a Ctrl+C would end
+            # that at once, and the way back would run beside a setup that is still ending.
+            [void]$process.Handle
+            $process.WaitForExit()
+            $env:VBKB_SETUP_HOLD = $null
+            if ($process.ExitCode -ne 0) {
+                throw "the setup of the new state ended with exit code $($process.ExitCode) (see above)"
+            }
+            Start-VbkbTask $state.Tasks
+            $reason = ''
+        } catch {
+            $reason = $_.Exception.Message
+        }
+    } finally {
+        if ($reason) {
+            Restore-OldState $state $reason
+        }
+    }
+    if ($state.Renew) {
+        Exit-WithMessage ("Setup renewed, the code was already at $($target.Name). Then vbkb " +
+            "check.$(Get-OffHint)") 0
+    }
+    Exit-WithMessage "Updated to $($target.Name). Then vbkb check.$(Get-OffHint)" 0
+}
+
+
 # --- Choice of the action ------------------------------------------------------------------------
 
 $count = 0
-foreach ($chosen in @([bool]$Setup, [bool]$Remove, [bool]$Reset, [bool]$Run)) {
+foreach ($chosen in @([bool]$Setup, [bool]$Remove, [bool]$Reset, [bool]$Run, [bool]$Update,
+        [bool]$EndConsole)) {
     if ($chosen) {
         $count += 1
     }
 }
 if ($count -gt 1) {
-    Exit-WithMessage 'Wrong call: only one action at a time (-Setup, -Remove, -Reset, -Run).' 2
+    Exit-WithMessage ('Wrong call: only one action at a time ' +
+        '(-Setup, -Remove, -Reset, -Run, -Update).') 2
 }
-if ($DryRun -and -not ($Setup -or $Remove)) {
-    Exit-WithMessage 'Wrong call: -DryRun goes only with -Setup or -Remove.' 2
+if ($DryRun -and -not ($Setup -or $Remove -or $Update)) {
+    Exit-WithMessage 'Wrong call: -DryRun goes only with -Setup, -Remove or -Update.' 2
+}
+if ($Rest -and -not $Extra) {
+    Exit-WithMessage "Wrong call: unknown argument $($Rest[0])." 2
+}
+if (($Commit -or $ExtraNames.Count -gt 0) -and -not $Update) {
+    Exit-WithMessage 'Wrong call: -Commit and -Extra go only with -Update.' 2
+}
+if ($Commit -and $Commit -notmatch '^[0-9a-fA-F]{7,64}$') {
+    Exit-WithMessage "Wrong call: -Commit needs the number of a commit (at least 7 digits), not $Commit." 2
+}
+foreach ($name in $ExtraNames) {
+    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+        Exit-WithMessage "Wrong call: -Extra needs the name of an extra, not $name." 2
+    }
 }
 
-if ($Run) {
+if ($EndConsole) {
+    Send-ConsoleEnd
+} elseif ($Run) {
     Start-Program
 } elseif ($Reset) {
     Invoke-Reset
 } elseif ($Remove) {
     Invoke-Remove
+} elseif ($Update) {
+    Invoke-Update
 } else {
     Invoke-Setup
 }

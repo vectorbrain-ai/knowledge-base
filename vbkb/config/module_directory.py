@@ -71,6 +71,7 @@ loadable or brings invalid keys means "AI switched off", likewise with a message
 
 import dataclasses
 import importlib
+import os
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -78,7 +79,7 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import catalog, clock, log
+from vbkb.base import catalog, clock, files, log
 from vbkb.config import load, registry, secret_store, settings
 
 ENABLED = "features.addons"
@@ -115,6 +116,7 @@ CORE_COMMAND = frozenset(
         "check",
         "set",
         "value",
+        "wake-times",
         "config-reference",
         "test-mail",
         "calibration",
@@ -362,6 +364,25 @@ def addon_folders(paths: Sequence[str]) -> tuple[tuple[Path, ...], tuple[str, ..
             seen.add(resolved)
             folders.append(resolved)
     return tuple(folders), tuple(reasons)
+
+
+def addon_docs(folders: Sequence[Path]) -> dict[str, Path]:
+    """The `docs` folder of every package in `folders` that has one, by package name. Folders
+    that do not exist are skipped silently; with the same name in two folders the first wins
+    (the order of `features.addon_paths`). Nothing is loaded, only the file system is looked at."""
+    found: dict[str, Path] = {}
+    for folder in folders:
+        if not os.path.isdir(files.long(folder)):
+            continue
+        for package in sorted(folder.iterdir()):
+            docs_folder = package / "docs"
+            if (
+                package.name not in found
+                and os.path.isfile(files.long(package / "__init__.py"))
+                and os.path.isdir(files.long(docs_folder))
+            ):
+                found[package.name] = docs_folder
+    return found
 
 
 def _search(folders: Sequence[Path]) -> None:

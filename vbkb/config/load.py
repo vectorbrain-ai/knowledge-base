@@ -251,6 +251,8 @@ def _value(
 
 
 def _limits(name: str, entry: registry.Entry, figure: float, error: list[str]) -> None:
+    if figure in entry.also_allowed:
+        return
     smallest, largest = entry.smallest, entry.largest
     if (smallest is not None and figure < smallest) or (largest is not None and figure > largest):
         if smallest is not None and largest is not None:
@@ -259,6 +261,8 @@ def _limits(name: str, entry: registry.Entry, figure: float, error: list[str]) -
             allowed = f"at least {smallest:g}"
         else:
             allowed = f"at most {largest:g}"
+        if entry.also_allowed:
+            allowed += " or " + ", ".join(f"{value:g}" for value in entry.also_allowed)
         error.append(f"{name}: {figure:g} is not possible (allowed: {allowed})")
 
 

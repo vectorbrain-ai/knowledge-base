@@ -1089,6 +1089,8 @@ class Holds:
 def holds(world, monkeypatch) -> Holds:
     recorded = Holds()
     monkeypatch.setattr(processes, "awake_held", recorded.held)
+    # as on Windows; the test for Linux sets it to no
+    monkeypatch.setattr(processes, "held_in_continuous_operation", lambda: True)
     run_round = service.run_round
 
     def round_(*arguments):
@@ -1116,6 +1118,21 @@ def _energy_saving(world: World, on: bool = True, **times) -> None:
     world.location.config_change({"times": {"rest_days": ALL_DAYS if on else [5, 6], **times}})
 
 
+def _addon_attempt_ended_five_minutes_ago(world: World, monkeypatch) -> None:
+    book = ledger.open_ledger(world.location.log_folder, addons=[ADDON_TYPE])
+    attempt = ledger.attempt_begin(
+        book,
+        kind=ADDON_TYPE.name,
+        dossier_id=None,
+        run="example-1",
+        unit=domain.AttemptAddon(values=(("sender", "a"),)),
+    )
+    ledger.attempt_finish(book, attempt.id, domain.Result.OK)
+    world.fake_clock.before_places(timedelta(minutes=5))
+    afterglow = service._Afterglow
+    monkeypatch.setattr(service, "_Afterglow", lambda kinds: afterglow([*kinds, ADDON_TYPE]))
+
+
 def test_continuous_operation_holds_once_without_gap(world, holds, monkeypatch):
     """Continuous operation: over the rounds and every step of the pauses the hold is taken once
     and released only at the end; the pause runs in steps of `times.daemon_s`."""
@@ -1129,6 +1146,33 @@ def test_continuous_operation_holds_once_without_gap(world, holds, monkeypatch):
     assert holds.at_sleep == [1] * (2 * STEPS)
     assert world.fake_clock.pauses == [DAEMON_S] * (2 * STEPS)
     assert holds.depth == 0
+
+
+def test_continuous_operation_on_linux_does_not_hold_the_pause(world, holds, monkeypatch):
+    """Continuous operation where the machine is held only for the work: the first round is held,
+    pause and next round are not."""
+    monkeypatch.setattr(processes, "held_in_continuous_operation", lambda: False)
+    _sleep_hook(world, monkeypatch, holds)
+
+    world.launch(rounds=2)
+
+    assert holds.at_round == [1, 0]
+    assert holds.at_sleep == [0] * STEPS
+    assert holds.depth == 0
+
+
+def test_afterglow_in_continuous_operation_on_linux(world, holds, monkeypatch):
+    """Continuous operation where the machine is held only for the work: the afterglow after an
+    addon attempt holds here too."""
+    monkeypatch.setattr(processes, "held_in_continuous_operation", lambda: False)
+    world.location.config_change({"times": {"tick_s": 20 * 60}})
+    _addon_attempt_ended_five_minutes_ago(world, monkeypatch)
+    _sleep_hook(world, monkeypatch, holds)
+
+    world.launch(rounds=2)
+
+    assert holds.at_sleep == [1] * 10 + [0] * 10
+    assert holds.at_round == [1, 0]
 
 
 def test_energy_saving_holds_only_the_first_round(world, holds, monkeypatch):
@@ -1148,18 +1192,7 @@ def test_afterglow_after_an_addon_attempt(world, holds, monkeypatch):
     """Energy saving mode with an addon attempt that ended five minutes ago: the pause is held
     until `times.afterglow_min` (15) after its end, then released; the next round is not held."""
     _energy_saving(world, tick_s=20 * 60)
-    book = ledger.open_ledger(world.location.log_folder, addons=[ADDON_TYPE])
-    attempt = ledger.attempt_begin(
-        book,
-        kind=ADDON_TYPE.name,
-        dossier_id=None,
-        run="example-1",
-        unit=domain.AttemptAddon(values=(("sender", "a"),)),
-    )
-    ledger.attempt_finish(book, attempt.id, domain.Result.OK)
-    world.fake_clock.before_places(timedelta(minutes=5))
-    afterglow = service._Afterglow
-    monkeypatch.setattr(service, "_Afterglow", lambda kinds: afterglow([*kinds, ADDON_TYPE]))
+    _addon_attempt_ended_five_minutes_ago(world, monkeypatch)
     _sleep_hook(world, monkeypatch, holds)
 
     world.launch(rounds=2)
@@ -1305,7 +1338,7 @@ def test_wake_time_passed_in_the_pause_ends_it_next_round_held(world, holds, mon
     """Energy saving mode, the machine awake: the planned wake time 12:00 passes in the pause (no
     gap shows it). The pause ends there, the next round follows at once, held as a whole, and
     writes a new heartbeat with the threshold to the wake time after it (14:00)."""
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     world.fake_clock.places(TUESDAY_10 + timedelta(hours=1, minutes=58))
     _energy_saving(world)
     _sleep_hook(world, monkeypatch, holds)
@@ -1323,7 +1356,7 @@ def test_wake_time_passed_in_the_pause_ends_it_next_round_held(world, holds, mon
 def test_wake_time_passed_during_a_round_holds_the_next(world, holds, monkeypatch, caplog):
     """The wake time passes during an unheld round (the machine slept there and was woken): the
     pause ends at its first step, the next round is held."""
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     world.fake_clock.places(TUESDAY_10 + timedelta(hours=1, minutes=50))
     _energy_saving(world)
     run_round = service.run_round
@@ -1344,9 +1377,9 @@ def test_wake_time_passed_during_a_round_holds_the_next(world, holds, monkeypatc
     assert "Planned wake time 2030-06-04T12:00:00 passed" in caplog.text
 
 
-def test_no_wake_time_where_keeping_awake_does_not_work(world, holds, monkeypatch, caplog):
-    """Where keeping awake does not work, no wake time is remembered: it passes unnoticed."""
-    monkeypatch.setattr(processes, "awake_effective", lambda: False)
+def test_no_wake_time_where_waking_is_not_set_up(world, holds, monkeypatch, caplog):
+    """Where nothing wakes the machine, no wake time is remembered: it passes unnoticed."""
+    monkeypatch.setattr(processes, "wake_set_up", lambda: False)
     world.fake_clock.places(TUESDAY_10 + timedelta(hours=1, minutes=58))
     _energy_saving(world)
     _sleep_hook(world, monkeypatch, holds)
@@ -1379,6 +1412,7 @@ def test_failed_hold_is_a_warning_the_loop_goes_on(world, monkeypatch, caplog):
         raise OSError(87, "the parameter is incorrect")
 
     monkeypatch.setattr(processes, "awake_held", release_fails)
+    monkeypatch.setattr(processes, "held_in_continuous_operation", lambda: True)
 
     def switch(number: int) -> None:
         if number == 2:

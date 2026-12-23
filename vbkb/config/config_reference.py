@@ -31,6 +31,11 @@ installing: a table per section of the core, the fields of the parts and a table
 built from the generated slips of both systems; a default that differs per system shows both.
 It is shipped as `docs/configuration.md` (`OVERVIEW`) and, like the slips, never edited by hand.
 It names only the add-ons under `vbkb\\addons`, never those of a further folder.
+
+The page of the customization (`customization`) is the opposite view: not the defaults but how
+this installation is set — the running add-ons and every setting that differs from its default,
+with value and explanation. A private setting (blocklists, lists of who may ask) stands there
+as set, without its value. The run writes it into memory (`tasks.web_output`).
 """
 
 import dataclasses
@@ -42,7 +47,7 @@ from typing import Any
 
 from vbkb import domain
 from vbkb.base import catalog, files, processes
-from vbkb.config import module_directory, registry
+from vbkb.config import load, module_directory, registry
 
 FILE_NAME = "config_reference.json"
 SHIP = Path(__file__).with_name(FILE_NAME)
@@ -321,6 +326,96 @@ def _table(
     return lines
 
 
+def customization(
+    value: Callable[[str], Any],
+    texts: catalog.Catalog,
+    *,
+    running: Iterable[tuple[str, Iterable[domain.AddonSettings], catalog.Catalog | None]] = (),
+) -> str:
+    """The page of the customization of this installation (`_Customization.md` in memory), in
+    the configured language: the running add-ons by name, then every setting whose value
+    differs from its default, with value and explanation.
+
+    `value` gives the value of a key of the round (`KeyError` if the round does not have it);
+    `texts` is the core catalog; `running` names each running add-on, connector and quota
+    calculator with its settings and its catalog (none: it brings its explanations). A
+    private setting (`registry.Entry.private`) stands as set without its value, a private
+    field of an object list is hidden in every entry; a hidden add-on setting stays out, as in
+    the reference. Value and default are compared as the loader normalizes them (`_loaded`).
+    Without date or time: the page changes only with the customization."""
+    parts = tuple((name, tuple(settings), own) for name, settings, own in running)
+    added = tuple(e for _, settings, _ in parts for e in settings)
+    hidden = {e.key for e in added if e.hidden}
+    told: dict[str, str] = {}
+    for _, settings, own in parts:
+        told |= _told(settings, own)
+    language = value("language")
+    not_shown = texts.text("config_reference.customization.not_shown")
+    rows = []
+    for name, entry in registry.entries(added).items():
+        if name in hidden:
+            continue
+        try:
+            current = _raw(value(name))
+        except KeyError:
+            continue
+        if _loaded(name, entry, current) == _loaded(
+            name, entry, registry.default_value(name, entry, language)
+        ):
+            continue
+        cell = not_shown if entry.private else _cell_value(_masked(entry, current, not_shown))
+        rows.append((name, cell, told[name] if name in told else explanation(name, texts)))
+    lines = [
+        f"# {texts.text('config_reference.customization.title')}",
+        "",
+        texts.text("config_reference.customization.intro"),
+        "",
+        f"## {texts.text('config_reference.customization.addons')}",
+        "",
+        *(
+            [f"- `{name}`" for name, _, _ in parts]
+            or [texts.text("config_reference.customization.no_addons")]
+        ),
+        "",
+        f"## {texts.text('config_reference.customization.settings')}",
+        "",
+    ]
+    if rows:
+        head = (
+            texts.text("config_reference.overview.key"),
+            texts.text("config_reference.customization.value"),
+            texts.text("config_reference.overview.explanation"),
+        )
+        lines += _table(head, rows)
+    else:
+        lines.append(texts.text("config_reference.customization.no_settings"))
+    return "\n".join(lines) + "\n"
+
+
+def _loaded(name: str, entry: registry.Entry, content: Any) -> Any:
+    """A value as the loader gives it to the round (`load.value_check`): the fields of an
+    object list filled in, `%NAME%` in paths resolved — so a default compares like a value."""
+    return _raw(load.value_check(name, entry, _raw(content)).value)
+
+
+def _masked(entry: registry.Entry, current: Any, not_shown: str) -> Any:
+    """The value of an object list with every set private field replaced by `not_shown`."""
+    if entry.type != registry.Type.OBJECT:
+        return current
+    private = {
+        name: _raw(field.default) for name, field in registry.fields(entry).items() if field.private
+    }
+    if not private:
+        return current
+    return [
+        {
+            name: not_shown if name in private and content != private[name] else content
+            for name, content in item.items()
+        }
+        for item in current
+    ]
+
+
 def store(location: str | os.PathLike[str], text: str) -> Path:
     """Writes a config reference atomically to the location (`place`) and returns it."""
     location = Path(location)
@@ -364,6 +459,14 @@ def _extra(entry: registry.Entry, texts: catalog.Catalog) -> str:
         return texts.text("config_reference.allowed", words=", ".join(entry.selection))
     if entry.part is not None:
         return texts.text("config_reference.fields_under", place=f"{PARTS}.{entry.part}")
+    limits = _limits(entry, texts)
+    if limits and entry.also_allowed:
+        values = ", ".join(f"{value:g}" for value in entry.also_allowed)
+        return texts.text("config_reference.or_also", limits=limits, values=values)
+    return limits
+
+
+def _limits(entry: registry.Entry, texts: catalog.Catalog) -> str:
     smallest, largest = entry.smallest, entry.largest
     if smallest is not None and largest is not None:
         return texts.text("config_reference.from_to", smallest=smallest, largest=largest)

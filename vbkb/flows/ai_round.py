@@ -8,10 +8,12 @@ round (`once`).
 **Awake:** the process does not keep the machine awake for its whole life. Before every round and
 at every step of the pause (`times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S`, by the wall
 clock) `Awake` asks the rule
-`time_rule.stay_awake` with the config read last — in continuous operation always yes, so the
-hold stays taken without a gap; in energy saving mode only the first round after the start or
-after waking (a gap far longer than a step in the pause: the pause ends, the next round follows at
-once). The AI process has no afterglow (the service keeps it) and no daemons.
+`time_rule.stay_awake` with the config read last — in continuous operation under Windows always
+yes, so the hold stays taken without a gap; in energy saving mode, and under Linux in continuous
+operation too, only the first round after the start or after waking (a gap far longer than a
+step in the pause: the pause ends, the next round follows at once) and, after a round that got
+work done (`Round.worked`), the pause and the next round. The AI process has no afterglow (the
+service keeps it) and no daemons.
 
 **Round** (`round`): config with the keys of the connector that
 `ai.connector` names — loaded by the caller (`load`), no connector means "AI switched off".
@@ -22,9 +24,18 @@ once). The AI process has no afterglow (the service keeps it) and no daemons.
    open → a "Hallo" (not before a known wait time), without an answer the round ends.
 3. At night without a pending request the round first asks the connector whether maintenance
    may start at all; if it says no, the night list (which reads all dossiers) is not built.
+   Outside the quiet window but in the legacy window it asks for legacy instead; if the answer
+   is no, the list is built as by day, without legacy (cheap, no dossier is read for it). With
+   a pending request it does not ask, but a lock already known has the same effect.
 4. Task list, then per item check the dossier fresh (`task_list.still_open`) and run the
    step. Precedence: as long as a dossier request lies in the inbox, nothing of the categories
-   maintenance and legacy starts.
+   maintenance and legacy starts. The time counts before every item, not only for the list:
+   maintenance no longer starts after the end of the quiet window, legacy not after the end of
+   its own; such items are skipped, because others behind them may still have time. It counts
+   before every session too: of an item of several sessions (documents) the one already begun is
+   finished, what it stored stays and the rest waits for the next window (no failure, no fault,
+   no lock). Once the list is older than `LIST_AGE`, nothing of these two categories starts
+   from it any more: the round ends and the next one builds the list anew.
 5. If the connector says no, the round ends cleanly: nothing counted, no fault. A refusal
    without a time applies for the recheck deadline `ai.new_check_min`; until then (or until
    the time) the process does not ask again for this category — nor for any lower-ranked one.
@@ -42,8 +53,9 @@ this item; an unreadable ledger ends the round (line in the log). A round never 
 error, only on an abort; the process never ends on a round.
 
 **Quota report** (`quota_report`): core part (connector, AI faults, running sessions,
-requests, state and forecast of the dormant cases, given-up dossiers) and below it the
-display of the connector, unread; without a round, without writing anything.
+requests, running cases not prepared yet with the text of their core documents, dossiers to be
+refilled, state and forecast of the dormant cases, given-up dossiers) and below it the display
+of the connector, unread; without a round, without writing anything.
 """
 
 import contextlib
@@ -60,12 +72,13 @@ from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, module_directory, page_shape, settings
 from vbkb.flows import deep_scan_trace, requests, run
 from vbkb.render import ai_jobs, side_sheets, wording
-from vbkb.rules import facts_list, fault_state, tally_rule, time_rule
+from vbkb.rules import document_rule, facts_list, fault_state, tally_rule, time_rule
 from vbkb.storage import ai_ledger, dossier_parts, inbox, ledger, manifest
 from vbkb.tasks import (
     ai_session,
     circuit_breakers,
     document_ai,
+    document_errors,
     dossier_assignment,
     dossier_session,
     feedback,
@@ -73,6 +86,7 @@ from vbkb.tasks import (
     parties_ai,
     start_check,
     task_list,
+    web_output,
 )
 
 AI_LOCK = "ai.lock"
@@ -81,6 +95,8 @@ RUN_TYPE = "ai_round"
 MB = 1024 * 1024
 # Size of the preliminary question "may maintenance start at all?" in KB.
 PRELIMINARY_QUESTION_KB = 1
+# How old the list may get before the next round builds it anew (not for requests).
+LIST_AGE = timedelta(hours=1)
 # Period of the successful initial fills from which the report computes the forecast.
 REPORT_DAYS = 7
 
@@ -136,13 +152,17 @@ class Edit:
 
 @_fixed
 class Round:
-    """What a round did. `category`: the category that waits (for `WAIT`); `until`: until when."""
+    """What a round did. `category`: the category that waits (for `WAIT`); `until`: until when.
+    `worked`: it got something done and ended neither on a refusal nor on a fault — the next round
+    probably finds more. Failed work alone does not count, so that a lasting error does not keep
+    the machine awake."""
 
     end: End
     edit: tuple[Edit, ...] = ()
     category: domain.AiCategory | None = None
     until: datetime | None = None
     reason: str | None = None
+    worked: bool = False
 
 
 @_fixed
@@ -189,8 +209,8 @@ def features(round_: settings.Settings) -> Features:
     and fingerprint compute the same; they come from `features.facts.*`. From the same section
     the reading of the facts gets the allowed terms (the same four lists as the rules, so that job
     and facts list compute with the same terms), word for the case, reference, hints, keywords,
-    the types for the follow-up reading of the total, the month names and the date forms; the key
-    facts get word and hints."""
+    the types for the follow-up reading of the total (also in the task list, which makes up for
+    one that was cut off), the month names and the date forms; the key facts get word and hints."""
     shape = page_shape.shape(round_)
     rules = _rules(round_)
     facts = _facts(round_)
@@ -217,6 +237,7 @@ def features(round_: settings.Settings) -> Features:
             parties=round_.enabled("parties"),
             rules=rules,
             facts_value=value_documents.facts_value(),
+            total_from=facts.total_from,
         ),
         value_documents=value_documents,
         value_key_facts=key_facts.Values(rules=rules, case=facts.case, hints=facts.hints),
@@ -372,12 +393,14 @@ class _Loop:
         with Awake() as awake:
             while True:
                 awake.decide(self.last, woke=woke)
-                running.append(run_round(self.start, self.load, self.lock_time))
+                result = run_round(self.start, self.load, self.lock_time)
+                running.append(result)
                 if rounds is not None and len(running) >= rounds:
                     return running
                 if rounds is None:
                     running.clear()  # without a limit the process remembers no rounds
-                woke = awake.pause(self.read)
+                # After work the machine stays awake over the pause to the end of the next round
+                woke = awake.pause(self.read, worked=result.worked) or result.worked
 
     def read(self) -> settings.Settings:
         """The config anew; unreadable: the one read last counts."""
@@ -396,15 +419,19 @@ class Awake:
 
     The hold stays taken as long as the decision stays yes: taken on no to yes, released on yes
     to no, never released and taken again between two steps; the end of the block (also by an
-    exception) releases it. `addon_end` gives the end of the last addon attempt for the afterglow
-    (only the service has one); it is asked only in energy saving mode.
+    exception) releases it. Where continuous operation does not hold the machine throughout
+    (`processes.held_in_continuous_operation`), the rule of energy saving mode decides there too.
+    `addon_end` gives the end of the last addon attempt for the afterglow (only the service has
+    one); it is asked only where that rule decides.
 
-    In energy saving mode, where keeping awake works (`processes.awake_effective`), it remembers
+    In energy saving mode, where waking is set up (`processes.wake_set_up`), it remembers
     in the process (never on disk) the next planned wake time (`time_rule.next_wake`). Has it
     passed when deciding, that counts as waking: the machine may have slept in a part of the
     round that was not held, and the wake timer woke it there, where no gap of the pause shows.
     A failed take or release of the hold (`OSError`) is a warning, never the end of the
-    process; `held` follows the real state, and the next decision tries again."""
+    process; `held` follows the real state, and the next decision tries again. On Linux a hold
+    that could not be taken raises nothing (`processes.awake_held` warns); there the next try
+    comes with the next change from no to yes."""
 
     addon_end: Callable[[settings.Settings], datetime | None] | None = None
     held: bool = dataclasses.field(init=False, default=False)
@@ -425,9 +452,10 @@ class Awake:
         time passed since the last decision counts as `woke`."""
         saving = time_rule.energy_saving(deep_scan_trace.rest(round_))
         woke = self.wake_passed(round_, saving=saving) or woke
-        end = self.addon_end(round_) if saving and self.addon_end is not None else None
+        may_sleep = saving or not processes.held_in_continuous_operation()
+        end = self.addon_end(round_) if may_sleep and self.addon_end is not None else None
         awake = time_rule.stay_awake(
-            saving=saving,
+            saving=may_sleep,
             now=clock.now(),
             last_addon_end=end,
             afterglow=timedelta(minutes=round_.value("times.afterglow_min")),
@@ -454,20 +482,15 @@ class Awake:
     def wake_passed(self, round_: settings.Settings, *, saving: bool | None = None) -> bool:
         """Whether the remembered wake time has passed (a log line); then, and every time, the
         next one is remembered with the config `round_` (none outside energy saving mode or where
-        keeping awake does not work)."""
+        waking is not set up)."""
         if saving is None:
             saving = time_rule.energy_saving(deep_scan_trace.rest(round_))
         now = clock.now()
         planned = self.wake_at
         passed = planned is not None and now >= planned
         self.wake_at = None
-        if saving and processes.awake_effective():
-            wake = time_rule.Wake(
-                every_h=round_.value("times.wake_every_h"),
-                start=round_.value("times.wake_window_start"),
-                end=round_.value("times.wake_window_end"),
-            )
-            self.wake_at = time_rule.next_wake(now, wake)
+        if saving and processes.wake_set_up():
+            self.wake_at = time_rule.next_wake(now, time_rule.wake_from(round_.value))
         if passed:
             _log.info(
                 "Planned wake time %s passed; next round at once, held.", clock.time_fact(planned)
@@ -478,6 +501,8 @@ class Awake:
         self,
         read: Callable[[], settings.Settings],
         step: Callable[[settings.Settings], object] | None = None,
+        *,
+        worked: bool = False,
     ) -> bool:
         """The pause of one tick (`times.tick_s`) after a round, in steps of `times.daemon_s`, at
         most `clock.PAUSE_STEP_MAX_S`, by the wall clock (`clock.sleep_until`); `read` reads the
@@ -486,7 +511,8 @@ class Awake:
         True (the next round is the first after waking); otherwise `step` (the due daemons of
         the service), then the decision for the next step. The last step is checked as well: a
         sleep usually lasts far beyond the end of the pause. A planned wake time passed
-        (`wake_passed`) ends the pause in the same way. Tick and step width count from the
+        (`wake_passed`) ends the pause in the same way. `worked`: the round before got work done,
+        the pause is held like the first round after waking. Tick and step width count from the
         config read at the start of the pause."""
         round_ = read()
         step_s = min(round_.value("times.daemon_s"), clock.PAUSE_STEP_MAX_S)
@@ -502,7 +528,7 @@ class Awake:
                 return True
             if step is not None:
                 step(round_)
-            self.decide(round_, woke=False)
+            self.decide(round_, woke=worked)
             last = clock.now()
         gap = clock.now() - last
         return self.woke(gap) if gap.total_seconds() > slept_s else False
@@ -549,6 +575,7 @@ class _Outcome:
     end: bool = False
     abandon: bool = False
     circuit_breaker: bool = False
+    idle: bool = False  # the step ended without an error, but got nothing done
 
 
 @_fixed
@@ -581,7 +608,9 @@ class _Round:
         self.features: Features | None = None
         self.stock: dict[str, manifest.StockEntry] | None = None
         self.refusal: _Refusal | None = None
+        self.time_over = False  # the running step was stopped before a session, by the time
         self.edit: list[Edit] = []
+        self.worked = False
         self.running: dict[str, domain.Request] = {}
         self.finish: set[str] = set()
         # The awake hold of the items (`hold`): taken at the first item really worked on
@@ -629,27 +658,55 @@ class _Round:
         locked = self.locked(domain.AiCategory.REQUEST, now)
         if locked is not None:
             return self.end(End.WAIT, category=domain.AiCategory.REQUEST, until=locked)
-        night = time_rule.in_quiet_window(now, deep_scan_trace.rest(self.round))
-        if night and not self.request_located():
-            wait = self.maintenance_wait(now)
-            if wait is not None:
-                return wait
+        wait = None
+        categories = task_list.open_categories(self.round, now)
+        night = domain.AiCategory.MAINTENANCE in categories
+        if domain.AiCategory.LEGACY in categories and not self.request_located():
+            wait = self.maintenance_wait(
+                domain.AiCategory.MAINTENANCE if night else domain.AiCategory.LEGACY, now
+            )
+            if wait is not None and night:
+                return self.end_wait(wait)
+        elif domain.AiCategory.LEGACY in categories and not night:
+            locked = self.locked(domain.AiCategory.LEGACY, now)
+            if locked is not None:
+                wait = _Refusal(category=domain.AiCategory.LEGACY, until=locked, reason=None)
         items = task_list.build(
-            self.round, self.book, now=now, switch=self.features.switch, run=self.run
+            self.round,
+            self.book,
+            now=now,
+            switch=self.features.switch,
+            run=self.run,
+            legacy=wait is None,
         )
+        built = clock.now()
+        for dossier in items.errors:
+            self.errors_align(dossier)
+        skipped = 0
         with contextlib.ExitStack() as awake:
             self.awake = awake
             for item in items.item:
-                if item.category is not domain.AiCategory.REQUEST and self.request_located():
-                    _log.info("[AI] A request is waiting — maintenance and dormant cases follow.")
-                    break
+                if item.category is not domain.AiCategory.REQUEST:
+                    if clock.now() - built > LIST_AGE:
+                        _log.info("[AI] The task list is too old — the next round builds it anew.")
+                        break
+                    if not self.has_time(item.category):
+                        skipped += 1
+                        continue
+                    if self.request_located():
+                        _log.info(
+                            "[AI] A request is waiting — maintenance and dormant cases follow."
+                        )
+                        break
                 locked = self.locked(item.category, clock.now())
                 if locked is not None:
                     return self.end(End.WAIT, category=item.category, until=locked)
                 outcome = self.item(item)
                 if outcome.end:
                     return self.end_to(outcome)
-            return self.end(End.FINISHED)
+            if skipped:
+                _log.info("[AI] %d items skipped, their time is over.", skipped)
+            return self.end(End.FINISHED) if wait is None else self.end_wait(wait)
 
     def hold(self) -> None:
         """Keeps the machine awake from the first item really worked on to the end of the items;
@@ -659,25 +716,22 @@ class _Round:
             self.awake.enter_context(processes.awake_held())
             self.holding = True
 
-    def maintenance_wait(self, now: datetime) -> Round | None:
-        """At night without a request: may maintenance start at all? Otherwise the round ends
-        without building the night list."""
-        locked = self.locked(domain.AiCategory.MAINTENANCE, now)
+    def has_time(self, category: domain.AiCategory) -> bool:
+        """Whether work of the category may still begin at this time of day."""
+        return category in task_list.open_categories(self.round, clock.now())
+
+    def maintenance_wait(self, category: domain.AiCategory, now: datetime) -> _Refusal | None:
+        """Without a request, before the dossiers are read: may the `category` start at all
+        (maintenance at night, legacy when only its own window is open)? The refusal, or `None`."""
+        locked = self.locked(category, now)
         if locked is not None:
-            return self.end(End.WAIT, category=domain.AiCategory.MAINTENANCE, until=locked)
-        awake = circuit_breakers.protected(self.book, self.observe)
-        release = awake.may_launch(
-            self.round, domain.AiCategory.MAINTENANCE, PRELIMINARY_QUESTION_KB
-        )
+            return _Refusal(category=category, until=locked, reason=None)
+        guarded = circuit_breakers.protected(self.book, self.observe)
+        release = guarded.may_launch(self.round, category, PRELIMINARY_QUESTION_KB)
         if release.allowed:
             return None
-        _log.info("[AI] Maintenance is waiting — no night list.")
-        return self.end(
-            End.WAIT,
-            category=domain.AiCategory.MAINTENANCE,
-            until=release.until,
-            reason=release.reason,
-        )
+        _log.info("[AI] The AI may not start %s now — its dossiers are not read.", category)
+        return _Refusal(category=category, until=release.until, reason=release.reason)
 
     # --- One item ---
 
@@ -701,6 +755,8 @@ class _Round:
             self.request_finish(fresh)
             self.edit.append(Edit(dossier_id=fresh.dossier_id, step=None, end=fresh.end))
             return _Outcome(result=None)
+        if not self.has_time(fresh.category):
+            return _Outcome(result=None)  # the fresh check can change the category
         self.hold()
         request = fresh.request
         if request is not None and request.file not in self.running:
@@ -708,9 +764,16 @@ class _Round:
             self.running[request.file] = request
         outcome = self.protected_execute(fresh, self.execute)
         self.edit.append(Edit(dossier_id=fresh.dossier_id, step=fresh.step, result=outcome.result))
+        if outcome.result is domain.Result.OK and not outcome.idle:
+            self.worked = True
         if request is not None and fresh.last:
             self.sequence_end(fresh, outcome)
-        if not outcome.end and outcome.result is domain.Result.OK and fresh.step in _TEXT_SESSION:
+        if (
+            not outcome.end
+            and outcome.result is domain.Result.OK
+            and fresh.step in _TEXT_SESSION
+            and self.has_time(fresh.category)
+        ):
             parties = self.protected_execute(fresh, self.parties_afterwards)
             if parties.end:
                 return parties
@@ -720,9 +783,12 @@ class _Round:
         self, item: task_list.Item, tasks: Callable[[task_list.Item], _Outcome]
     ) -> _Outcome:
         """A program error costs only this item: the session counted it as a failure, here it is in
-        the log with traceback. An unreadable ledger carries on."""
+        the log with traceback. An unreadable ledger carries on. A step stopped only because its
+        time is over does not end the round: items behind it may still have time."""
+        self.time_over = False
         try:
-            return tasks(item)
+            outcome = tasks(item)
+            return dataclasses.replace(outcome, end=False) if self.time_over else outcome
         except ledger.NotReadable:
             raise
         except Exception as error:
@@ -741,19 +807,24 @@ class _Round:
         values = self.features
         shared = {"run": self.run, "names": self.name}
         if step is domain.AiStep.DOCUMENTS:
-            was_read = document_ai.execute(
-                self.round,
-                self.book,
-                self.observe,
-                item,
-                values=values.value_documents,
-                switch=values.switch,
-                **shared,
-            )
-            if was_read.halt:
+            try:
+                was_read = document_ai.execute(
+                    self.round,
+                    self.book,
+                    self.observe,
+                    item,
+                    values=values.value_documents,
+                    switch=values.switch,
+                    **shared,
+                )
+            finally:
+                self.errors_align(item)
+            if was_read.halt and not self.time_over:
                 return _Outcome(result=None, end=True, circuit_breaker=self.refusal is None)
             result = domain.Result.ERROR if was_read.error else domain.Result.OK
-            return _Outcome(result=result)
+            # Bundles that failed stay open without an error of the step
+            stored = was_read.keywords or was_read.facts or was_read.look_up
+            return _Outcome(result=result, idle=not stored)
         if step is domain.AiStep.KEY_FACTS:
             end = key_facts.execute(
                 self.round,
@@ -776,6 +847,18 @@ class _Round:
             return _from_session(end.result, end.session)
         end = dossier_session.execute(self.round, self.book, self.observe, item, **shared)
         return _from_session(end.result, end.session, abandon=end.abandon)
+
+    def errors_align(self, item: task_list.Item | task_list.DossierRef) -> None:
+        """Brings `errors.md` of the dossier in line with the ledger, before the end of a request is
+        reported; if that fails, the next list names the dossier again."""
+        try:
+            document_errors.align(
+                self.round, self.book, item, switch=self.features.switch, run=self.run
+            )
+        except ledger.NotReadable:
+            raise
+        except (OSError, domain.Environment, domain.UnitError) as error:
+            _log.warning("[AI] %s: errors.md not updated (%s)", item.name, _error_type(error))
 
     def parties_afterwards(self, item: task_list.Item) -> _Outcome:
         """Right after a successful initial fill or update, the parties of the same dossier,
@@ -871,8 +954,13 @@ class _Round:
 
     def _may_launch(self, settings_, category: domain.AiCategory, size: int) -> domain.AiRelease:
         """`may_launch` of the connector; a refusal (or a faulty quota calculator for maintenance
-        and dormant cases) locks the category until the time or for the recheck deadline."""
+        and dormant cases) locks the category until the time or for the recheck deadline. Once the
+        time of the category is over, no session begins; that is no refusal and locks nothing."""
         category = domain.AiCategory(category)
+        if not self.has_time(category):
+            _log.info("[AI] The time for %s is over — no further session begins.", category)
+            self.time_over = True
+            return domain.AiRelease(allowed=False)
         try:
             release = self.connector.may_launch(settings_, category, size)
         except Exception:
@@ -906,13 +994,14 @@ class _Round:
     def end_to(self, outcome: _Outcome) -> Round:
         """The end of the round after an item that ended it."""
         if self.refusal is not None:
-            return self.end(
-                End.WAIT,
-                category=self.refusal.category,
-                until=self.refusal.until,
-                reason=self.refusal.reason,
-            )
+            return self.end_wait(self.refusal)
         return self.end(End.CIRCUIT_BREAKER if outcome.circuit_breaker else End.WAIT)
+
+    def end_wait(self, refusal: _Refusal) -> Round:
+        """The end of the round because the connector says no."""
+        return self.end(
+            End.WAIT, category=refusal.category, until=refusal.until, reason=refusal.reason
+        )
 
     def end(
         self,
@@ -940,7 +1029,14 @@ class _Round:
                 )
         self.running.clear()
         _log.info("[AI] Round over: %s (%d items).", kind, len(self.edit))
-        return Round(end=kind, edit=tuple(self.edit), category=category, until=until, reason=reason)
+        return Round(
+            end=kind,
+            edit=tuple(self.edit),
+            category=category,
+            until=until,
+            reason=reason,
+            worked=self.worked and kind is End.FINISHED,
+        )
 
     def name(self, dossier_id: str) -> str:
         """The name of the dossier for the text of a fault (never the ID if a name exists)."""
@@ -1061,9 +1157,13 @@ def _requests(inbox_location: Path) -> list[str]:
 
 
 def _dossier_part(round_: settings.Settings, book: ledger.Ledger, now: datetime) -> list[str]:
-    """State and forecast of the dormant cases and the given-up dossiers."""
+    """The running cases not prepared yet, the dossiers to be refilled, state and forecast of the
+    dormant cases and the given-up dossiers. Cases without documents are neither prepared nor
+    refilled, so the first two leave them out."""
     active_days = round_.value("times.active_days")
-    filled = open_ = 0
+    shape = page_shape.shape(round_)
+    names = [s.part for s in shape.snippet("ai")] + [dossier_parts.HEADER]
+    filled = open_ = running = running_kb = refill = 0
     abandon: list[str] = []
     for entry in manifest.stock(round_.start.work_dir).values():
         if entry.header.dossier is None:
@@ -1072,27 +1172,56 @@ def _dossier_part(round_: settings.Settings, book: ledger.Ledger, now: datetime)
         if folder is None:
             continue
         try:
-            parts = dossier_parts.read(folder)
+            parts = dossier_parts.read(folder, names)
+            is_filled = dossier_parts.is_filled(parts.state)
+            is_running = time_rule.is_active(entry.newest, now, active_days)
+            lacking = is_filled and (
+                shape.missing("ai", parts.parts)
+                or shape.header_missing(parts.parts.get(dossier_parts.HEADER))
+            )
+            unprepared = is_running and parts.state is not None and not is_filled
+            if (lacking or unprepared) and _has_documents(round_, entry.header.dossier_id):
+                if lacking:
+                    refill += 1
+                else:
+                    running += 1
+                    size = web_output.core_document_kb(round_, entry.header.dossier_id)
+                    running_kb += size or 0
         except OSError as error:
             _log.warning("[AI] Report: %s not readable (%s)", entry.header.dossier, error)
             continue
         line = (parts.edit or "").strip()
         if line.startswith(side_sheets.not_possible()):
             abandon.append(f"- {entry.header.dossier}: {line}")
-        if parts.state is None or time_rule.is_active(entry.newest, now, active_days):
+        if parts.state is None or is_running:
             continue
-        if dossier_parts.is_filled(parts.state):
+        if is_filled:
             filled += 1
         else:
             open_ += 1
     forecast = _forecast(round_, book, now, open_)
-    lines = [wording.text("ai_report.legacy", filled=filled, open=open_, forecast=forecast)]
+    lines = [
+        _counted("ai_report.running", running, size=running_kb),
+        _counted("ai_report.refill", refill),
+        wording.text("ai_report.legacy", filled=filled, open=open_, forecast=forecast),
+    ]
     lines += (
         [wording.text("ai_report.abandoned_none")]
         if not abandon
         else [wording.text("ai_report.abandoned"), *abandon]
     )
     return lines
+
+
+def _has_documents(round_: settings.Settings, dossier_id: str) -> bool:
+    case = manifest.read(round_.start.work_dir, dossier_id)
+    return case is not None and document_rule.count_documents(case.files) > 0
+
+
+def _counted(key: str, count: int, **values: Any) -> str:
+    """The report line `key` for `count` dossiers: `key_none`, `key_one` or `key`."""
+    suffix = {0: "_none", 1: "_one"}.get(count, "")
+    return wording.text(key + suffix, count=count, **values)
 
 
 def _forecast(round_: settings.Settings, book: ledger.Ledger, now: datetime, open_: int) -> str:

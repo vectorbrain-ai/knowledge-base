@@ -46,7 +46,7 @@ SETTINGS = (
     ),
     _setting(key.MAX_MB, "figure", 50, smallest=1),
     _setting(key.PER_DAY, "figure", 50, smallest=0),
-    _setting(key.LOCKED, "list", []),
+    _setting(key.LOCKED, "list", [], private=True),
 )
 
 

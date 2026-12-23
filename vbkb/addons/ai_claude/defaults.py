@@ -128,6 +128,7 @@ SETTINGS: tuple[domain.AddonSettings, ...] = (
         key=LOGIN_ACCOUNT,
         type="text",
         default="",
+        private=True,
     ),
     domain.AddonSettings(
         key=PROGRAM,

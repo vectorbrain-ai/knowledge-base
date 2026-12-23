@@ -217,6 +217,7 @@ def _web_page_write(
         back_refs=back_refs,
         header_fields=values.header_fields,
         parties_title=_parties_title(values.shape),
+        errors=dossier_parts.errors_read(dossier),
     )
     return dossier_sheets.write(dossier, dossier_sheets.WEB_PAGE, text)
 
@@ -271,13 +272,20 @@ def _page_write(dossier: Path, parts: dossier_parts.Parts, values: Values) -> No
         parts=parts.parts,
         texts={
             dossier_parts.INVENTORY: parts.inventory,
-            dossier_parts.EDIT: parts.edit,
+            dossier_parts.EDIT: _processing(parts),
             FURTHER: human_task.further_read(dossier),
         },
         refs=_existing_one_sheets(dossier, values.lists),
         field_type=values.field_type,
     )
     dossier_sheets.write(dossier, dossier_sheets.PAGE, text)
+
+
+def _processing(parts: dossier_parts.Parts) -> str | None:
+    """The section on the processing by the scan machine: the line of `edit.md` and below it that of
+    `errors.md`, as far as they are there."""
+    lines = [text.strip("\n") for text in (parts.edit, parts.errors) if text and text.strip()]
+    return "\n\n".join(lines) or None
 
 
 def _existing_one_sheets(dossier: Path, lists: Iterable[str]) -> list[str]:

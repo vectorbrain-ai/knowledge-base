@@ -399,6 +399,7 @@ class _Tasks:
                         who=request.computer or WITHOUT_COMPUTER,
                         request=request.file,
                     )
+                    run.errors_clear(self.round, assignment)
                 self.checkmark()
                 try:
                     items = case_read.list_files(assignment.folder, round_=self.round)

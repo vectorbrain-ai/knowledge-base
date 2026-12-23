@@ -3,7 +3,7 @@
 - `legacy_share_5h`: highest level of the shortest reported limit, in percent, up to which
   legacy still starts (0–100, default 50).
 - `legacy_share_day`: share of the longest reported limit, in percent, that legacy may use per
-  24 hours from the start of the time window (0–100, decimal, default 2).
+  24 hours from the start of the legacy window (0–100, decimal, default 2).
 - `legacy_week_limit`: level of the longest reported limit, in percent, from which legacy stops
   (0–100, default 80).
 

@@ -98,6 +98,51 @@ def test_forgotten_holiday_is_a_working_day():
     assert time_rule.in_quiet_window(datetime(2026, 12, 25, 13, 0), DEFAULT) is False
 
 
+# --- Legacy window -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("rest_days", [{5, 6}, set(range(7))], ids=["continuous", "saving"])
+@pytest.mark.parametrize("hour", [0, 9])
+def test_legacy_rest_without_own_hours_is_the_quiet_window(rest_days, hour):
+    """Start equal to end: the quiet window with its own rest days, not those of the legacy window;
+    in energy saving mode that is all day, every day."""
+    quiet = time_rule.Rest(
+        start=22, end=4, rest_days=frozenset(rest_days), holiday=frozenset({date(2026, 12, 25)})
+    )
+    assert time_rule.legacy_rest(quiet, start=hour, end=hour, rest_days=frozenset({2})) == quiet
+
+
+def test_legacy_rest_with_own_hours_across_midnight():
+    legacy = time_rule.legacy_rest(DEFAULT, start=20, end=7, rest_days=frozenset({5, 6}))
+    assert time_rule.in_quiet_window(around(8, 19, 59), legacy) is False
+    assert time_rule.in_quiet_window(around(8, 20, 0), legacy) is True
+    assert time_rule.in_quiet_window(around(9, 6, 59), legacy) is True
+    assert time_rule.in_quiet_window(around(9, 7, 0), legacy) is False
+
+
+def test_legacy_rest_with_own_hours_has_its_own_rest_days():
+    """Also in energy saving mode: its seven rest days do not open the legacy window by day."""
+    saving = time_rule.Rest(start=22, end=4, rest_days=frozenset(range(7)), holiday=frozenset())
+    legacy = time_rule.legacy_rest(saving, start=20, end=7, rest_days=frozenset({6}))
+    assert time_rule.in_quiet_window(around(8, 12), legacy) is False  # Tuesday
+    assert time_rule.in_quiet_window(around(12, 12), legacy) is False  # Saturday
+    assert time_rule.in_quiet_window(around(13, 12), legacy) is True  # Sunday
+
+
+def test_legacy_rest_with_own_hours_keeps_the_holidays():
+    quiet = time_rule.Rest(
+        start=22, end=4, rest_days=frozenset(), holiday=frozenset({date(2026, 12, 25)})
+    )
+    legacy = time_rule.legacy_rest(quiet, start=20, end=7, rest_days=frozenset())
+    assert time_rule.in_quiet_window(datetime(2026, 12, 25, 13, 0), legacy) is True
+    assert time_rule.in_quiet_window(datetime(2026, 12, 24, 13, 0), legacy) is False
+
+
+def test_legacy_rest_around_the_clock_with_seven_own_rest_days():
+    legacy = time_rule.legacy_rest(DEFAULT, start=20, end=7, rest_days=frozenset(range(7)))
+    assert all(time_rule.in_quiet_window(around(8, hour), legacy) for hour in range(24))
+
+
 # --- "active" ---------------------------------------------------------------------------------
 
 
@@ -186,7 +231,23 @@ def _event(number, time, event, run_type, run, text=None):
 # --- Energy saving mode, wake plan, "stay awake?" ---------------------------------------------
 
 ALL_DAYS = frozenset(range(7))
-DAYTIME = time_rule.Wake(every_h=2, start=8, end=20)
+
+
+def by_day(every_h: int, start: int, end: int) -> time_rule.Wake:
+    """A wake plan with the window by day only: no free days, no waking at night."""
+    return time_rule.Wake(
+        every_h=every_h,
+        start=start,
+        end=end,
+        free_day_every_h=0,
+        free_days=frozenset(),
+        night_every_h=0,
+        night_start=0,
+        night_end=0,
+    )
+
+
+DAYTIME = by_day(every_h=2, start=8, end=20)
 
 
 @pytest.mark.parametrize(
@@ -235,28 +296,129 @@ def test_next_wake_exactly_on_a_wake_time_is_the_following_one():
     ],
 )
 def test_next_wake_in_a_window_across_midnight(now, wake):
-    night = time_rule.Wake(every_h=3, start=22, end=5)
+    night = by_day(every_h=3, start=22, end=5)
     assert time_rule.next_wake(now, night) == wake
 
 
 def test_next_wake_with_equal_start_and_end_runs_around_the_clock():
-    day_and_night = time_rule.Wake(every_h=5, start=6, end=6)
+    day_and_night = by_day(every_h=5, start=6, end=6)
     # 6, 11, 16, 21, 2 (next day) — then 6 again; the gap before 6 is shorter
     assert time_rule.next_wake(around(8, 21, 0), day_and_night) == around(9, 2, 0)
     assert time_rule.next_wake(around(9, 2, 0), day_and_night) == around(9, 6, 0)
     assert time_rule.next_wake(around(9, 5, 0), day_and_night) == around(9, 6, 0)
-    hourly = time_rule.Wake(every_h=1, start=0, end=0)
+    hourly = by_day(every_h=1, start=0, end=0)
     assert time_rule.next_wake(around(8, 23, 10), hourly) == around(9, 0, 0)
 
 
 def test_next_wake_with_every_larger_than_the_window_only_at_the_start():
-    once = time_rule.Wake(every_h=24, start=8, end=20)
+    once = by_day(every_h=24, start=8, end=20)
     assert time_rule.next_wake(around(8, 8, 0), once) == around(9, 8, 0)
     assert time_rule.next_wake(around(8, 7, 0), once) == around(8, 8, 0)
 
 
 def test_next_wake_never_with_every_0():
-    assert time_rule.next_wake(around(8, 7, 0), time_rule.Wake(every_h=0, start=8, end=20)) is None
+    assert time_rule.next_wake(around(8, 7, 0), by_day(every_h=0, start=8, end=20)) is None
+
+
+# --- Wake plan per weekday: working day, free day, night ----------------------------------------
+
+WEEKEND = frozenset({5, 6})
+
+
+def plan(**changed) -> time_rule.Wake:
+    """The wake plan with the defaults of the settings; `changed` replaces single values."""
+    values = {
+        "every_h": 2,
+        "start": 8,
+        "end": 20,
+        "free_day_every_h": 2,
+        "free_days": WEEKEND,
+        "night_every_h": 6,
+        "night_start": 22,
+        "night_end": 6,
+    }
+    return time_rule.Wake(**(values | changed))
+
+
+def test_wake_times_with_the_defaults():
+    daytime = (8, 10, 12, 14, 16, 18)
+    assert time_rule.wake_times(plan()) == ((4, *daytime, 22),) * 7
+
+
+@pytest.mark.parametrize(("every_h", "hours"), [(12, (20,)), (6, (2, 20)), (24, (20,)), (0, ())])
+def test_wake_times_of_the_night_from_the_start_of_the_legacy_window(every_h, hours):
+    night = plan(every_h=0, free_day_every_h=0, night_every_h=every_h, night_start=20, night_end=7)
+    assert time_rule.wake_times(night) == (hours,) * 7
+
+
+def test_wake_times_free_day_has_its_own_distance():
+    times = time_rule.wake_times(plan(free_day_every_h=5, night_every_h=0, free_days={5}))
+    assert times[5] == (8, 13, 18)
+    assert {times[day] for day in (0, 1, 2, 3, 4, 6)} == {(8, 10, 12, 14, 16, 18)}
+
+
+def test_free_days_in_energy_saving_mode_are_not_the_rest_days():
+    """Without a legacy window of its own `legacy_rest` gives all seven rest days; its hours are
+    the night, but the free days are the setting itself."""
+    quiet = time_rule.Rest(start=22, end=6, rest_days=ALL_DAYS, holiday=frozenset())
+    legacy = time_rule.legacy_rest(quiet, start=0, end=0, rest_days=WEEKEND)
+    assert legacy.rest_days == ALL_DAYS
+    times = time_rule.wake_times(
+        plan(free_day_every_h=0, night_start=legacy.start, night_end=legacy.end, free_days=WEEKEND)
+    )
+    assert times[4] == (4, 8, 10, 12, 14, 16, 18, 22)
+    assert times[5] == times[6] == (4, 22)
+
+
+@pytest.mark.parametrize(
+    ("changed", "working_day", "free_day"),
+    [
+        ({"every_h": 0}, (4, 22), (4, 8, 13, 18, 22)),
+        ({"free_day_every_h": 0}, (4, 8, 14, 22), (4, 22)),
+        ({"night_every_h": 0}, (8, 14), (8, 13, 18)),
+        ({"every_h": 0, "free_day_every_h": 0, "night_every_h": 0}, (), ()),
+    ],
+)
+def test_wake_times_distance_0_never_wakes_in_this_range_only(changed, working_day, free_day):
+    times = time_rule.wake_times(plan(**({"every_h": 6, "free_day_every_h": 5} | changed)))
+    assert times == (working_day,) * 5 + (free_day,) * 2
+
+
+def test_wake_times_without_hours_of_the_night_there_is_no_night():
+    """Equal hours are no night; only the wake window by day then runs around the clock."""
+    assert time_rule.wake_times(plan(every_h=0, night_start=22, night_end=22))[0] == ()
+    around_the_clock = plan(every_h=6, start=0, end=0, night_every_h=0)
+    assert time_rule.wake_times(around_the_clock)[1] == (0, 6, 12, 18)
+
+
+def test_wake_times_doubles_count_once():
+    overlapping = plan(night_every_h=2, night_start=16, night_end=23)
+    assert time_rule.wake_times(overlapping)[0] == (8, 10, 12, 14, 16, 18, 20, 22)
+
+
+def test_wake_window_across_midnight_belongs_to_the_day_it_starts_on():
+    """Friday's window reaches into Saturday, Sunday's into Monday."""
+    late = plan(every_h=3, start=22, end=5, free_day_every_h=0, night_every_h=0)
+    times = time_rule.wake_times(late)
+    assert times[0] == (22,)
+    assert times[1] == times[4] == (1, 4, 22)
+    assert times[5] == (1, 4)
+    assert times[6] == ()
+
+
+def test_next_wake_from_friday_evening_to_monday():
+    only_working_days = plan(free_day_every_h=0, night_every_h=0)
+    assert time_rule.next_wake(around(11, 18, 0), only_working_days) == around(14, 8, 0)
+
+
+def test_next_wake_a_whole_week_ahead():
+    only_saturday = plan(every_h=0, free_day_every_h=24, night_every_h=0, free_days=frozenset({5}))
+    assert time_rule.next_wake(around(12, 8, 0), only_saturday) == around(19, 8, 0)
+
+
+def test_next_wake_reaches_the_night():
+    assert time_rule.next_wake(around(8, 18, 0), plan()) == around(8, 22, 0)
+    assert time_rule.next_wake(around(8, 22, 0), plan()) == around(9, 4, 0)
 
 
 AFTERGLOW = timedelta(minutes=15)

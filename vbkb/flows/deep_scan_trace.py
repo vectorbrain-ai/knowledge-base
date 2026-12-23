@@ -10,9 +10,9 @@ stay pending. Ingest and deep scan do not lock each other.
 `requests`. A full text is never attached.
 
 **Full text** (`full_text`: one switch `full_text` together with `deep_scan`, one budget
-per round, only in the quiet window): a queue, first a case halted this night, then the
-active cases (types in the order of the sources, within them the newest file first), then the
-folders without a case (those under `features.full_text.precedence` in their order, case
+per round, only in the quiet window): a queue, first a case halted this night, then all
+cases, dormant ones too (types in the order of the sources, within them the newest file first),
+then the folders without a case (those under `features.full_text.precedence` in their order, case
 does not matter, then the most recently changed first). The queue comes from the manifests —
 type and path from the header, never from the volume —; a folder that is no longer there is
 dropped. Skipped is what was already scanned completely this night or failed (attempts
@@ -21,7 +21,8 @@ a case whose last complete deep scan (`deep_scan_state`) is not before its last 
 energy saving mode (every day a rest day) the quiet window never ends; there "this night" is
 the current day from `times.quiet_window_start` on (`time_rule.day_begin`).
 Before each case and after the last one, pending requests are served, in the same run (type
-`full_text`) under the same lock. Before each case and before each piece of documents the stop
+`full_text`) under the same lock; a case of the queue served that way is not scanned again.
+Before each case and before each piece of documents the stop
 check asks budget and quiet window; a halted case does not count as done and comes first in the
 next round. If a case fails, the next one goes on; the counting rule (two attempts per state)
 holds as always. If folders without a case got something, the home page and lists are
@@ -194,6 +195,8 @@ class _FullText:
     halt: Halt
     scanned: list[str] = dataclasses.field(default_factory=list)
     failed: list[str] = dataclasses.field(default_factory=list)
+    # Cases the environment left out, "<case>: <reason>"; only for the closing line
+    left_out: list[str] = dataclasses.field(default_factory=list)
     served: list[requests.Served] = dataclasses.field(default_factory=list)
     units: bool = False
     # The awake hold of the queue (`hold`): taken at the first case really scanned
@@ -209,6 +212,8 @@ class _FullText:
             self.awake = awake
             for place, item in enumerate(row):
                 self.requests()
+                if any(served.dossier_id == item.dossier_id for served in self.served):
+                    continue  # Scanned on request since the queue was built
                 reason = self.halt()
                 if reason:
                     return self.result(reason, remainder=len(row) - place)
@@ -228,11 +233,15 @@ class _FullText:
             what = wording.text("heartbeat.web_output")
             with log.by_product(what, __name__, log_as=run.WEB_OUTPUT):
                 web_output.overview_write(self.round, book=self.book)
+        left_out = ""
+        if self.left_out:
+            left_out = f", {len(self.left_out)} left out (first: {self.left_out[0]})"
         _log.info(
-            "Full text %s: %d scanned, %d failed, end: %s, open: %d.",
+            "Full text %s: %d scanned, %d failed%s, end: %s, open: %d.",
             self.run_identifier,
             len(self.scanned),
             len(self.failed),
+            left_out,
             reason or "all done",
             remainder,
         )
@@ -258,7 +267,8 @@ class _FullText:
         self.served.extend(result.served)
 
     def scan(self, item: _Item) -> None:
-        """A case; environment (folder gone) skips it, an error counts in the ledger."""
+        """A case; environment (folder gone) skips it, counted for the closing line; an error
+        counts in the ledger."""
         folder = dossier_assignment.Folder(
             type=item.type, folder_name=item.folder_name, path=item.path, identifier=None
         )
@@ -278,7 +288,7 @@ class _FullText:
             self.units = self.units or assignment.dossier_name is None
             raise
         except domain.Environment as error:
-            _log.warning("Full text: %s left out (%s).", item.named, error)
+            self.left_out.append(f"{item.named}: {log.error_text(error)}")
             return
         except Exception as error:
             _log.error("Full text: %s failed (%s)", item.named, error, exc_info=error)
@@ -319,12 +329,10 @@ class _FullText:
     def row(self) -> list[_Item]:
         round_ = self.round
         location = locations.compose(round_)
-        now = clock.now()
         stock = manifest.stock(round_.start.work_dir)
-        done, halted = self.this_night(_night_begin(now, rest(round_)))
-        active_days = round_.value("times.active_days")
+        done, halted = self.this_night(_night_begin(clock.now(), rest(round_)))
         front: list[_Item] = []
-        active: list[_Item] = []
+        cases: list[_Item] = []
         units: list[tuple[manifest.StockEntry, _Item]] = []
         for source in round_.sources():
             kind = source["type"]
@@ -338,12 +346,8 @@ class _FullText:
             if dossiers.dossier_folder is None:
                 units += entries
                 continue
-            active += [
-                p
-                for e, p in _newest_initially(entries)
-                if time_rule.is_active(e.newest, now, active_days) and not self.already_current(e)
-            ]
-        return front + active + self.free_folder_sort(units)
+            cases += [p for e, p in _newest_initially(entries) if not self.already_current(e)]
+        return front + cases + self.free_folder_sort(units)
 
     def free_folder_sort(self, units: list[tuple[manifest.StockEntry, _Item]]) -> list[_Item]:
         """First the precedence folders in their order, then the most recently changed first."""

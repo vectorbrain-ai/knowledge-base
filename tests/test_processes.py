@@ -2,8 +2,10 @@
 detached, keeping the machine awake."""
 
 import ctypes
+import logging
 import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -299,20 +301,161 @@ def test_keep_awake_releases_also_on_error(monkeypatch):
     assert processes.awake_depth() == 0
 
 
-def test_keep_awake_does_nothing_outside_windows(monkeypatch):
-    calls = _with_write(monkeypatch)
+# Stands in for `systemd-inhibit … cat`: gives back what it reads and ends with its input.
+IDLE_LOCK = """
+import os
+while data := os.read(0, 100):
+    os.write(1, data)
+"""
+
+# A process that takes the hold, names the lock process and then hangs in the block.
+HOLDS_THEN_HANGS = """
+import sys, time
+from vbkb.base import processes
+processes.WINDOWS = False
+processes.IDLE_LOCK_COMMAND = (sys.executable, "-c", sys.argv[1])
+with processes.awake_held():
+    print(processes._idle_lock.pid, flush=True)
+    time.sleep(120)
+"""
+
+
+def _with_idle_lock(monkeypatch, script: str = IDLE_LOCK) -> list:
+    """Linux with `script` in place of `systemd-inhibit`; returns the started lock processes."""
     monkeypatch.setattr(processes, "WINDOWS", False)
+    monkeypatch.setattr(processes, "IDLE_LOCK_COMMAND", (PY, "-c", script))
+    monkeypatch.setattr(processes, "_awake_warned", False)
+    monkeypatch.setattr(processes._Tree, "finish", lambda tree: tree._process.kill())
+    started: list = []
+    popen = processes.subprocess.Popen
+
+    def recorded(*arguments, **more):
+        started.append(popen(*arguments, **more))
+        return started[-1]
+
+    monkeypatch.setattr(processes.subprocess, "Popen", recorded)
+    return started
+
+
+def _warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_idle_lock_is_the_one_of_the_system():
+    """Only `idle`: it needs no rights; `cat` keeps the lock until its input ends."""
+    command = processes.IDLE_LOCK_COMMAND
+    assert command[0] == "systemd-inhibit"
+    assert {"--what=idle", "--mode=block"} <= set(command)
+    assert command[-1] == "cat"
+
+
+def test_linux_only_the_outer_block_holds_one_idle_lock(monkeypatch, caplog):
+    started = _with_idle_lock(monkeypatch)
     with processes.awake_held():
-        assert processes.awake_depth() == 0
-    assert calls == []
+        assert processes.awake_depth() == 1
+        with processes.awake_held():
+            assert processes.awake_depth() == 2
+        assert len(started) == 1
+        assert started[0].poll() is None, "innen fertig, außen weiter gehalten"
+    assert started[0].returncode == 0, "endet von selbst, ohne Abschuss"
+    assert processes.awake_depth() == 0
+    assert _warnings(caplog) == []
+
+
+def test_linux_idle_lock_ends_also_on_error(monkeypatch):
+    started = _with_idle_lock(monkeypatch)
+    with pytest.raises(RuntimeError), processes.awake_held():
+        raise RuntimeError("Lauf scheitert")
+    assert started[0].poll() is not None
     assert processes.awake_depth() == 0
 
 
-def test_awake_effective_follows_the_system(monkeypatch):
-    monkeypatch.setattr(processes, "WINDOWS", False)
-    assert processes.awake_effective() is False
+def test_linux_idle_lock_that_does_not_end_is_killed(monkeypatch):
+    stubborn = IDLE_LOCK + "import time; time.sleep(120)"
+    started = _with_idle_lock(monkeypatch, stubborn)
+    monkeypatch.setattr(processes, "FOLLOW_UP_S", 0.5)
+    with processes.awake_held():
+        pass
+    assert started[0].poll() is not None
+
+
+def test_linux_idle_lock_ends_when_the_process_is_killed():
+    """A hard end runs no `finally`: the input of the lock process closes with the holder."""
+    holder = subprocess.Popen(
+        [PY, "-c", HOLDS_THEN_HANGS, IDLE_LOCK],
+        stdout=subprocess.PIPE,
+        cwd=processes.code_folder(),
+    )
+    try:
+        lock_pid = int(holder.stdout.readline())
+        assert _alive(lock_pid)
+    finally:
+        holder.kill()
+        holder.wait()
+        holder.stdout.close()
+    end = time.monotonic() + 20
+    while _alive(lock_pid) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not _alive(lock_pid)
+
+
+def test_linux_without_the_program_one_warning_and_the_work_goes_on(monkeypatch, caplog):
+    _with_idle_lock(monkeypatch)
+    monkeypatch.setattr(processes, "IDLE_LOCK_COMMAND", ("vbkb-no-such-program",))
+    done = []
+    for number in range(3):
+        with processes.awake_held():
+            done.append(number)
+    assert done == [0, 1, 2]
+    (warning,) = _warnings(caplog)
+    assert "not kept awake" in warning
+    assert processes.awake_depth() == 0
+
+
+def test_linux_refused_lock_warns_with_the_reason_and_again_after_a_success(monkeypatch, caplog):
+    refused = "import sys; sys.exit('Failed to inhibit: Access denied')"
+    started = _with_idle_lock(monkeypatch, refused)
+    with processes.awake_held():
+        assert started[0].poll() is not None
+    (warning,) = _warnings(caplog)
+    assert "Access denied" in warning
+
+    for script in (IDLE_LOCK, refused):
+        monkeypatch.setattr(processes, "IDLE_LOCK_COMMAND", (PY, "-c", script))
+        with processes.awake_held():
+            pass
+    assert len(_warnings(caplog)) == 2
+
+
+def test_linux_lock_without_answer_is_ended_after_the_deadline(monkeypatch, caplog):
+    started = _with_idle_lock(monkeypatch, "import time; time.sleep(120)")
+    monkeypatch.setattr(processes, "IDLE_LOCK_ANSWER_S", 0.5)
+    monkeypatch.setattr(processes, "FOLLOW_UP_S", 0.5)
+    with processes.awake_held():
+        assert started[0].poll() is not None
+    (warning,) = _warnings(caplog)
+    assert "no answer" in warning
+
+
+def test_waking_is_set_up_on_windows_always_on_linux_with_the_timer(monkeypatch, tmp_path):
     monkeypatch.setattr(processes, "WINDOWS", True)
-    assert processes.awake_effective() is True
+    assert processes.wake_set_up() is True
+
+    monkeypatch.setattr(processes, "WINDOWS", False)
+    monkeypatch.setattr(processes.Path, "home", lambda: tmp_path)
+    assert processes.wake_set_up() is False
+    units = tmp_path / ".config" / "systemd" / "user"
+    units.mkdir(parents=True)
+    assert processes.wake_set_up() is False
+    (units / "vbkb-wake.timer").write_text("[Timer]\n", encoding="utf-8")
+    assert processes.wake_set_up() is True
+
+
+def test_continuous_operation_is_held_only_on_windows(monkeypatch):
+    monkeypatch.setattr(processes, "WINDOWS", False)
+    assert processes.held_in_continuous_operation() is False
+    monkeypatch.setattr(processes, "WINDOWS", True)
+    assert processes.held_in_continuous_operation() is True
 
 
 @only_windows

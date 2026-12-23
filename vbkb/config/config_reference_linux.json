@@ -49,33 +49,46 @@
     "blocklist": []
   },
   "times": {
-    "_quiet_window_start": "Whole number (0 to 23). Hour (0–23) from which work is done at night.",
+    "_quiet_window_start": "Whole number (0 to 23). Hour (0–23) from which work is done at night. In energy saving mode (all seven days rest days), without hours of their own for legacy cases these hours also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer.",
     "quiet_window_start": 22,
-    "_quiet_window_end": "Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays.",
-    "quiet_window_end": 4,
-    "_rest_days": "List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy saving mode. Under Windows, run the setup again after a change, otherwise the task scheduler does not wake the computer or wakes it by the old plan.",
+    "_quiet_window_end": "Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays. In energy saving mode (all seven days rest days), without hours of their own for legacy cases these hours also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer.",
+    "quiet_window_end": 6,
+    "_rest_days": "List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy saving mode. Run the setup again after a change, otherwise the computer is not woken or is woken by the old plan.",
     "rest_days": [
       5,
       6
     ],
     "_holiday": "List of days (YYYY-MM-DD). Days (YYYY-MM-DD) that are quiet windows all day, like rest days.",
     "holiday": [],
+    "_legacy_window_start": "Whole number (0 to 23). Hour (0–23) from which the AI prepares legacy cases; equal to the end = no hours of their own, the quiet window with its rest days applies. In energy saving mode (all seven days rest days), hours of their own also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer.",
+    "legacy_window_start": 0,
+    "_legacy_window_end": "Whole number (0 to 23). Hour (0–23) until which the AI prepares legacy cases; equal to the start = no hours of their own, the quiet window with its rest days applies. In energy saving mode (all seven days rest days), hours of their own also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer.",
+    "legacy_window_end": 0,
+    "_legacy_rest_days": "List of whole numbers (0 to 6). Free days (0 = Monday … 6 = Sunday). If legacy cases have hours of their own (`times.legacy_window_start` differs from `times.legacy_window_end`), the AI prepares them all day on these days and on holidays; all seven = around the clock. In energy saving mode, even without hours of their own, the computer is woken on these weekdays, not on holidays, at the interval `times.wake_free_day_every_h`; there, run the setup again after a change, otherwise the old plan wakes the computer.",
+    "legacy_rest_days": [
+      5,
+      6
+    ],
     "_tick_s": "Whole number (at least 1). Seconds between two rounds of the service, also in energy saving mode; also the tick of the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start at their own interval `times.daemon_s`.",
     "tick_s": 300,
     "_daemon_stuck_min": "Whole number (at least 1). Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is stuck and the scan computer reports a fault.",
     "daemon_stuck_min": 60,
     "_daemon_s": "Whole number (at least 1). Seconds between two starts of the addon daemons (such as fetching questions); always applies, independent of the interval between rounds (`times.tick_s`).",
     "daemon_s": 60,
-    "_wake_every_h": "Whole number (0 to 24). In energy saving mode, wake the computer every this many hours within the wake window; 0 = never wake. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan.",
+    "_wake_every_h": "Whole number (0 to 24). On working days, wake the computer every this many hours within the wake window; 0 = never wake then. Working days are all days except the free days (`times.legacy_rest_days`). Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer.",
     "wake_every_h": 2,
-    "_wake_window_start": "Whole number (0 to 23). Hour of the first wake time of the day. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan.",
+    "_wake_free_day_every_h": "Whole number (0 to 24). On free days (`times.legacy_rest_days`), wake the computer every this many hours within the wake window; 0 = never wake then. Holidays do not count as free days for waking. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer.",
+    "wake_free_day_every_h": 2,
+    "_wake_night_every_h": "Whole number (0 to 24). At night, wake the computer every this many hours, on all days; 0 = never wake at night. Night means the hours of their own for legacy cases (`times.legacy_window_start` to `times.legacy_window_end`), without them the quiet window; counted from the start. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, also of these hours, otherwise the old plan wakes the computer.",
+    "wake_night_every_h": 6,
+    "_wake_window_start": "Whole number (0 to 23). Hour of the first wake time in the wake window, on working days and free days. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer.",
     "wake_window_start": 8,
-    "_wake_window_end": "Whole number (0 to 23). Hour before which the last wake happens; equal to the start = around the clock. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan.",
+    "_wake_window_end": "Whole number (0 to 23). Hour before which the last wake in the wake window happens; equal to the start = around the clock. If the wake window runs past midnight, the hours after it belong to the day of the start. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer.",
     "wake_window_end": 20,
-    "_afterglow_min": "Whole number (at least 0). Minutes the computer stays awake after an addon attempt ends, for instance for follow-up questions. Only applies under Windows in energy saving mode (all seven days rest days).",
+    "_afterglow_min": "Whole number (at least 0). Minutes the computer stays awake after an addon attempt ends, for instance for follow-up questions. Only applies in energy saving mode (all seven days rest days), under Linux in continuous operation too.",
     "afterglow_min": 15,
     "_active_days": "Whole number (at least 1). Cases with a change within this many days count as active.",
-    "active_days": 75,
+    "active_days": 7,
     "_overview_days": "Whole number (at least 1). Period of the activity log on the start page, in days.",
     "overview_days": 30,
     "_incident_days": "Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page.",
@@ -98,8 +111,8 @@
     "connector": "opencode",
     "_quota": "Text. Name of the quota calculator among the addons, which decides when the AI may start; default budget = a dollar limit per day and month.",
     "quota": "budget",
-    "_legacy_prepare": "Switch (true or false). Prepare dormant cases on its own; off = only requests and maintenance.",
-    "legacy_prepare": false,
+    "_legacy_prepare": "Switch (true or false). Prepare resting cases that have never been prepared, on its own.",
+    "legacy_prepare": true,
     "_deadline_s": "Whole number (at least 1). Time limit per AI session in seconds.",
     "deadline_s": 7200,
     "_core_document_max_kb": "Whole number (at least 1). Size of the core document excerpts per session in KB.",
@@ -507,7 +520,7 @@
       ]
     },
     "full_text": {
-      "_enabled": "Switch (true or false). Full text in advance at night: first active cases, then folders without a case (needs the deep scan; for folders without a case a source with `only_text`).",
+      "_enabled": "Switch (true or false). Full text in advance at night: first all cases, resting ones too, then folders without a case (needs the deep scan; for folders without a case a source with `only_text`).",
       "enabled": true,
       "_budget_min": "Whole number (at least 0). Minutes per night round for the full text; 0 = only on request.",
       "budget_min": 60,
@@ -753,7 +766,7 @@
     "section": {
       "title": "Text, default \"\". Heading of the section on the case page.",
       "source": "Text, default \"\". Origin: ai, facts, script or fixed.",
-      "snippet": "List of objects (fields under _parts.snippet), default []. Snippets for ai and facts, one file of the parts per snippet.",
+      "snippet": "List of objects (fields under _parts.snippet), default []. Snippets for ai and facts, one file of the parts per snippet. A new snippet is refilled in finished dossiers.",
       "script": "Text, default \"\". Program block for script: inventory, further or edit.",
       "text": "Text, default \"\". Fixed text for source fixed.",
       "links": "Switch (true or false), default false. The links of the dossier go below this section (exactly one)."
@@ -762,7 +775,7 @@
       "part": "Text, default \"\". File name of the snippet without extension; letters, digits, _ and -.",
       "instruction": "Text, default \"\". One or two sentences to the AI on what belongs in this snippet.",
       "update": "Switch (true or false), default true. Rewrite on updates; off = only at the initial fill.",
-      "fields": "List of objects (fields under _parts.field), default []. Fields of the snippet."
+      "fields": "List of objects (fields under _parts.field), default []. Fields of the snippet. Put a new detail for finished dossiers into a new snippet: only a missing snippet is refilled."
     },
     "field": {
       "name": "Text, default \"\". Name of the field.",

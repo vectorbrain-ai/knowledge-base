@@ -63,6 +63,27 @@ that you cannot translate it here and name `folder_path` as the path on the scan
   only the memory.
 - **Nothing anywhere:** tell the user the case may not be in the file store yet, and stop.
 
+## Open a case: is anything missing?
+
+When you open a case, check three things in its folder. None of them there: say nothing about it.
+The texts are in the language of the installation.
+
+- **`_Parts/errors.md`** (one line; two attempts to evaluate documents failed, their keywords and
+  facts are missing): say so in your own words, with number and reason.
+- **Unreadable files in `_Parts/inventory.md`:** never load the whole sheet. Grep for
+  `^### (Not readable|Nicht lesbar|No legibles) \(` with 15 lines after it. Below the heading with
+  the number stands one line per file, `- <path> — <reason>`: give the number and the file names
+  with their reason, briefly; with many files the first few. If a file made reading crash, the
+  block asks to open it by hand and save it again: pass that on, another attempt alone rarely helps.
+- **`_Parts/edit.md` with the line "Not possible: …"** ("Nicht möglich: …", "No es posible: …"):
+  pass it on, do **not** request again, send the user to the administrator. This counts even if
+  one of the other two is there: name them as well, but do not ask.
+
+Otherwise ask once, in the user's language: "Shall I try again?" With failed documents and
+unreadable files together: one message, one question. Only on yes request a deep scan (skill
+`vbkb-deep-scan`); the one request gives both new attempts. If the user already did that and it is
+back: administrator.
+
 ## Find a document
 
 1. **`_Document_Index.md` of the case — never load it whole.** Grep for keyword, name or date,

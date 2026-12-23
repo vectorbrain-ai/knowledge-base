@@ -39,11 +39,12 @@ their own interval (`times.daemon_s`). If the full text has used up its budget
 
 **Awake** (`ai_round.Awake`): before every round and at every step of the pause the rule
 `time_rule.stay_awake` decides with the config read last. In continuous operation the machine
-stays awake throughout, without a gap. In energy saving mode (all seven days rest days) only the
-first round after the start or after waking is held (waking: a gap far longer than a step; the
-pause ends, the next round follows at once), and the pause while the afterglow
-(`times.afterglow_min`) after the end of the last addon attempt in the ledger runs. The places
-that work hold the machine awake themselves while they work.
+stays awake throughout, without a gap, where the system is held then
+(`processes.held_in_continuous_operation`: Windows). In energy saving mode (all seven days rest
+days), and on Linux always, only the first round after the start or after waking is held (waking:
+a gap far longer than a step; the pause ends, the next round follows at once), and the pause while
+the afterglow (`times.afterglow_min`) after the end of the last addon attempt in the ledger runs.
+The places that work hold the machine awake themselves while they work.
 """
 
 import dataclasses

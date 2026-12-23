@@ -15,20 +15,19 @@ TEXTS: dict[str, str] = {
     "quota_brake.rejects": "{title}: Anbieter lehnt ab",
     "quota_brake.full": "{title} voll: {state} belegt, Grenze {limit}",
     "quota_brake.outside_window": (
-        "Erstbefüllung und Altbestand laufen nur von {start}:00 bis {end}:00 Uhr und an Ruhetagen"
+        "der Altbestand läuft nur von {start}:00 bis {end}:00 Uhr und an Ruhetagen"
     ),
+    "quota_brake.outside_window_own": (
+        "der Altbestand läuft nur von {start}:00 bis {end}:00 Uhr und an den freien Tagen des "
+        "Altbestands"
+    ),
+    "quota_brake.silent": "die letzte KI-Sitzung hat keinen Stand des Kontingents gemeldet",
     "quota_brake.unknown_running": (
         "noch kein Stand der Grenzen bekannt, laufende KI-Sitzungen: {running}"
     ),
-    "quota_brake.week_limit": (
-        "{title}: {state} belegt, Grenze für Erstbefüllung und Altbestand {limit}"
-    ),
-    "quota_brake.share_5h": (
-        "{title}: {state} belegt, Anteil für Erstbefüllung und Altbestand {limit}"
-    ),
-    "quota_brake.share_day": (
-        "Erstbefüllung und Altbestand heute: {used} der Woche verbraucht, Tagesanteil {limit}"
-    ),
+    "quota_brake.week_limit": "{title}: {state} belegt, Grenze für den Altbestand {limit}",
+    "quota_brake.share_5h": "{title}: {state} belegt, Anteil für den Altbestand {limit}",
+    "quota_brake.share_day": "Altbestand heute: {used} der Woche verbraucht, Tagesanteil {limit}",
     # Anzeige (`brake.display`)
     "quota_brake.display.title": "Kontingent-Bremse",
     "quota_brake.display.limits": "Grenzen:",
@@ -39,31 +38,33 @@ TEXTS: dict[str, str] = {
     "quota_brake.display.rejects": "Der Anbieter lehnt ab: keine KI-Sitzung bis {time}",
     "quota_brake.display.expired": "- {title}: zurückgesetzt seit {time}",
     "quota_brake.display.thresholds": (
-        "Grenzen für Erstbefüllung und Altbestand: {share_5h} im 5-Stunden-Fenster, {share_day} "
-        "der Woche je Tag, Woche bis {week_limit}"
+        "Grenzen für den Altbestand: {share_5h} im 5-Stunden-Fenster, {share_day} der Woche je "
+        "Tag, Woche bis {week_limit}"
     ),
-    "quota_brake.display.day_share": (
-        "Erstbefüllung und Altbestand heute: {used} von {limit} der Woche verbraucht"
-    ),
-    "quota_brake.display.legacy_runs": "Erstbefüllung und Altbestand laufen",
-    "quota_brake.display.legacy_stops": "Erstbefüllung und Altbestand stehen: {reason}",
-    "quota_brake.display.legacy_stops_until": (
-        "Erstbefüllung und Altbestand stehen bis {time}: {reason}"
+    "quota_brake.display.day_share": "Altbestand heute: {used} von {limit} der Woche verbraucht",
+    "quota_brake.display.legacy_runs": "Der Altbestand läuft",
+    "quota_brake.display.legacy_stops": "Der Altbestand steht: {reason}",
+    "quota_brake.display.legacy_stops_until": "Der Altbestand steht bis {time}: {reason}",
+    # Prüfmeldung (`check`)
+    "quota_brake.check.silent": (
+        "Die letzte KI-Sitzung hat keinen Stand des Kontingents gemeldet — ohne ihn kann die "
+        "Bremse nicht bremsen, deshalb steht der Altbestand. Mitarbeiterfragen und laufende "
+        "Vorgänge gehen weiter. Sobald eine Sitzung wieder einen Stand meldet, läuft der "
+        "Altbestand von selbst weiter; ist sonst nichts mehr offen, fordern Sie dafür eine Akte an."
     ),
     # Einstellungen
     "config.quota_brake.legacy_share_5h": (
-        "Höchster Stand des 5-Stunden-Fensters in Prozent, bis zu dem Erstbefüllung und Altbestand "
-        "im Zeitfenster times.quiet_window_* starten; Mitarbeiterfragen und Aktualisierungen "
-        "laufen immer."
+        "Höchster Stand des 5-Stunden-Fensters in Prozent, bis zu dem der Altbestand in seiner "
+        "Zeit startet (times.legacy_window_*, ohne eigene Zeit times.quiet_window_*); "
+        "Mitarbeiterfragen und laufende Vorgänge bremst das nicht."
     ),
     "config.quota_brake.legacy_share_day": (
-        "Anteil am Wochenfenster in Prozent, den Erstbefüllung und Altbestand je 24 Stunden ab "
-        "Beginn des Zeitfensters verbrauchen dürfen; Mitarbeiterfragen und Aktualisierungen laufen "
-        "immer."
+        "Anteil am Wochenfenster in Prozent, den der Altbestand je 24 Stunden ab Beginn seiner "
+        "Zeit verbrauchen darf; Mitarbeiterfragen und laufende Vorgänge bremst das nicht."
     ),
     "config.quota_brake.legacy_week_limit": (
-        "Stand des Wochenfensters in Prozent, ab dem Erstbefüllung und Altbestand ganz stehen; "
-        "Mitarbeiterfragen und Aktualisierungen laufen immer."
+        "Stand des Wochenfensters in Prozent, ab dem der Altbestand ganz steht; Mitarbeiterfragen "
+        "und laufende Vorgänge bremst das nicht."
     ),
     # Befehl `vbkb ai-quota` (`command`)
     "quota_brake.cli.ai_quota.help": (
@@ -73,19 +74,13 @@ TEXTS: dict[str, str] = {
     "quota_brake.cli.ai_quota.config": (
         "die Anpassung an diesem Ort nehmen statt der im Konfigurationsordner neben dem Programm"
     ),
-    "quota_brake.command.ask_share_5h": (
-        "Anteil von Erstbefüllung und Altbestand am 5-Stunden-Fenster, in Prozent"
-    ),
-    "quota_brake.command.ask_share_day": (
-        "Tagesanteil von Erstbefüllung und Altbestand an der Woche, in Prozent"
-    ),
-    "quota_brake.command.ask_week_limit": (
-        "Wochengrenze für Erstbefüllung und Altbestand, in Prozent"
-    ),
+    "quota_brake.command.ask_share_5h": "Anteil des Altbestands am 5-Stunden-Fenster, in Prozent",
+    "quota_brake.command.ask_share_day": "Tagesanteil des Altbestands an der Woche, in Prozent",
+    "quota_brake.command.ask_week_limit": "Wochengrenze für den Altbestand, in Prozent",
     "quota_brake.command.numbers": (
-        "Drei Zahlen bremsen Erstbefüllung und Altbestand: ihr Anteil am 5-Stunden-Fenster, ihr "
-        "Tagesanteil an der Woche und die Wochengrenze, ab der sie stehen bleiben. "
-        "Mitarbeiterfragen und Aktualisierungen laufen immer."
+        "Drei Zahlen bremsen den Altbestand: sein Anteil am 5-Stunden-Fenster, sein Tagesanteil an"
+        " der Woche und die Wochengrenze, ab der er stehen bleibt. Mitarbeiterfragen und laufende "
+        "Vorgänge bremsen sie nicht."
     ),
     "quota_brake.command.heavy_work": "Wann soll die schwere Arbeit laufen?",
     "quota_brake.command.ask_start": "Beginn, volle Stunde (0–23)",
@@ -93,6 +88,9 @@ TEXTS: dict[str, str] = {
     "quota_brake.command.invalid": "Bitte eine Zahl von {smallest} bis {largest} eingeben.",
     "quota_brake.command.valid": "Gültige Werte:",
     "quota_brake.command.window": "Schwere Arbeit läuft von {start}:00 bis {end}:00",
+    "quota_brake.command.legacy_window": (
+        "Der Altbestand läuft von {start}:00 bis {end}:00 und an seinen freien Tagen"
+    ),
     "quota_brake.command.written": "Gespeichert: {values}",
     "quota_brake.command.unchanged": "Nichts geändert.",
     "quota_brake.command.later": (

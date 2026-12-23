@@ -597,8 +597,8 @@ class AiPage:
 
     `condition` with `since` and `reason` of the fault; `connector`: name of the connector
     (empty: AI switched off); `maintenance`: the refusal for maintenance; `initial_fill`: the
-    refusal for the category `legacy` (initial fills and legacy), shown whether or not the
-    legacy is prepared; `legacy`: empty while the legacy rests; `display`: text of the
+    refusal for the category `legacy` while an initial fill of a resting case is open;
+    `legacy`: empty while the resting cases never prepared rest; `display`: text of the
     connector, unread.
     """
 
@@ -672,10 +672,10 @@ def _ai_display(display: str) -> str:
 
 def ai_page(*, names: Names, page: AiPage, now: datetime) -> str:
     """`AI-Quota.html`: at the top the core part (condition, what is running, what comes next:
-    requests with size and waiting time, maintenance, waiting initial fill, legacy), below it
-    the display of the connector with its name, unread. Without a time for the page: it is
-    rewritten only if the content changed. `now` is needed only for times of day ("12:00"
-    today, "Thu 10:00")."""
+    requests with size and waiting time, maintenance, waiting legacy, state of the legacy),
+    below it the display of the connector with its name, unread. Without a time for the page:
+    it is rewritten only if the content changed. `now` is needed only for times of day
+    ("12:00" today, "Thu 10:00")."""
     title = wording.text("web.ai.title")
 
     def section(key: str) -> str:
@@ -1462,6 +1462,7 @@ def dossier_page(
     converter: Callable[[str], str] | None = markdown_html,
     header_fields: Collection[str] = (),
     parties_title: str | None = None,
+    errors: str | None = None,
 ) -> str:
     """`_Project.html` of a dossier or a free folder.
 
@@ -1478,11 +1479,18 @@ def dossier_page(
     block.
     `parties_title`: title of the section of the case page with the part `parties` (from the
     page shape); its heading gets `data-part="parties"`, the link follows after it.
+    `errors`: the line on documents the AI has given up; it stands above the files instead of the
+    note on missing keywords (the case page has it in its own section).
     """
     keywords = keywords or {}
     lines = _file_line(files, loose)
-    hint = _keyword_hint(lines, with_text, keywords)
+    # A free folder (no case page) never gets keywords, no AI runs there.
+    hint = _keyword_hint(lines, with_text, keywords) if case_page is not None else ""
+    given_up = (errors or "").strip()
+    if given_up:
+        hint = ""  # given up is not "not yet"
     hint_html = f'<p class="hint">{_e(hint)}</p>' if hint else ""
+    files_hint = f'<p class="hint">{_e(given_up)}</p>' if given_up else hint_html
     convert = converter or _preformatted
     header: dict[str, str] = {}
     views: list[tuple[str, str, str]] = []  # (name, label, content)
@@ -1505,7 +1513,7 @@ def dossier_page(
         views.append(("hub", wording.text("web.dossier.reiter_project"), view))
     data: dict[str, str] = {}
     document_html = _documents(
-        folder_path, lines, series_list, keywords, with_text, hint_html, data
+        folder_path, lines, series_list, keywords, with_text, files_hint, data
     )
     views.append(
         ("docs", wording.text("web.dossier.reiter_files", count=len(lines)), document_html)

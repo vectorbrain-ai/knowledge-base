@@ -15,20 +15,20 @@ TEXTS: dict[str, str] = {
     "quota_brake.rejects": "{title}: el proveedor rechaza",
     "quota_brake.full": "{title} lleno: {state} usado, límite {limit}",
     "quota_brake.outside_window": (
-        "la carga inicial y el fondo existente solo se ejecutan de {start}:00 a {end}:00 y en días "
-        "de descanso"
+        "el fondo existente solo se procesa de {start}:00 a {end}:00 y en días de descanso"
     ),
+    "quota_brake.outside_window_own": (
+        "el fondo existente solo se procesa de {start}:00 a {end}:00 y en los días libres del "
+        "fondo existente"
+    ),
+    "quota_brake.silent": "la última sesión de IA no comunicó ningún nivel de la cuota",
     "quota_brake.unknown_running": (
         "aún no se conoce el estado de los límites, sesiones de IA en curso: {running}"
     ),
-    "quota_brake.week_limit": (
-        "{title}: {state} usado, límite de la carga inicial y el fondo existente {limit}"
-    ),
-    "quota_brake.share_5h": (
-        "{title}: {state} usado, parte de la carga inicial y el fondo existente {limit}"
-    ),
+    "quota_brake.week_limit": "{title}: {state} usado, límite del fondo existente {limit}",
+    "quota_brake.share_5h": "{title}: {state} usado, parte del fondo existente {limit}",
     "quota_brake.share_day": (
-        "carga inicial y fondo existente hoy: {used} de la semana consumido, parte diaria {limit}"
+        "fondo existente hoy: {used} de la semana consumido, parte diaria {limit}"
     ),
     # Indicación (`brake.display`)
     "quota_brake.display.title": "Freno de cuota",
@@ -40,34 +40,39 @@ TEXTS: dict[str, str] = {
     "quota_brake.display.rejects": "El proveedor rechaza: ninguna sesión de IA hasta {time}",
     "quota_brake.display.expired": "- {title}: restablecido desde {time}",
     "quota_brake.display.thresholds": (
-        "Límites de la carga inicial y el fondo existente: {share_5h} de la ventana de 5 horas, "
-        "{share_day} de la semana por día, semana hasta {week_limit}"
+        "Límites del fondo existente: {share_5h} de la ventana de 5 horas, {share_day} de la "
+        "semana por día, semana hasta {week_limit}"
     ),
     "quota_brake.display.day_share": (
-        "Carga inicial y fondo existente hoy: {used} de {limit} de la semana consumido"
+        "Fondo existente hoy: {used} de {limit} de la semana consumido"
     ),
-    "quota_brake.display.legacy_runs": "La carga inicial y el fondo existente se ejecutan",
-    "quota_brake.display.legacy_stops": (
-        "La carga inicial y el fondo existente están en pausa: {reason}"
-    ),
+    "quota_brake.display.legacy_runs": "El fondo existente se está procesando",
+    "quota_brake.display.legacy_stops": "El fondo existente está en pausa: {reason}",
     "quota_brake.display.legacy_stops_until": (
-        "La carga inicial y el fondo existente están en pausa hasta {time}: {reason}"
+        "El fondo existente está en pausa hasta {time}: {reason}"
+    ),
+    # Mensaje de comprobación (`check`)
+    "quota_brake.check.silent": (
+        "La última sesión de IA no comunicó ningún nivel de la cuota — sin él el freno no puede "
+        "frenar, por eso el fondo existente está en pausa. Las preguntas del personal y los casos "
+        "activos siguen. En cuanto una sesión vuelva a comunicar un nivel, el fondo existente "
+        "continúa por sí solo; si ya no queda nada más pendiente, solicita un expediente para que "
+        "haya una sesión."
     ),
     # Ajustes
     "config.quota_brake.legacy_share_5h": (
-        "Nivel máximo de la ventana de 5 horas, en porcentaje, hasta el cual la carga inicial y el "
-        "fondo existente arrancan en la franja horaria times.quiet_window_*; las preguntas del "
-        "personal y las actualizaciones siempre se ejecutan."
+        "Nivel máximo de la ventana de 5 horas, en porcentaje, hasta el cual el fondo existente "
+        "arranca en su horario (times.legacy_window_*, sin horario propio times.quiet_window_*); "
+        "no frena las preguntas del personal ni los casos activos."
     ),
     "config.quota_brake.legacy_share_day": (
-        "Parte de la ventana semanal, en porcentaje, que la carga inicial y el fondo existente "
-        "pueden consumir cada 24 horas desde el inicio de la franja horaria; las preguntas del "
-        "personal y las actualizaciones siempre se ejecutan."
+        "Parte de la ventana semanal, en porcentaje, que el fondo existente puede consumir cada 24"
+        " horas desde el inicio de su horario; no frena las preguntas del personal ni los casos "
+        "activos."
     ),
     "config.quota_brake.legacy_week_limit": (
-        "Nivel de la ventana semanal, en porcentaje, a partir del cual la carga inicial y el fondo "
-        "existente se detienen por completo; las preguntas del personal y las actualizaciones "
-        "siempre se ejecutan."
+        "Nivel de la ventana semanal, en porcentaje, a partir del cual el fondo existente se "
+        "detiene por completo; no frena las preguntas del personal ni los casos activos."
     ),
     # Comando `vbkb ai-quota` (`command`)
     "quota_brake.cli.ai_quota.help": (
@@ -79,18 +84,16 @@ TEXTS: dict[str, str] = {
         "programa"
     ),
     "quota_brake.command.ask_share_5h": (
-        "Parte de la carga inicial y el fondo existente en la ventana de 5 horas, en porcentaje"
+        "Parte del fondo existente en la ventana de 5 horas, en porcentaje"
     ),
     "quota_brake.command.ask_share_day": (
-        "Parte diaria de la carga inicial y el fondo existente en la semana, en porcentaje"
+        "Parte diaria del fondo existente en la semana, en porcentaje"
     ),
-    "quota_brake.command.ask_week_limit": (
-        "Límite semanal para la carga inicial y el fondo existente, en porcentaje"
-    ),
+    "quota_brake.command.ask_week_limit": "Límite semanal para el fondo existente, en porcentaje",
     "quota_brake.command.numbers": (
-        "Tres números frenan la carga inicial y el fondo existente: su parte de la ventana de 5 "
-        "horas, su parte diaria de la semana y el límite semanal a partir del cual se detienen. "
-        "Las preguntas del personal y las actualizaciones siempre se ejecutan."
+        "Tres números frenan el fondo existente: su parte de la ventana de 5 horas, su parte "
+        "diaria de la semana y el límite semanal a partir del cual se detiene. No frenan las "
+        "preguntas del personal ni los casos activos."
     ),
     "quota_brake.command.heavy_work": "¿Cuándo debe ejecutarse el trabajo pesado?",
     "quota_brake.command.ask_start": "Inicio, hora en punto (0–23)",
@@ -98,6 +101,9 @@ TEXTS: dict[str, str] = {
     "quota_brake.command.invalid": "Introduce un número de {smallest} a {largest}.",
     "quota_brake.command.valid": "Valores válidos:",
     "quota_brake.command.window": "El trabajo pesado se ejecuta de {start}:00 a {end}:00",
+    "quota_brake.command.legacy_window": (
+        "El fondo existente se procesa de {start}:00 a {end}:00 y en sus días libres"
+    ),
     "quota_brake.command.written": "Guardado: {values}",
     "quota_brake.command.unchanged": "No se ha cambiado nada.",
     "quota_brake.command.later": (

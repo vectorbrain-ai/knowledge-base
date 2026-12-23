@@ -1,5 +1,5 @@
 """Setup path under Linux, `vbkb_setup.sh`: systemd user units, the command `vbkb` as a link, check
-of the locations, start by the unit, reset of the config folder.
+of the locations, start by the unit, reset of the config folder, update.
 
 The script lies next to `vbkb.sh` and is not Python; it is tested as a real bash process. The
 programs of the system it calls (`systemctl`, `loginctl`, `findmnt`) are
@@ -12,8 +12,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
@@ -23,7 +25,8 @@ import pytest
 from tests.environment import locations as test_locations
 from tests.environment import stand_in
 from tests.test_entry import starter_environment
-from vbkb.base import log
+from tests.test_setup import NEW_PYPROJECT, OLD_PYPROJECT, _git
+from vbkb.base import log, processes
 from vbkb.tasks import docs as docs_task
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="bash und systemd")
@@ -34,6 +37,8 @@ STARTER = CODE_FOLDER / "vbkb.sh"
 KINDS = ("service", "ai", "reconcile")
 TIMERS = tuple(f"vbkb-{kind}.timer" for kind in KINDS)
 UNIT_NAMES = tuple(f"vbkb-{kind}.{ending}" for kind in KINDS for ending in ("service", "timer"))
+WAKE_TIMER = processes.WAKE_TIMER
+WAKE_NAMES = ("vbkb-wake.service", WAKE_TIMER)
 USER = "probe-user"
 LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} INFO setup: ")
 
@@ -198,6 +203,9 @@ def test_help_names_every_switch():
         "--machine-type",
         "--run",
         "--wait-seconds",
+        "--update",
+        "--commit",
+        "--extra",
     ):
         assert switch in result.stdout
 
@@ -254,8 +262,10 @@ def test_setup_as_dry_run_writes_no_unit_but_the_docs(bench):
 def test_units_service_is_simple_without_time_limit(bench):
     """Type=simple: as long as the service runs, the timer starts no second one (like
     `IgnoreNew`); no time limit. The units call the script by its full path, never the link, and
-    without `systemd-inhibit`: without a session (linger, after a reboot) logind refuses it and
-    the unit ends before the program starts; Linux is not kept awake (`processes.awake_held`)."""
+    without `systemd-inhibit`: the program itself holds a lock of the kind `idle` while it works
+    (`processes.awake_held`). One of the kind `sleep` around the whole unit would be refused by
+    logind without a session (linger, after a reboot), and the unit would end before the program
+    starts."""
     assert bench.run("--setup").returncode == 0
     config = bench.location.config
 
@@ -341,6 +351,246 @@ def test_setup_links_the_command(bench):
     assert third.returncode == 0, _output(third)
     assert bench.link.read_text(encoding="utf-8") == "foreign\n"
     assert sorted(p.name for p in bench.link.parent.iterdir()) == ["vbkb"]
+
+
+# --- Waking the computer --------------------------------------------------------------------
+
+WAKE_ON = [
+    ["--user", "enable", "--now", WAKE_TIMER],
+    ["--user", "is-active", "--quiet", WAKE_TIMER],
+]
+WAKE_REFUSED = [[f"enable --now {WAKE_TIMER}", "", 1]]
+ALL_DAYS = "Mon,Tue,Wed,Thu,Fri,Sat,Sun"
+
+
+def _times(bench: Bench, **values) -> None:
+    """These settings below `times` in the config."""
+    bench.location.config_change({"times": values})
+
+
+def _energy_saving(bench: Bench, **values) -> None:
+    _times(bench, rest_days=list(range(7)), **values)
+
+
+def _wake_files(bench: Bench) -> list[str]:
+    return sorted(p.name for p in bench.units.iterdir() if p.name.startswith("vbkb-wake"))
+
+
+def test_setup_with_a_wake_plan_wakes_by_a_timer_of_its_own(bench):
+    """One line per time with its weekdays. The timer starts a short unit, never the lasting service
+    itself, otherwise it would not be armed again."""
+    _energy_saving(bench)
+
+    result = bench.run("--setup")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "Done." in output
+    assert bench.calls("systemctl") == [
+        ["--user", "daemon-reload"],
+        ["--user", "enable", "--now", *TIMERS],
+        *WAKE_ON,
+    ]
+    assert sorted(p.name for p in bench.units.iterdir()) == sorted((*UNIT_NAMES, *WAKE_NAMES))
+    timer = (bench.units / WAKE_TIMER).read_text(encoding="utf-8").splitlines()
+    hours = ("04", "08", "10", "12", "14", "16", "18", "22")
+    assert [line for line in timer if line.startswith("OnCalendar=")] == [
+        f"OnCalendar={ALL_DAYS} *-*-* {hour}:00" for hour in hours
+    ]
+    assert "WakeSystem=true" in timer
+    assert "WantedBy=timers.target" in timer
+    assert not any(line.startswith(("Persistent", "Unit=")) for line in timer)
+    service = (bench.units / "vbkb-wake.service").read_text(encoding="utf-8").splitlines()
+    assert "Type=oneshot" in service
+    assert "ExecStart=systemctl --user start --no-block vbkb-service.service" in service
+
+
+def test_wake_times_are_grouped_by_time_with_their_weekdays(bench):
+    """Free days have their own interval; a weekday without a wake time appears nowhere."""
+    _energy_saving(
+        bench,
+        legacy_rest_days=[5, 6],
+        wake_every_h=0,
+        wake_free_day_every_h=24,
+        wake_night_every_h=0,
+    )
+
+    assert bench.run("--setup").returncode == 0
+
+    timer = (bench.units / WAKE_TIMER).read_text(encoding="utf-8").splitlines()
+    assert [line for line in timer if line.startswith("OnCalendar=")] == [
+        "OnCalendar=Sat,Sun *-*-* 08:00"
+    ]
+
+
+def test_systemd_accepts_the_wake_units(bench):
+    if not shutil.which("systemd-analyze"):
+        pytest.skip("systemd-analyze is not installed")
+    _energy_saving(bench)
+    assert bench.run("--setup").returncode == 0
+    timer = (bench.units / WAKE_TIMER).read_text(encoding="utf-8").splitlines()
+
+    for line in timer:
+        if line.startswith("OnCalendar="):
+            expression = line.removeprefix("OnCalendar=")
+            check = subprocess.run(
+                ["systemd-analyze", "calendar", expression], capture_output=True, text=True
+            )
+            assert check.returncode == 0, _output(check)
+    units = [str(bench.units / name) for name in (*WAKE_NAMES, "vbkb-service.service")]
+    check = subprocess.run(
+        ["systemd-analyze", "--user", "verify", *units], capture_output=True, text=True
+    )
+    assert "vbkb-wake" not in _output(check)
+
+
+def test_without_switch_shows_the_wake_timer_and_the_sleep_hint(bench):
+    _energy_saving(bench)
+
+    result = bench.run()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    for name in WAKE_NAMES:
+        assert f"{bench.units}/{name}:" in output
+    assert "WakeSystem=true" in output
+    assert "IdleAction" in output
+    _nothing_set_up(bench)
+
+
+def test_without_a_wake_plan_no_wake_timer_and_the_reason(bench):
+    """Continuous operation. If the computer sleeps there all the same, the start page turns red;
+    the hint says so."""
+    result = bench.run("--setup")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "No wake timer vbkb-wake." in output
+    assert "times.rest_days" in output
+    assert "it stays awake" in output
+    assert "the start page turns red after six ticks" in output
+    assert _wake_files(bench) == []
+
+
+def test_setup_takes_the_wake_timer_out_without_a_wake_plan(bench):
+    _energy_saving(bench)
+    assert bench.run("--setup").returncode == 0
+    _times(bench, rest_days=[5, 6])
+    bench.forget_calls()
+
+    trial = bench.run("--setup", "--dry-run")
+
+    assert trial.returncode == 0, _output(trial)
+    assert "would be taken out" in _output(trial)
+    assert _wake_files(bench) == sorted(WAKE_NAMES)
+    assert bench.calls("systemctl") == []
+
+    result = bench.run("--setup")
+
+    assert result.returncode == 0, _output(result)
+    today = date.today().isoformat()
+    assert _wake_files(bench) == sorted(f"{name}.removed-{today}" for name in WAKE_NAMES)
+    calls = [call for call in bench.calls("systemctl") if not call[1].startswith("is-")]
+    assert calls == [
+        ["--user", "disable", "--now", WAKE_TIMER],
+        ["--user", "daemon-reload"],
+        ["--user", "enable", "--now", *TIMERS],
+    ]
+
+
+# Next to the setup script: `wake-times` answers as the test says, the rest is the real starter.
+WAKE_STARTER = f"""\
+#!/usr/bin/env bash
+if [[ $1 == wake-times ]]; then
+    printf '%s' "$STAND_IN_WAKE"
+    echo "the reason" >&2
+    exit "$STAND_IN_WAKE_CODE"
+fi
+exec "{STARTER}" "$@"
+"""
+
+
+@pytest.mark.parametrize("present", [True, False])
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        ("", 1),
+        ("", 2),
+        ("", 3),
+        ("Mon 04:00\n", 1),
+        ("Mon 4:00\n", 0),
+        ("Mo 04:00\n", 0),
+        ("Mon", 0),
+    ],
+)
+def test_an_unknown_wake_plan_leaves_the_wake_timer_as_it_is(bench, present, answer, code):
+    """Every exit code but 0, and an answer that is no wake plan: not the same as "never wake"."""
+    if present:
+        _energy_saving(bench)
+        assert bench.run("--setup").returncode == 0
+    folder = bench.root / "wake_code"
+    folder.mkdir()
+    (folder / SCRIPT.name).write_bytes(SCRIPT.read_bytes())
+    (folder / STARTER.name).write_text(WAKE_STARTER, encoding="utf-8")
+    (folder / STARTER.name).chmod(0o755)
+    before = (bench.units / WAKE_TIMER).read_text(encoding="utf-8") if present else None
+    bench.forget_calls()
+
+    result = subprocess.run(
+        ["bash", str(folder / SCRIPT.name), "--setup", "--config", str(bench.location.config)],
+        cwd=bench.root,
+        env=bench.environment(STAND_IN_WAKE=answer, STAND_IN_WAKE_CODE=str(code)),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "Wake plan unknown" in output
+    assert (f"exit code {code}: the reason" if code else "unexpected line: Mo") in output
+    assert not any("disable" in call for call in bench.calls("systemctl"))
+    if present:
+        assert _wake_files(bench) == sorted(WAKE_NAMES)
+        assert (bench.units / WAKE_TIMER).read_text(encoding="utf-8") == before
+        assert WAKE_ON[0] in bench.calls("systemctl")
+    else:
+        assert _wake_files(bench) == []
+
+
+@pytest.mark.parametrize(
+    "rules", [WAKE_REFUSED, [[f"is-active --quiet {WAKE_TIMER}", "", 3]]], ids=["start", "state"]
+)
+def test_without_the_right_to_wake_the_rest_runs(bench, rules):
+    """The timer file goes aside: the program takes it as the sign that something wakes the
+    computer. A second setup leaves no second copy."""
+    _energy_saving(bench)
+    bench.rules("systemctl", rules)
+
+    for _ in range(2):
+        result = bench.run("--setup")
+
+        output = _output(result)
+        assert result.returncode == 0, output
+        assert "This computer cannot be woken by vbkb" in output
+        assert "Done." in output
+        assert ["--user", "enable", "--now", *TIMERS] in bench.calls("systemctl")
+        assert _wake_files(bench) == sorted(f"{name}.refused" for name in WAKE_NAMES)
+
+
+def test_remove_takes_the_wake_timer_out(bench):
+    _energy_saving(bench)
+    assert bench.run("--setup").returncode == 0
+    bench.forget_calls()
+
+    result = bench.run("--remove")
+
+    assert result.returncode == 0, _output(result)
+    assert bench.calls("systemctl")[0] == ["--user", "disable", "--now", *TIMERS, WAKE_TIMER]
+    today = date.today().isoformat()
+    assert _wake_files(bench) == sorted(f"{name}.removed-{today}" for name in WAKE_NAMES)
 
 
 # --- `vbkb ai-quota` first ------------------------------------------------------------------
@@ -844,6 +1094,772 @@ def test_reset_without_work_directory_aborts(bench, tmp_path):
     assert not (tmp_path / "gives_it_not").exists()
 
 
+# --- Update -----------------------------------------------------------------------------------
+
+# The starter of the clone: `hold` runs until it is stopped, `docs` ends with STAND_IN_DOCS_CODE if
+# that is set, the AI commands are silent; everything else goes to the real `vbkb.sh`.
+UPDATE_STARTER = f"""\
+#!/usr/bin/env bash
+case "$1 ${{2-}}" in
+    "hold "*) sleep "$2"; exit 0 ;;
+    "ai-agent "* | "ai-quota "* | "value ai.connector") exit 0 ;;
+    "docs "*) if [[ -n ${{STAND_IN_DOCS_CODE-}} ]]; then exit "$STAND_IN_DOCS_CODE"; fi ;;
+esac
+exec "{STARTER}" "$@"
+"""
+
+# The setup script of the new state: shorter than the running one, it notes how it is called.
+NEW_SETUP = """\
+#!/usr/bin/env bash
+printf '%s\\n' "setup hold=${VBKB_SETUP_HOLD-} $*" >>"$UPDATE_LOG"
+# Like a program that ends with an error when its output is closed.
+echo "new setup says hello" || exit 9
+if [[ ${STAND_IN_WAITS-} == setup ]]; then
+    sleep 60
+fi
+exit "${STAND_IN_SETUP_CODE:-0}"
+"""
+
+UV_STAND_IN = """\
+#!/usr/bin/env bash
+if [[ $1 == python ]]; then
+    exec "$REAL_UV" "$@"
+fi
+printf '%s\\n' "uv $* at $(git rev-parse HEAD)" >>"$UPDATE_LOG"
+# Only the first call waits, not the one of the way back.
+if [[ ${STAND_IN_WAITS-} == uv && ! -e $UV_FAILS.waited ]]; then
+    touch "$UV_FAILS.waited"
+    sleep 60
+fi
+if [[ -e $UV_FAILS_ALWAYS || (-n ${STAND_IN_NO_HALF-} && $* == *"--extra half"*) ]]; then
+    exit 1
+fi
+if [[ -e $UV_FAILS ]]; then
+    mv -- "$UV_FAILS" "$UV_FAILS.done"
+    echo "no route to the index" >&2
+    exit 1
+fi
+"""
+
+
+class UpdateBench:
+    """A clone of a small release repository with the real script, on branch `main` at `v0.8.9`, its
+    units set up and running; the origin has gone on to `v0.8.10`, whose script is only a
+    stand-in that notes its call. `uv` and the starter are stand-ins as well."""
+
+    def __init__(self, bench: Bench) -> None:
+        self.bench = bench
+        self.origin = bench.root / "origin"
+        self.code = bench.root / "code folder"
+        self.log = bench.root / "update.log"
+        self.uv_fails = bench.root / "uv_fails"
+        self.uv_fails_always = bench.root / "uv_fails_always"
+        self.origin.mkdir()
+        _git(self.origin, "init", "-q", "-b", "main")
+        files = {
+            SCRIPT.name: SCRIPT.read_text(encoding="ascii"),
+            STARTER.name: UPDATE_STARTER,
+            "pyproject.toml": OLD_PYPROJECT,
+            ".gitignore": ".venv/\n",
+        }
+        self.old = self.commit("old", **files)
+        _git(self.origin, "tag", "v0.8.9")
+        _git(bench.root, "clone", "-q", str(self.origin), str(self.code))
+        files = {SCRIPT.name: NEW_SETUP, "pyproject.toml": NEW_PYPROJECT, "new.txt": "new\n"}
+        self.new = self.commit("new", **files)
+        # Annotated: the tag is an object of its own, the target is its commit.
+        _git(self.origin, "tag", "-a", "-m", "release", "v0.8.10")
+        self.unreleased = self.commit("later", **{"later.txt": "later\n"})
+        for tag in ("v0.9.0-beta", "v0.8.11rc1", "nightly"):
+            _git(self.origin, "tag", tag)
+        packages = self.code / ".venv" / "lib" / "python3.14" / "site-packages"
+        for name in ("faster_whisper-1.2.0", "imap_tools-1.0", "html2text-2025.4.15", "olefile-1"):
+            (packages / f"{name}.dist-info").mkdir(parents=True)
+        self.real_uv = shutil.which("uv", path=bench.environment()["PATH"]) or ""
+        uv = bench.bin / "uv"
+        uv.write_text(UV_STAND_IN, encoding="ascii")
+        uv.chmod(0o755)
+        self.setup("--reconcile-at", "03:15")
+        self.states(ran=("service", "ai"))
+
+    def commit(self, message: str, **files: str) -> str:
+        for name, text in files.items():
+            (self.origin / name).write_text(text, encoding="ascii")
+            if name.endswith(".sh"):
+                (self.origin / name).chmod(0o755)
+        _git(self.origin, "add", "-A")
+        _git(self.origin, "commit", "-q", "-m", message)
+        return _git(self.origin, "rev-parse", "HEAD")
+
+    def setup(self, *arguments: str) -> None:
+        """The units of this clone, as after an earlier `--setup`."""
+        result = self.run("--setup", "--config", str(self.bench.location.config), *arguments)
+        assert result.returncode == 0, _output(result)
+        self.bench.forget_calls()
+
+    def states(
+        self, *, ran: tuple[str, ...] = (), off: tuple[str, ...] = (), stopped: bool = False
+    ) -> None:
+        """What `systemctl` answers: these services run, these timers are off; `stopped`: the others
+        are enabled, but do not run."""
+        rules = []
+        for kind in KINDS:
+            code = 0 if kind in ran else 3
+            rules.append([f"is-active vbkb-{kind}.service", "inactive" if code else "active", code])
+        for kind in off:
+            rules.append([f"is-enabled --quiet vbkb-{kind}.timer", "", 1])
+            rules.append([f"is-active --quiet vbkb-{kind}.timer", "", 3])
+        if stopped:
+            rules.append(["is-active --quiet", "", 3])
+        self.bench.rules("systemctl", rules)
+
+    def environment(self, **extra: str) -> dict[str, str]:
+        environment = {
+            "UPDATE_LOG": str(self.log),
+            "UV_FAILS": str(self.uv_fails),
+            "UV_FAILS_ALWAYS": str(self.uv_fails_always),
+            "REAL_UV": self.real_uv,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            **extra,
+        }
+        return self.bench.environment(**environment)
+
+    def run(self, *arguments: str, **extra: str):
+        return subprocess.run(
+            ["bash", str(self.code / SCRIPT.name), *arguments],
+            cwd=self.bench.root,
+            env=self.environment(**extra),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+
+    def update(self, *arguments: str, **extra: str):
+        return self.run("--update", *arguments, **extra)
+
+    def release_with_the_script(self) -> str:
+        """A newest release that carries the real setup script, as in earnest."""
+        text = SCRIPT.read_text(encoding="ascii")
+        commit = self.commit("real", **{SCRIPT.name: text, "real.txt": "real\n"})
+        _git(self.origin, "tag", "v0.8.12")
+        return commit
+
+    def end_with(self, number: int, waits: str, until: str) -> str:
+        """An update that gets this signal, with everything below it, when it has come as far as
+        this note of the stand-ins; its output."""
+        output = self.bench.root / "output.txt"
+        with output.open("wb") as file:
+            process = subprocess.Popen(
+                ["bash", str(self.code / SCRIPT.name), "--update"],
+                cwd=self.bench.root,
+                env=self.environment(STAND_IN_WAITS=waits),
+                stdin=subprocess.DEVNULL,
+                stdout=file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        try:
+            limit = time.monotonic() + 60
+            while not any(line.startswith(until) for line in self.noted()):
+                assert process.poll() is None, output.read_text(encoding="utf-8")
+                assert time.monotonic() < limit
+                time.sleep(0.2)
+            time.sleep(0.5)
+            os.killpg(process.pid, number)
+            process.wait(timeout=60)
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+        return output.read_text(encoding="utf-8")
+
+    def update_unread(self, **extra: str) -> int:
+        """An update whose output is closed as soon as it stops the units, as with `| tee` and
+        Ctrl+C; its exit code."""
+        process = subprocess.Popen(
+            ["bash", str(self.code / SCRIPT.name), "--update"],
+            cwd=self.bench.root,
+            env=self.environment(**extra),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        try:
+            assert any(line.startswith(b"Stopping the units") for line in process.stdout)
+            process.stdout.close()
+            return process.wait(timeout=60)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+    def changes(self) -> list[str]:
+        """The calls of `systemctl` that change something."""
+        calls = [" ".join(call[1:]) for call in self.bench.calls("systemctl")]
+        return [call for call in calls if not call.startswith("is-")]
+
+    def noted(self) -> list[str]:
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
+
+    def head(self) -> str:
+        return _git(self.code, "rev-parse", "HEAD")
+
+    def branch(self) -> str:
+        return _git(self.code, "branch", "--show-current")
+
+    def unit_texts(self) -> dict[str, str]:
+        return {p.name: p.read_text(encoding="utf-8") for p in self.bench.units.iterdir()}
+
+    def untouched(self) -> bool:
+        state = (self.head(), self.branch(), self.changes(), self.noted())
+        return state == (self.old, "main", [], [])
+
+
+@pytest.fixture
+def update_bench(bench) -> UpdateBench:
+    return UpdateBench(bench)
+
+
+ALL_OFF = "All timers of vbkb are off, so vbkb stands still. --setup switches them on"
+STOPPED = [
+    "stop " + " ".join(TIMERS),
+    "stop vbkb-service.service vbkb-ai.service vbkb-reconcile.service",
+]
+STARTED = [
+    "start " + " ".join(TIMERS),
+    "start --no-block vbkb-service.service vbkb-ai.service",
+]
+
+
+def test_update_to_a_commit(update_bench):
+    """Stop, switch, uv sync, setup with the new script, start. The new script is shorter than the
+    running one: the rest of the update still runs, bash has read it before. The place of the config
+    and the time of the reconcile come from the present units."""
+    result = update_bench.update("--commit", update_bench.unreleased)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert update_bench.head() == update_bench.unreleased
+    assert "new setup says hello" in output
+    assert output.rstrip().endswith("Then vbkb check.")
+    config = update_bench.bench.location.config
+    assert update_bench.noted() == [
+        f"uv sync --frozen --extra telegram at {update_bench.unreleased}",
+        f"setup hold=1 --setup --reconcile-at 03:15 --config {config}",
+    ]
+    assert update_bench.changes() == STOPPED + STARTED
+
+
+def test_update_takes_the_newest_release_by_version_order(update_bench):
+    """v0.8.10 comes after v0.8.9; pre-releases and other tags do not count."""
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "v0.8.10" in output
+    assert update_bench.head() == update_bench.new
+
+
+def test_update_already_on_the_newest_release_stops_nothing(update_bench):
+    _git(update_bench.origin, "tag", "-d", "v0.8.10")
+
+    result = update_bench.update()
+
+    assert result.returncode == 0, _output(result)
+    assert "Already on the target (release v0.8.9" in _output(result)
+    assert "nothing changed" in _output(result)
+    assert update_bench.untouched()
+
+
+def test_update_to_the_present_commit_renews_the_setup(update_bench):
+    """Add-ons outside the code folder may have changed: the units stop, the setup runs, they start
+    again. The code, its branch and the installed packages stay."""
+    before = update_bench.unit_texts()
+
+    result = update_bench.update("--commit", update_bench.old[:10])
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    first = output.splitlines()[0]
+    assert first.startswith("Already on the target (")
+    assert first.endswith("setup renewed.")
+    assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
+    assert update_bench.noted() == []
+    assert update_bench.changes() == [*STOPPED, "daemon-reload", *STARTED]
+    assert update_bench.unit_texts() == before
+
+
+def test_update_to_the_present_commit_with_given_extras_syncs(update_bench):
+    result = update_bench.update("--commit", update_bench.old, "--extra", "mail")
+
+    assert result.returncode == 0, _output(result)
+    assert update_bench.noted() == [f"uv sync --frozen --extra mail at {update_bench.old}"]
+    assert update_bench.branch() == "main"
+
+
+def test_update_to_the_present_commit_as_dry_run_shows_the_steps(update_bench):
+    result = update_bench.update("--commit", update_bench.old, "--dry-run")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "setup would be renewed" in output.splitlines()[0]
+    assert "1. stop the units" in output
+    assert "2. vbkb_setup.sh --setup" in output
+    assert "3. start the units" in output
+    assert "checkout" not in output
+    assert "uv sync" not in output
+    assert update_bench.untouched()
+
+
+def test_update_to_the_present_commit_with_a_failing_setup_brings_the_units_back(update_bench):
+    before = update_bench.unit_texts()
+
+    result = update_bench.update("--commit", update_bench.old, STAND_IN_DOCS_CODE="4")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "old state is back" in output
+    assert update_bench.noted() == []
+    assert update_bench.branch() == "main"
+    assert update_bench.changes()[-2:] == STARTED
+    assert update_bench.unit_texts() == before
+
+
+def test_update_of_a_dirty_clone_changes_nothing(update_bench):
+    (update_bench.code / "pyproject.toml").write_text("own = 1\n", encoding="ascii")
+    (update_bench.code / "own.txt").write_text("own\n", encoding="ascii")
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "pyproject.toml" in output
+    assert "own.txt" in output
+    assert update_bench.untouched()
+
+
+@pytest.mark.parametrize("commit", ["0123456789abcdef0123456789abcdef01234567", "deadbee"])
+def test_update_to_an_unknown_commit_changes_nothing(update_bench, commit):
+    result = update_bench.update("--commit", commit)
+
+    assert result.returncode == 1, _output(result)
+    assert commit in _output(result)
+    assert update_bench.untouched()
+
+
+@pytest.mark.parametrize("on_branch", [True, False])
+def test_update_failing_uv_sync_brings_the_old_state_back(update_bench, on_branch):
+    if not on_branch:
+        _git(update_bench.code, "checkout", "-q", "--detach")
+    update_bench.uv_fails.touch()
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "no route to the index" in output
+    assert "old state is back" in output
+    assert update_bench.head() == update_bench.old
+    assert update_bench.branch() == ("main" if on_branch else "")
+    assert _git(update_bench.code, "status", "--porcelain") == ""
+    assert update_bench.noted() == [
+        f"uv sync --frozen --extra telegram at {update_bench.new}",
+        f"uv sync --frozen --extra mail --extra telegram at {update_bench.old}",
+    ]
+    assert update_bench.changes() == STOPPED + STARTED
+    assert "Docs" not in output
+
+
+@pytest.mark.parametrize("renew", [True, False])
+def test_update_with_an_extra_that_cannot_be_installed_goes_back(update_bench, renew):
+    """The way back installs what was there before, not the extra that has just failed."""
+    commit = update_bench.old if renew else update_bench.new
+
+    result = update_bench.update("--commit", commit, "--extra", "half", STAND_IN_NO_HALF="1")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "old state is back" in output
+    assert update_bench.noted() == [
+        f"uv sync --frozen --extra half at {commit}",
+        f"uv sync --frozen --extra mail --extra telegram at {update_bench.old}",
+    ]
+    assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
+    assert update_bench.changes() == STOPPED + STARTED
+
+
+@pytest.mark.parametrize(("waits", "until"), [("uv", "uv sync"), ("setup", "setup ")])
+def test_update_interrupted_with_ctrl_c_goes_back(update_bench, waits, until):
+    before = update_bench.unit_texts()
+
+    output = update_bench.end_with(signal.SIGINT, waits, until)
+
+    assert "Reason: interrupted" in output
+    assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
+    assert _git(update_bench.code, "status", "--porcelain") == ""
+    assert update_bench.unit_texts() == before
+    assert update_bench.changes()[-2:] == STARTED
+
+
+def test_after_a_killed_update_the_setup_starts_the_timers(update_bench):
+    """Killed, no way back runs and the timers stay stopped. The next update leaves them so, but
+    says how they are switched on."""
+    update_bench.release_with_the_script()
+    update_bench.end_with(signal.SIGKILL, "uv", "uv sync")
+    update_bench.states(stopped=True)
+    update_bench.bench.forget_calls()
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "nothing changed" in output
+    assert ALL_OFF in output.splitlines()[-1]
+    assert update_bench.changes() == []
+
+    result = update_bench.run("--setup", "--config", str(update_bench.bench.location.config))
+
+    assert result.returncode == 0, _output(result)
+    assert "enable --now " + " ".join(TIMERS) in update_bench.changes()
+
+
+@pytest.mark.parametrize("to", ["new", "old"])
+@pytest.mark.parametrize("on", [True, False])
+def test_update_says_at_the_end_that_all_timers_are_off(update_bench, to, on):
+    """Only if really none runs."""
+    update_bench.states(off=("service", "ai") if on else KINDS)
+
+    result = update_bench.update("--commit", getattr(update_bench, to))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert (ALL_OFF in output.splitlines()[-1]) is not on
+
+
+@pytest.mark.parametrize("switched", [True, False])
+@pytest.mark.parametrize("on", [True, False])
+def test_update_that_gives_up_says_that_all_timers_are_off(update_bench, switched, on):
+    """After a killed update the next one may fail too: the old state or the unchanged code is
+    there again, and still no timer runs."""
+    update_bench.states(off=("service", "ai") if on else KINDS)
+    process = None
+    if switched:
+        update_bench.uv_fails.touch()
+        result = update_bench.update()
+    else:
+        starter = update_bench.code / STARTER.name
+        process = subprocess.Popen(["bash", str(starter), "hold", "30"], stdout=subprocess.DEVNULL)
+        try:
+            result = update_bench.update("--wait-seconds", "1")
+        finally:
+            process.terminate()
+            process.wait()
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert ("old state is back" if switched else "the code is unchanged") in output
+    assert (ALL_OFF in output.splitlines()[-1]) is not on
+
+
+def test_update_with_a_location_the_setup_refuses_stops_nothing(update_bench):
+    """The setup would end with an error and the update go back again."""
+    update_bench.bench.rules("findmnt", [["", "cifs", 0]])
+
+    result = update_bench.update()
+
+    assert result.returncode == 1, _output(result)
+    assert "lies on the network (cifs)" in _output(result)
+    assert update_bench.untouched()
+
+
+def test_update_failing_setup_brings_the_old_state_and_units_back(update_bench):
+    """Timers that were off before stay off."""
+    update_bench.states(ran=("service",), off=("ai",))
+    before = update_bench.unit_texts()
+
+    result = update_bench.update(STAND_IN_SETUP_CODE="7")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "exit code 7" in output
+    assert "Docs the new setup has already put into the memory stay" in output
+    assert "old state is back" in output
+    assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
+    assert update_bench.unit_texts() == before
+    assert update_bench.changes()[-3:] == [
+        "disable --now vbkb-ai.timer",
+        "start vbkb-service.timer vbkb-reconcile.timer",
+        "start --no-block vbkb-service.service",
+    ]
+
+
+def test_update_says_what_to_do_when_the_way_back_fails(update_bench):
+    update_bench.uv_fails_always.touch()
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "By hand" in output
+    assert "checkout --force main" in output
+    assert "uv sync --frozen --extra mail --extra telegram" in output
+    assert "--setup (step 4) switches them on" in output
+    assert "repeat" not in output
+
+
+def test_update_takes_the_extras_of_the_call(update_bench):
+    """Given extras count instead of the ones found; one the target no longer has is reported."""
+    result = update_bench.update("--extra", "half", "mail")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert update_bench.noted()[0] == f"uv sync --frozen --extra half at {update_bench.new}"
+    assert "Extra no longer there in the target, left out: mail" in output
+
+
+def test_update_with_an_extra_nobody_knows_changes_nothing(update_bench):
+    result = update_bench.update("--extra", "telegramm")
+
+    assert result.returncode == 1, _output(result)
+    assert "telegramm" in _output(result)
+    assert update_bench.untouched()
+
+
+def test_update_as_dry_run_changes_nothing(update_bench):
+    before = update_bench.unit_texts()
+
+    result = update_bench.update("--dry-run")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert update_bench.new in output
+    assert "Extras: telegram" in output
+    assert f"2. git checkout --detach {update_bench.new}" in output
+    assert "3. uv sync --frozen --extra telegram" in output
+    assert "Trial: nothing changed." in output
+    assert update_bench.untouched()
+    assert update_bench.unit_texts() == before
+
+
+def test_update_leaves_units_of_another_installation_alone(update_bench):
+    """The setup would replace units of the same name: with those of another code folder the
+    update stops before any change."""
+    unit = update_bench.bench.units / "vbkb-service.service"
+    text = unit.read_text(encoding="utf-8")
+    unit.write_text(text.replace("code folder", "code folder 2"), encoding="utf-8")
+
+    result = update_bench.update()
+
+    assert result.returncode == 1, _output(result)
+    assert "another code folder" in _output(result)
+    assert "vbkb-service.service" in _output(result)
+    assert update_bench.untouched()
+
+
+def test_update_gives_up_while_vbkb_still_runs(update_bench):
+    """Nothing is killed: after the time limit the units run again and nothing is switched."""
+    starter = update_bench.code / STARTER.name
+    process = subprocess.Popen(["bash", str(starter), "hold", "30"], stdout=subprocess.DEVNULL)
+    try:
+        result = update_bench.update("--wait-seconds", "1")
+        still_running = process.poll() is None
+    finally:
+        process.terminate()
+        process.wait()
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert still_running
+    assert str(process.pid) in output
+    assert "after 1 s" in output
+    assert (update_bench.head(), update_bench.noted()) == (update_bench.old, [])
+    assert update_bench.changes() == STOPPED + STARTED
+
+
+def test_update_without_linger_changes_nothing(update_bench):
+    """The setup would end with an error and the update go back again."""
+    update_bench.bench.rules("loginctl", [["Linger", "Linger=no", 0]])
+
+    result = update_bench.update()
+
+    assert result.returncode == 1, _output(result)
+    assert "enable-linger" in _output(result)
+    assert update_bench.untouched()
+
+
+# --- Update with the wake timer --------------------------------------------------------------
+
+WAKE_STOPPED = [
+    "stop " + " ".join((*TIMERS, *WAKE_NAMES)),
+    "stop vbkb-service.service vbkb-ai.service vbkb-reconcile.service",
+]
+WAKE_START = f"enable --now {WAKE_TIMER}"
+
+
+def _with_wake_timer(update_bench: UpdateBench) -> None:
+    _energy_saving(update_bench.bench)
+    update_bench.setup("--reconcile-at", "03:15")
+    assert _wake_files(update_bench.bench) == sorted(WAKE_NAMES)
+
+
+def _wake_rules(update_bench: UpdateBench, *rules: list) -> None:
+    """In addition to the services that run."""
+    update_bench.states(ran=("service", "ai"))
+    file = update_bench.bench.notes / "systemctl.rules.json"
+    present = json.loads(file.read_text(encoding="utf-8"))
+    update_bench.bench.rules("systemctl", [*rules, *present])
+
+
+WAKE_OFF = (
+    [f"is-enabled --quiet {WAKE_TIMER}", "", 1],
+    [f"is-active --quiet {WAKE_TIMER}", "", 3],
+)
+
+
+def test_update_stops_the_wake_timer_and_starts_it_again(update_bench):
+    """The short unit stops with the timers: it would start the service again."""
+    _with_wake_timer(update_bench)
+    before = update_bench.unit_texts()
+
+    result = update_bench.update()
+
+    assert result.returncode == 0, _output(result)
+    assert update_bench.changes() == [*WAKE_STOPPED, *STARTED, WAKE_START]
+    assert update_bench.unit_texts() == before
+
+
+@pytest.mark.parametrize("code", ["0", "7"])
+def test_update_leaves_a_wake_timer_off_that_was_off(update_bench, code):
+    _with_wake_timer(update_bench)
+    _wake_rules(update_bench, *WAKE_OFF)
+
+    result = update_bench.update(STAND_IN_SETUP_CODE=code)
+
+    output = _output(result)
+    assert result.returncode == (1 if code == "7" else 0), output
+    assert f"Timers stay off as before: {WAKE_TIMER}" in output
+    assert WAKE_START not in update_bench.changes()
+    assert _wake_files(update_bench.bench) == sorted(WAKE_NAMES)
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_update_after_the_wake_plan_is_gone(update_bench, fails):
+    """The setup takes the wake timer out; the start does not trip over it. On the way back it is
+    there again and enabled, not only started."""
+    _with_wake_timer(update_bench)
+    before = update_bench.unit_texts()
+    _times(update_bench.bench, rest_days=[5, 6])
+    update_bench.release_with_the_script()
+
+    result = update_bench.update(**({"STAND_IN_DOCS_CODE": "4"} if fails else {}))
+
+    output = _output(result)
+    changes = update_bench.changes()
+    assert f"disable --now {WAKE_TIMER}" in changes
+    if fails:
+        assert result.returncode == 1, output
+        assert "old state is back" in output
+        assert before.items() <= update_bench.unit_texts().items()
+        assert changes[-1] == WAKE_START
+    else:
+        assert result.returncode == 0, output
+        assert not set(WAKE_NAMES) & set(update_bench.unit_texts())
+        assert changes[-2:] == STARTED
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_update_that_brings_the_first_wake_timer(update_bench, fails):
+    """The new setup switches it on itself: the running script may be from before the wake timer."""
+    _energy_saving(update_bench.bench)
+    update_bench.release_with_the_script()
+
+    result = update_bench.update(**({"STAND_IN_DOCS_CODE": "4"} if fails else {}))
+
+    output = _output(result)
+    changes = update_bench.changes()
+    assert changes.count(WAKE_START) == 1
+    if fails:
+        assert result.returncode == 1, output
+        assert "old state is back" in output
+        assert f"disable {WAKE_TIMER}" in changes
+        assert not set(WAKE_NAMES) & set(update_bench.unit_texts())
+    else:
+        assert result.returncode == 0, output
+        assert _wake_files(update_bench.bench) == sorted(WAKE_NAMES)
+    assert changes[-2:] == STARTED
+
+
+def test_update_switches_no_first_wake_timer_on_while_vbkb_is_off(update_bench):
+    """Waking would start the service somebody has switched off."""
+    _energy_saving(update_bench.bench)
+    update_bench.release_with_the_script()
+    update_bench.states(off=KINDS)
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f"{WAKE_TIMER} stays off, like vbkb-service.timer." in output
+    assert WAKE_START not in update_bench.changes()
+
+
+def test_update_goes_on_when_the_wake_timer_is_refused(update_bench):
+    _with_wake_timer(update_bench)
+    _wake_rules(update_bench, *WAKE_REFUSED)
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "This computer cannot be woken by vbkb" in output
+    assert "Updated to" in output
+    assert _wake_files(update_bench.bench) == sorted(f"{name}.refused" for name in WAKE_NAMES)
+
+
+# --- Update without a reader ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("real_setup", [False, True])
+def test_update_whose_output_is_closed_runs_to_its_end(update_bench, real_setup):
+    """Neither the script nor the setup it calls ends at the closed output."""
+    target = update_bench.release_with_the_script() if real_setup else update_bench.new
+
+    assert update_bench.update_unread() == 0
+
+    assert update_bench.head() == target
+    assert update_bench.changes()[-2:] == STARTED
+
+
+@pytest.mark.parametrize("fails", ["uv", "setup"])
+def test_update_whose_output_is_closed_still_goes_back(update_bench, fails):
+    before = update_bench.unit_texts()
+    extra = {}
+    if fails == "uv":
+        update_bench.uv_fails.touch()
+    else:
+        extra["STAND_IN_SETUP_CODE"] = "7"
+
+    assert update_bench.update_unread(**extra) == 1
+
+    assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
+    assert _git(update_bench.code, "status", "--porcelain") == ""
+    assert update_bench.unit_texts() == before
+    assert update_bench.changes()[-2:] == STARTED
+
+
+@pytest.mark.parametrize("rules", [WAKE_OFF, WAKE_REFUSED], ids=["off", "refused"])
+def test_a_message_nobody_reads_is_no_failed_start(update_bench, rules):
+    """The start of the units ends with a message on the wake timer; that it cannot be written is
+    no reason to go back."""
+    _with_wake_timer(update_bench)
+    _wake_rules(update_bench, *rules)
+
+    assert update_bench.update_unread() == 0
+
+    assert update_bench.head() == update_bench.new
+
+
 # --- Wrong call -----------------------------------------------------------------------------
 
 
@@ -864,6 +1880,12 @@ def test_reset_without_work_directory_aborts(bench, tmp_path):
         ("--reset", "config", "--config-folder", "x", "--machine-type", "laptop"),
         ("--setup", "--config"),
         ("--nonsense",),
+        ("--update", "--setup"),
+        ("--update", "--commit", "main"),
+        ("--update", "--commit", "v0.8.10"),
+        ("--update", "--extra", "--bad"),
+        ("--setup", "--commit", "deadbeef"),
+        ("--setup", "--extra", "telegram"),
         ("setup",),
     ],
 )

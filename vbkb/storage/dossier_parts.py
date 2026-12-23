@@ -38,12 +38,13 @@ LOCK = ".lock"
 STATE = "state.json"
 INVENTORY = "inventory"
 EDIT = "edit"
+ERRORS = "errors"
 HEADER = "header"
 PARTIES = "parties_list"
 RESERVED = frozenset({"state", HEADER, INVENTORY, "further", EDIT, "key", PARTIES})
 PART_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
-_TEXT_BLOCK = {INVENTORY: "inventory.md", EDIT: "edit.md"}
+_TEXT_BLOCK = {INVENTORY: "inventory.md", EDIT: "edit.md", ERRORS: "errors.md"}
 # Parts that do not go as `<name>.json` via `parts` (own form or another owner).
 _NONE_JSON_PART = RESERVED - {HEADER, PARTIES}
 
@@ -80,6 +81,7 @@ class Parts:
     parts: Mapping[str, dict[str, Any] | None]
     inventory: str | None
     edit: str | None
+    errors: str | None
 
 
 @_fixed
@@ -88,7 +90,7 @@ class Change:
 
     `state`: fields of the state (`None` writes `null`). `remarks`: append at the end of
     `remarks`, each text only once. `parts`: JSON parts by name, `None` removes the part.
-    `texts`: text blocks `INVENTORY` and `EDIT`, `None` removes the block.
+    `texts`: text blocks `INVENTORY`, `EDIT` and `ERRORS`, `None` removes the block.
     """
 
     state: Mapping[str, Any] = dataclasses.field(default_factory=dict)
@@ -229,7 +231,7 @@ def _shape_ok(value: Any, shape: re.Pattern[str], read: Callable[[str], object])
 
 
 def read(dossier: PathLike, names: Iterable[str] = ()) -> Parts:
-    """State, the requested JSON parts and both text blocks of the dossier, without lock."""
+    """State, the requested JSON parts and the text blocks of the dossier, without lock."""
     names = _name_check(names)
     folder = parts_folder(dossier)
     return Parts(
@@ -237,7 +239,18 @@ def read(dossier: PathLike, names: Iterable[str] = ()) -> Parts:
         parts={name: _json_read(folder / f"{name}.json") for name in names},
         inventory=_text_read(folder / _TEXT_BLOCK[INVENTORY]),
         edit=_text_read(folder / _TEXT_BLOCK[EDIT]),
+        errors=_text_read(folder / _TEXT_BLOCK[ERRORS]),
     )
+
+
+def errors_read(dossier: PathLike) -> str | None:
+    """The line of `errors.md`; `None` if it is not there."""
+    return _text_read(parts_folder(dossier) / _TEXT_BLOCK[ERRORS])
+
+
+def errors_there(dossier: PathLike) -> bool:
+    """Whether `errors.md` lies in the dossier, without reading anything."""
+    return os.path.isfile(files.long(parts_folder(dossier) / _TEXT_BLOCK[ERRORS]))
 
 
 def _json_read(path: Path) -> dict[str, Any] | None:

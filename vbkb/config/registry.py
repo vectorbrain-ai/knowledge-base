@@ -63,8 +63,11 @@ MONTH_NAME = "{month_name}"
 class Entry:
     """A setting: type, default; for a selection the words, for object lists the part with
     its fields, for numbers and number lists the allowed limits (inclusive; outside, the value
-    is nonsensical). The object list of an add-on has no part in `PARTS`, it carries its fields
-    itself (`own_fields`); both are read via `fields`."""
+    is nonsensical, except the single values in `also_allowed`). The object list of an
+    add-on has no part in `PARTS`, it carries its fields itself (`own_fields`); both are read
+    via `fields`. `private`: the value never goes onto the page of the customization in memory
+    (blocklists, lists of who may ask, login names, addresses, the secrets file); it names the
+    setting as set, without the value — on a field of an object list only that field."""
 
     type: Type
     default: Any
@@ -72,9 +75,11 @@ class Entry:
     part: str | None = None
     smallest: float | None = None
     largest: float | None = None
+    also_allowed: tuple[float, ...] = ()
     own_fields: Mapping[str, "Entry"] | None = None
     # Package of the language files whose `DEFAULTS` holds the default; then `default` is None.
     language_defaults: str = ""
+    private: bool = False
 
 
 def _fixed(value: Any) -> Any:
@@ -170,7 +175,7 @@ _PARTS: dict[str, dict[str, Entry]] = {
         "order": _figure(0),
         "without_number": _e(Type.SELECTION, "omit", selection=("omit", "as_case", "general")),
         "only_text": _switch(False),
-        "exclude": _list([]),
+        "exclude": _e(Type.ITEMS, [], private=True),
         "collection_folder": _objects("collection_folder", []),
     },
     "collection_folder": {
@@ -255,7 +260,7 @@ _ENTRIES: dict[str, Entry] = {
     "machine.log_folder": _path(""),
     "machine.log_max_mb": _figure(20),
     "machine.log_archive": _path(""),
-    "machine.secrets_file": _path(""),
+    "machine.secrets_file": _e(Type.PATH, "", private=True),
     "machine.tesseract": _path("tesseract"),
     "machine.tessdata": _path(""),
     "machine.pdftotext": _path("pdftotext"),
@@ -265,20 +270,25 @@ _ENTRIES: dict[str, Entry] = {
     "machine.worker_depth": _figure(0),
     # 3 Storage
     "storage.sources": _objects("source", []),
-    "storage.blocklist": _objects("lock", []),
+    "storage.blocklist": _e(Type.OBJECT, [], part="lock", private=True),
     # 5 Times and tick
     "times.quiet_window_start": _figure(22, smallest=0, largest=23),
-    "times.quiet_window_end": _figure(4, smallest=0, largest=23),
+    "times.quiet_window_end": _figure(6, smallest=0, largest=23),
     "times.rest_days": _figures([5, 6], smallest=0, largest=6),
     "times.holiday": _data(),
+    "times.legacy_window_start": _figure(0, smallest=0, largest=23),
+    "times.legacy_window_end": _figure(0, smallest=0, largest=23),
+    "times.legacy_rest_days": _figures([5, 6], smallest=0, largest=6),
     "times.tick_s": _figure(300, smallest=1),
     "times.daemon_stuck_min": _figure(60, smallest=1),
     "times.daemon_s": _figure(60, smallest=1),
     "times.wake_every_h": _figure(2, smallest=0, largest=24),
+    "times.wake_free_day_every_h": _figure(2, smallest=0, largest=24),
+    "times.wake_night_every_h": _figure(6, smallest=0, largest=24),
     "times.wake_window_start": _figure(8, smallest=0, largest=23),
     "times.wake_window_end": _figure(20, smallest=0, largest=23),
     "times.afterglow_min": _figure(15, smallest=0),
-    "times.active_days": _figure(75, smallest=1),
+    "times.active_days": _figure(7, smallest=1),
     "times.overview_days": _figure(30, smallest=1),
     "times.incident_days": _figure(7, smallest=0),
     # 6 Night reconciliation (full every night)
@@ -290,7 +300,7 @@ _ENTRIES: dict[str, Entry] = {
     # 7 AI: only what holds for every AI; everything specific to a provider its connector brings
     "ai.connector": _text("opencode"),
     "ai.quota": _text("budget"),
-    "ai.legacy_prepare": _switch(False),
+    "ai.legacy_prepare": _switch(True),
     "ai.deadline_s": _figure(7200, smallest=1),
     "ai.core_document_max_kb": _figure(150, smallest=1),
     "ai.skill_initial_fill": _by_language(Type.TEXT),
@@ -389,11 +399,12 @@ _ENTRIES: dict[str, Entry] = {
     "features.quote_search.rarely_limit": _figure(5, smallest=0),
     "features.notices.enabled": _switch(False),
     "features.notices.folder": _path(""),
-    "features.notices.sender": _text(""),  # empty = text of the language (catalog, feedback.sender)
+    # empty = text of the language (catalog, feedback.sender)
+    "features.notices.sender": _e(Type.TEXT, "", private=True),
     "features.notices.retain_days": _figure(7, smallest=0),
     # Alert: mail faults of the scan machine to recipients
     "features.alert.enabled": _switch(False),
-    "features.alert.recipient": _list([]),
+    "features.alert.recipient": _e(Type.ITEMS, [], private=True),
     "features.alert.logout": _switch(True),
     "features.alert.halted_starting_at_h": _figure(72, smallest=0),
     "features.alert.ai_from": _switch(True),
@@ -404,8 +415,8 @@ _ENTRIES: dict[str, Entry] = {
     "features.alert.smtp.host": _text(""),
     "features.alert.smtp.port": _figure(465, smallest=1, largest=65535),
     "features.alert.smtp.encryption": _e(Type.SELECTION, "ssl", selection=("ssl", "starttls")),
-    "features.alert.smtp.user": _text(""),
-    "features.alert.smtp.sender": _text(""),
+    "features.alert.smtp.user": _e(Type.TEXT, "", private=True),
+    "features.alert.smtp.sender": _e(Type.TEXT, "", private=True),
     "features.alert.smtp.deadline_s": _figure(30, smallest=1),
     # Add-ons above the core: which are switched on (they bring their keys themselves)
     "features.addons": _list([]),
@@ -495,8 +506,10 @@ def _addon_entry(name: str, setting: domain.AddonSettings) -> Entry:
             selection=tuple(setting.selection),
             smallest=setting.smallest,
             largest=setting.largest,
+            also_allowed=tuple(setting.also_allowed),
             own_fields=own_fields,
             language_defaults=setting.language_defaults,
+            private=setting.private,
         )
     return _e(
         Type(setting.type),
@@ -504,7 +517,9 @@ def _addon_entry(name: str, setting: domain.AddonSettings) -> Entry:
         selection=tuple(setting.selection),
         smallest=setting.smallest,
         largest=setting.largest,
+        also_allowed=tuple(setting.also_allowed),
         own_fields=own_fields,
+        private=setting.private,
     )
 
 
@@ -525,6 +540,8 @@ def _addon_field(name: str, fields_: Iterable[domain.AddonSettings]) -> Mapping[
             selection=tuple(field.selection),
             smallest=field.smallest,
             largest=field.largest,
+            also_allowed=tuple(field.also_allowed),
+            private=field.private,
         )
     if not was_read:
         raise ValueError(f"Add-on setting {name!r}: object list without fields")

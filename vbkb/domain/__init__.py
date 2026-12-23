@@ -305,9 +305,10 @@ class AddonSettings:
 
     `key` dotted in a section of its own (never in one of the core); `type` a type of the
     registry; plus default and optionally the allowed words of a selection and the limits of a
-    number. An object list (`type` "object") names in `fields` the fields of an entry, each
-    again an `AddonSettings` with the field name as `key` (lowercase, without dot; no
-    object list in it). The registry accepts it only if it is passed in.
+    number (`smallest`, `largest`, both inclusive); `also_allowed` names single values outside
+    the limits that are valid all the same. An object list (`type` "object") names in
+    `fields` the fields of an entry, each again an `AddonSettings` with the field name as `key`
+    (lowercase, without dot; no object list in it). The registry accepts it only if it is passed in.
 
     The explanation is in the catalog of the add-on as `config.<key>` (field:
     `config.<key>.<field>`).
@@ -323,6 +324,10 @@ class AddonSettings:
 
     `hidden` marks a setting that counts like any other (check, `vbkb set`, `vbkb value`) and
     only is missing in the config reference.
+
+    `private` marks a setting whose value never goes onto the page of the customization in
+    memory (`_Customization.md`): a blocklist or a list of who may ask. The page names it as
+    set, without the value; on a field of an object list it hides only that field.
     """
 
     key: str
@@ -332,11 +337,13 @@ class AddonSettings:
     selection: tuple[str, ...] = ()
     smallest: float | None = None
     largest: float | None = None
+    also_allowed: tuple[float, ...] = ()
     fields: tuple["AddonSettings", ...] = ()
     # Compared, but not hashed (a mapping has no hash); `key` and `default` carry the hash.
     by_system: Mapping[str, Any] = dataclasses.field(default_factory=dict, hash=False)
     language_defaults: str = ""
     hidden: bool = False
+    private: bool = False
 
 
 @_fixed

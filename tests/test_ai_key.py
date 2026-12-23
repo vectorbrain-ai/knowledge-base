@@ -23,7 +23,7 @@ def test_defaults_of_the_core_keys():
     e = registry.ENTRIES
     assert e["ai.connector"].type is registry.Type.TEXT and e["ai.connector"].default == "opencode"
     assert e["ai.legacy_prepare"].type is registry.Type.SWITCH
-    assert e["ai.legacy_prepare"].default is False
+    assert e["ai.legacy_prepare"].default is True
     assert e["ai.deadline_s"].default == 7200 and e["ai.deadline_s"].smallest == 1
     assert e["ai.core_document_max_kb"].default == 150
     assert e["ai.core_document_max_kb"].smallest == 1
@@ -71,14 +71,14 @@ def test_quota_phase_no_longer_exists():
 def test_values_per_round_with_default_and_config(tmp_path):
     default = _round(tmp_path / "a")
     assert default.value("ai.connector") == "opencode"
-    assert default.value("ai.legacy_prepare") is False
+    assert default.value("ai.legacy_prepare") is True
     assert default.value("ai.deadline_s") == 7200
     own = _round(
         tmp_path / "b",
         {
             "ai": {
                 "connector": "",
-                "legacy_prepare": True,
+                "legacy_prepare": False,
                 "deadline_s": 60,
                 "new_check_min": 5,
                 "calibration": {"example": {"core_documents": ["Vertrag"]}},
@@ -86,7 +86,7 @@ def test_values_per_round_with_default_and_config(tmp_path):
         },
     )
     assert own.value("ai.connector") == ""
-    assert own.value("ai.legacy_prepare") is True
+    assert own.value("ai.legacy_prepare") is False
     assert own.value("ai.deadline_s") == 60
     assert own.value("ai.new_check_min") == 5
     assert own.value("ai.calibration.example.core_documents") == ["Vertrag"]

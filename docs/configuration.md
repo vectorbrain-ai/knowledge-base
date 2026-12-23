@@ -49,18 +49,23 @@ Every setting with its default and explanation: the core first, then the fields 
 
 | Key | Default | Explanation |
 |---|---|---|
-| `times.quiet_window_start` | `22` | Whole number (0 to 23). Hour (0–23) from which work is done at night. |
-| `times.quiet_window_end` | `4` | Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays. |
-| `times.rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy saving mode. Under Windows, run the setup again after a change, otherwise the task scheduler does not wake the computer or wakes it by the old plan. |
+| `times.quiet_window_start` | `22` | Whole number (0 to 23). Hour (0–23) from which work is done at night. In energy saving mode (all seven days rest days), without hours of their own for legacy cases these hours also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.quiet_window_end` | `6` | Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays. In energy saving mode (all seven days rest days), without hours of their own for legacy cases these hours also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy saving mode. Run the setup again after a change, otherwise the computer is not woken or is woken by the old plan. |
 | `times.holiday` | `[]` | List of days (YYYY-MM-DD). Days (YYYY-MM-DD) that are quiet windows all day, like rest days. |
+| `times.legacy_window_start` | `0` | Whole number (0 to 23). Hour (0–23) from which the AI prepares legacy cases; equal to the end = no hours of their own, the quiet window with its rest days applies. In energy saving mode (all seven days rest days), hours of their own also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.legacy_window_end` | `0` | Whole number (0 to 23). Hour (0–23) until which the AI prepares legacy cases; equal to the start = no hours of their own, the quiet window with its rest days applies. In energy saving mode (all seven days rest days), hours of their own also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.legacy_rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Free days (0 = Monday … 6 = Sunday). If legacy cases have hours of their own (`times.legacy_window_start` differs from `times.legacy_window_end`), the AI prepares them all day on these days and on holidays; all seven = around the clock. In energy saving mode, even without hours of their own, the computer is woken on these weekdays, not on holidays, at the interval `times.wake_free_day_every_h`; there, run the setup again after a change, otherwise the old plan wakes the computer. |
 | `times.tick_s` | `300` | Whole number (at least 1). Seconds between two rounds of the service, also in energy saving mode; also the tick of the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start at their own interval `times.daemon_s`. |
 | `times.daemon_stuck_min` | `60` | Whole number (at least 1). Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is stuck and the scan computer reports a fault. |
 | `times.daemon_s` | `60` | Whole number (at least 1). Seconds between two starts of the addon daemons (such as fetching questions); always applies, independent of the interval between rounds (`times.tick_s`). |
-| `times.wake_every_h` | `2` | Whole number (0 to 24). In energy saving mode, wake the computer every this many hours within the wake window; 0 = never wake. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan. |
-| `times.wake_window_start` | `8` | Whole number (0 to 23). Hour of the first wake time of the day. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan. |
-| `times.wake_window_end` | `20` | Whole number (0 to 23). Hour before which the last wake happens; equal to the start = around the clock. Only applies under Windows in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the task scheduler wakes by the old plan. |
-| `times.afterglow_min` | `15` | Whole number (at least 0). Minutes the computer stays awake after an addon attempt ends, for instance for follow-up questions. Only applies under Windows in energy saving mode (all seven days rest days). |
-| `times.active_days` | `75` | Whole number (at least 1). Cases with a change within this many days count as active. |
+| `times.wake_every_h` | `2` | Whole number (0 to 24). On working days, wake the computer every this many hours within the wake window; 0 = never wake then. Working days are all days except the free days (`times.legacy_rest_days`). Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_free_day_every_h` | `2` | Whole number (0 to 24). On free days (`times.legacy_rest_days`), wake the computer every this many hours within the wake window; 0 = never wake then. Holidays do not count as free days for waking. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_night_every_h` | `6` | Whole number (0 to 24). At night, wake the computer every this many hours, on all days; 0 = never wake at night. Night means the hours of their own for legacy cases (`times.legacy_window_start` to `times.legacy_window_end`), without them the quiet window; counted from the start. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, also of these hours, otherwise the old plan wakes the computer. |
+| `times.wake_window_start` | `8` | Whole number (0 to 23). Hour of the first wake time in the wake window, on working days and free days. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_window_end` | `20` | Whole number (0 to 23). Hour before which the last wake in the wake window happens; equal to the start = around the clock. If the wake window runs past midnight, the hours after it belong to the day of the start. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.afterglow_min` | `15` | Whole number (at least 0). Minutes the computer stays awake after an addon attempt ends, for instance for follow-up questions. Only applies in energy saving mode (all seven days rest days), under Linux in continuous operation too. |
+| `times.active_days` | `7` | Whole number (at least 1). Cases with a change within this many days count as active. |
 | `times.overview_days` | `30` | Whole number (at least 1). Period of the activity log on the start page, in days. |
 | `times.incident_days` | `7` | Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page. |
 
@@ -84,7 +89,7 @@ Every setting with its default and explanation: the core first, then the fields 
 |---|---|---|
 | `ai.connector` | `"opencode"` | Text. Name of the AI connector among the addons; empty = AI switched off. |
 | `ai.quota` | `"budget"` | Text. Name of the quota calculator among the addons, which decides when the AI may start; default budget = a dollar limit per day and month. |
-| `ai.legacy_prepare` | `false` | Switch (true or false). Prepare dormant cases on its own; off = only requests and maintenance. |
+| `ai.legacy_prepare` | `true` | Switch (true or false). Prepare resting cases that have never been prepared, on its own. |
 | `ai.deadline_s` | `7200` | Whole number (at least 1). Time limit per AI session in seconds. |
 | `ai.core_document_max_kb` | `150` | Whole number (at least 1). Size of the core document excerpts per session in KB. |
 | `ai.skill_initial_fill` | `"{tag}-initial-fill"` | Text. Skill the AI follows to write a dossier for the first time; `{tag}` = company tag. Default: from the language file. |
@@ -168,7 +173,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `features.sidecar.name_identifier` | `""` | Text. Word for files without an identifier in a group. Empty = the text in the configured language. |
 | `features.deep_scan.enabled` | `true` | Switch (true or false). Full text of a case on request. |
 | `features.deep_scan.extensions` | `["pdf", "docx", "xlsx", "xlsm", "txt", "md"]` | List of texts. File types (extensions; case and dot do not matter) that are read in depth. |
-| `features.full_text.enabled` | `true` | Switch (true or false). Full text in advance at night: first active cases, then folders without a case (needs the deep scan; for folders without a case a source with `only_text`). |
+| `features.full_text.enabled` | `true` | Switch (true or false). Full text in advance at night: first all cases, resting ones too, then folders without a case (needs the deep scan; for folders without a case a source with `only_text`). |
 | `features.full_text.budget_min` | `60` | Whole number (at least 0). Minutes per night round for the full text; 0 = only on request. |
 | `features.full_text.precedence` | `[]` | List of texts. Folders without a case that are read first. |
 | `features.folder_directory.enabled` | `true` | Switch (true or false). Write a directory of all folders at night as a fallback for searching. |
@@ -296,7 +301,7 @@ Every setting with its default and explanation: the core first, then the fields 
 |---|---|
 | `section.title` | Text, default "". Heading of the section on the case page. |
 | `section.source` | Text, default "". Origin: ai, facts, script or fixed. |
-| `section.snippet` | List of objects (fields under _parts.snippet), default []. Snippets for ai and facts, one file of the parts per snippet. |
+| `section.snippet` | List of objects (fields under _parts.snippet), default []. Snippets for ai and facts, one file of the parts per snippet. A new snippet is refilled in finished dossiers. |
 | `section.script` | Text, default "". Program block for script: inventory, further or edit. |
 | `section.text` | Text, default "". Fixed text for source fixed. |
 | `section.links` | Switch (true or false), default false. The links of the dossier go below this section (exactly one). |
@@ -308,7 +313,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `snippet.part` | Text, default "". File name of the snippet without extension; letters, digits, _ and -. |
 | `snippet.instruction` | Text, default "". One or two sentences to the AI on what belongs in this snippet. |
 | `snippet.update` | Switch (true or false), default true. Rewrite on updates; off = only at the initial fill. |
-| `snippet.fields` | List of objects (fields under _parts.field), default []. Fields of the snippet. |
+| `snippet.fields` | List of objects (fields under _parts.field), default []. Fields of the snippet. Put a new detail for finished dossiers into a new snippet: only a missing snippet is refilled. |
 
 ### `field`
 
@@ -452,9 +457,9 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `quota_brake.legacy_share_5h` | `50` | Whole number (0 to 100). Highest level of the 5-hour window, in percent, up to which initial fill and legacy start in the time window times.quiet_window_*; staff questions and updates always run. |
-| `quota_brake.legacy_share_day` | `2.0` | Number (0 to 100). Share of the week window, in percent, that initial fill and legacy may use per 24 hours from the start of the time window; staff questions and updates always run. |
-| `quota_brake.legacy_week_limit` | `80` | Whole number (0 to 100). Level of the week window, in percent, from which initial fill and legacy stop completely; staff questions and updates always run. |
+| `quota_brake.legacy_share_5h` | `50` | Whole number (0 to 100). Highest level of the 5-hour window, in percent, up to which legacy cases start in their hours (times.legacy_window_*, without hours of their own times.quiet_window_*); it does not hold back staff questions and active cases. |
+| `quota_brake.legacy_share_day` | `2.0` | Number (0 to 100). Share of the week window, in percent, that legacy cases may use per 24 hours from the start of their hours; it does not hold back staff questions and active cases. |
+| `quota_brake.legacy_week_limit` | `80` | Whole number (0 to 100). Level of the week window, in percent, from which legacy cases stop completely; it does not hold back staff questions and active cases. |
 
 ## Add-on `quota_budget`
 
@@ -462,10 +467,10 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `quota_budget.day_usd` | `2.0` | Number (at least 0). What the AI sessions may cost per day, in US dollars; the day runs 24 hours from times.quiet_window_start. When it is used up, no AI session starts until the next day. 0 = no limit. |
-| `quota_budget.month_usd` | `20.0` | Number (at least 0). What the AI sessions may cost per calendar month, in US dollars. When it is used up, no AI session starts until the first of the next month. 0 = no limit. |
-| `quota_budget.legacy_share_day` | `50` | Whole number (0 to 100). Share of the daily budget, in percent, up to which initial fill and legacy start in the time window times.quiet_window_*; staff questions and updates run until the budget is used up. |
-| `quota_budget.legacy_month_limit` | `80` | Whole number (0 to 100). Share of the monthly budget, in percent, from which initial fill and legacy stop; staff questions and updates run until the budget is used up. |
+| `quota_budget.day_usd` | `2.0` | Number (at least 0 or -1). What the AI sessions may cost per day, in US dollars; the day runs 24 hours from the start of the hours for legacy cases (times.legacy_window_start, without hours of their own times.quiet_window_start). When it is used up, no AI session starts until the next day. -1 = no limit, 0 = spend nothing, the AI stands still. |
+| `quota_budget.month_usd` | `20.0` | Number (at least 0 or -1). What the AI sessions may cost per calendar month, in US dollars. When it is used up, no AI session starts until the first of the next month. -1 = no limit, 0 = spend nothing, the AI stands still. |
+| `quota_budget.legacy_share_day` | `50` | Whole number (0 to 100). Share of the daily budget, in percent, up to which legacy cases start in their hours (times.legacy_window_*, without hours of their own times.quiet_window_*); staff questions and active cases go on until the budget is used up. |
+| `quota_budget.legacy_month_limit` | `80` | Whole number (0 to 100). Share of the monthly budget, in percent, from which legacy cases stop; staff questions and active cases go on until the budget is used up. |
 
 ## Add-on `telegram`
 

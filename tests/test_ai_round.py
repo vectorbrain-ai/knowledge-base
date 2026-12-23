@@ -11,6 +11,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import re
 import sys
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
@@ -24,13 +25,15 @@ from tests.environment import locations as test_locations
 from tests.environment import places
 from tests.environment.fake_clock import FakeClock
 from vbkb import cli, domain
-from vbkb.base import clock, locks, log, processes
+from vbkb.base import checksum, clock, locks, log, processes
 from vbkb.config import locations, page_shape, settings
 from vbkb.flows import ai_round, requests
 from vbkb.flows import run as run_module
+from vbkb.render import ai_jobs
 from vbkb.render.wording import de as wording_de
 from vbkb.rules import facts_list, fault_state
 from vbkb.storage import (
+    ai_cache,
     ai_ledger,
     dossier_parts,
     dossier_sheets,
@@ -38,14 +41,18 @@ from vbkb.storage import (
     ledger,
     manifest,
     notice_folder,
+    text_cache,
     working_copy,
 )
 from vbkb.tasks import (
     document_ai,
+    document_errors,
     dossier_assignment,
+    dossier_publish,
     faults,
     key_facts,
     parties_ai,
+    task_list,
 )
 
 DAY = datetime(2026, 11, 23, 10, 0)  # Monday, working hours
@@ -84,6 +91,11 @@ KEY_FACTS = {
             "fields": [{"name": "appointments", "type": "text"}],
         }
     ],
+}
+PROCESSING = {
+    "title": "Bearbeitung durch den Scan-Rechner",
+    "source": "script",
+    "script": "edit",
 }
 PARTS = {"key_figures": {"location": "Nord"}, "header": {}}
 
@@ -240,6 +252,17 @@ class World:
 
     def edit(self, number: int) -> str | None:
         return dossier_parts.read(self.dossier(number)).edit
+
+    def errors(self, number: int) -> str | None:
+        return dossier_parts.read(self.dossier(number)).errors
+
+    def pages(self, number: int) -> tuple[str, str]:
+        """The case page and its web page."""
+        folder = self.dossier(number)
+        return tuple(
+            (folder / name).read_text(encoding="utf-8")
+            for name in (dossier_sheets.PAGE, dossier_sheets.WEB_PAGE)
+        )
 
     # --- Ledger ---
 
@@ -491,6 +514,470 @@ def test_upkeep_waits_then_no_night_list(world, monkeypatch):
     further = world.round(NIGHT + timedelta(minutes=31))
     assert further.end is END.FINISHED and len(built.calls) == 1
     assert world.filled(3301)
+
+
+# --- The time counts before every item -----------------------------------------------------------
+
+
+def _own_legacy_window(world: World) -> None:
+    """Quiet window 22 to 4 o'clock, legacy from 20 to 8 o'clock, legacy cases prepared."""
+    world.location.config_change(
+        {
+            "times": {
+                "quiet_window_start": 22,
+                "quiet_window_end": 4,
+                "legacy_window_start": 20,
+                "legacy_window_end": 8,
+            },
+            "ai": {"legacy_prepare": True},
+        }
+    )
+
+
+def _during_first_job(world: World, time_: datetime) -> None:
+    """The clock stands at `time_` as soon as the first session runs."""
+
+    def start() -> None:
+        if len(world.ai.jobs) == 1:
+            world.fake_clock.places(time_)
+
+    world.ai.on_start = start
+
+
+def test_after_the_quiet_window_no_upkeep_but_legacy(world):
+    """The quiet window ends at 4 o'clock during the first session: it is finished, the second
+    running case is skipped, the resting one behind it still has its time."""
+    _own_legacy_window(world)
+    world.case(3301)
+    world.case(3302)
+    world.case(3303, time_=DORMANT)
+    _during_first_job(world, datetime(2026, 11, 24, 4, 1))
+
+    round_ = world.round(datetime(2026, 11, 24, 3, 50))
+
+    assert round_.end is END.FINISHED
+    assert len(round_.edit) == 2
+    assert world.filled(3301) != world.filled(3302)
+    assert world.filled(3303)
+
+
+def test_after_the_legacy_window_no_legacy(world):
+    """Legacy ends with its own window as well, without asking the calculator."""
+    _own_legacy_window(world)
+    world.case(3301, time_=DORMANT)
+    world.case(3302, time_=DORMANT)
+    _during_first_job(world, datetime(2026, 11, 24, 8, 1))
+
+    round_ = world.round(datetime(2026, 11, 24, 7, 50))
+
+    assert round_.end is END.FINISHED
+    assert len(round_.edit) == 1
+
+
+def test_parties_do_not_begin_after_the_quiet_window(world, monkeypatch):
+    """The parties after an initial fill are a session of their own: not after the end."""
+    world.location.config_change({"times": {"quiet_window_start": 22, "quiet_window_end": 4}})
+    world.case(3301)
+    asked = []
+    monkeypatch.setattr(parties_ai, "after_dossier_session", lambda *a, **m: asked.append(1))
+    _during_first_job(world, datetime(2026, 11, 24, 4, 1))
+
+    world.round(datetime(2026, 11, 24, 3, 50))
+
+    assert world.filled(3301)
+    assert asked == []
+
+
+def test_fresh_category_without_time_does_not_run(world, monkeypatch):
+    """The fresh check turns a legacy item into upkeep; outside the quiet window it waits."""
+    _own_legacy_window(world)
+    world.case(3301, time_=DORMANT)
+    still_open = task_list.still_open
+
+    def changed(*arguments, **more):
+        fresh = still_open(*arguments, **more)
+        return dataclasses.replace(fresh, category=CATEGORY.MAINTENANCE)
+
+    monkeypatch.setattr(task_list, "still_open", changed)
+
+    round_ = world.round(datetime(2026, 11, 24, 5, 0))
+
+    assert round_.end is END.FINISHED and round_.edit == ()
+    assert world.ai.jobs == []
+
+
+def _documents_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bundle: int = 1) -> World:
+    """A world that reads facts, `bundle` documents per session; the key facts are a stand-in."""
+    world = _world(tmp_path, monkeypatch, dossier={"page": [*PAGE, KEY_FACTS, PROCESSING]})
+    _own_legacy_window(world)
+    features = ai_round.features
+
+    def small(round_):
+        built = features(round_)
+        values = dataclasses.replace(built.value_documents, bundle_max_documents=bundle)
+        return dataclasses.replace(built, value_documents=values)
+
+    monkeypatch.setattr(ai_round, "features", small)
+    done = key_facts.SessionEnd(result=RESULT.OK)
+    monkeypatch.setattr(key_facts, "execute", lambda *a, **m: done)
+    world.ai.behavior = _facts_answer
+    return world
+
+
+def _case_with_documents(world: World, number: int, count: int, time_: datetime = CHANGE) -> None:
+    files = {f"Vertrag {n}.txt": f"Vertrag {n} zu {number}.\n" for n in range(count)}
+    world.location.case_create("Projekt", f"{number}_Halle", files, time=time_)
+    result = run_module.case(world.location.config, str(number))
+    assert result.outcome is run_module.Outcome.WAS_READ, result.notice
+
+
+def _facts_answer(job: domain.AiJob) -> domain.AiAnswer | None:
+    if job.task_type != document_ai.TASK_TYPE:
+        return None
+    totals = re.findall(r"Checksum: ([0-9a-f]{64})", job.text)
+    return domain.AiAnswer(
+        text=json.dumps({t: {"facts": {"document_type": "Vertrag"}} for t in totals})
+    )
+
+
+def _document_jobs(world: World, number: int) -> list[str]:
+    jobs = [a.text for a in world.ai.jobs if a.task_type == document_ai.TASK_TYPE]
+    return [text for text in jobs if f" zu {number}." in text]
+
+
+def test_after_the_quiet_window_no_further_bundle(tmp_path, monkeypatch):
+    """The quiet window ends during the first of three bundles: it is finished and stored, the
+    others wait for the next night without a failure, a fault or a lock; legacy goes on."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 3)
+    _case_with_documents(world, 3303, 2, DORMANT)
+    _during_first_job(world, datetime(2026, 11, 24, 4, 1))
+
+    round_ = world.round(datetime(2026, 11, 24, 3, 50))
+
+    assert len(_document_jobs(world, 3301)) == 1
+    assert len(_document_jobs(world, 3303)) == 2 and world.filled(3303)
+    assert round_.end is END.FINISHED and round_.worked
+    assert world.lock_time == {} and world.open() == {}
+    assert not {a.result for a in world.attempts()} & {RESULT.ERROR, RESULT.TIMEOUT}
+
+    assert world.round(datetime(2026, 11, 24, 22, 30)).end is END.FINISHED
+    jobs = _document_jobs(world, 3301)
+    assert len(jobs) == len(set(jobs)) == 3
+    assert world.filled(3301)
+
+
+def test_after_the_quiet_window_no_second_attempt(tmp_path, monkeypatch):
+    """Asking again for what an answer left out is a session of its own: not after the end."""
+    world = _documents_world(tmp_path, monkeypatch, bundle=2)
+    _case_with_documents(world, 3301, 2)
+    world.ai.behavior = lambda job: domain.AiAnswer(text="{}")
+    _during_first_job(world, datetime(2026, 11, 24, 4, 1))
+
+    round_ = world.round(datetime(2026, 11, 24, 3, 50))
+
+    assert len(world.ai.jobs) == 1
+    assert round_.end is END.FINISHED and not round_.worked
+
+    world.ai.behavior = _facts_answer
+    world.round(datetime(2026, 11, 24, 22, 30))
+    assert len(_document_jobs(world, 3301)) == 2 and world.filled(3301)
+
+
+def _night_of_documents(world: World, day: int, *, window_ends: bool) -> list[str]:
+    """The documents asked in the night `day`, one per bundle ("0", "1", ...); `window_ends`: the
+    quiet window ends during the first session."""
+    world.ai.jobs.clear()
+    world.ai.on_start = None
+    if window_ends:
+        _during_first_job(world, datetime(2026, 11, 24, 4, 1) + timedelta(days=day))
+    world.round(datetime(2026, 11, 24, 3, 50) + timedelta(days=day))
+    return [re.search(r"Vertrag (\d) zu", text)[1] for text in _document_jobs(world, 3301)]
+
+
+def _fails_for(*numbers: str) -> Callable[[domain.AiJob], domain.AiAnswer | None]:
+    """The documents with these numbers get an unusable answer, the others their facts."""
+
+    def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
+        if any(f"Vertrag {n} zu" in job.text for n in numbers):
+            return domain.AiAnswer(text="unusable")
+        return _facts_answer(job)
+
+    return behavior
+
+
+def test_second_attempt_begins_with_the_last_bundle(tmp_path, monkeypatch):
+    """The first of two bundles fails and the window ends: the next night asks the second one
+    first and stores it. The bad bundle gets its two attempts at the new state, then it rests."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 2)
+    world.ai.behavior = _fails_for("0")
+
+    assert _night_of_documents(world, 0, window_ends=True) == ["0"]
+    assert ai_cache.facts_load(world.book()) == {}
+
+    assert _night_of_documents(world, 1, window_ends=True) == ["1"]
+    assert len(ai_cache.facts_load(world.book())) == 1
+
+    nights = [_night_of_documents(world, day, window_ends=True) for day in range(2, 6)]
+    assert nights == [["0"], ["0"], [], []]
+    assert len(ai_cache.facts_load(world.book())) == 1
+
+
+def test_only_the_second_attempt_turns_the_bundles_round(tmp_path, monkeypatch):
+    """The first attempt at a state keeps the order; after two failed attempts nothing is asked."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 3)
+    world.ai.behavior = _fails_for("0", "1", "2")
+
+    nights = [_night_of_documents(world, day, window_ends=False) for day in range(4)]
+
+    assert nights == [["0", "1", "2"], ["2", "1", "0"], [], []]
+
+
+def test_after_the_legacy_window_no_further_bundle(tmp_path, monkeypatch):
+    """The same for legacy at the end of its own window, whatever the calculator says."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 3, DORMANT)
+
+    def start() -> None:  # never prepared: the initial fill comes before the documents
+        if world.ai.types()[-1] == document_ai.TASK_TYPE:
+            world.fake_clock.places(datetime(2026, 11, 24, 8, 1))
+
+    world.ai.on_start = start
+
+    round_ = world.round(datetime(2026, 11, 24, 7, 50))
+
+    assert world.filled(3301) and len(_document_jobs(world, 3301)) == 1
+    assert round_.end is END.FINISHED and world.lock_time == {}
+
+
+def _quote_answer(job: domain.AiJob) -> domain.AiAnswer | None:
+    """Every document is a quote without an amount; the look-up finds its total."""
+    if job.task_type != document_ai.TASK_TYPE:
+        return None
+    totals = re.findall(r"Checksum: ([0-9a-f]{64})", job.text)
+    if _is_look_up(job):
+        content = {"amounts": [{"type": "Angebotssumme", "value": "12.000 €", "net": "yes"}]}
+    else:
+        content = {"facts": {"document_type": "Eigenes Angebot"}}
+    return domain.AiAnswer(text=json.dumps(dict.fromkeys(totals, content)))
+
+
+def _is_look_up(job: domain.AiJob) -> bool:
+    return "# Read amounts" in job.text
+
+
+@pytest.mark.parametrize("cause", ["time over", "refusal", "fault"])
+def test_look_up_that_was_cut_off_is_made_up_for(tmp_path, monkeypatch, cause):
+    """The only bundle is stored, then the time is over, the calculator says no or the AI does not
+    answer: the look-up of the total comes in the next night, before the key facts of the same
+    round, and only once."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 1)
+    world.ai.behavior = _quote_answer
+    if cause == "time over":
+        _during_first_job(world, datetime(2026, 11, 24, 4, 1))
+    elif cause == "refusal":
+        no = _no(None, CATEGORY.MAINTENANCE)
+        yes = domain.AiRelease(allowed=True)
+        world.ai.release = lambda category: no(category) if world.ai.jobs else yes
+    else:
+        fault = domain.AiAnswer(error_type=domain.AiErrorType.ENVIRONMENT, reason="preset")
+        world.ai.behavior = lambda job: fault if _is_look_up(job) else _quote_answer(job)
+
+    world.round(datetime(2026, 11, 24, 3, 50))
+    dossier_id = world.dossier_id(3301)
+    [total] = [d.checksum for d in manifest.read(world.start.work_dir, dossier_id).files]
+    assert not ai_cache.facts_load(world.book())[total].total_look_up
+    world.ai.behavior, world.ai.release, world.ai.on_start = _quote_answer, None, None
+    world.ai.jobs.clear()
+
+    second = world.round(datetime(2026, 11, 24, 22, 30))
+
+    assert [_is_look_up(job) for job in world.ai.jobs if job.task_type == STEP.DOCUMENTS] == [True]
+    assert [b.step for b in second.edit][:2] == [STEP.DOCUMENTS, STEP.KEY_FACTS]
+    read = ai_cache.facts_load(world.book())[total]
+    assert read.total_look_up and read.facts["amounts"][0]["value"] == "12.000 €"
+
+    world.ai.jobs.clear()
+    world.round(datetime(2026, 11, 25, 22, 30))
+    assert STEP.DOCUMENTS not in world.ai.types()
+
+
+def _quote_added(world: World, number: int) -> str:
+    """A quote that joins the case later; returns its checksum."""
+    work_dir, text = world.start.work_dir, "Angebot neu"
+    case = manifest.read(work_dir, world.dossier_id(number))
+    total = checksum.from_bytes(text.encode())
+    entry = text_cache.read(work_dir, text_cache.BEGINNING, case.files[0].checksum)
+    entry = dataclasses.replace(entry, text=text)
+    text_cache.store(work_dir, text_cache.BEGINNING, total, entry)
+    quote = dataclasses.replace(
+        case.files[0], rel_path="Angebot.txt", name="Angebot.txt", checksum=total
+    )
+    manifest.write(work_dir, dataclasses.replace(case, files=(*case.files, quote)))
+    return total
+
+
+@pytest.mark.parametrize(
+    ("answer", "nights"),
+    [("found", [1, 0, 0, 0]), ("nothing found", [1, 0, 0, 0]), ("unusable", [1, 1, 0, 0])],
+)
+def test_look_up_beside_a_given_up_document(tmp_path, monkeypatch, answer, nights):
+    """A document was given up long ago, a quote joins the case and the calculator says no right
+    after its facts are stored: from the next night on only the look-up is asked, never the
+    given-up document, whose attempts stay as they are; then no session comes any more."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 1)
+    [broken] = [
+        d.checksum for d in manifest.read(world.start.work_dir, world.dossier_id(3301)).files
+    ]
+    unusable = domain.AiAnswer(text="unusable")
+
+    def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
+        if job.task_type != document_ai.TASK_TYPE:
+            return None
+        if broken in job.text or (_is_look_up(job) and answer == "unusable"):
+            return unusable
+        if _is_look_up(job) and answer == "nothing found":
+            return domain.AiAnswer(text="{}")
+        return _quote_answer(job)
+
+    def night(day: int) -> list[domain.AiJob]:
+        world.ai.jobs.clear()
+        world.round(datetime(2026, 11, 24, 22, 30) + timedelta(days=day))
+        return [job for job in world.ai.jobs if job.task_type == STEP.DOCUMENTS]
+
+    def failed() -> int:
+        unit = domain.AttemptAi(step=STEP.DOCUMENTS, inputs=document_ai.task_list_total([broken]))
+        return sum(a.unit == unit and a.result is RESULT.ERROR for a in world.attempts())
+
+    world.ai.behavior = behavior
+    assert [len(night(day)) for day in (0, 1, 2)] == [1, 1, 0]
+    assert failed() == 2
+
+    quote = _quote_added(world, 3301)
+    world.ai.release = lambda _: domain.AiRelease(
+        allowed=quote not in ai_cache.facts_load(world.book())
+    )
+    night(3)
+    assert not ai_cache.facts_load(world.book())[quote].total_look_up
+    world.ai.release = None
+
+    asked = [night(day) for day in (4, 5, 6, 7)]
+
+    assert [len(jobs) for jobs in asked] == nights
+    assert all(_is_look_up(job) and broken not in job.text for jobs in asked for job in jobs)
+    assert failed() == 2
+    read = ai_cache.facts_load(world.book())[quote]
+    assert read.total_look_up is (answer != "unusable")
+    amounts = [a["value"] for a in read.facts.get("amounts", [])]
+    assert amounts == (["12.000 €"] if answer == "found" else [])
+
+
+def test_requested_documents_go_on_after_the_window(tmp_path, monkeypatch):
+    """A request does not depend on the time of day: all bundles run."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 3)
+    world.request(3301)
+    _during_first_job(world, datetime(2026, 11, 24, 8, 1))
+
+    round_ = world.round(datetime(2026, 11, 24, 3, 50))
+
+    assert len(_document_jobs(world, 3301)) == 3
+    assert round_.end is END.FINISHED
+    assert world.title(3301) == "Akte 3301 ist aufbereitet"
+
+
+def test_list_older_than_an_hour_is_built_anew(world, monkeypatch):
+    """After more than an hour nothing starts from the old list; the next round builds it anew."""
+    world.case(3301)
+    world.case(3302)
+    built = places.with_write(monkeypatch, "vbkb.tasks.task_list.build")
+    _during_first_job(world, NIGHT + timedelta(minutes=61))
+
+    first = world.round(NIGHT)
+    assert first.end is END.FINISHED and len(first.edit) == 1
+
+    second = world.round()
+    assert second.end is END.FINISHED and len(second.edit) == 1
+    assert len(built.calls) == 2
+    assert world.filled(3301) and world.filled(3302)
+
+
+def test_only_legacy_window_prepares_only_legacy(world):
+    """Outside the quiet window but in the legacy window: the preliminary question is for legacy,
+    the running case waits for the night."""
+    _own_legacy_window(world)
+    world.case(3301)
+    world.case(3302, time_=DORMANT)
+
+    round_ = world.round(datetime(2026, 11, 24, 5, 0))
+
+    assert round_.end is END.FINISHED
+    assert world.ai.question[0] is CATEGORY.LEGACY
+    assert CATEGORY.MAINTENANCE not in world.ai.question
+    assert world.filled(3302) and not world.filled(3301)
+
+
+def test_legacy_refused_in_its_window_reads_no_dossiers(world, monkeypatch):
+    """If only legacy has its time and the connector refuses it, no dossier is read — not in the
+    next round either."""
+    _own_legacy_window(world)
+    world.case(3301, time_=DORMANT)
+    world.ai.release = _no(None, CATEGORY.LEGACY)
+    read = places.with_write(monkeypatch, "vbkb.tasks.task_list._dossier_read")
+    built = places.with_write(monkeypatch, "vbkb.tasks.task_list.build")
+
+    morning = datetime(2026, 11, 24, 5, 0)
+    round_ = world.round(morning)
+    again = world.round(morning + timedelta(minutes=5))
+
+    assert round_.end is END.WAIT and round_.category is CATEGORY.LEGACY
+    assert again.end is END.WAIT and again.category is CATEGORY.LEGACY
+    assert world.ai.question == [CATEGORY.LEGACY]
+    assert read.calls == [] and len(built.calls) == 2
+
+
+def test_locked_legacy_reads_no_dossiers_for_a_waiting_request(world, monkeypatch):
+    """A request that stays in the inbox does not make every round read the dossiers of legacy,
+    as long as legacy is known to be locked."""
+    _own_legacy_window(world)
+    world.case(3301, time_=DORMANT)
+    world.ai.release = _no(None, CATEGORY.LEGACY)
+    morning = datetime(2026, 11, 24, 5, 0)
+    world.round(morning)
+    monkeypatch.setattr(ai_round._Round, "request_located", lambda self: True)
+    read = places.with_write(monkeypatch, "vbkb.tasks.task_list._dossier_read")
+
+    round_ = world.round(morning + timedelta(minutes=5))
+
+    assert read.calls == []
+    assert round_.end is END.WAIT and round_.category is CATEGORY.LEGACY
+
+
+def test_legacy_refused_in_its_window_does_not_hold_up_requested_work(world, monkeypatch):
+    """Work of the category `request` without a dossier request in the inbox (documents of a
+    requested deep scan) runs although legacy is refused; the round then waits for legacy."""
+    _own_legacy_window(world)
+    world.case(3301, time_=DORMANT)
+    world.ai.release = _no(None, CATEGORY.LEGACY)
+    build = task_list.build
+
+    def with_request(*arguments, **more):
+        full = build(*arguments, **{**more, "legacy": True})
+        requested = {"level": task_list.Level.REQUEST, "category": CATEGORY.REQUEST}
+        item = tuple(dataclasses.replace(i, **requested) for i in full.item)
+        return dataclasses.replace(full, item=item)
+
+    monkeypatch.setattr(task_list, "build", with_request)
+
+    round_ = world.round(datetime(2026, 11, 24, 5, 0))
+
+    assert world.filled(3301)
+    assert round_.end is END.WAIT and round_.category is CATEGORY.LEGACY
+    assert not round_.worked
 
 
 # --- Reasons for waiting of the round in the notice board --------------------------------------
@@ -1012,6 +1499,7 @@ def test_facts_values_from_the_config(tmp_path, monkeypatch):
     assert documents.lists.roles is None
     assert documents.lists.appointment_types == built.value_key_facts.rules.appointment_types
     assert built.switch.facts_value == documents.facts_value()
+    assert built.switch.total_from == documents.total_from != ()
     reason = built.value_key_facts
     assert reason.hints == ("Nur unterschriebene Fassungen zählen.",)
     assert reason.case == "Auftrags"
@@ -1164,11 +1652,15 @@ class Holds:
                 self.events.append("release")
 
 
-def _loop(world: World, monkeypatch, rounds: int = 2, hook=None) -> Holds:
+def _loop(
+    world: World, monkeypatch, rounds: int = 2, hook=None, *, held_throughout: bool = True
+) -> Holds:
     """Runs the AI process for `rounds` rounds with the recording hold; `hook(number)` runs before
-    every sleep with its number."""
+    every sleep with its number. `held_throughout`: continuous operation holds in the pauses too
+    (Windows)."""
     holds = Holds()
     monkeypatch.setattr(processes, "awake_held", holds.held)
+    monkeypatch.setattr(processes, "held_in_continuous_operation", lambda: held_throughout)
     run_round = ai_round.run_round
 
     def round_(*arguments):
@@ -1207,6 +1699,16 @@ def test_ai_process_continuous_operation_holds_once(world, monkeypatch):
     assert world.fake_clock.pauses == [60] * 10
 
 
+def test_ai_process_continuous_operation_on_linux_does_not_hold_the_pause(world, monkeypatch):
+    """Continuous operation where the machine is held only for the work: like energy saving mode
+    the first round is held, pause and next round are not."""
+    holds = _loop(world, monkeypatch, held_throughout=False)
+
+    assert holds.at_round == [1, 0]
+    assert holds.at_sleep == [0] * 5
+    assert holds.depth == 0
+
+
 def test_ai_process_energy_saving_holds_only_the_first_round(world, monkeypatch):
     """Energy saving mode: the first round after the start is held, pause and next round are
     not — the AI process has no afterglow (the service keeps it)."""
@@ -1217,6 +1719,71 @@ def test_ai_process_energy_saving_holds_only_the_first_round(world, monkeypatch)
     assert holds.at_round == [1, 0]
     assert holds.at_sleep == [0] * 5
     assert holds.depth == 0
+
+
+def test_ai_process_stays_awake_after_work(world, monkeypatch):
+    """Energy saving mode: after a round that prepared a dossier the pause and the next round are
+    held; that one finds nothing, so the machine may sleep again."""
+    _energy_saving(world)
+    world.case(3301)
+
+    holds = _loop(world, monkeypatch, rounds=3)
+
+    assert world.filled(3301)
+    assert holds.at_round == [1, 1, 0]
+    assert holds.at_sleep == [1] * 5 + [0] * 5
+    assert holds.events == ["take", "release"]
+
+
+def test_ai_process_does_not_stay_awake_after_a_refusal(world, monkeypatch):
+    """The round got work done, but ended on a refusal: the machine may sleep."""
+    _energy_saving(world)
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    world.case(3301)
+    world.case(3302, time_=DORMANT)
+    world.ai.release = _no(None, CATEGORY.LEGACY)
+
+    holds = _loop(world, monkeypatch)
+
+    assert world.filled(3301) and not world.filled(3302)
+    assert holds.at_round == [1, 0]
+    assert holds.at_sleep == [0] * 5
+
+
+def test_ai_process_does_not_stay_awake_after_failed_work(world, monkeypatch):
+    """Nothing but a failed session: no reason to stay awake."""
+    _energy_saving(world)
+    world.case(3301)
+    world.ai.behavior = _error(domain.AiErrorType.JOB)
+
+    holds = _loop(world, monkeypatch)
+
+    assert not world.filled(3301)
+    assert holds.at_round == [1, 0]
+
+
+def test_documents_without_a_stored_answer_are_no_work(tmp_path, monkeypatch):
+    """Documents whose bundles all stay open end without an error, but got nothing done."""
+    world, walk = _sequence_world(tmp_path, monkeypatch, {})
+    item = task_list.Item(
+        dossier_id="x",
+        dossier=tmp_path,
+        name="x",
+        level=task_list.Level.MAINTENANCE,
+        category=CATEGORY.MAINTENANCE,
+        step=STEP.DOCUMENTS,
+    )
+    location = locations.compose(world.setting)
+    round_ = ai_round._Round(world.setting, location, world.ai.connector(), {})
+    round_.features = ai_round.features(world.setting)
+    round_.book = world.book()
+
+    for result, idle in (
+        (document_ai.Result(documents=2, open=2), True),
+        (document_ai.Result(documents=2, open=1, facts=1), False),
+    ):
+        monkeypatch.setattr(document_ai, "execute", lambda *a, _r=result, **m: _r)
+        assert round_.execute(item).idle is idle
 
 
 def test_ai_process_waking_ends_the_pause(world, monkeypatch, caplog):
@@ -1349,9 +1916,9 @@ def test_round_whose_items_are_done_does_not_hold(world, monkeypatch):
 
 
 def test_ai_process_wake_time_passed_in_the_pause(world, monkeypatch, caplog):
-    """Energy saving mode, keeping awake works: the planned wake time 12:00 passes in the pause of
+    """Energy saving mode, waking is set up: the planned wake time 12:00 passes in the pause of
     the AI process; the pause ends there and the next round is held."""
-    monkeypatch.setattr(processes, "awake_effective", lambda: True)
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     world.fake_clock.places(DAY + timedelta(hours=1, minutes=58))
     _energy_saving(world)
 
@@ -1520,6 +2087,53 @@ def test_quota_report_english(world):
     assert "KI" not in text
 
 
+def test_quota_report_running_not_prepared(tmp_path, monkeypatch):
+    """Running cases that are not prepared yet: number and text of their core documents; a
+    resting one does not count. None: "keine"."""
+    world = _world(tmp_path, monkeypatch)
+
+    def report() -> str:
+        return ai_round.quota_report(world.location.config, load=world.ai.load).text
+
+    assert "\nLaufend, noch nicht aufbereitet: keine\nNachzufüllen: keine\n" in report()
+    world.case(3301)
+    world.case(3302, time_=DORMANT)
+    assert "Laufend, noch nicht aufbereitet: 1 Akte, 1 KB Text\n" in report()
+    world.case(3303)
+    assert "Laufend, noch nicht aufbereitet: 2 Akten, 2 KB Text\n" in report()
+
+    world.round(NIGHT)
+
+    assert "Laufend, noch nicht aufbereitet: keine\n" in report()
+
+
+def test_quota_report_to_be_refilled(tmp_path, monkeypatch):
+    """Prepared dossiers, running or resting, in which an AI part or the header is missing:
+    "Nachzufüllen"."""
+    world = _world(tmp_path, monkeypatch, ai={"legacy_prepare": True})
+    world.case(3301)
+    world.case(3302, time_=DORMANT)
+    world.round(NIGHT)
+    assert world.filled(3301) and world.filled(3302)
+
+    def report() -> str:
+        return ai_round.quota_report(world.location.config, load=world.ai.load).text
+
+    def lose(number: int, part: str) -> None:
+        file = dossier_parts.parts_folder(world.dossier(number)) / f"{part}.json"
+        file.rename(file.with_suffix(".away"))
+
+    assert "Nachzufüllen: keine\n" in report()
+    shape = page_shape.shape(world.setting)
+    lose(3301, shape.snippet("ai")[0].part)
+    assert "Nachzufüllen: 1 Akte\n" in report()
+    lose(3302, dossier_parts.HEADER)
+    assert "Nachzufüllen: 2 Akten\n" in report()
+
+    world.location.config_change({"language": "en"})
+    assert "\nRunning, not yet prepared: none\nTo be refilled: 2 dossiers\n" in report()
+
+
 @pytest.mark.parametrize("language", ["de", "en"])
 def test_not_possible_round_trip(world, language):
     """After failing twice the line "Nicht möglich:" stands in the dossier in the
@@ -1560,3 +2174,273 @@ def test_ai_run_ai_reenable_on_the_command_line(world, capsys, monkeypatch):
     assert _ai_run(world, "--ai-reenable") == 0
     assert "nicht abgeschaltet" in capsys.readouterr().out
     assert _ai_run(world, "--once", "--quota-report") == 2
+
+
+# --- Documents given up: `_Parts/errors.md` -----------------------------------------------------
+
+FIRST_NIGHT = datetime(2026, 11, 24, 22, 30)
+NOT_EVALUATED = "Nicht ausgewertet: "
+NO_KEYWORDS = "Stichwortverzeichnis"  # the note on missing keywords
+
+
+def _night(world: World, day: int) -> list[domain.AiJob]:
+    """The round of this night; its document jobs."""
+    world.ai.jobs.clear()
+    world.round(FIRST_NIGHT + timedelta(days=day))
+    return [job for job in world.ai.jobs if job.task_type == STEP.DOCUMENTS]
+
+
+def _unusable(*types: str):
+    """The answers of these task types are no good; the others as usual."""
+
+    def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
+        if job.task_type in types:
+            return domain.AiAnswer(error_type=domain.AiErrorType.JOB, reason="preset")
+        return _facts_answer(job)
+
+    return behavior
+
+
+def _given_up_documents(tmp_path, monkeypatch, count: int = 2) -> World:
+    """A dossier whose documents failed in two nights."""
+    world = _documents_world(tmp_path, monkeypatch, bundle=10)
+    _case_with_documents(world, 3301, count)
+    world.ai.behavior = _unusable(STEP.DOCUMENTS)
+    assert len(_night(world, 0)) == 1
+    assert world.errors(3301) is None
+    assert not any(NOT_EVALUATED in page for page in world.pages(3301))
+    assert NO_KEYWORDS in world.pages(3301)[1]
+    assert len(_night(world, 1)) == 1
+    return world
+
+
+def test_documents_failed_twice_stand_in_the_dossier(tmp_path, monkeypatch):
+    """Once failed: nothing. Twice: one line in `errors.md`, on both pages; `edit.md` stays
+    missing."""
+    world = _given_up_documents(tmp_path, monkeypatch)
+
+    line = world.errors(3301)
+    assert line == (
+        "Nicht ausgewertet: 2 Dokumente oder Notizen. Die Auswertung dieser Akte ist zweimal "
+        "gescheitert (25.11.2026, die KI-Sitzung ist mit einem Fehler abgebrochen) und ruht "
+        "deshalb. Stichwörter und Angaben daraus fehlen. Bitte einmal einen neuen Tiefenscan "
+        "anfordern. Kommt diese Zeile danach wieder, bitte den Administrator informieren.\n"
+    )
+    assert world.edit(3301) is None
+    page, web = world.pages(3301)
+    assert "## Bearbeitung durch den Scan-Rechner\n\n" + line in page
+    assert web.count(NOT_EVALUATED) == 2  # in the section of the case page and above the files
+    assert f'<p class="hint">{line.strip()}</p>' in web
+    assert NO_KEYWORDS not in web
+
+    assert _night(world, 2) == []
+    assert world.errors(3301) == line and world.pages(3301) == (page, web)
+
+
+def test_documents_succeed_later_and_the_snippet_goes(tmp_path, monkeypatch):
+    """A new document joins, the next documents step succeeds: file and lines are gone."""
+    world = _given_up_documents(tmp_path, monkeypatch, count=1)
+    _quote_added(world, 3301)
+    world.ai.behavior = _facts_answer
+
+    assert len(_night(world, 2)) == 1
+
+    assert world.errors(3301) is None
+    assert not (dossier_parts.parts_folder(world.dossier(3301)) / "errors.md").exists()
+    assert not any(NOT_EVALUATED in page for page in world.pages(3301))
+
+
+def test_nothing_given_up_is_open_any_more(tmp_path, monkeypatch):
+    """The documents are no longer open (as after deleting them) and no documents step runs: the
+    snippet goes all the same."""
+    world = _given_up_documents(tmp_path, monkeypatch, count=2)
+    work_dir = world.start.work_dir
+    case = manifest.read(work_dir, world.dossier_id(3301))
+    version = ai_jobs.version(ai_round.features(world.setting).switch.facts_value)
+    for file in case.files:
+        ai_cache.facts_save(
+            world.book(),
+            checksum=file.checksum,
+            facts={},
+            job=version,
+            full=True,
+            total_look_up=False,
+            model="test",
+        )
+
+    assert _night(world, 2) == []
+
+    assert world.errors(3301) is None
+    assert not any(NOT_EVALUATED in page for page in world.pages(3301))
+
+
+@pytest.mark.parametrize("how", ["request", "by hand"])
+def test_asked_anew_the_snippet_goes_at_once(tmp_path, monkeypatch, how):
+    """A request and "once more" by hand remove the line before the AI runs again; if it then
+    succeeds, it stays away."""
+    world = _given_up_documents(tmp_path, monkeypatch)
+
+    if how == "request":
+        world.request(3301)
+    else:
+        run_module.case(world.location.config, "3301")
+
+    assert world.errors(3301) is None
+    assert not any(NOT_EVALUATED in page for page in world.pages(3301))
+    world.ai.behavior = _facts_answer
+    assert len(_night(world, 2)) == 1
+    assert world.errors(3301) is None
+    assert not any(NOT_EVALUATED in page for page in world.pages(3301))
+
+
+def test_asked_anew_and_failed_twice_the_snippet_comes_back(tmp_path, monkeypatch):
+    world = _given_up_documents(tmp_path, monkeypatch)
+    world.request(3301)
+    done = key_facts.execute
+    failed = key_facts.SessionEnd(result=RESULT.ERROR)
+    monkeypatch.setattr(key_facts, "execute", lambda *a, **m: failed)
+    _night(world, 2)
+    assert world.errors(3301) is None and world.located() == ["3301"]
+    monkeypatch.setattr(key_facts, "execute", done)
+
+    seen = []
+    finish = requests.dossier_finish
+
+    def finished(*arguments, **more):
+        seen.append((world.errors(3301), NOT_EVALUATED in world.pages(3301)[1]))
+        return finish(*arguments, **more)
+
+    monkeypatch.setattr(requests, "dossier_finish", finished)
+    _night(world, 3)
+
+    [(line, in_web_page)] = seen  # both before the end of the request is reported
+    assert line.startswith(NOT_EVALUATED) and in_web_page
+    assert "27.11.2026" in line
+    assert "nicht möglich" in world.title(3301)
+
+
+def test_dossier_session_succeeds_and_the_snippet_stays(tmp_path, monkeypatch):
+    """The initial fill succeeds after the documents were given up: `edit.md` goes, the snippet of
+    the documents stays."""
+    world = _documents_world(tmp_path, monkeypatch, bundle=10)
+    _case_with_documents(world, 3301, 1)
+    world.ai.behavior = _unusable(STEP.DOCUMENTS, STEP.INITIAL_FILL)
+    _night(world, 0)
+    _night(world, 1)
+
+    # Both side by side: neither is taken for the other.
+    edit, errors = world.edit(3301), world.errors(3301)
+    assert edit.startswith("Nicht möglich: ")
+    assert errors.startswith("Nicht ausgewertet: 1 Dokument ")
+    assert errors.strip() in world.pages(3301)[1]
+    report = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    assert edit.strip() in report and NOT_EVALUATED not in report
+
+    _quote_added(world, 3301)  # a further core document: the initial fill counts anew
+    case = manifest.read(world.start.work_dir, world.dossier_id(3301))
+    renamed = [
+        dataclasses.replace(f, rel_path="Vertrag neu.txt", name="Vertrag neu.txt")
+        if f.name == "Angebot.txt"
+        else f
+        for f in case.files
+    ]
+    manifest.write(world.start.work_dir, dataclasses.replace(case, files=tuple(renamed)))
+    world.ai.behavior = _unusable(STEP.DOCUMENTS)
+    _night(world, 2)
+    _night(world, 3)
+
+    assert world.filled(3301) and world.edit(3301) is None
+    assert world.errors(3301).startswith("Nicht ausgewertet: 2 Dokumente ")
+    page, _ = world.pages(3301)
+    assert "Nicht möglich:" not in page and NOT_EVALUATED in page
+
+
+def test_both_lines_stand_on_the_page(tmp_path, monkeypatch):
+    """The dossier is prepared, then documents and an update are given up: both lines in the one
+    section."""
+    world = _given_up_documents(tmp_path, monkeypatch)
+    line = "Nicht möglich: Akte am 25.11. zweimal nicht aufbereitet — preset."
+    folder = world.dossier(3301)
+    dossier_parts.change(
+        folder, lambda _: dossier_parts.Change(texts={dossier_parts.EDIT: line + "\n"})
+    )
+    dossier_publish.maintain(
+        folder,
+        dossier_id=world.dossier_id(3301),
+        values=dossier_publish.values(world.setting),
+    )
+    page, _ = world.pages(3301)
+    assert f"{line}\n\n{world.errors(3301)}" in page
+    assert page.count("## Bearbeitung durch den Scan-Rechner") == 1
+
+
+def test_second_attempt_crashed(tmp_path, monkeypatch):
+    """The AI process died in the second attempt: no documents step runs any more, the next round
+    still writes the line."""
+    world = _documents_world(tmp_path, monkeypatch, bundle=10)
+    _case_with_documents(world, 3301, 1)
+    world.ai.behavior = _unusable(STEP.DOCUMENTS)
+    _night(world, 0)
+    [failed] = [a for a in world.attempts() if a.unit.step is STEP.DOCUMENTS]
+    ledger.attempt_begin(
+        world.book(), kind="ai", dossier_id=failed.dossier_id, run="ai-died", unit=failed.unit
+    )
+
+    assert _night(world, 1) == []
+
+    assert "die KI-Sitzung ist abgestürzt) und ruht" in world.errors(3301)
+
+
+def test_given_up_look_up_stays_quiet_and_keeps_the_snippet(tmp_path, monkeypatch):
+    """The look-up of a total counts as a documents step in the ledger: given up it says nothing,
+    succeeded it does not remove the line on the given-up documents."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_documents(world, 3301, 1)
+    unusable = domain.AiAnswer(text="unusable")
+    world.ai.behavior = lambda job: unusable if _is_look_up(job) else _quote_answer(job)
+    for day in range(3):
+        _night(world, day)
+    assert world.errors(3301) is None
+    assert not any(NOT_EVALUATED in page for page in world.pages(3301))
+
+    _case_with_documents(world, 3302, 1)
+    [broken] = [
+        d.checksum for d in manifest.read(world.start.work_dir, world.dossier_id(3302)).files
+    ]
+
+    def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
+        if job.task_type == document_ai.TASK_TYPE and broken in job.text:
+            return unusable
+        return _quote_answer(job)
+
+    world.ai.behavior = behavior
+    for day in (3, 4):
+        _night(world, day)
+    line = world.errors(3302)
+    assert line.startswith("Nicht ausgewertet: 1 Dokument ")
+    quote = _quote_added(world, 3302)
+    _night(world, 5)
+    _night(world, 6)
+
+    assert ai_cache.facts_load(world.book())[quote].total_look_up
+    assert world.errors(3302) == line
+    assert all(NOT_EVALUATED in page for page in world.pages(3302))
+
+
+def test_snippet_not_writable_does_not_stop_the_round(tmp_path, monkeypatch):
+    """The line cannot be written: the round goes on; the next one makes up for it."""
+    world = _documents_world(tmp_path, monkeypatch, bundle=10)
+    _case_with_documents(world, 3301, 1)
+    world.ai.behavior = _unusable(STEP.DOCUMENTS)
+    _night(world, 0)
+    with monkeypatch.context() as patch:
+        patch.setattr(document_errors.dossier_publish, "change", _raise_os_error)
+        assert len(_night(world, 1)) == 1
+    assert world.errors(3301) is None
+
+    assert _night(world, 2) == []
+    assert world.errors(3301).startswith(NOT_EVALUATED)
+
+
+def _raise_os_error(*_arguments, **_more):
+    raise OSError("preset")

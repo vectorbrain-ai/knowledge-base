@@ -1249,20 +1249,83 @@ def _quote_was_read(world: World, rel_path: str = "A/angebot.txt", **more: Any) 
 def test_follow_up_due_after_store(world):
     world.dossier(deep_scan=False)
     quote = _quote_was_read(world)
-    foreign = _total("foreign")
-    cache = dict(world.facts())
-    cache[foreign] = dataclasses.replace(cache[quote], checksum=foreign)
     contract = world.file("V/v.txt", "Vertrag")
+    cache = dict(world.facts())
+    cache[_total("foreign")] = cache[quote]
     cache[contract] = dataclasses.replace(cache[quote], facts={"document_type": "Vertrag"})
-    all_ = [quote, contract]
-    assert document_ai.look_up_due(cache, all_, values=LOOK_UP) == (quote,)
-    assert document_ai.look_up_due(cache, all_, values=LOOK_UP, enabled=False) == ()
-    with_amount = dataclasses.replace(
-        cache[quote], facts={**QUOTE, "amounts": [{"type": "x", "value": "1 €"}]}
+    case = manifest.read(world.work_dir, world.dossier_id(4711))
+
+    def due(facts, types=LOOK_UP.total_from) -> list[str]:
+        lines = task_list.look_up_due(world.work_dir, case, facts, types)
+        return [line.checksum for line in lines]
+
+    assert due(cache) == [quote]
+    assert due(cache, ()) == [] and due({}) == []
+    with_amount = {**QUOTE, "amounts": [{"type": "x", "value": "1 €"}]}
+    assert due({quote: dataclasses.replace(cache[quote], facts=with_amount)}) == []
+    without_value = {**QUOTE, "amounts": [{"type": "x", "value": ""}]}
+    assert due({quote: dataclasses.replace(cache[quote], facts=without_value)}) == [quote]
+    assert due({quote: dataclasses.replace(cache[quote], total_look_up=True)}) == []
+
+
+def test_follow_up_skips_what_has_no_text(world):
+    """A quote without readable text is not part of the state: the attempts of the other one
+    count for the same state as on the task list."""
+    world.dossier(deep_scan=False)
+    quote = _quote_was_read(world)
+    empty = world.file("A/leer.txt", "  ")
+    ai_cache.facts_save(
+        world.book,
+        checksum=empty,
+        facts=QUOTE,
+        job=ai_jobs.version(LOOK_UP.facts_value()),
+        full=False,
+        total_look_up=False,
+        model="m",
     )
-    assert document_ai.look_up_due({quote: with_amount}, all_, values=LOOK_UP) == ()
-    remark = dataclasses.replace(cache[quote], total_look_up=True)
-    assert document_ai.look_up_due({quote: remark}, all_, values=LOOK_UP) == ()
+    world.run(look_up([]), values=LOOK_UP)
+    [attempt] = world.attempts()
+    assert attempt.unit.inputs == task_list.look_up_inputs([quote])
+    world.run(run=RUN_2, values=LOOK_UP)
+    assert len(world.jobs) == 1
+
+
+def test_item_of_the_look_up_alone(world):
+    """The item without documents asks the look-up and nothing else: a document that is open, be
+    it unread or because its full text is new, gets no bundle and no attempt."""
+    world.dossier(deep_scan=False)
+    _quote_was_read(world)
+    other = world.file("V/v.txt", "Vertrag", full="Vertrag, ganz")
+    ai_cache.facts_save(
+        world.book,
+        checksum=other,
+        facts={"document_type": "Vertrag"},
+        job=ai_jobs.version(LOOK_UP.facts_value()),
+        full=False,
+        total_look_up=False,
+        model="m",
+    )
+    switch = task_list.Switch(
+        facts=True, facts_value=LOOK_UP.facts_value(), total_from=LOOK_UP.total_from
+    )
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=switch, run=RUN)
+    [item] = [p for p in items.item if p.step is domain.AiStep.DOCUMENTS]
+    assert item.documents == ()
+    world.file("V/neu.txt", "Vertrag, neu")
+    world.answers = [look_up([])]
+    result = document_ai.execute(
+        world.round,
+        world.book,
+        world.connector(),
+        item,
+        run=RUN,
+        names=lambda _: "4711 Vorgang",
+        values=LOOK_UP,
+        switch=switch,
+    )
+    assert (result.look_up, result.bundle, result.documents, result.open) == (1, 1, 0, 2)
+    [asked] = world.attempts()
+    assert (asked.result, asked.unit.inputs) == (domain.Result.OK, item.inputs)
 
 
 def test_total_read_afterwards_only_for_total_off(world):

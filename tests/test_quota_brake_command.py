@@ -109,6 +109,12 @@ _INITIAL_FILL = {
     "en_gb": "initial fill",
     "es": "carga inicial",
 }
+_LEGACY = {
+    "de": "altbestand",
+    "en": "legacy cases",
+    "en_gb": "legacy cases",
+    "es": "fondo existente",
+}
 _NEW_ALWAYS = {
     "de": ("neues läuft immer", "neue arbeit läuft immer"),
     "en": ("new work always runs",),
@@ -120,7 +126,10 @@ _LEGACY_KEYS = (
     "quota_brake.command.ask_share_day",
     "quota_brake.command.ask_week_limit",
     "quota_brake.command.numbers",
+    "quota_brake.command.legacy_window",
     "quota_brake.outside_window",
+    "quota_brake.outside_window_own",
+    "quota_brake.check.silent",
     "quota_brake.week_limit",
     "quota_brake.share_5h",
     "quota_brake.share_day",
@@ -136,13 +145,13 @@ _LEGACY_KEYS = (
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_brake_texts_name_the_initial_fill_and_not_new_work(language):
-    """Since initial fills run as `legacy`, every text on the limits of `legacy` names
-    them, and none says that new work always runs (requests and updates do)."""
+def test_brake_texts_name_legacy_and_not_the_initial_fill(language):
+    """Only resting cases run as `legacy`: every text on its limits names them, none the initial
+    fill (that of an active case runs unbraked), and none says that new work always runs."""
     texts = wording.CATALOG.per_language[language]
-    term = _INITIAL_FILL[language]
-    missing = [key for key in _LEGACY_KEYS if term not in texts[key].lower()]
+    missing = [key for key in _LEGACY_KEYS if _LEGACY[language] not in texts[key].lower()]
     assert missing == []
+    assert [key for key, text in texts.items() if _INITIAL_FILL[language] in text.lower()] == []
     stale = [
         key for key, text in texts.items() for old in _NEW_ALWAYS[language] if old in text.lower()
     ]
@@ -217,6 +226,25 @@ def test_show_and_without_console_ask_nothing_and_write_nothing(config, argument
     assert config.read_bytes() == before
     _starts_with_the_warning(console)
     assert "50" in console.said and "80" in console.said
+
+
+def test_show_names_the_legacy_window_only_if_set(tmp_path):
+    catalog.use("en")
+    for hours, shown in (({}, False), ({"legacy_window_start": 20, "legacy_window_end": 7}, True)):
+        config = test_locations.fresh_locations(
+            tmp_path / str(shown),
+            config={
+                "language": "en",
+                "ai": {"connector": "claude", "quota": "brake"},
+                "times": {"quiet_window_start": 22, "quiet_window_end": 6, **hours},
+            },
+            example=False,
+        ).config
+        console = Console()
+        assert _run(config, console, "--show") == 0
+        line = "- " + wording.text("quota_brake.command.legacy_window", start=20, end=7)
+        assert (line in console.said) is shown
+        assert wording.text("quota_brake.command.window", start=22, end=6) in console.said
 
 
 def test_config_without_the_brake_writes_nothing_and_returns_1(tmp_path):

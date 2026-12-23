@@ -341,24 +341,30 @@ def _en(name: str, entry: registry.Entry):
 
 
 def test_times_with_the_defaults_of_the_configurability_spec():
-    """Quiet window 22–4, rest days Sat/Sun, a tick of 300 s, active 75 days."""
+    """Quiet window 22–6, rest days Sat/Sun, no legacy window of its own, a tick of 300 s,
+    active 7 days."""
     default = _defaults()
     assert default["times.quiet_window_start"] == 22
-    assert default["times.quiet_window_end"] == 4
+    assert default["times.quiet_window_end"] == 6
     assert default["times.rest_days"] == (5, 6)
     assert default["times.holiday"] == ()
+    assert default["times.legacy_window_start"] == default["times.legacy_window_end"] == 0
+    assert default["times.legacy_rest_days"] == (5, 6)
     assert default["times.tick_s"] == 300
     assert default["times.daemon_stuck_min"] == 60
-    assert default["times.active_days"] == 75
+    assert default["times.active_days"] == 7
     assert default["times.overview_days"] == 30
     assert default["times.incident_days"] == 7
 
 
 def test_times_of_the_energy_saving_mode_with_their_defaults():
-    """Daemons every 60 s, waking every 2 hours from 8 to 20 o'clock, 15 min afterglow."""
+    """Daemons every 60 s, waking every 2 hours from 8 to 20 o'clock, also on free days, every
+    6 hours at night, 15 min afterglow."""
     default = _defaults()
     assert default["times.daemon_s"] == 60
     assert default["times.wake_every_h"] == 2
+    assert default["times.wake_free_day_every_h"] == 2
+    assert default["times.wake_night_every_h"] == 6
     assert default["times.wake_window_start"] == 8
     assert default["times.wake_window_end"] == 20
     assert default["times.afterglow_min"] == 15
@@ -602,6 +608,7 @@ def test_facts_values_in_the_registry_with_the_defaults_of_the_features():
 
 def test_lists_of_numbers_and_dates_have_their_own_types():
     assert registry.ENTRIES["times.rest_days"].type is registry.Type.FIGURE_LIST
+    assert registry.ENTRIES["times.legacy_rest_days"].type is registry.Type.FIGURE_LIST
     assert registry.ENTRIES["times.holiday"].type is registry.Type.DATA_LIST
 
 
@@ -617,12 +624,19 @@ def test_lists_of_numbers_and_dates_have_their_own_types():
         ("times.rest_days", [5.5]),
         ("times.holiday", ["24.12.2026"]),
         ("times.holiday", ["2026-02-30"]),
+        ("times.legacy_window_start", 24),
+        ("times.legacy_window_end", -1),
+        ("times.legacy_rest_days", [7]),
         ("times.active_days", 0),
         ("times.overview_days", 0),
         ("times.incident_days", -1),
         ("times.daemon_s", 0),
         ("times.wake_every_h", -1),
         ("times.wake_every_h", 25),
+        ("times.wake_free_day_every_h", -1),
+        ("times.wake_free_day_every_h", 25),
+        ("times.wake_night_every_h", -1),
+        ("times.wake_night_every_h", 25),
         ("times.wake_window_start", 24),
         ("times.wake_window_end", -1),
         ("times.afterglow_min", -1),
@@ -653,6 +667,10 @@ def test_nonsensical_value_is_an_error_with_the_name(name, value):
         ("times.daemon_s", 1),
         ("times.wake_every_h", 0),
         ("times.wake_every_h", 24),
+        ("times.wake_free_day_every_h", 0),
+        ("times.wake_free_day_every_h", 24),
+        ("times.wake_night_every_h", 0),
+        ("times.wake_night_every_h", 24),
         ("times.wake_window_start", 0),
         ("times.wake_window_end", 23),
         ("times.afterglow_min", 0),
@@ -661,6 +679,10 @@ def test_nonsensical_value_is_an_error_with_the_name(name, value):
         ("times.rest_days", []),
         ("times.rest_days", [0, 6]),
         ("times.holiday", ["2026-12-25", "2027-01-01"]),
+        ("times.legacy_window_start", 23),
+        ("times.legacy_window_end", 0),
+        ("times.legacy_rest_days", []),
+        ("times.legacy_rest_days", [0, 1, 2, 3, 4, 5, 6]),
         ("times.incident_days", 0),
         ("suspicion.last", 1),
         ("suspicion.share_percent", 0),
@@ -866,6 +888,71 @@ def test_nonsensical_value_of_a_passed_addon_allows_no_run(tmp_path, value):
         load.load(file, addons=ADDON_KEY)
 
 
+SPECIAL_VALUE = (
+    domain.AddonSettings(
+        key="example_addon.amount",
+        type="decimal",
+        default=0,
+        explanation="Ein Betrag.",
+        smallest=0,
+        also_allowed=(-1,),
+    ),
+    domain.AddonSettings(
+        key="example_addon.steps",
+        type="object",
+        default=[],
+        explanation="Schritte.",
+        fields=(
+            domain.AddonSettings(
+                key="count",
+                type="figure",
+                default=1,
+                explanation="Eine Anzahl.",
+                smallest=1,
+                largest=9,
+                also_allowed=(-1,),
+            ),
+        ),
+    ),
+    domain.AddonSettings(
+        key="example_addon.by_language",
+        type="figure",
+        default=None,
+        explanation="Eine Zahl je Sprache.",
+        smallest=0,
+        also_allowed=(-1,),
+        language_defaults="vbkb.addons.example.texts",
+    ),
+)
+
+
+@pytest.mark.parametrize("value", [-1, -1.0, 0, 0.5, 20])
+def test_special_value_beside_the_smallest_is_allowed(value):
+    """`also_allowed` names single values outside the limits that are valid all the same."""
+    name = "example_addon.amount"
+    check = load.value_check(name, registry.entries(SPECIAL_VALUE)[name], value)
+    assert check.error == () and check.warnings == ()
+    assert check.value == value
+
+
+@pytest.mark.parametrize("value", [-0.5, -2, -1.01])
+def test_special_value_allows_nothing_else_below_the_smallest(value):
+    """Only the value itself, not the range up to it; the error names it."""
+    name = "example_addon.amount"
+    check = load.value_check(name, registry.entries(SPECIAL_VALUE)[name], value)
+    assert check.error == (f"{name}: {value:g} is not possible (allowed: at least 0 or -1)",)
+
+
+def test_special_value_in_a_field_and_with_a_default_by_language():
+    """The field of an object list and a setting with its default in the language file keep it."""
+    all_ = registry.entries(SPECIAL_VALUE)
+    assert all_["example_addon.by_language"].also_allowed == (-1,)
+    name = "example_addon.steps"
+    assert load.value_check(name, all_[name], [{"count": -1}]).error == ()
+    (error,) = load.value_check(name, all_[name], [{"count": 0}]).error
+    assert error.endswith("0 is not possible (allowed: from 1 to 9 or -1)")
+
+
 def test_keys_of_a_non_passed_addon_are_not_checked(tmp_path):
     """A connector that was not chosen: its nonsense value stops nothing, it just has no effect."""
     file = _config(tmp_path, {"example_addon": {"limit": "three"}})
@@ -913,3 +1000,45 @@ def test_rules_fallbacks_equal_the_defaults():
     assert parties_ai.Values().case == default["features.parties.case_genitive"]
     months, forms = default["features.facts.months"], default["features.facts.date_patterns"]
     assert document_ai.find_data("3 March 2026", months, forms) == (date(2026, 3, 3),)
+
+
+def test_blocklists_sender_lists_and_login_names_are_marked_private():
+    """Their values never go onto the page of the customization (`_Customization.md`): the
+    blocklists, the lists of who may ask, login names, addresses and the secrets file."""
+    assert registry.PARTS["source"]["exclude"].private
+    added = registry.entries(
+        (
+            *mail.SETTINGS,
+            *telegram.SETTINGS,
+            *mobile_upload.SETTINGS,
+            *ai_claude.CONNECTOR.settings,
+        )
+    )
+    marked = {name for name, entry in added.items() if entry.private}
+    assert marked == {
+        "storage.blocklist",
+        "mail.whitelist",
+        "telegram.whitelist",
+        "mobile_upload.locked",
+        "mail.imap.user",
+        "mail.smtp.user",
+        "mail.smtp.sender",
+        "features.alert.smtp.user",
+        "features.alert.smtp.sender",
+        "features.alert.recipient",
+        "features.notices.sender",
+        "ai_claude.login_account",
+        "machine.secrets_file",
+    }
+
+
+def test_private_mark_of_an_add_on_reaches_its_entry_and_fields():
+    field = domain.AddonSettings(key="who", type="text", default="", private=True)
+    settings = (
+        domain.AddonSettings(key="x_y.list", type="list", default=[], private=True),
+        domain.AddonSettings(key="x_y.objects", type="object", default=[], fields=(field,)),
+    )
+    added = registry.entries(settings)
+    assert added["x_y.list"].private
+    assert not added["x_y.objects"].private
+    assert registry.fields(added["x_y.objects"])["who"].private

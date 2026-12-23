@@ -79,6 +79,7 @@ def test_nothing_is_created_without_memory(tmp_path):
         lambda web, memory: web_folder.page_write(web, "index.html", "<html></html>"),
         lambda web, memory: web_folder.dossier_structure_write(memory, {"header": {}}),
         lambda web, memory: web_folder.folder_directory_write(memory, [], []),
+        lambda web, memory: web_folder.customization_write(memory, "# Anpassung\n"),
     ],
 )
 def test_writing_without_memory_creates_no_folder(tmp_path, write):
@@ -436,3 +437,20 @@ def test_reports_keep_at_least_one(web, count):
     with pytest.raises(ValueError):
         web_folder.reconcile_keep(web, count)
     assert _names(web / "Reconcile") == ["Reconcile_2026-12-11.md"]
+
+
+def test_customization_lies_at_top_of_memory_as_markdown(memory):
+    assert web_folder.customization_write(memory, "# Anpassung\n\nGröße\n") is True
+    location = memory / "_Customization.md"
+    assert location.read_bytes().decode("utf-8") == "# Anpassung\n\nGröße\n"
+    assert _names(memory) == ["_Customization.md"]
+
+
+def test_customization_written_only_when_content_changed(memory):
+    web_folder.customization_write(memory, "# Anpassung\n")
+    location = memory / "_Customization.md"
+    stamp = location.stat().st_mtime_ns
+    assert web_folder.customization_write(memory, "# Anpassung\n") is False
+    assert location.stat().st_mtime_ns == stamp
+    assert web_folder.customization_write(memory, "# Anpassung\n\nneu\n") is True
+    assert location.read_text(encoding="utf-8") == "# Anpassung\n\nneu\n"

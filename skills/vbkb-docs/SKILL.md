@@ -20,8 +20,9 @@ Answer from there, not from what you think you know about vbkb.
 > sentence, offer to run the setup (skill `vbkb-setup`), and go on only as far as it works without.
 <!-- read-config:end -->
 
-Questions on what a setting of the scan machine means or how to set it: skill `vbkb-setup`, at
-the scan machine (it reads the config reference in the code).
+Questions on how this installation is set: read `_Customization.md` at the top of the memory
+first. Changing a setting, and what a setting means beyond the docs: skill `vbkb-setup`, at the
+scan machine (it reads the config reference in the code).
 
 ## Where to read
 
@@ -30,6 +31,8 @@ the scan machine (it reads the config reference in the code).
 | How do I …? (as a user at the workstation) | `user-guide.<language>.md` in the user's language (`en`, `de`, `es`); for another language the English one, answering in the user's language; the mail and Telegram guides next to it for questions from the road |
 | Which file in the memory is what, what may I write? | `memory-interface.md` |
 | Why does the system do this, why is X missing, what does a setting do? | `ai/overview.md` first: its table says which page answers what; then only that page |
+| How is **this** installation set? What differs from the default? | `_Customization.md` at the top of the memory: the add-ons switched on and every setting that differs from its default. Entries "set, value not shown" exist; their value is only on the scan machine |
+| An add-on module plugged in through `features.addon_paths`: what it does, how to use it | `addons/<module>/` |
 | Set up, run, configure the scan machine | `tinkerers-guide.md`, `setup-*.md` |
 
 Search with Grep and read only the matching section. The pages are long; never load all of them.

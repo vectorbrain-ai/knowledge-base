@@ -57,6 +57,7 @@ SETTINGS = (
             _setting("identifier", "text", ""),
             _setting("name", "text", ""),
         ),
+        private=True,
     ),
     _setting(channel.DEADLINE, "figure", 30, smallest=1),
     _setting(channel.MAX_DURATION, "figure", 40, smallest=1),

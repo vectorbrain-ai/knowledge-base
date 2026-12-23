@@ -20,7 +20,7 @@ from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.base import clock, log
-from vbkb.config import locations, settings
+from vbkb.config import locations, module_directory, settings
 from vbkb.rules import tally_rule
 from vbkb.storage import (
     dossier_key,
@@ -39,6 +39,7 @@ from vbkb.tasks import (
     dossier_publish,
     heartbeat,
     parties_occurrences,
+    reader,
     task_list,
     web_output,
 )
@@ -525,6 +526,31 @@ def test_general_lists_files_that_could_not_be_read_in_english(world_with_free_f
     assert "zu lange" not in page
 
 
+def test_general_keeps_listing_a_file_after_it_was_given_up(world_with_free_folders, monkeypatch):
+    """After the second failure the file leaves "without result"; the page still names it, once
+    and with the kind of the failure."""
+    world = world_with_free_folders
+    world.unit("Geräte", {"Anleitung.txt": "Anleitung\n", "lang.txt": "zwei\n"})
+    real = reader.read
+
+    def read(path, **arguments):
+        if Path(path).name == "lang.txt":
+            raise domain.Timeout("Frist überschritten")
+        return real(path, **arguments)
+
+    monkeypatch.setattr(reader, "read", read)
+    for _ in range(3):
+        assignment = world.ingest("Allgemein", "Geräte")
+    case = manifest.read(world.location.work_dir, assignment.dossier_id)
+    assert case.without_result == ()
+
+    world.write()
+
+    page = world.page("Allgemein.html")
+    assert "Nicht lesbar (1)" in page
+    assert page.count("lang.txt — hat zweimal zu lange gebraucht") == 1
+
+
 def test_without_full_text_it_is_pending(tmp_path, fake_clock):
     built = _world(
         tmp_path,
@@ -706,6 +732,90 @@ def test_dossier_structure_with_malformed_shape_is_a_unit_error(world):
         web_output.dossier_structure(world.round)
 
 
+# --- Customization ----------------------------------------------------------------------------
+
+
+def _customization(world: World) -> str:
+    return (world.location.memory / web_folder.CUSTOMIZATION).read_text(encoding="utf-8")
+
+
+def test_customization_lies_in_memory_with_the_deviations(world):
+    """A changed setting with its value; one at its default is not there."""
+    world.location.config_change({"times": {"tick_s": 120}})
+    world.write()
+    page = _customization(world)
+    assert "| `times.tick_s` | `120` |" in page
+    assert "times.quiet_window_start" not in page
+
+
+def test_customization_of_an_unchanged_installation_names_only_what_is_set(world):
+    """The default goes through the same normalization as the value of the round: filled-in
+    fields of the object lists and resolved `%VAR%` paths are no deviation."""
+    world.write()
+    page = _customization(world)
+    for key in ("dossier.page", "features.parties.fields", "machine.tar"):
+        assert f"`{key}`" not in page, key
+    assert "| `machine.memory` |" in page
+
+
+def test_customization_finds_the_add_ons_like_the_round(world, monkeypatch):
+    """The module directory gets the same `addon_paths` as in the round (twins are found)."""
+    seen = {}
+    original = module_directory.directory
+
+    def directory(*arguments, **more):
+        seen.update(more)
+        return original(*arguments, **more)
+
+    monkeypatch.setattr(module_directory, "directory", directory)
+    web_output.customization(world.round)
+    assert seen["addon_paths"] == world.round.value(module_directory.ADDON_PATHS)
+
+
+def test_customization_hides_the_excluded_folders(world):
+    world.location.config_change({"storage": {"sources": _sources({"type": "Allgemein"})}})
+    sources = world.round.value("storage.sources")
+    sources[0]["exclude"] = ["Personalakten"]
+    world.location.config_change({"storage": {"sources": sources}})
+    world.write()
+    page = _customization(world)
+    assert "| `storage.sources` |" in page
+    assert "Personalakten" not in page
+
+
+def test_customization_written_only_on_change(world):
+    """Same customization leaves the file time; a changed one is rewritten."""
+    world.write()
+    file = world.location.memory / web_folder.CUSTOMIZATION
+    time_beforehand = file.stat().st_mtime_ns
+
+    world.write()
+    assert file.stat().st_mtime_ns == time_beforehand
+
+    world.location.config_change({"times": {"tick_s": 120}})
+    world.write()
+    assert "`times.tick_s`" in _customization(world)
+
+
+def test_error_in_customization_does_not_stop_the_pages(world, monkeypatch, caplog):
+    """The pages and the dossier structure are written, the warning is in the log."""
+
+    def breaks(round_):
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(web_output, "customization", breaks)
+    world.location.config_change({"language": "de"})
+    log.forget_by_products()
+    with caplog.at_level(logging.WARNING):
+        written = world.write()
+    assert "index.html" in written
+    assert (world.location.memory / web_folder.DOSSIER_STRUCTURE).exists()
+    assert not (world.location.memory / web_folder.CUSTOMIZATION).exists()
+    assert "customization skipped (broken)" in caplog.text
+    assert [what for what, _ in log.failure_by_products()] == ["Anpassung"]
+    log.forget_by_products()
+
+
 def test_the_pages_need_a_memory(world):
     """If the memory is missing, the web output does not create it."""
     round_ = world.round
@@ -813,7 +923,9 @@ def test_request_with_dossier_size_and_decline(world):
 def test_parties_to_catch_up_and_old_stock(world):
     """ "1 Beteiligte nachzuholen" (filled dossier, occurrences without list); the
     old stock with state and forecast only at "Altbestand aufbereiten", otherwise it rests."""
-    world.location.config_change({"features": {"parties": {"enabled": True}}})
+    world.location.config_change(
+        {"features": {"parties": {"enabled": True}}, "ai": {"legacy_prepare": False}}
+    )
     world.case(
         "Projekt", "6223 Ostau", {"Brief.txt": "Muster GmbH\nHafenweg 1\n24103 Ostau\nGruss\n"}
     )
@@ -829,7 +941,7 @@ def test_parties_to_catch_up_and_old_stock(world):
 
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world))
-    assert "1 befüllt, 0 offen; nichts offen" in page  # the files are older than 75 days
+    assert "1 befüllt, 0 offen; nichts offen" in page  # the files are older than the active days
 
 
 def _declining(
@@ -856,32 +968,34 @@ def _skeleton(world: World, *, active: bool = True) -> dossier_assignment.Assign
 
 def test_initial_fill_line_missing_when_no_initial_fill_is_open(world):
     """The brake refuses `legacy` (outside the window), maintenance runs; without an open
-    initial fill nothing waits → no line "Erstbefüllung wartet", also with a filled dossier."""
+    initial fill nothing waits → no line "Altbestand wartet", also with a filled dossier."""
+    world.location.config_change({"ai": {"legacy_prepare": False}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
 
-    assignment = _skeleton(world)
+    assignment = _skeleton(world, active=False)
     dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
     page = _ai_page(world, _ai(world, no))
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
 
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world, no))
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
 
 
 def test_initial_fill_of_a_resting_case_waits_only_with_preparing_the_legacy(world):
     """A resting dossier not yet filled gets its initial fill only with "Altbestand
     aufbereiten" (`task_list.build`); without it nothing waits for the brake → no line."""
+    world.location.config_change({"ai": {"legacy_prepare": False}})
     _skeleton(world, active=False)
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
 
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world, no))
-    assert "<p>Erstbefüllung wartet: nur im Zeitfenster</p>" in page
+    assert "<p>Altbestand wartet: nur im Zeitfenster</p>" in page
     assert "0 befüllt, 1 offen" in page
 
 
@@ -893,15 +1007,16 @@ def test_initial_fill_line_missing_for_a_dossier_without_documents(world):
     world.location.config_change({"ai": {"legacy_prepare": True}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
 
 
 def test_initial_fill_line_missing_when_the_initial_fill_was_given_up(world):
     """An initial fill given up after `LIMIT` failures is no longer on the task list
     → no line; the page counts from the same list as the AI round."""
-    assignment = _skeleton(world)
+    assignment = _skeleton(world, active=False)
+    world.location.config_change({"ai": {"legacy_prepare": True}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
-    assert "Erstbefüllung wartet" in _ai_page(world, _ai(world, no))
+    assert "Altbestand wartet" in _ai_page(world, _ai(world, no))
 
     listed = task_list.build(world.round, world.book, now=START, switch=task_list.Switch())
     [item] = [
@@ -918,42 +1033,50 @@ def test_initial_fill_line_missing_when_the_initial_fill_was_given_up(world):
             unit=domain.AttemptAi(step=domain.AiStep.INITIAL_FILL, inputs=item.inputs),
         )
         ledger.attempt_finish(world.book, attempt.id, domain.Result.ERROR, "kaputt")
-    assert "Erstbefüllung wartet" not in _ai_page(world, _ai(world, no))
+    assert "Altbestand wartet" not in _ai_page(world, _ai(world, no))
 
 
 def test_initial_fill_waits_on_its_own_line_when_one_is_open(world):
-    """With an open initial fill the refusal of `legacy` stands on its own line
-    "Erstbefüllung wartet[ bis …]: <reason>", also without "Altbestand aufbereiten"; "Der
-    Altbestand ruht" stays below it. Maintenance is allowed and shows no wait."""
-    _skeleton(world)
+    """With an open initial fill of a resting case the refusal of `legacy` stands on its own
+    line "Altbestand wartet[ bis …]: <reason>", above the state of the legacy. Maintenance is
+    allowed and shows no wait."""
+    _skeleton(world, active=False)
+    world.location.config_change({"ai": {"legacy_prepare": True}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "<p>Erstbefüllung wartet: nur im Zeitfenster</p>" in page
-    assert "Der Altbestand ruht" in page
-    assert page.index("Erstbefüllung wartet") < page.index("Der Altbestand ruht")
+    assert "<p>Altbestand wartet: nur im Zeitfenster</p>" in page
+    assert page.index("Altbestand wartet") < page.index("0 befüllt, 1 offen")
 
     until = START + timedelta(hours=2)
     no = _declining(domain.AiCategory.LEGACY, until=until, reason="Tagesanteil voll")
     page = _ai_page(world, _ai(world, no))
-    assert "<p>Erstbefüllung wartet bis 05:00: Tagesanteil voll</p>" in page
+    assert "<p>Altbestand wartet bis 05:00: Tagesanteil voll</p>" in page
     assert page.count("Tagesanteil voll") == 1
 
-    world.location.config_change({"ai": {"legacy_prepare": True}})
-    page = _ai_page(world, _ai(world, no))
-    assert "<p>Erstbefüllung wartet bis 05:00: Tagesanteil voll</p>" in page
-
     page = _ai_page(world, _ai(world))
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
+
+
+@pytest.mark.parametrize("legacy_prepare", [False, True])
+def test_initial_fill_of_a_running_case_shows_no_waiting_line(world, legacy_prepare):
+    """The initial fill of a running case is maintenance: a refused `legacy` does not hold
+    it → no line "Altbestand wartet"."""
+    _skeleton(world)
+    world.location.config_change({"ai": {"legacy_prepare": legacy_prepare}})
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    page = _ai_page(world, _ai(world, no))
+    assert "Altbestand wartet" not in page
+    assert "nur im Zeitfenster" not in page
 
 
 def test_initial_fill_line_missing_when_only_maintenance_is_refused(world):
     """An open initial fill, but only maintenance is refused → the refusal stands with
-    maintenance, no line "Erstbefüllung wartet"."""
+    maintenance, no line "Altbestand wartet"."""
     _skeleton(world)
     no = _declining(domain.AiCategory.MAINTENANCE, reason="Pflegefenster voll")
     page = _ai_page(world, _ai(world, no))
     assert "Pflegefenster voll" in page
-    assert "Erstbefüllung wartet" not in page
+    assert "Altbestand wartet" not in page
 
 
 def test_ai_page_without_connector_says_switched_off(world):

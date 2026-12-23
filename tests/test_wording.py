@@ -469,7 +469,7 @@ def test_dossier_waits_for_the_quota():
     [
         ("ai.category.request", "Anforderung"),
         ("ai.category.maintenance", "Pflege"),
-        ("ai.category.legacy", "Erstbefüllung und Altbestand"),
+        ("ai.category.legacy", "Altbestand"),
         ("ai.step.key_facts", "Grundangaben"),
         ("ai.step.initial_fill", "Erstbefüllung"),
         ("ai.step.documents", "Stichwörter und Angaben"),

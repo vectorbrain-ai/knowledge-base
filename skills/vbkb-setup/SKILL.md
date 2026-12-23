@@ -1,6 +1,6 @@
 ---
 name: vbkb-setup
-description: 'Sets up your AI agent for vbkb (opencode by default, or Claude Code with a Claude subscription), on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer (memory, every data source, own memory, Input, Output, Scripts, Temp), writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means.'
+description: 'Sets up your AI agent for vbkb (opencode by default, or Claude Code with a Claude subscription), on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer (memory, every data source, own memory, Input, Output, Scripts, Temp), writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means.'
 ---
 
 # vbkb-setup
@@ -148,8 +148,12 @@ sentences before you ask:
    a Claude subscription. Free models send the documents to a foreign server: only for demo and
    test data, never for real files. With opencode a budget in dollars per day and month limits the
    cost; with a Claude subscription the brake keeps the heavy work inside the windows of the
-   subscription. Either way the first fill of every case counts as old stock and is held back; say
-   what the numbers and the time window do, with their defaults.
+   subscription. Either way running cases (newest file at most `times.active_days` days old) come
+   first and may use the whole budget or subscription; the resting ones, the old stock, are held
+   back and follow in their own time. Say what the numbers and the time window do, with their
+   defaults. If the model costs nothing (free or local), the daily **and** the monthly limit must be
+   set to `-1` (no limit): `0` stops the AI altogether, and with any other limit the old stock
+   stands still, because no cost is reported.
    Then the administrator runs, in a terminal in the code folder, first `vbkb ai-agent` (it asks for
    the AI agent and, with opencode, the model), then `vbkb ai-quota` (with opencode the budget, with
    a Claude subscription the brake). Both ask their own questions; go on only when they say it is
@@ -159,16 +163,62 @@ sentences before you ask:
 
 Then:
 
-9. **First run.** `vbkb run --sweep` (long on a big file server: run it in the background and go
-   on), then `vbkb ai-run --once`. Continuous operation the administrator starts in a
-   terminal, because `vbkb ai-agent` and `vbkb ai-quota` ask their questions there again (Enter
-   keeps each value):
-   `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup` in the code
-   folder (Linux `./vbkb_setup.sh --setup`); it also puts the docs into the memory.
-   Then say in two sentences: vbkb starts in **continuous operation** (the heavy AI work runs at
-   night and at weekends, the computer stays on); once the first fill of the old stock is done,
-   the administrator can switch to **energy saving mode** by telling you "switch to energy saving
-   mode" (section "Energy saving mode"). Change nothing now.
+9. **First run**, in this order. Without AI: only the first and the third point.
+   - **Read in.** `vbkb run --sweep`; on a big file server it takes long: run it in the background
+     and wait until it has ended. Before that the next numbers are wrong.
+   - **How much the AI starts with.** `vbkb ai-run --quota-report`: name the number of cases and
+     the amount of text in the line "Running, not yet prepared" (German "Laufend, noch nicht
+     aufbereitet"; it counts only cases with documents, and the text is that of their core
+     documents) and say that these are prepared first and may use up the budget or the
+     subscription; the old stock follows by itself. Ask whether to start with that many. On a no: a
+     smaller `times.active_days` (`vbkb set`), show the report again; the rest then counts as old
+     stock. The value stays until it is changed: note it, and propose the default again once these
+     cases are prepared. If all files carry today's date (just copied), even `1` helps only from
+     tomorrow on: then go on with step 10 and leave the rest of step 9 open. Say so, also in your
+     last message: vbkb does not run yet; "continue with the setup" tomorrow takes it up here, with
+     this report.
+   - **Start continuous operation.** The administrator does it in a terminal; it shows the AI agent
+     and the quota once more and asks nothing:
+     `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup` in the code
+     folder (Linux `./vbkb_setup.sh --setup`). It sets up the service and the AI process and puts
+     the docs into the memory. Go on when the administrator says it is done; under Windows it can
+     take up to 15 minutes until both run.
+   - **One case as a test.** Choose with the administrator a small case with readable documents
+     that is **not prepared yet**: its `_Project.md` shows the line "Not prepared yet …" (German
+     "Noch nicht aufbereitet …"). A running case if there is one, else a resting one. Request it: a
+     file `<case>.json` in the folder `hub` of the inbox (`machine.exchange`, empty =
+     `<memory>/_Requests`), format in `docs/ai/requests.md`. Requests run at any hour.
+   - **Wait until it is done.** Done means both: the file has moved to `hub/_done`, **and** the line
+     "Not prepared yet …" is gone from `_Project.md`. The move alone proves nothing, a failed or an
+     empty case is moved too. Otherwise read `vbkb ai-run --quota-report` and `vbkb check`:
+     - File moved, line still there, the report does not name the case under "Abandoned dossiers":
+       it has nothing to read. Take another case.
+     - The case is under "Abandoned dossiers", or the file is still in `hub` after about half an
+       hour: the AI does not answer. Put it right first. A file still in `hub` is then served by
+       itself; request again only what was moved. If the report says that the AI was switched off
+       after several failures, `vbkb ai-run --ai-reenable` after the repair.
+   - **`vbkb check`.** If it says that the last AI session reported no quota level or no cost, say
+     that the old stock does not run by itself as long as that is so. A model that costs nothing:
+     both limits to `-1` (step 8). Otherwise offer to work by hand: on the administrator's word you
+     request the cases whose newest file is from the last week, or from the last month, one file
+     each as above. They are prepared at once instead of waiting for the night or standing still;
+     afterwards look together at what the provider says was used, before you take more. Then go
+     on with the setup.
+
+   Then ask **one** question: "Does this computer run all the time, or does it sometimes sleep?"
+   - **It runs all the time:** change nothing and ask nothing more about it, do not mention the
+     wake intervals. Say in two sentences: vbkb runs in **continuous operation**, the heavy AI work
+     runs at night and at weekends; the administrator can change that at any time by telling you
+     "switch to energy saving mode".
+   - **It sleeps:** ask whether vbkb may wake it by itself, to work off cases and answer requests.
+     Say in one sentence that both are left undone while it sleeps, and that waking now and then is
+     advisable if questions come by mail or Telegram.
+     - **Yes:** let the administrator say in their own words how they work. On wish say what is
+       set, and propose fitting values from the config reference; do not go through the settings
+       one by one. Without a special wish the defaults stay.
+     - **No:** the three wake intervals become `0`.
+     - Either way do steps 2 to 5 of "Switch to energy saving mode" (section "Energy saving
+       mode"), then go on here with step 10.
 10. **`setup.json`** of the scan machine (template above): `machine_type: "scan"`, `memory`,
     `distributor` = `<memory>\Skills`, `code_dir` = the code folder, `sources` = one entry per
     volume with `type`, `name`, `purpose` (step 4) and `path` (the path here), `setup_state: ""`.
@@ -220,6 +270,9 @@ part, and again after every update of the code (`docs/setup-vbkb.md`, "Updating"
    If `machine.exchange` is set, `inbox_moved: true`.
 3. Write `<memory>/Skills/_stand.txt` (one line, `yyyy-MM-dd HH:mm`, then the git commit of the
    code if there is one). The workstations compare it.
+
+The description of the settings in the memory (`_Customization.md`) follows by itself: the next
+successful run of the scan machine rewrites it. Nothing to do here, no step of its own.
 
 Folders in `Skills/` starting with `_` or `.` are not skills; opencode skips only `.` folders, so
 `_Template` never holds a `SKILL.md`. The skill sync of Claude Code skips both.
@@ -388,7 +441,10 @@ help except where noted:
 1. **Places:** the memory, every data source and every own folder can be read
    (`Get-ChildItem`/`ls`).
 2. **Scan machine:** `vbkb check` clean; `<memory>/Skills/_Template/setup.json` and
-   `_stand.txt` exist.
+   `_stand.txt` exist. Is continuous operation set up (Windows
+   `Get-ScheduledTask -TaskName vbkb-service`, Linux `systemctl --user status vbkb-service`)? If
+   not, step 9 is still open: do its rest first, from "How much the AI starts with" on, if its day
+   has come; until then `setup_state` stays `written`.
 3. **Workstation with opencode:** read the files: `opencode.json(c)` in opencode's config folder
    has the memory's `Skills` in `skills`, and `AGENTS.md` there has "My configuration" with the
    real path (no `{{`). Then ask for the probe (step 5): the user's answer is the next message, and
@@ -404,6 +460,44 @@ help except where noted:
 Something fails: say in one sentence what and who can fix it; `setup_state` stays `written`. All
 good: `setup_state: "done"`, and say in one sentence where the settings are.
 
+## Update
+
+"Update vbkb", on the scan machine only, with the administrator. One command of the setup script
+brings the code folder (a git clone) to the newest release, or to exactly one commit: it stops the
+tasks, checks out, runs `uv sync --frozen` and the setup, and starts the tasks again. There is no
+`vbkb update`. Never start it unasked.
+
+| | Call, in the code folder |
+|---|---|
+| Windows | `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update [-Commit <sha>] [-Extra <name> …] [-DryRun]` |
+| Linux | `./vbkb_setup.sh --update [--commit <sha>] [--extra <name> …] [--dry-run]` |
+
+`-Commit` only when a commit is named to you. On exactly that commit already, the call still stops
+the tasks, runs the setup and starts them again: for changed add-ons. Without `-Extra` the extras installed now stay; name
+it only to change them, then all that are wanted.
+
+1. **Trial first:** the call with `-DryRun`. It fetches from the remote and changes nothing else.
+   Show in plain words where the code is, where it goes, which extras, and that vbkb stands still
+   for some minutes. "Already on the target … nothing changed" or "Already newer": say so, done.
+   "… setup would be renewed": the code stays, only the setup runs again; go on with 2.
+2. **Wait for the yes.**
+3. The same call without `-DryRun`. It takes minutes: give it no short time limit (at least
+   30 minutes) and do not interrupt it.
+4. "Updated to …" or "Setup renewed …": `vbkb check`, then "Publish the skills" (section above).
+
+| Output | What you do |
+|---|---|
+| "the code folder has changes of its own" | nothing was changed. Show the list, ask who changed the files. Never discard or stash them yourself. If vbkb also stands still, an update was probably killed during the checkout: say so; once the folder is clean again, `-Setup` (Linux `--setup`) switches the tasks on |
+| "these tasks belong to another code folder" | nothing was changed. Ask which folder is the installation; only if this one is to take over, `-Setup` first |
+| other "Update aborted, nothing changed" | show the reason; repeat once it is fixed |
+| "vbkb still runs after …" | the code is unchanged. The administrator ends the named processes (Windows: Task Manager), then repeat. Never end them yourself |
+| "Update aborted, the old state is back" | the step that failed is named: `vbkb check`, show the reason, repeat only once its cause is fixed |
+| "Reason: interrupted" | someone pressed Ctrl+C: ask whether to repeat |
+| "The way back failed too" | vbkb stands still, and repeating the call does not switch the tasks on. Fix the named reason, then go through the printed steps with the administrator (`-Setup` in them switches the tasks on), then `vbkb check` |
+| "Task stays off as before" for all tasks, or "All tasks of vbkb are off" (Linux: "All timers …") | an earlier update was probably killed and left them off. Ask whether they are off on purpose; if not, `-Setup` (Linux `--setup`) switches them on, with the config and the time of the reconcile as before (`-Config`, `-ReconcileAt`). Before the setup run `uv sync --frozen` in the code folder with all extras in use (`--extra <name>` for each): the killed update may have left the packages half changed, no output shows it, and the setup installs none |
+
+A version whose setup script has no `-Update` yet: `docs/setup-vbkb.md`, "Updating".
+
 ## Questions about a setting
 
 "What does X mean?", "can I switch off Y?", "I want to set it up by hand": read the entry in the
@@ -418,32 +512,54 @@ counts as quiet window all day; `rules/time_rule.py`):
 
 | Mode | `times.rest_days` | What happens |
 |---|---|---|
-| **Continuous operation** (default) | `[5, 6]` | The heavy AI work (first fills, old stock, maintenance, the complete sweep, the full text) waits for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 4) and the weekend. The computer stays on. |
-| **Energy saving mode** | `[0, 1, 2, 3, 4, 5, 6]` | Every day is a rest day: vbkb works everything off at once, and the computer may sleep at night. The only brake left is the budget or the subscription. |
+| **Continuous operation** (default) | `[5, 6]` | The heavy AI work (first fills, old stock, maintenance, the complete sweep, the full text) waits for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 6) and the weekend. The computer stays on. |
+| **Energy saving mode** | `[0, 1, 2, 3, 4, 5, 6]` | Every day is a rest day: vbkb works everything off as soon as the computer is awake, and the computer may sleep in between; vbkb wakes it at set times. What still holds the AI work back is the budget or the subscription and, if set, hours of their own for the old stock (`times.legacy_window_start`/`_end`). |
 
 All seven days = energy saving mode; anything else = continuous operation. "Which mode am I in?":
 `vbkb value times.rest_days`.
 
+**Waking** happens only in energy saving mode, at three intervals in hours; `0` = never wake then:
+
+| Setting | Default | When |
+|---|---|---|
+| `times.wake_every_h` | 2 | working days, from `times.wake_window_start` (8) until before `times.wake_window_end` (20) |
+| `times.wake_free_day_every_h` | 2 | the free days in `times.legacy_rest_days` (Saturday and Sunday), same hours |
+| `times.wake_night_every_h` | 6 | every night, in the hours of their own for the old stock, without them in the quiet window |
+
+`vbkb wake-times` shows the times this gives for each weekday, or why there are none. The operating
+system does the waking and learns the times only from the setup: **after every change of the mode or
+of a setting behind the wake times, run the setup again**, otherwise the old plan wakes the
+computer. vbkb keeps the computer awake while it works and for `times.afterglow_min` minutes after
+an answer; it never sends it to sleep. That is the idle setting of the system: without one, the
+computer stays awake after waking.
+
 **"Switch to energy saving mode":**
 
-1. **Windows:** say first, in one sentence, that this is a known gap: as long as the service and
-   the AI process run, vbkb keeps Windows awake, so the automatic sleep after idle does not work
-   yet; the computer sleeps only when sent by hand (Start → Power → Sleep), and vbkb carries on
-   after waking. Go on only if the administrator still wants it.
-2. **First fill done?** `vbkb ai-run --quota-report`, the line of the legacy stock: it says
-   "nothing open" (German "nichts offen"). If not, name how many are open and the forecast, and
-   advise to wait: the first fill is the big part and belongs in the night. Switch anyway only on
-   an explicit yes.
-3. Say in one sentence each: with a Claude subscription the scan machine now works during the
+1. Ask whether vbkb may wake the computer, as in "First run" (step 9 of the scan part).
+2. Say in one sentence each: with a Claude subscription the scan machine now works during the
    day, in the same windows the people use themselves; with a very large stock and a lot of new
    files every day, continuous operation stays the better choice.
-4. Write the list (section "Scan machine", "The config": a file and `--value-file`), then
-   `vbkb check`.
-5. **Linux:** vbkb does not keep the computer awake; whether it sleeps is the power setting of the
-   system. After waking, vbkb carries on and catches up the nightly reconcile.
+3. Write all seven days into `times.rest_days` (section "Scan machine", "The config": a file and
+   `--value-file`). Then the wake settings: read the three intervals with `vbkb value`; no waking =
+   all three `0`; waking = the values agreed on, else the defaults, also in place of a `0` from an
+   earlier "no". Then `vbkb check`, and read out `vbkb wake-times`.
+4. The administrator runs the setup again in a terminal, as in "First run" ("Start continuous
+   operation"), with the config and the time of the reconcile if they were set (`-Config`,
+   `-ReconcileAt`; Linux `--config`, `--reconcile-at`).
+5. Read its output:
+   - **Windows**, only with wake times: "Check of the wake timers" says whether Windows may wake the
+     computer. "off", "important wake timers only" or "not readable": name the place in the power
+     options it prints; the administrator sets it to Enable, not you. "Modern Standby (S0)": say
+     that waking is not certain there; the start page shows whether it worked.
+   - **Linux:** "This computer cannot be woken by vbkb": the right to wake or a suitable clock is
+     missing. Everything else runs, and vbkb carries on whenever the computer is awake.
+   - "Wake plan unknown" or "wake plan is unknown": `vbkb check`, put it right, run the setup again.
 
 **"Switch to continuous operation":** ask which days are rest days (proposal `[5, 6]`, Saturday
-and Sunday), write them as above, `vbkb check`.
+and Sunday), write them into `times.rest_days` as above, `vbkb check`, then the administrator runs
+the setup again as in step 4 above: it takes the waking out. Under Windows vbkb then keeps the
+computer awake all the time; under Linux only while it works and shortly after, so the
+administrator switches off the automatic sleep there.
 
 ## A data source added later
 

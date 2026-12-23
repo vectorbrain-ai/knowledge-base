@@ -18,9 +18,9 @@ If the ledger cannot be read, `_pulse.json` stays unchanged (never "ok" or empty
 read); `_state.js` is written anyway and names this as the first incident. If writing itself
 fails, the `OSError` goes to the caller; neither file creates its folder.
 
-In energy saving mode on a system where keeping awake works, the alarm threshold reaches to the
-next planned wake time plus six ticks, so that a sleeping computer does not turn the start page
-red.
+In energy saving mode, where waking is set up, the alarm threshold reaches to the next planned
+wake time of the wake plan (by day, on free days, at night) plus six ticks, so that a sleeping
+computer does not turn the start page red.
 """
 
 import dataclasses
@@ -84,24 +84,14 @@ class AiSituation:
 
 def alarm_min(round_: settings.Settings, now: datetime | None = None) -> int:
     """The alarm threshold in minutes: six ticks (rounded up so that the alarm never comes too
-    early). In energy saving mode, if a wake time is planned and keeping awake works on this
-    system (`processes.awake_effective`), it is the time from `now` (default: `clock.now()`) to
-    the next wake time plus six ticks, rounded up; the computer sleeps in between."""
+    early). In energy saving mode, if a wake time is planned and waking is set up on this
+    system (`processes.wake_set_up`), it is the time from `now` (default: `clock.now()`) to the
+    next wake time plus six ticks, rounded up; the computer sleeps in between."""
     ticks = ALARM_TICKS * round_.value("times.tick_s")
-    rest = time_rule.Rest(
-        start=round_.value("times.quiet_window_start"),
-        end=round_.value("times.quiet_window_end"),
-        rest_days=frozenset(round_.value("times.rest_days")),
-        holiday=frozenset(),
-    )
-    if time_rule.energy_saving(rest) and processes.awake_effective():
+    saving = time_rule.energy_saving(time_rule.quiet_rest(round_.value))
+    if saving and processes.wake_set_up():
         moment = clock.now() if now is None else now
-        wake = time_rule.Wake(
-            every_h=round_.value("times.wake_every_h"),
-            start=round_.value("times.wake_window_start"),
-            end=round_.value("times.wake_window_end"),
-        )
-        following = time_rule.next_wake(moment, wake)
+        following = time_rule.next_wake(moment, time_rule.wake_from(round_.value))
         if following is not None:
             # By `timestamp` (local time): a change of summer time in between counts
             ticks += following.timestamp() - moment.timestamp()
@@ -167,7 +157,7 @@ _CONDITION_PER_TRIGGER = (
 def ai_situation(round_: settings.Settings, book: ledger.Ledger, ai: Ai) -> AiSituation:
     """The core part from system log, lock of the AI process and running sessions, plus per
     category the question to the connector whether it could start now (read-only; legacy always,
-    it carries initial fills too), and its display. Without a connector the AI is off. The lock is
+    see `ai_decline`), and its display. Without a connector the AI is off. The lock is
     only checked, never taken."""
     open_ = fault_state.open_ones(ledger.fault_event(book))
     run_end = _run_end_sessions(round_, book)
@@ -198,7 +188,7 @@ def ai_decline(
     size_kb: int = QUERY_KB,
 ) -> tuple[web_pages.AiWait, ...]:
     """Per category the decline of the connector for a job of this size, if it says no.
-    Legacy is always asked: initial fills of active cases run in it even without
+    Legacy is always asked: resting cases that are already prepared run in it even without
     "Altbestand aufbereiten"."""
     categories = (
         domain.AiCategory.REQUEST,

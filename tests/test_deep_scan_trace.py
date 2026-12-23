@@ -218,10 +218,10 @@ def test_without_source_with_text_only_no_full_text_of_the_units(world):
 # === Queue ======================================================================================
 
 
-def test_queue_active_by_source_newest_first_then_units(world):
-    """At night quotes before projects, newest first; no unit without a dossier; priority in its
-    order (case ignored), then the most recently changed. Dormant cases do not
-    belong to it."""
+def test_queue_cases_by_source_newest_first_then_units(world):
+    """At night quotes before projects, newest first, a dormant case behind the newer ones of its
+    source; then the units: priority in its order (case ignored), then the most recently
+    changed."""
     world.case("1001 Alt", time=ACTIVE - timedelta(days=5))
     world.case("1002 Neu", time=ACTIVE)
     world.case("1003 Ruht", time=DORMANT)
@@ -239,13 +239,29 @@ def test_queue_active_by_source_newest_first_then_units(world):
         "Angebot 501 Angebot",
         "Projekt 1002 Neu",
         "Projekt 1001 Alt",
+        "Projekt 1003 Ruht",
         "Allgemein Gamma",
         "Allgemein Alpha",
         "Allgemein Beta",
         "Allgemein Delta",
     )
     assert result.reason is None and result.remainder == 0
-    assert analyses.existing_one(world.dossier("1003 Ruht")) == []
+    assert len(analyses.existing_one(world.dossier("1003 Ruht"))) == 1
+
+
+def test_dormant_case_already_scanned_is_not_in_the_queue(world, fake_clock):
+    """The next night a dormant case with a current deep scan is left out, one read in since is
+    scanned."""
+    world.case("1001 Ruht", time=DORMANT)
+    world.sweep()
+    assert world.full_text().scanned == ("Projekt 1001 Ruht",)
+
+    fake_clock.before_places(timedelta(days=1))
+    world.case("1002 Ruht auch", time=DORMANT)
+    world.sweep()
+
+    assert world.full_text().scanned == ("Projekt 1002 Ruht auch",)
+    assert world.depth() == ["1001 Ruht", "1002 Ruht auch"]
 
 
 def test_once_per_night_and_only_changed_ones_in_the_next(world, fake_clock):
@@ -319,6 +335,34 @@ def test_type_from_the_manifest_and_vanished_folder_drops_out(world):
 
     assert result.scanned == () and result.failed == ()
     assert world.depth() == []
+
+
+def test_projects_left_out_are_counted_in_the_closing_line(world, caplog):
+    """Cases whose folder cannot be reached get no line of their own: the closing line of the
+    round gives their number and the first one with its reason. A folder that is back is scanned
+    in the next round."""
+    first = world.case("1001 Halle")
+    second = world.case("1002 Lager")
+    world.sweep()
+    away = world.location.file_store / "away"
+    away.mkdir()
+    first.rename(away / first.name)
+    second.rename(away / second.name)
+    caplog.set_level(logging.INFO, logger="vbkb")
+
+    result = world.full_text()
+
+    assert result.scanned == () and result.failed == ()
+    lines = [r.getMessage() for r in caplog.records if r.name == deep_scan_trace.__name__]
+    (closing,) = [line for line in lines if "1001 Halle" in line or "1002 Lager" in line]
+    assert "0 scanned, 0 failed, 2 left out (first: Projekt 100" in closing
+    assert "), end: all done, open: 0." in closing
+
+    (away / first.name).rename(first)
+    caplog.clear()
+
+    assert world.full_text().scanned == ("Projekt 1001 Halle",)
+    assert "1 left out (first: Projekt 1002 Lager: " in caplog.text
 
 
 # === Budget and stopping ========================================================================

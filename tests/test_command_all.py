@@ -22,8 +22,9 @@ from tests.environment.smtp_replace import SmtpReplace
 from tests.environment.telegram_world import TelegramWorld
 from vbkb import cli, domain
 from vbkb.base import catalog, log
-from vbkb.config import config_reference, locations, module_directory, write
+from vbkb.config import config_reference, locations, module_directory, registry, write
 from vbkb.render import wording
+from vbkb.rules import time_rule
 
 # Without configured add-ons and without AI, the check reports nothing on fresh locations.
 WITHOUT_PROGRAMS = {"tesseract": "", "pdftotext": "", "soffice": "", "tar": ""}
@@ -348,6 +349,90 @@ def test_value_without_config_names_the_way_back(tmp_path, capsys, monkeypatch):
     assert "-Reset Config" in output.err
 
 
+# --- vbkb wake-times --------------------------------------------------------------------------
+
+ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+NEVER = {"wake_every_h": 0, "wake_free_day_every_h": 0, "wake_night_every_h": 0}
+
+
+def _wake_times(location, capsys, **times) -> tuple[list[str], str]:
+    """Lines on the standard output and the last line of the error output, as the setup reads
+    them; `times` is set in energy saving mode."""
+    location.config_change({"times": {"rest_days": ALL_DAYS, **times}})
+    capsys.readouterr()
+    assert _with_config(location, "wake-times") == 0
+    output = capsys.readouterr()
+    return output.out.splitlines(), (output.err.splitlines() or [""])[-1]
+
+
+def test_wake_times_one_line_per_weekday(location, capsys):
+    """With the defaults: every two hours by day, at 22 and 4 in the quiet window."""
+    lines, _ = _wake_times(location, capsys)
+
+    hours = "04:00 08:00 10:00 12:00 14:00 16:00 18:00 22:00"
+    assert lines == [f"{day} {hours}" for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")]
+
+
+def test_wake_times_differ_by_weekday(location, capsys):
+    """Free days have their own distance; the night follows the legacy window of its own."""
+    lines, _ = _wake_times(
+        location,
+        capsys,
+        wake_every_h=6,
+        wake_free_day_every_h=12,
+        wake_night_every_h=12,
+        legacy_window_start=20,
+        legacy_window_end=7,
+    )
+
+    assert lines[4:] == ["Fri 08:00 14:00 20:00", "Sat 08:00 20:00", "Sun 08:00 20:00"]
+
+
+def test_wake_times_leaves_out_a_weekday_without_wake_time(location, capsys):
+    lines, _ = _wake_times(location, capsys, **{**NEVER, "wake_free_day_every_h": 24})
+
+    assert lines == ["Sat 08:00", "Sun 08:00"]
+
+
+def test_wake_times_in_continuous_operation_only_the_reason(location, capsys):
+    lines, reason = _wake_times(location, capsys, rest_days=[5, 6])
+
+    assert lines == []
+    assert reason.startswith("Kein Wecken: Dauerbetrieb")
+
+
+def test_wake_times_never_only_the_reason(location, capsys):
+    lines, reason = _wake_times(location, capsys, **NEVER)
+
+    assert lines == []
+    assert reason.startswith("Kein Wecken: ")
+    assert all(f"times.{key}" in reason for key in NEVER)
+
+
+def test_wake_times_without_config_returns_1(tmp_path, capsys, monkeypatch):
+    """Not to be confused with "no wake time", which returns 0."""
+    file = _default(tmp_path, monkeypatch)
+
+    assert _vbkb("wake-times") == 1
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert f"Die Anpassung fehlt: {file}" in output.err
+
+
+def test_wake_keys_are_exactly_the_settings_of_the_wake_plan():
+    read = set()
+
+    def value(key):
+        read.add(key)
+        return registry.ENTRIES[key].default
+
+    time_rule.energy_saving(time_rule.quiet_rest(value))
+    time_rule.wake_from(value)
+
+    assert read - {"times.holiday"} == time_rule.WAKE_KEYS
+
+
 # --- vbkb set ---------------------------------------------------------------------------------
 
 
@@ -366,14 +451,39 @@ def test_set_writes_logs_and_checks_afterwards(location, capsys):
     assert capsys.readouterr().out == "5\n"
 
 
+SETUP_AGAIN = "Jetzt die Einrichtung erneut starten, sonst weckt der alte Plan."
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("times.rest_days", "[0, 1, 2, 3, 4, 5, 6]"),
+        ("times.wake_night_every_h", "3"),
+        ("times.legacy_window_start", "20"),
+        ("times.quiet_window_end", "5"),
+    ],
+)
+def test_set_of_the_wake_plan_asks_for_the_setup(location, capsys, key, value):
+    assert _with_config(location, "set", key, value, "--reason", "Probe") == 0
+    assert _output(capsys)[1] == SETUP_AGAIN
+
+    assert _with_config(location, "set", key, value, "--reason", "Probe") == 0
+    assert SETUP_AGAIN not in _output(capsys)
+
+
+def test_set_of_another_setting_does_not_ask_for_the_setup(location, capsys):
+    assert _with_config(location, "set", "times.tick_s", "240", "--reason", "Probe") == 0
+    assert SETUP_AGAIN not in _output(capsys)
+
+
 def test_set_already_equal_is_unchanged(location, capsys):
     """If the key already has this value, nothing is written; the check still runs."""
     beforehand = location.config.read_bytes()
 
-    assert _with_config(location, "set", "times.quiet_window_end", "4", "--reason", "Probe") == 0
+    assert _with_config(location, "set", "times.quiet_window_end", "6", "--reason", "Probe") == 0
 
     output = _output(capsys)
-    assert output[0] == "unverändert: times.quiet_window_end ist schon 4"
+    assert output[0] == "unverändert: times.quiet_window_end ist schon 6"
     assert output[-1] == f"in Ordnung — {location.config}"
     assert location.config.read_bytes() == beforehand
     assert _changes(location) == []
@@ -401,6 +511,32 @@ def test_set_invalid_value_writes_nothing(location, capsys):
     assert error.startswith("nichts geschrieben: times.quiet_window_end")
     assert location.config.read_bytes() == beforehand
     assert not location.config.with_name("config.json" + write.BACKUP).exists()
+
+
+@pytest.fixture
+def budget_location(tmp_path, monkeypatch):
+    monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
+    config = {"machine": WITHOUT_PROGRAMS, "ai": {"connector": "claude", "quota": "budget"}}
+    return test_locations.fresh_locations(tmp_path / "budget", config=config, example=False)
+
+
+def test_set_minus_one_writes_no_limit(budget_location, capsys):
+    """-1 is read as the value, not as an option."""
+    arguments = ("quota_budget.day_usd", "-1", "--reason", "x")
+    assert _with_config(budget_location, "set", *arguments) in (0, 1)
+
+    assert _output(capsys)[0] == "gesetzt: quota_budget.day_usd = -1"
+    assert budget_location.config_read()["quota_budget"]["day_usd"] == -1
+
+
+def test_set_another_negative_budget_writes_nothing(budget_location, capsys):
+    beforehand = budget_location.config.read_bytes()
+    arguments = ("quota_budget.day_usd", "-0.5", "--reason", "x")
+
+    assert _with_config(budget_location, "set", *arguments) == 2
+
+    assert capsys.readouterr().err.startswith("nichts geschrieben: quota_budget.day_usd")
+    assert budget_location.config.read_bytes() == beforehand
 
 
 def test_set_unknown_key_is_rejected(location, capsys):

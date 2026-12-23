@@ -22,7 +22,9 @@ One run on a case:
    the run, what was stored stays.
 5. Look-up of the quote total: a document of a type from `total_from` without an amount and
    without a mark is asked once about amounts with a shortened full text — due after the store,
-   also without new documents; never after a halt.
+   also without new documents; never after a halt. What stays open then is on the task list
+   again (`task_list.look_up_due`, the one rule for both). An item without documents is this
+   point alone: the open documents may be given up and get no bundle.
 6. Then document index and web page of the dossier anew, both from the store.
 
 Dates of the facts count only if they stand in the text of the document itself (in the excerpt,
@@ -588,32 +590,6 @@ def _was_read_but_empty(work_dir: Path, total: str) -> bool:
     return any(text_cache.present(work_dir, depth, total) for depth in text_cache.DEPTHS)
 
 
-def look_up_due(
-    facts: Mapping[str, ai_cache.Facts],
-    check_totals: Iterable[str],
-    *,
-    values: Values,
-    enabled: bool = True,
-) -> tuple[str, ...]:
-    """The contents of the case (`check_totals`) whose facts carry a type from `total_from`,
-    have no amount and have not yet been looked up; without the feature none. Looked up means
-    asked, not amount found: every document is looked up at most once."""
-    if not enabled:
-        return ()
-    types = {facts_list.normal(kind) for kind in values.total_from}
-    due = []
-    for total in dict.fromkeys(check_totals):
-        line = facts.get(total)
-        if line is None or line.total_look_up:
-            continue
-        if facts_list.normal(line.facts.get("document_type")) not in types:
-            continue
-        if any(_text(b.get("value")) for b in _objects(line.facts.get("amounts"))):
-            continue
-        due.append(total)
-    return tuple(due)
-
-
 # --- Run -------------------------------------------------------------------------------------
 
 
@@ -676,7 +652,7 @@ def execute(
     switch: task_list.Switch,
 ) -> Result:
     """The step documents for an item of the work list; another step is a
-    `ValueError`."""
+    `ValueError`. An item without documents is only the look-up of totals."""
     if item.end is not None or item.step is not domain.AiStep.DOCUMENTS:
         raise ValueError(f"not a documents step: {item.step!r}")
     return edit(
@@ -691,6 +667,7 @@ def execute(
         keywords=switch.keywords,
         facts=switch.facts,
         inputs=item.inputs,
+        only_look_up=not item.documents,
     )
 
 
@@ -710,12 +687,14 @@ def edit(
     max_bundle: int | None = None,
     dry: bool = False,
     inputs: str | None = None,
+    only_look_up: bool = False,
 ) -> Result:
     """Keywords and facts of the open documents and notes of a case.
 
     `keywords`: whether the run asks keywords (otherwise only facts); `max_bundle`:
     at most this many bundles; `dry`: only count, without AI and without writing.
-    `inputs`: the state of the step for the count (otherwise from the open entries)."""
+    `inputs`: the state of the step for the count (otherwise from the open entries);
+    `only_look_up`: leave the open entries alone (they may be given up), only the look-up."""
     case = manifest.read(round_.start.work_dir, dossier_id)
     if case is None:
         return Result(error=WITHOUT_MANIFEST)
@@ -746,6 +725,8 @@ def edit(
         facts=facts,
         version=version,
     )
+    if only_look_up:
+        entries, empty = [], []
     groups = _groups(entries, values)
     bundle = [(kind, b) for kind, items in groups for b in items]
     char = sum(len(d.text) for _, b in bundle for d in b)
@@ -777,6 +758,10 @@ def edit(
             model=condition.model,
         )
     to_total = {e.total: e for e in entries}
+    unit = domain.AttemptAi(step=domain.AiStep.DOCUMENTS, inputs=state_inputs)
+    if ai_session.tally(book, dossier_id=dossier_id, unit=unit, run=run).unsuccessful:
+        # The second attempt begins at the end: a bad first bundle does not hold up the others
+        bundle.reverse()
     for kind, items in bundle:
         if max_bundle is not None and condition.bundle >= max_bundle:
             break
@@ -1193,14 +1178,11 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
     none."""
     values = condition.values
     cache = ai_cache.facts_load(condition.book)
-    rel_paths: dict[str, domain.ManifestEntry] = {}
-    for line in case.files:
-        if line.series is None:
-            rel_paths.setdefault(line.checksum, line)
-    due = look_up_due(cache, rel_paths, values=values)
+    work_dir = condition.round.start.work_dir
+    due = task_list.look_up_due(work_dir, case, cache, values.total_from)
     if not due:
         return
-    inputs = task_list_total(["look_up", *due])
+    inputs = task_list.look_up_inputs(line.checksum for line in due)
     tally = ai_session.tally(
         condition.book,
         dossier_id=condition.dossier_id,
@@ -1209,15 +1191,15 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
     if tally.abandon:
         return
     documents = []
-    for total in due:
-        text = text_read(condition.round.start.work_dir, total)
+    for line in due:
+        text = text_read(work_dir, line.checksum)
         if text is None:
             continue
         documents.append(
             ai_jobs.Document(
-                checksum=total,
-                rel_path=rel_paths[total].rel_path,
-                kind=rel_paths[total].kind,
+                checksum=line.checksum,
+                rel_path=line.rel_path,
+                kind=line.kind,
                 date="",
                 text=text.text[: values.total_full_text_char],
             )

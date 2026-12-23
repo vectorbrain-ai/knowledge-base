@@ -2,39 +2,44 @@
 reported (`domain.AiLimit`).
 
 Pure except for reading and writing the state file (`read`, `record`) and reading the settings
-of the round (`thresholds`, `rest`). The state is one JSON file `quota_brake.json` in the
-working folder: under `limits`, per reported limit by its name the last state (`used` in
-percent, `measured`, `reset`, `rejected`, `length` in seconds), plus the day of the daily share
-(`day`), how much percent of the longest limit legacy used on that day (`legacy_used`), and
-under `series` the last reported states of the longest limit (its `name` and `length`, `marks`
-with `used`, `measured`, `reset`; at most 20, the oldest drop out). It is always overwritten
-whole and atomically, read-modify-write under a short lock; missing or unreadable (a broken
-series too) counts as "no known state", a file without series as an empty series.
+of the round (`thresholds`, `rest`, `own_window`; `rest` is the legacy window of
+`time_rule.legacy_rest`).
+The state is one JSON file `quota_brake.json` in the working folder: under `limits`, per
+reported limit by its name the last state (`used` in percent, `measured`, `reset`, `rejected`,
+`length` in seconds), plus the day of the daily share (`day`), how much percent of the longest
+limit legacy used on that day (`legacy_used`), under `series` the last reported states of the
+longest limit (its `name` and `length`, `marks` with `used`, `measured`, `reset`; at most 20,
+the oldest drop out), and `silent`: whether the last successful session reported no limit with
+a level. It is always overwritten whole and atomically, read-modify-write under a short lock;
+missing or unreadable (a broken series too) counts as "no known state", a file without series
+as an empty series, one without `silent` as not silent.
 
 The brake knows no names of a provider: the shortest stored limit (by `length`) stands for the
 "5-hour window", the longest for the "week"; with only one limit both are the same.
 
 - **Expired limit**: its reset lies in the past — without a reset, the measurement plus its
   length. It counts as empty and not rejected.
-- **Day of the daily share**: 24 hours from the start of the time window, not from midnight;
-  the key is the date of now minus `times.quiet_window_start` hours (`time_rule.day_key`, shared
+- **Day of the daily share**: 24 hours from the start of the legacy window, not from midnight;
+  the key is the date of now minus its start hour (`time_rule.day_key`, shared
   with the other calculators like `next_day` and `next_window_start`); what legacy
   used on the running day comes from one helper (`day_used`) for release and display.
 - **Release** (`decide`), the first matching rule decides: 1. a limit rejects → no for every
   category until its reset; 1b. a limit is full (≥ 100 %) → no for every category until its
   reset (with extra usage switched on, a provider may go on with paid credit instead of
-  refusing, so the brake stops itself); 2. request and maintenance → yes; 3. legacy outside
-  the time window → no until the next window start; 4. no known state (no limit stored) →
-  yes only if no AI session runs, otherwise no without a time; 5. longest ≥ week limit → no
-  until its reset; 6. shortest ≥ share → no until its reset; 7. daily share used up → no
-  until the next day; 8. yes. No estimate, no buffer: only the reported state is compared
-  with the threshold.
+  refusing, so the brake stops itself); 2. request and maintenance → yes; 2b. the last
+  successful session was silent → no without a time, since nothing would hold legacy back
+  (`quota_brake.check` reports it as a fault); 3. legacy outside the legacy window → no until
+  the next window start; 4. no known state (no limit stored) → yes only if no AI session runs,
+  otherwise no without a time; 5. longest ≥ week limit → no until its reset; 6. shortest ≥
+  share → no until its reset; 7. daily share used up → no until the next day; 8. yes. No
+  estimate, no buffer: only the reported state is compared with the threshold.
 - **Recording** (`record`): the reported limits overwrite the stored ones of the same name and
   a reported longest limit extends its series; a limit reported without a level keeps the
   stored level and its measurement while the same window runs (same reset, not expired);
   after a legacy session the growth of the longest limit since the last mark before the
   session began is added to the daily share of the running day, which starts at 0 on a new
-  day. Not reported → nothing.
+  day. Not reported → nothing. A successful session sets `silent` anew, of whatever category; a
+  failed one leaves it.
 - **Display** (`display`): every stored limit with its reset, the three thresholds, the daily
   share used and allowed, and whether legacy runs now or why not (the reason of `decide`).
 """
@@ -95,13 +100,14 @@ class Series:
 @dataclasses.dataclass(frozen=True)
 class State:
     """The content of the state file: per reported limit (by name) its last state, the day of
-    the daily share, the percent of the longest limit legacy used on that day and the series
-    of the longest limit."""
+    the daily share, the percent of the longest limit legacy used on that day, the series of
+    the longest limit and whether the last successful session reported no limit with a level."""
 
     limits: Mapping[str, LimitState] = dataclasses.field(default_factory=dict)
     day: date | None = None
     legacy_used: float = 0.0
     series: Series | None = None
+    silent: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -127,13 +133,25 @@ def thresholds(settings) -> Thresholds:
 
 
 def rest(settings) -> time_rule.Rest:
-    """The time window (`times.*`) from the settings of the round."""
-    return time_rule.Rest(
+    """The legacy window (`times.*`) from the settings of the round."""
+    quiet = time_rule.Rest(
         start=settings.value("times.quiet_window_start"),
         end=settings.value("times.quiet_window_end"),
         rest_days=frozenset(settings.value("times.rest_days")),
         holiday=frozenset(date.fromisoformat(day) for day in settings.value("times.holiday")),
     )
+    return time_rule.legacy_rest(
+        quiet,
+        start=settings.value("times.legacy_window_start"),
+        end=settings.value("times.legacy_window_end"),
+        rest_days=frozenset(settings.value("times.legacy_rest_days")),
+    )
+
+
+def own_window(settings) -> bool:
+    """Whether legacy cases have hours of their own, the same test as in `time_rule.legacy_rest`:
+    then `times.legacy_rest_days` apply instead of the rest days."""
+    return settings.value("times.legacy_window_start") != settings.value("times.legacy_window_end")
 
 
 # --- State file -----------------------------------------------------------------------------
@@ -166,11 +184,15 @@ def _from_json(value: Any) -> State:
     day = value.get("day")
     used = _number(value.get("legacy_used", 0.0), "legacy_used")
     series = value.get("series")
+    silent = value.get("silent", False)
+    if not isinstance(silent, bool):
+        raise TypeError("silent is not true or false")
     return State(
         limits={str(name): _limit_from_json(entry) for name, entry in stored.items()},
         day=None if day is None else date.fromisoformat(day),
         legacy_used=0.0 if used is None else used,
         series=None if series is None else _series_from_json(series),
+        silent=silent,
     )
 
 
@@ -259,6 +281,7 @@ def _to_json(state: State) -> dict[str, Any]:
         "day": None if state.day is None else state.day.isoformat(),
         "legacy_used": state.legacy_used,
         "series": None if state.series is None else _series_to_json(state.series),
+        "silent": state.silent,
     }
 
 
@@ -289,15 +312,18 @@ def record(
     now: datetime,
     day_start: int,
     begin: datetime,
+    *,
+    succeeded: bool = True,
 ) -> None:
     """Records the limits reported by a session (`after`) that began at `begin`; `day_start` is
-    the hour `times.quiet_window_start`. Only reported limits are overwritten; reported without
+    the start hour of the legacy window. Only reported limits are overwritten; reported without
     a level, the known level of the same window stays (`_known`). If the session
     reported the longest limit, its state is added to the series of that limit (a series of
     another name or length starts anew). After a legacy session the growth of the longest limit
     — after minus the last mark measured at or before `begin` — goes to the daily share of the
     running day; so sessions running at the same time that recorded in between count too.
-    Longest limit not reported, or no mark before → nothing."""
+    Longest limit not reported, or no mark before → nothing. If the session `succeeded`, it is
+    noted whether it was silent: no limit reported with a level, a kept level does not count."""
     reported = {limit.name: limit for limit in after}
     folder = Path(work_dir)
     folder.mkdir(parents=True, exist_ok=True)
@@ -333,7 +359,13 @@ def record(
                     used += growth
             mark = Mark(used=limits[name].used, measured=now, reset=latest.reset)
             series = Series(name, latest.length, (*marks, mark)[-SERIES_AT_MOST:])
-        write(folder, State(limits=limits, day=today, legacy_used=used, series=series))
+        silent = present.silent
+        if succeeded:
+            silent = all(limit.used is None for limit in reported.values())
+        write(
+            folder,
+            State(limits=limits, day=today, legacy_used=used, series=series, silent=silent),
+        )
 
 
 def _known(stored: LimitState | None, limit: domain.AiLimit, now: datetime) -> LimitState | None:
@@ -380,9 +412,9 @@ def longest(state: State) -> str | None:
     return max(state.limits, key=lambda name: (state.limits[name].length, name))
 
 
-def day_used(state: State, now: datetime, quiet_window_start: int) -> float:
+def day_used(state: State, now: datetime, day_start: int) -> float:
     """What legacy used on the running day, in percent of the longest limit (0 on a new day)."""
-    return state.legacy_used if state.day == time_rule.day_key(now, quiet_window_start) else 0.0
+    return state.legacy_used if state.day == time_rule.day_key(now, day_start) else 0.0
 
 
 def limit_end(limit: LimitState) -> datetime | None:
@@ -430,9 +462,12 @@ def decide(
     thresholds: Thresholds,
     rest: time_rule.Rest,
     running: int,
+    *,
+    own_window: bool = False,
 ) -> domain.AiRelease:
     """Yes, or no with time and reason, for a session of the category (rules 1–8 above);
-    `running` is the number of AI sessions running now."""
+    `running` is the number of AI sessions running now. `own_window` (`own_window(settings)`) only
+    chooses the words of the reason for rule 3: which free days `rest` has."""
     category = domain.AiCategory(category)
     live = {name: limit for name, limit in state.limits.items() if not expired(limit, now)}
 
@@ -456,8 +491,12 @@ def decide(
     if category is not domain.AiCategory.LEGACY:
         return _YES
 
+    if state.silent:
+        return _no(None, wording.text("quota_brake.silent"))
+
     if not time_rule.in_quiet_window(now, rest):
-        reason = wording.text("quota_brake.outside_window", start=rest.start, end=rest.end)
+        key = "quota_brake.outside_window_own" if own_window else "quota_brake.outside_window"
+        reason = wording.text(key, start=rest.start, end=rest.end)
         return _no(time_rule.next_window_start(now, rest), reason)
 
     if not state.limits and running > 0:
@@ -514,7 +553,13 @@ def _no(until: datetime | None, reason: str) -> domain.AiRelease:
 
 
 def display(
-    state: State, now: datetime, thresholds: Thresholds, rest: time_rule.Rest, running: int
+    state: State,
+    now: datetime,
+    thresholds: Thresholds,
+    rest: time_rule.Rest,
+    running: int,
+    *,
+    own_window: bool = False,
 ) -> str:
     """The display of the brake, lines separated by line breaks: every stored limit (shortest
     first) with its reset, the three thresholds, the daily share used and allowed, and whether
@@ -541,7 +586,9 @@ def display(
             limit=percent(thresholds.share_day),
         )
     )
-    release = decide(domain.AiCategory.LEGACY, state, now, thresholds, rest, running)
+    release = decide(
+        domain.AiCategory.LEGACY, state, now, thresholds, rest, running, own_window=own_window
+    )
     if release.allowed:
         lines.append(wording.text("quota_brake.display.legacy_runs"))
     elif release.until is None:

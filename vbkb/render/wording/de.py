@@ -647,12 +647,12 @@ TEXTS: dict[str, str] = {
         "Tiefenscan — beim Öffnen des Vorgangs in Ihrer KI anfordern."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 Dokument ist seit dem letzten Tiefenscan dazugekommen und noch nicht im "
-        "Stichwortverzeichnis. Neuen Tiefenscan beim Öffnen des Vorgangs in Ihrer KI anfordern."
+        "1 Dokument ist noch nicht im Stichwortverzeichnis. Neuen Tiefenscan beim Öffnen des "
+        "Vorgangs in Ihrer KI anfordern."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} Dokumente sind seit dem letzten Tiefenscan dazugekommen und noch nicht im "
-        "Stichwortverzeichnis. Neuen Tiefenscan beim Öffnen des Vorgangs in Ihrer KI anfordern."
+        "{count} Dokumente sind noch nicht im Stichwortverzeichnis. Neuen Tiefenscan beim Öffnen "
+        "des Vorgangs in Ihrer KI anfordern."
     ),
     "web.index_ref": "[[INDEX|Projektübersicht (INDEX)]]",
     # --- Projektseite `_Project.md`: Status, Platzhalter, Kästen ------------------------------
@@ -715,6 +715,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.sidecar": "Liste der Protokolle und Bilder von {name}",
     "heartbeat.web_page": "Webseite von {name}",
     "heartbeat.dossier_structure": "Aktenaufbau",
+    "heartbeat.customization": "Anpassung",
     "heartbeat.web_output": "Webausgabe",
     "heartbeat.clean_up": "Aufräumen",
     "heartbeat.quote_search": "Angebotssuche",
@@ -745,6 +746,12 @@ TEXTS: dict[str, str] = {
     "ai_report.without_dossier": "ohne Akte",
     "ai_report.requests": "Anforderungen: {count}",
     "ai_report.requests_none": "Anforderungen: keine",
+    "ai_report.running_none": "Laufend, noch nicht aufbereitet: keine",
+    "ai_report.running_one": "Laufend, noch nicht aufbereitet: 1 Akte, {size} KB Text",
+    "ai_report.running": "Laufend, noch nicht aufbereitet: {count} Akten, {size} KB Text",
+    "ai_report.refill_none": "Nachzufüllen: keine",
+    "ai_report.refill_one": "Nachzufüllen: 1 Akte",
+    "ai_report.refill": "Nachzufüllen: {count} Akten",
     "ai_report.legacy": "Altbestand: {filled} befüllt, {open} offen; {forecast}",
     "ai_report.abandoned": "Aufgegebene Akten:",
     "ai_report.abandoned_none": "Aufgegebene Akten: keine",
@@ -762,7 +769,7 @@ TEXTS: dict[str, str] = {
     # --- KI: Klassen und Arbeitsschritte in Alltagsdeutsch ------------------------------------
     "ai.category.request": "Anforderung",
     "ai.category.maintenance": "Pflege",
-    "ai.category.legacy": "Erstbefüllung und Altbestand",
+    "ai.category.legacy": "Altbestand",
     "ai.step.initial_fill": "Erstbefüllung",
     "ai.step.update": "Fortschreibung",
     "ai.step.refill": "Nachfüllen",
@@ -795,12 +802,12 @@ TEXTS: dict[str, str] = {
     "web.ai.wait_until": "wartet bis {time}: {reason}",
     "web.ai.maintenance": "Pflege",
     "web.ai.parties": "{count} Beteiligte nachzuholen",
-    "web.ai.initial_fill_wait": "Erstbefüllung wartet: {reason}",
-    "web.ai.initial_fill_wait_until": "Erstbefüllung wartet bis {time}: {reason}",
+    "web.ai.initial_fill_wait": "Altbestand wartet: {reason}",
+    "web.ai.initial_fill_wait_until": "Altbestand wartet bis {time}: {reason}",
     "web.ai.legacy": "Altbestand",
     "web.ai.legacy_rests": (
-        "Der Altbestand ruht; ruhende Vorgänge werden erst mit „Altbestand aufbereiten“ "
-        "(ai.legacy_prepare) von selbst aufbereitet."
+        "Der Altbestand ruht, soweit er noch nie aufbereitet wurde; diese Akten werden nicht von "
+        "selbst aufbereitet (ai.legacy_prepare ist aus)."
     ),
     "web.ai.legacy_state": "{filled} befüllt, {open} offen; {forecast}",
     "web.ai.connector": "KI-Anschluss: {name}",
@@ -851,6 +858,18 @@ TEXTS: dict[str, str] = {
     "side_sheets.edit.timeout": "die KI hat zu lange gebraucht.",
     "side_sheets.edit.error": "die KI-Sitzung ist mit einem Fehler abgebrochen.",
     "side_sheets.edit.crashed": "die KI-Sitzung ist abgestürzt.",
+    "side_sheets.errors.one": (
+        "Nicht ausgewertet: 1 Dokument oder Notiz. Die Auswertung dieser Akte ist zweimal "
+        "gescheitert ({at:%d.%m.%Y}, {reason}) und ruht deshalb. Stichwörter und Angaben daraus "
+        "fehlen. Bitte einmal einen neuen Tiefenscan anfordern. Kommt diese Zeile danach wieder, "
+        "bitte den Administrator informieren."
+    ),
+    "side_sheets.errors.many": (
+        "Nicht ausgewertet: {count} Dokumente oder Notizen. Die Auswertung dieser Akte ist zweimal "
+        "gescheitert ({at:%d.%m.%Y}, {reason}) und ruht deshalb. Stichwörter und Angaben daraus "
+        "fehlen. Bitte einmal einen neuen Tiefenscan anfordern. Kommt diese Zeile danach wieder, "
+        "bitte den Administrator informieren."
+    ),
     "side_sheets.sidecar.hint": (
         "> [!note] Automatisch beim Ingest erzeugt — **nicht von Hand bearbeiten** (wird bei "
         "jedem Lauf überschrieben). Reine Existenz-Liste (welche Dateien da sind), kein Inhalt."
@@ -1118,6 +1137,9 @@ TEXTS: dict[str, str] = {
         'Einen Wert der Anpassung setzen: <schlüssel> <wert> --reason "…"; danach prüfen.'
     ),
     "cli.value.help": "Einen Wert der Anpassung ausgeben, genau eine Zeile.",
+    "cli.wake_times.help": (
+        "Weckzeiten des Energiesparmodus je Wochentag ausgeben (für die Einrichtung)."
+    ),
     "cli.config_reference.help": (
         "Den Beipackzettel der Anpassung neu erzeugen (nach einer Änderung am Programm)."
     ),
@@ -1140,8 +1162,16 @@ TEXTS: dict[str, str] = {
     "cli.set.nothing_written": "nichts geschrieben: {reason}",
     "cli.set.value_file_unreadable": "Wertdatei nicht lesbar: {file} ({error})",
     "cli.set.done": "gesetzt: {setting} = {value}",
+    "cli.set.setup_again": ("Jetzt die Einrichtung erneut starten, sonst weckt der alte Plan."),
     "cli.set.unchanged": "unverändert: {setting} ist schon {value}",
     "cli.value.not_in_registry": "vbkb value: nicht im Register der Anpassung: {setting}",
+    "cli.wake_times.continuous": (
+        "Kein Wecken: Dauerbetrieb (in times.rest_days stehen nicht alle sieben Wochentage)."
+    ),
+    "cli.wake_times.never": (
+        "Kein Wecken: times.wake_every_h, times.wake_free_day_every_h und "
+        "times.wake_night_every_h ergeben keine Weckzeit (0 = nie wecken)."
+    ),
     "cli.config_reference.written": "Beipackzettel geschrieben: {location}",
     "cli.config_reference.not_written": "Beipackzettel nicht geschrieben: {folder} ({reason})",
     "cli.config_reference.not_loaded": "Beipackzettel eines Pakets nicht geschrieben: {reason}",
@@ -1250,6 +1280,7 @@ TEXTS: dict[str, str] = {
     "config_reference.from_to": "von {smallest:g} bis {largest:g}",
     "config_reference.at_least": "mindestens {smallest:g}",
     "config_reference.at_most": "höchstens {largest:g}",
+    "config_reference.or_also": "{limits} oder {values}",
     "config_reference.with_default": "{type}, Vorgabe {value}",
     "config_reference.overview.title": "Konfiguration",
     "config_reference.overview.intro": (
@@ -1273,6 +1304,23 @@ TEXTS: dict[str, str] = {
     "config_reference.overview.default": "Vorgabe",
     "config_reference.overview.explanation": "Erklärung",
     "config_reference.overview.per_system": "Windows: {windows}<br>Linux: {linux}",
+    "config_reference.customization.title": "Anpassung dieser Installation",
+    "config_reference.customization.intro": (
+        "So ist diese Installation eingestellt. Der Scan-Rechner schreibt die Seite bei jedem "
+        "Lauf neu, sobald sich die Anpassung ändert. Sie nennt die eingeschalteten "
+        "Zusatzmodule und jede Einstellung, die von der Vorgabe abweicht; alle übrigen stehen "
+        "auf ihrer Vorgabe (siehe Konfiguration). Einige Werte, zum Beispiel gesperrte Ordner, "
+        "Absender- und Anmeldedaten, stehen nur auf dem Scan-Rechner und hier nur als gesetzt, "
+        "ohne Wert."
+    ),
+    "config_reference.customization.addons": "Eingeschaltete Zusatzmodule",
+    "config_reference.customization.no_addons": "Keine.",
+    "config_reference.customization.settings": "Abweichend von der Vorgabe",
+    "config_reference.customization.no_settings": (
+        "Keine — alle Einstellungen stehen auf ihrer Vorgabe."
+    ),
+    "config_reference.customization.value": "Wert",
+    "config_reference.customization.not_shown": "gesetzt, Wert nicht gezeigt",
     # --- Einstellungen: Erklärungen (Beipackzettel) ------------------------------------------
     "config.language": (
         "Sprache aller Anzeigen (Seiten, Mails, Befehle); eine Sprache je Installation."
@@ -1324,17 +1372,46 @@ TEXTS: dict[str, str] = {
         "Je Vorgangsart eine Quelle mit ihrer Namensregel; ohne Quelle nichts erfasst."
     ),
     "config.storage.blocklist": "Ordner, die nie eingelesen werden; Einträge macht nur ein Mensch.",
-    "config.times.quiet_window_start": "Stunde (0–23), ab der nachts gearbeitet wird.",
+    "config.times.quiet_window_start": (
+        "Stunde (0–23), ab der nachts gearbeitet wird. Im Energiesparmodus (alle sieben Tage "
+        "Ruhetag) bestimmen die Stunden ohne eigene Zeit für den Altbestand auch die nächtlichen "
+        "Weckzeiten. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte "
+        "Plan."
+    ),
     "config.times.quiet_window_end": (
         "Stunde (0–23), bis zu der nachts gearbeitet wird; gleich dem Beginn = kein nächtliches "
-        "Fenster, nur Ruhetage und Feiertage."
+        "Fenster, nur Ruhetage und Feiertage. Im Energiesparmodus (alle sieben Tage Ruhetag) "
+        "bestimmen die Stunden ohne eigene Zeit für den Altbestand auch die nächtlichen "
+        "Weckzeiten. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte "
+        "Plan."
     ),
     "config.times.rest_days": (
         "Wochentage, die ganztägig Ruhefenster sind (0 = Montag … 6 = Sonntag); alle sieben = "
-        "Energiesparmodus. Führen Sie unter Windows nach dem Ändern die Einrichtung erneut aus, "
-        "sonst weckt die Aufgabenplanung den Rechner nicht oder nach dem alten Plan."
+        "Energiesparmodus. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst wird der "
+        "Rechner nicht oder nach dem alten Plan geweckt."
     ),
     "config.times.holiday": "Tage (JJJJ-MM-TT), die wie Ruhetage ganztägig Ruhefenster sind.",
+    "config.times.legacy_window_start": (
+        "Stunde (0–23), ab der die KI den Altbestand aufbereitet; gleich dem Ende = keine eigene "
+        "Zeit, dann gilt das Ruhefenster mit seinen Ruhetagen. Im Energiesparmodus (alle sieben "
+        "Tage Ruhetag) bestimmen die Stunden einer eigenen Zeit auch die nächtlichen Weckzeiten. "
+        "Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte Plan."
+    ),
+    "config.times.legacy_window_end": (
+        "Stunde (0–23), bis zu der die KI den Altbestand aufbereitet; gleich dem Beginn = keine "
+        "eigene Zeit, dann gilt das Ruhefenster mit seinen Ruhetagen. Im Energiesparmodus (alle "
+        "sieben Tage Ruhetag) bestimmen die Stunden einer eigenen Zeit auch die nächtlichen "
+        "Weckzeiten. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte "
+        "Plan."
+    ),
+    "config.times.legacy_rest_days": (
+        "Freie Tage (0 = Montag … 6 = Sonntag). Hat der Altbestand eine eigene Zeit "
+        "(`times.legacy_window_start` ungleich `times.legacy_window_end`), bereitet die KI ihn an "
+        "diesen Tagen und an Feiertagen ganztägig auf; alle sieben = rund um die Uhr. Im "
+        "Energiesparmodus gilt an diesen Wochentagen, nicht an Feiertagen, der Weckabstand "
+        "`times.wake_free_day_every_h`, auch ohne eigene Zeit; führen Sie dort nach dem Ändern "
+        "die Einrichtung erneut aus, sonst weckt der alte Plan."
+    ),
     "config.times.tick_s": (
         "Sekunden zwischen zwei Runden des Dienstes, auch im Energiesparmodus; zugleich der "
         "Takt des Lebenszeichens (Gültigkeit 3 Takte, Ausfallalarm 6 Takte). Die Dienste der "
@@ -1349,25 +1426,39 @@ TEXTS: dict[str, str] = {
         "immer, unabhängig vom Abstand der Runden (`times.tick_s`)."
     ),
     "config.times.wake_every_h": (
-        "Im Energiesparmodus den Rechner alle so viele Stunden im Weckfenster wecken; 0 = nie "
-        "wecken. Wirkt nur unter Windows im Energiesparmodus (alle sieben Tage Ruhetag). "
-        "Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt die Aufgabenplanung "
-        "nach dem alten Plan."
+        "An Arbeitstagen den Rechner alle so viele Stunden im Weckfenster wecken; 0 = dann nie "
+        "wecken. Arbeitstage sind alle Tage außer den freien (`times.legacy_rest_days`). Wirkt nur "
+        "im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die "
+        "Einrichtung erneut aus, sonst weckt der alte Plan."
+    ),
+    "config.times.wake_free_day_every_h": (
+        "An freien Tagen (`times.legacy_rest_days`) den Rechner alle so viele Stunden im "
+        "Weckfenster wecken; 0 = dann nie wecken. Feiertage zählen beim Wecken nicht als freie "
+        "Tage. Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem "
+        "Ändern die Einrichtung erneut aus, sonst weckt der alte Plan."
+    ),
+    "config.times.wake_night_every_h": (
+        "Nachts den Rechner alle so viele Stunden wecken, an allen Tagen; 0 = nachts nie wecken. "
+        "Nacht ist die eigene Zeit für den Altbestand (`times.legacy_window_start` bis "
+        "`times.legacy_window_end`), ohne eigene Zeit das Ruhefenster; gezählt wird ab dem Beginn. "
+        "Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern, "
+        "auch dieser Stunden, die Einrichtung erneut aus, sonst weckt der alte Plan."
     ),
     "config.times.wake_window_start": (
-        "Stunde der ersten Weckzeit des Tages. Wirkt nur unter Windows im Energiesparmodus "
-        "(alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst "
-        "weckt die Aufgabenplanung nach dem alten Plan."
+        "Stunde der ersten Weckzeit im Weckfenster, an Arbeitstagen und freien Tagen. Wirkt nur im "
+        "Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die Einrichtung "
+        "erneut aus, sonst weckt der alte Plan."
     ),
     "config.times.wake_window_end": (
-        "Stunde, vor der zuletzt geweckt wird; gleich dem Beginn = rund um die Uhr. Wirkt nur "
-        "unter Windows im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem "
-        "Ändern die Einrichtung erneut aus, sonst weckt die Aufgabenplanung nach dem alten Plan."
+        "Stunde, vor der im Weckfenster zuletzt geweckt wird; gleich dem Beginn = rund um die Uhr. "
+        "Geht das Weckfenster über Mitternacht, zählen die Stunden danach zum Tag des Beginns. "
+        "Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die "
+        "Einrichtung erneut aus, sonst weckt der alte Plan."
     ),
     "config.times.afterglow_min": (
         "Minuten, die der Rechner nach dem Ende eines Versuchs eines Pakets noch wach bleibt, "
-        "etwa für Rückfragen. Wirkt nur unter Windows im Energiesparmodus (alle sieben Tage "
-        "Ruhetag)."
+        "etwa für Rückfragen. Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag), unter "
+        "Linux auch im Dauerbetrieb."
     ),
     "config.times.active_days": "Vorgänge mit Änderung in so vielen Tagen gelten als aktiv.",
     "config.times.overview_days": "Zeitraum des Aktivitätslogs auf der Startseite in Tagen.",
@@ -1395,7 +1486,7 @@ TEXTS: dict[str, str] = {
         "darf; Vorgabe budget = Kostengrenze in Dollar je Tag und Monat."
     ),
     "config.ai.legacy_prepare": (
-        "Ruhende Vorgänge von selbst aufbereiten; aus = nur Anforderungen und Pflege."
+        "Ruhende Akten, die noch nie aufbereitet wurden, von selbst aufbereiten."
     ),
     "config.ai.deadline_s": "Zeitlimit je KI-Sitzung in Sekunden.",
     "config.ai.core_document_max_kb": "Umfang der Auszüge der Kerndokumente je Sitzung in KB.",
@@ -1548,8 +1639,8 @@ TEXTS: dict[str, str] = {
         "Dateiarten (Endungen, Groß/klein und Punkt egal), die tief gelesen werden."
     ),
     "config.features.full_text.enabled": (
-        "Volltext nachts auf Vorrat: erst aktive Vorgänge, dann Ordner ohne Vorgang (braucht den "
-        "Tiefenscan; für Ordner ohne Vorgang eine Quelle mit `only_text`)."
+        "Volltext nachts auf Vorrat: erst alle Vorgänge, auch ruhende, dann Ordner ohne Vorgang "
+        "(braucht den Tiefenscan; für Ordner ohne Vorgang eine Quelle mit `only_text`)."
     ),
     "config.features.full_text.budget_min": (
         "Minuten je Nachtrunde für den Volltext; 0 = nur auf Anforderung."
@@ -1769,7 +1860,8 @@ TEXTS: dict[str, str] = {
     "config.part.section.title": "Überschrift des Abschnitts auf der Projektseite.",
     "config.part.section.source": "Herkunft: ki, angaben, skript oder fest.",
     "config.part.section.snippet": (
-        "Schnipsel bei ki und angaben, je Schnipsel eine Datei der Teile."
+        "Schnipsel bei ki und angaben, je Schnipsel eine Datei der Teile. Ein neuer "
+        "Schnipsel wird in fertigen Akten nachgefüllt."
     ),
     "config.part.section.script": "Programmblock bei skript: inventar, weiteres oder bearbeitung.",
     "config.part.section.text": "Fester Text bei quelle fest.",
@@ -1783,7 +1875,10 @@ TEXTS: dict[str, str] = {
     "config.part.snippet.update": (
         "Bei Fortschreibungen neu schreiben; aus = nur bei der Erstbefüllung."
     ),
-    "config.part.snippet.fields": "Felder des Schnipsels.",
+    "config.part.snippet.fields": (
+        "Felder des Schnipsels. Eine neue Angabe für fertige Akten gehört in einen neuen "
+        "Schnipsel: Nachgefüllt wird nur ein fehlender Schnipsel."
+    ),
     "config.part.field.name": "Name des Felds.",
     "config.part.field.type": "text, texte, datum, zeitraum, wert, werte, vorgang oder eintraege.",
     "config.part.field.value_list": "Name der Werteliste bei den Arten wert und werte.",

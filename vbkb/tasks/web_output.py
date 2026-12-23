@@ -2,15 +2,21 @@
 the dossiers.
 
 Written are start page, activity, one list per source (the source of the folders without a case
-gets "Allgemein" with the state of the full text per free folder) and `_Dossier_Structure.json`
-for the AI at the workstation. The start page always carries the part "Nachtlauf": it loads the
-file of the night reconcile itself, "alt ab" comes from `reconcile.old_starting_at_days`. The web
-page of a dossier or free folder is created via `dossier_publish`. Every page is rewritten only
-if its text changes. What stands in the page is computed by `render.web_pages`; here the values
-are collected from memory, manifests and ledger.
+gets "Allgemein" with the state of the full text per free folder), `_Dossier_Structure.json`
+for the AI at the workstation and `_Customization.md`, how this installation is set (running
+add-ons, every setting that differs from its default; `config_reference.customization`). The
+start page always carries the part "Nachtlauf": it loads the file of the night reconcile
+itself, "alt ab" comes from `reconcile.old_starting_at_days`. The web page of a dossier or free
+folder is created via `dossier_publish`. Every page is rewritten only if its text changes. What
+stands in the page is computed by `render.web_pages`; here the values are collected from
+memory, manifests and ledger.
 
 Updating happens only after a run with work: without a processed case everything stays as it
-is. The dossier structure is a by-product; if it fails, the pages are written anyway.
+is. Dossier structure and customization are by-products; if one fails, the pages are written
+anyway. Both are built from the customization of the round every time and written only if their
+content changed, so they cost nothing when nothing changed. After a run without work the run
+writes the customization alone (`customization_write`), so a change is on the page after the
+next run in any case.
 
 **Page "KI-Kontingent"**: only with the AI part (`heartbeat.Ai`, passed by
 the caller as long as the AI round is on); then the start page also carries its card. Without
@@ -28,7 +34,7 @@ from typing import Any
 
 from vbkb import domain
 from vbkb.base import clock, files, log
-from vbkb.config import locations, page_shape, settings
+from vbkb.config import config_reference, locations, module_directory, page_shape, settings
 from vbkb.render import side_sheets, web_pages, wording
 from vbkb.rules import document_rule, tally_rule, time_rule
 from vbkb.storage import (
@@ -42,7 +48,14 @@ from vbkb.storage import (
     text_cache,
     web_folder,
 )
-from vbkb.tasks import dossier_assignment, dossier_publish, heartbeat, read_pipeline, task_list
+from vbkb.tasks import (
+    attempt,
+    dossier_assignment,
+    dossier_publish,
+    heartbeat,
+    read_pipeline,
+    task_list,
+)
 
 # Name of the page in the web folder; `web_folder` writes it under this name.
 AI_PAGE = "AI-Quota.html"
@@ -152,9 +165,9 @@ def overview_write(
     ai: heartbeat.Ai | None = None,
 ) -> tuple[str, ...]:
     """Writes start page, activity and (with `with_lists`) the lists and "Allgemein" into the web
-    folder; plus the dossier structure. With `ai` (AI round on) also the page "KI-Kontingent" with
-    card, without it a page lying there is dropped. Result: the names of the newly written pages in
-    the order start page, activity, lists, KI-Kontingent."""
+    folder; plus the dossier structure and the customization. With `ai` (AI round on) also the
+    page "KI-Kontingent" with card, without it a page lying there is dropped. Result: the names of
+    the newly written pages in the order start page, activity, lists, KI-Kontingent."""
     now = now or clock.now()
     location = locations.compose(round_)
     web = location.memory / round_.value("dossier.web_folder")
@@ -162,6 +175,9 @@ def overview_write(
     what = wording.text("heartbeat.dossier_structure")
     with log.by_product(what, __name__, log_as="dossier structure"):
         dossier_structure_write(round_)
+    what = wording.text("heartbeat.customization")
+    with log.by_product(what, __name__, log_as="customization"):
+        customization_write(round_)
     directory = dossier_key.read_all(location)
     stock = manifest.stock(location.work_dir)
     days = round_.value("times.overview_days")
@@ -172,7 +188,7 @@ def overview_write(
         page = web_pages.page_name(source["type"], source["dossier_folder"], source["page"])
         title = web_pages.list_title(source["type"], source["dossier_folder"])
         if source["only_text"]:
-            units = _units(round_, location, stock, source)
+            units = _units(round_, location, stock, source, book)
             line = web_pages.was_read_text(sum(e.finished for e in units), len(units))
             lists.append(
                 (
@@ -273,9 +289,9 @@ def ai_page_content(
 ) -> web_pages.AiPage:
     """What the page shows: the core part of the heartbeat, per pending request the dossier
     with size and decline, the parties to be caught up, the waiting line of `legacy` (only
-    while the task list has an initial fill, `task_list.initial_fills`; with or without
-    "Altbestand aufbereiten"), the legacy (only with "Altbestand aufbereiten") and the display
-    of the connector."""
+    while the task list has an initial fill of a resting case, `task_list.initial_fills`; so
+    only with "Altbestand aufbereiten"), the legacy (only with "Altbestand aufbereiten") and
+    the display of the connector."""
     situation = heartbeat.ai_situation(round_, book, ai)
     wait = {w.category: w for w in situation.wait}
     dossiers = _ai_dossiers(round_, book, now)
@@ -318,7 +334,7 @@ def _ai_requests(
         entry = stock.get(dossier_per_file.get(request.file, ""))
         if entry is not None:
             name = entry.header.dossier or entry.header.folder_name
-            size = _core_document_kb(round_, entry.header.dossier_id)
+            size = core_document_kb(round_, entry.header.dossier_id)
         wait = None
         if ai.connector is not None:
             release = ai.connector.may_launch(
@@ -332,7 +348,7 @@ def _ai_requests(
     return result
 
 
-def _core_document_kb(round_: settings.Settings, dossier_id: str) -> int | None:
+def core_document_kb(round_: settings.Settings, dossier_id: str) -> int | None:
     """The text amount of the core documents of the case in KB (beginning read, UTF-8, started KB
     counted whole), at most `ai.core_document_max_kb` as in the extract for the AI; without a
     manifest empty."""
@@ -514,9 +530,10 @@ def _units(
     location: locations.Locations,
     stock: Mapping[str, manifest.StockEntry],
     source: Mapping[str, Any],
+    book: ledger.Ledger,
 ) -> list[_State]:
     """The free folders of the source without dossier, by name; full text and state are computed by
-    each from the manifest and the analyses in its folder."""
+    each from the manifest and the analyses in its folder, given-up files from the ledger."""
     root = location.memory / (source["dossier_folder"] or source["type"])
     root_name = root.relative_to(location.memory).as_posix()
     result = []
@@ -549,10 +566,7 @@ def _units(
                     full_text=full_text,
                     state=wording.date_time(header.was_read),
                     ref=web_pages.dossier_ref(dossier_publish.NAMES, root_name, header.folder_name),
-                    not_readable=tuple(
-                        (disabled.rel_path, _not_readable_reason(disabled.reason))
-                        for disabled in case.without_result
-                    ),
+                    not_readable=_not_readable(book, header.dossier_id, case),
                 ),
                 finished=not pending,
             )
@@ -575,12 +589,66 @@ def _pending(round_: settings.Settings, folder: Path, case: manifest.Manifest) -
     return open_
 
 
+def _not_readable(
+    book: ledger.Ledger, dossier_id: str, case: manifest.Manifest
+) -> tuple[tuple[str, str], ...]:
+    """The unreadable files of a free folder with their reason: those without a result in the last
+    read and those given up. A given-up file is an ordinary line of the manifest; whether it is
+    given up and why, the ledger says, asked only if a line without text carries a warning."""
+    found = {line.rel_path: _not_readable_reason(line.reason) for line in case.without_result}
+    units = {
+        domain.AttemptFile(rel_path=file.rel_path, checksum=file.checksum)
+        for file in case.files
+        if file.text_source is None and file.warning and file.rel_path not in found
+    }
+    if units:
+        tallies = attempt.tallies(
+            book, kind=domain.AttemptType.READ, dossier_id=dossier_id, units=units
+        )
+        for unit, tally in tallies.items():
+            if tally.abandon:
+                found[unit.rel_path] = side_sheets.not_readable_text(tally.failures[-1].type)
+    return tuple(sorted(found.items(), key=lambda f: (f[0].casefold(), f[0])))
+
+
 def _not_readable_reason(reason: str) -> str:
     try:
         kind = tally_rule.FailType(reason)
     except ValueError:
         kind = tally_rule.FailType.ERROR
     return side_sheets.not_readable_text(kind)
+
+
+# --- Customization --------------------------------------------------------------------------------
+
+
+def customization_write(round_: settings.Settings) -> bool:
+    """Writes `_Customization.md` into memory if the content changes (`True`)."""
+    return web_folder.customization_write(round_.start.memory, customization(round_))
+
+
+def customization(round_: settings.Settings) -> str:
+    """The page of the customization for the AI at the workstation: the running add-ons,
+    connector and quota calculator (by package name) and every setting of the round that differs
+    from its default. They are found through the module directory as in the round (with the
+    same `features.addon_paths`, so twins in two folders are found too); the modules are loaded
+    already, so this costs little."""
+    found = module_directory.directory(
+        round_.value("features.addons"),
+        round_.value("ai.connector"),
+        round_.value("ai.quota"),
+        round_.start.work_dir,
+        addon_paths=round_.value(module_directory.ADDON_PATHS),
+    )
+    running: list[tuple[str, tuple[domain.AddonSettings, ...], Any]] = []
+    for name, part in (
+        (module_directory.CONNECTOR_PREFIX + round_.value("ai.connector"), found.connector),
+        (module_directory.QUOTA_PREFIX + round_.value("ai.quota"), found.calculator),
+    ):
+        if part is not None:
+            running.append((name, part.settings, part.wording))
+    running += [(addon.name, addon.settings, addon.wording) for addon in found.addons]
+    return config_reference.customization(round_.value, wording.CORE, running=running)
 
 
 # --- Dossier structure ------------------------------------------------------------------------

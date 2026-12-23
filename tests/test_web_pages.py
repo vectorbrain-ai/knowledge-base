@@ -768,12 +768,45 @@ def test_partial_note_counts_and_marks_the_latecomers():
     """Singular and plural, each affected document marked, the others not."""
     files = [_file(f"{n}.pdf", n) for n in "1234"]
     page = _keyword_dossier(files, {"1": ["x"], "2": ["y"]}, set("1234"))
-    more = "2 Dokumente sind seit dem letzten Tiefenscan dazugekommen und noch nicht im"
+    more = (
+        '<p class="hint">2 Dokumente sind noch nicht im Stichwortverzeichnis. Neuen Tiefenscan '
+        "beim Öffnen des Vorgangs in Ihrer KI anfordern.</p>"
+    )
     assert page.count(more) == 2
     assert page.count("noch ohne Stichwörter") == 2
     page = _keyword_dossier(files, {"1": ["x"], "2": ["y"], "3": ["z"]}, set("1234"))
-    assert page.count("1 Dokument ist seit dem letzten Tiefenscan dazugekommen") == 2
+    one = (
+        '<p class="hint">1 Dokument ist noch nicht im Stichwortverzeichnis. Neuen Tiefenscan '
+        "beim Öffnen des Vorgangs in Ihrer KI anfordern.</p>"
+    )
+    assert page.count(one) == 2
     assert page.count("noch ohne Stichwörter") == 1
+    assert "dazugekommen" not in page
+
+
+@pytest.mark.parametrize("keywords", [{}, {"1": ["x"]}])
+def test_given_up_documents_replace_the_keyword_note(keywords):
+    """Given up is not "not yet": the line of `errors.md` stands above the files instead of the
+    note, and not a second time above the case page, whose section has it."""
+    line = "Nicht ausgewertet: 1 <Dokument> gescheitert."
+    page = _dossier(
+        files=[_file("a.pdf", "1"), _file("b.pdf", "2")],
+        keywords=keywords,
+        with_text={"1", "2"},
+        case_page="# x\n",
+        errors=line + "\n",
+    )
+    assert "Stichwortverzeichnis" not in page
+    assert page.count('<p class="hint">') == 1
+    hint = '<p class="hint">Nicht ausgewertet: 1 &lt;Dokument&gt; gescheitert.</p>'
+    assert page.index('id="view-docs"') < page.index(hint)
+
+
+def test_free_folder_promises_no_keyword_index():
+    """No AI runs on a free folder (no case page), so there will never be keywords."""
+    page = _dossier(files=[_file("a.pdf", "1")], keywords={}, with_text={"1"}, case_page=None)
+    assert "a.pdf" in page
+    assert "Stichwortverzeichnis" not in page
 
 
 def test_no_documents_with_text_means_no_note():

@@ -13,18 +13,23 @@ TEXTS: dict[str, str] = {
     "quota_budget.weekday.6": "So",
     "quota_budget.time_other_day": "{weekday} {moment:%d.%m. %H:%M}",
     # Gründe der Freigabe (`budget.decide`)
+    "quota_budget.zero": "Tages- oder Monatsbudget steht auf 0, deshalb startet keine KI-Sitzung",
     "quota_budget.month_full": "Monatsbudget verbraucht: {spent} von {budget}",
     "quota_budget.day_full": "Tagesbudget verbraucht: {spent} von {budget}",
+    "quota_budget.silent": "die letzte KI-Sitzung hat keine Kosten gemeldet",
     "quota_budget.outside_window": (
-        "Erstbefüllung und Altbestand laufen nur von {start}:00 bis {end}:00 Uhr und an Ruhetagen"
+        "der Altbestand läuft nur von {start}:00 bis {end}:00 Uhr und an Ruhetagen"
+    ),
+    "quota_budget.outside_window_own": (
+        "der Altbestand läuft nur von {start}:00 bis {end}:00 Uhr und an den freien Tagen des "
+        "Altbestands"
     ),
     "quota_budget.legacy_day": (
-        "Erstbefüllung und Altbestand stoppen bei {share} des Tagesbudgets: heute {spent} von "
-        "{budget} verbraucht"
+        "der Altbestand stoppt bei {share} des Tagesbudgets: heute {spent} von {budget} verbraucht"
     ),
     "quota_budget.legacy_month": (
-        "Erstbefüllung und Altbestand stoppen bei {share} des Monatsbudgets: diesen Monat "
-        "{spent} von {budget} verbraucht"
+        "der Altbestand stoppt bei {share} des Monatsbudgets: diesen Monat {spent} von {budget} "
+        "verbraucht"
     ),
     # Anzeige (`budget.display`)
     "quota_budget.display.title": "KI-Budget",
@@ -32,29 +37,37 @@ TEXTS: dict[str, str] = {
     "quota_budget.display.today_unlimited": "Heute: {spent}, unbegrenzt",
     "quota_budget.display.month": "Diesen Monat: {spent} von {budget}",
     "quota_budget.display.month_unlimited": "Diesen Monat: {spent}, unbegrenzt",
-    "quota_budget.display.legacy_runs": "Erstbefüllung und Altbestand laufen",
-    "quota_budget.display.legacy_waits": "Erstbefüllung und Altbestand warten: {reason}",
-    "quota_budget.display.legacy_waits_until": (
-        "Erstbefüllung und Altbestand warten bis {time}: {reason}"
+    "quota_budget.display.legacy_runs": "Der Altbestand läuft",
+    "quota_budget.display.legacy_waits": "Der Altbestand wartet: {reason}",
+    "quota_budget.display.legacy_waits_until": "Der Altbestand wartet bis {time}: {reason}",
+    # Prüfmeldung (`check`)
+    "quota_budget.check.silent": (
+        "Die letzte KI-Sitzung hat keine Kosten gemeldet — ohne sie kann das Budget nicht bremsen, "
+        "deshalb steht der Altbestand. Mitarbeiterfragen und laufende Vorgänge gehen weiter. "
+        "Kostet Ihr Modell nichts, stellen Sie Tages- und Monatslimit auf -1. Sonst läuft der "
+        "Altbestand von selbst weiter, sobald eine Sitzung wieder Kosten meldet; ist sonst nichts "
+        "mehr offen, fordern Sie dafür eine Akte an."
     ),
     # Einstellungen
     "config.quota_budget.day_usd": (
         "Was die KI-Sitzungen je Tag kosten dürfen, in US-Dollar; der Tag läuft 24 Stunden ab "
-        "times.quiet_window_start. Ist es verbraucht, startet bis zum nächsten Tag keine "
-        "KI-Sitzung. 0 = unbegrenzt."
+        "Beginn der Zeit für den Altbestand (times.legacy_window_start, ohne eigene Zeit "
+        "times.quiet_window_start). Ist es verbraucht, startet bis zum nächsten Tag keine "
+        "KI-Sitzung. -1 = unbegrenzt, 0 = nichts ausgeben, die KI steht ganz."
     ),
     "config.quota_budget.month_usd": (
         "Was die KI-Sitzungen je Kalendermonat kosten dürfen, in US-Dollar. Ist es verbraucht, "
-        "startet bis zum Ersten des nächsten Monats keine KI-Sitzung. 0 = unbegrenzt."
+        "startet bis zum Ersten des nächsten Monats keine KI-Sitzung. -1 = unbegrenzt, 0 = nichts "
+        "ausgeben, die KI steht ganz."
     ),
     "config.quota_budget.legacy_share_day": (
-        "Anteil am Tagesbudget in Prozent, bis zu dem Erstbefüllung und Altbestand im Zeitfenster "
-        "times.quiet_window_* starten; Mitarbeiterfragen und Aktualisierungen laufen, bis das "
-        "Budget verbraucht ist."
+        "Anteil am Tagesbudget in Prozent, bis zu dem der Altbestand in seiner Zeit startet "
+        "(times.legacy_window_*, ohne eigene Zeit times.quiet_window_*); Mitarbeiterfragen und "
+        "laufende Vorgänge gehen weiter, bis das Budget verbraucht ist."
     ),
     "config.quota_budget.legacy_month_limit": (
-        "Anteil am Monatsbudget in Prozent, ab dem Erstbefüllung und Altbestand stehen; "
-        "Mitarbeiterfragen und Aktualisierungen laufen, bis das Budget verbraucht ist."
+        "Anteil am Monatsbudget in Prozent, ab dem der Altbestand steht; Mitarbeiterfragen und "
+        "laufende Vorgänge gehen weiter, bis das Budget verbraucht ist."
     ),
     # Befehl `vbkb ai-quota` (`command`)
     "quota_budget.cli.ai_quota.help": (
@@ -64,15 +77,24 @@ TEXTS: dict[str, str] = {
     "quota_budget.cli.ai_quota.config": (
         "die Anpassung an diesem Ort nehmen statt der im Konfigurationsordner neben dem Programm"
     ),
-    "quota_budget.command.ask_day": "Tagesbudget in US-Dollar (0 = unbegrenzt)",
-    "quota_budget.command.ask_month": "Monatsbudget in US-Dollar (0 = unbegrenzt)",
+    "quota_budget.command.ask_day": (
+        "Tagesbudget in US-Dollar (-1 = unbegrenzt, 0 = nichts ausgeben)"
+    ),
+    "quota_budget.command.ask_month": (
+        "Monatsbudget in US-Dollar (-1 = unbegrenzt, 0 = nichts ausgeben)"
+    ),
     "quota_budget.command.heavy_work": "Wann soll die schwere Arbeit laufen?",
     "quota_budget.command.ask_start": "Beginn, volle Stunde (0–23)",
     "quota_budget.command.ask_end": "Ende, volle Stunde (0–23)",
     "quota_budget.command.invalid": "Bitte eine Zahl von {smallest} bis {largest} eingeben.",
-    "quota_budget.command.invalid_at_least": "Bitte eine Zahl ab {smallest} eingeben.",
+    "quota_budget.command.invalid_at_least": (
+        "Bitte eine Zahl ab {smallest} eingeben (0 = nichts ausgeben) oder -1 = unbegrenzt."
+    ),
     "quota_budget.command.valid": "Gültige Werte:",
     "quota_budget.command.window": "Schwere Arbeit läuft von {start}:00 bis {end}:00",
+    "quota_budget.command.legacy_window": (
+        "Der Altbestand läuft von {start}:00 bis {end}:00 und an seinen freien Tagen"
+    ),
     "quota_budget.command.written": "Gespeichert: {values}",
     "quota_budget.command.unchanged": "Nichts geändert.",
     "quota_budget.command.later": (

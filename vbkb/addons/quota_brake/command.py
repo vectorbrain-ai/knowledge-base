@@ -13,6 +13,8 @@ Flow:
    then one line on how to change it later and that it takes effect from the next round.
 
 `--show`, or no console on stdin: warning and valid values only, no question, nothing written.
+The legacy window (`times.legacy_window_start/end`) is shown if it has hours of its own; it is not
+asked.
 Which config: `--config FILE`, otherwise the usual location — the same rule as `vbkb set`; it is
 checked together with the keys of the connector, the calculator (`ai.connector`, `ai.quota`)
 and the switched-on add-ons, as there. If that config does not use this calculator, its numbers
@@ -42,6 +44,8 @@ PREFIX_CLI = f"{defaults.ADDON}.cli.ai_quota."  # help of the options
 REASON = "vbkb ai-quota"
 QUIET_START = "times.quiet_window_start"
 QUIET_END = "times.quiet_window_end"
+LEGACY_START = "times.legacy_window_start"
+LEGACY_END = "times.legacy_window_end"
 PREFIX = f"{defaults.ADDON}.command."
 WIDTH = 80  # the lines of the sentence on the numbers, as wide as the core warning
 
@@ -159,6 +163,9 @@ def _shown(current: dict[str, Any]) -> list[str]:
     lines.append(
         "- " + wording.text(PREFIX + "window", start=current[QUIET_START], end=current[QUIET_END])
     )
+    start, end = current[LEGACY_START], current[LEGACY_END]
+    if start != end:
+        lines.append("- " + wording.text(PREFIX + "legacy_window", start=start, end=end))
     return lines
 
 

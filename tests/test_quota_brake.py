@@ -1,12 +1,14 @@
 """Tests for the quota calculator `quota_brake`: the state file, the day of the daily share, the
-expiry of the limits, the rules of the release (1, 1b, 2–8 of `decide`), recording after a
-session, the display, the calculator at the extension point and its config reference.
+expiry of the limits, the rules of the release (1, 1b, 2, 2b, 3–8 of `decide`), recording after
+a session, the halt after a session without a level and its check message, the legacy window, the
+display, the calculator at the extension point and its config reference.
 
 The limits are `domain.AiLimit` with neutral names (`short`, `long`, `requests_minute`): the
 brake takes the shortest reported limit as the 5-hour window and the longest as the week.
 Fixed times, the state file in `tmp_path`; no `claude` session, no network.
 """
 
+import dataclasses
 import json
 import logging
 import os
@@ -32,6 +34,7 @@ SHORT = "short"
 LONG = "long"
 # A Wednesday; Sunday is the rest day
 WEDNESDAY = datetime(2026, 12, 16, 0, 0)
+LANGUAGES = ("de", "en", "en_gb", "es")
 NIGHT = time_rule.Rest(start=22, end=6, rest_days=frozenset({6}), holiday=frozenset())
 DAYTIME = time_rule.Rest(start=9, end=17, rest_days=frozenset({6}), holiday=frozenset())
 THRESHOLDS = brake.Thresholds(share_5h=50.0, share_day=2.0, week_limit=80.0)
@@ -224,19 +227,110 @@ def test_no_window_start_within_eight_days_gives_no_time():
 
 
 def test_no_limit_reported_counts_as_no_known_state(tmp_path, monkeypatch):
-    """A session that reports no limit leaves no known state: rule 4 of `decide` decides."""
+    """A failed session that reports no limit leaves no known state: rule 4 of `decide`
+    decides. A successful one halts legacy (rule 2b)."""
     now = WEDNESDAY.replace(hour=23)
     settings = _Settings({}, work_dir=tmp_path)
     monkeypatch.setattr(clock, "now", lambda: now)
     running = [_session(os.getpid() + 1, CATEGORY.REQUEST)]
     monkeypatch.setattr(ai_ledger, "run_end", lambda work_dir: running)
-    quota_brake.record(settings, _JOB, domain.AiAnswer(text="ok"), now)
+    quota_brake.record(settings, _JOB, _FAILED, now)
     assert brake.read(tmp_path).limits == {}
     no = quota_brake.may_launch(settings, CATEGORY.LEGACY, 10)
     assert not no.allowed and no.until is None and no.reason
     assert quota_brake.may_launch(settings, CATEGORY.REQUEST, 10) == YES
     running.clear()
     assert quota_brake.may_launch(settings, CATEGORY.LEGACY, 10) == YES
+    quota_brake.record(settings, _JOB, domain.AiAnswer(text="ok"), now)
+    no = quota_brake.may_launch(settings, CATEGORY.LEGACY, 10)
+    assert no == domain.AiRelease(allowed=False, reason=wording.text("quota_brake.silent"))
+
+
+# --- Rule 2b: halt after a session without a level ------------------------------------------
+
+
+@pytest.fixture
+def round_(tmp_path, monkeypatch):
+    """The settings of a round at night; no session in the ledger."""
+    monkeypatch.setattr(clock, "now", lambda: WEDNESDAY.replace(hour=23))
+    monkeypatch.setattr(ai_ledger, "run_end", lambda work_dir: [])
+    return _Settings({}, work_dir=tmp_path)
+
+
+def _session_reports(settings, *limits, failed=False):
+    answer = dataclasses.replace(_FAILED if failed else domain.AiAnswer(text="ok"), limits=limits)
+    quota_brake.record(settings, _JOB, answer, clock.now())
+
+
+def _level(used):
+    return _reported(LONG, used, WEDNESDAY + 3 * DAY)
+
+
+@pytest.mark.parametrize("limits", [(), (_level(None),)], ids=["no limit", "no level"])
+def test_a_silent_session_halts_only_legacy(round_, limits):
+    assert quota_brake.may_launch(round_, CATEGORY.LEGACY, 10) == YES
+    _session_reports(round_, *limits)
+    no = quota_brake.may_launch(round_, CATEGORY.LEGACY, 10)
+    assert no == domain.AiRelease(allowed=False, reason=wording.text("quota_brake.silent"))
+    assert quota_brake.may_launch(round_, CATEGORY.REQUEST, 10) == YES
+    assert quota_brake.may_launch(round_, CATEGORY.MAINTENANCE, 10) == YES
+    assert no.reason in quota_brake.display(round_).splitlines()[-1]
+
+
+def test_one_limit_with_a_level_is_enough_and_lifts_the_halt(round_):
+    _session_reports(round_)
+    assert not quota_brake.may_launch(round_, CATEGORY.LEGACY, 10).allowed
+    short = _reported(SHORT, None, WEDNESDAY + DAY, length=FIVE_HOURS)
+    _session_reports(round_, short, _level(0.0))
+    assert quota_brake.may_launch(round_, CATEGORY.LEGACY, 10) == YES
+
+
+def test_a_failed_session_neither_halts_nor_lifts_the_halt(round_):
+    _session_reports(round_, _level(10.0))
+    _session_reports(round_, failed=True)
+    assert quota_brake.may_launch(round_, CATEGORY.LEGACY, 10) == YES
+    _session_reports(round_)
+    _session_reports(round_, _level(11.0), failed=True)
+    assert brake.read(round_.start.work_dir).limits[LONG].used == 11.0
+    assert not quota_brake.may_launch(round_, CATEGORY.LEGACY, 10).allowed
+
+
+def test_the_halt_comes_after_rejected_and_full_and_before_the_window():
+    now = WEDNESDAY.replace(hour=12)
+    reset = now + HOUR
+    for limit in (
+        _short(None, reset, measured=now, rejected=True),
+        _short(100.0, reset, measured=now),
+    ):
+        state = brake.State(limits={SHORT: limit}, silent=True)
+        assert _decide(CATEGORY.LEGACY, state, now).until == reset
+    no = _decide(CATEGORY.LEGACY, brake.State(silent=True), now)
+    assert no.until is None and no.reason == wording.text("quota_brake.silent")
+
+
+def test_check_reports_the_halt_and_falls_silent(round_):
+    check = quota_brake.CALCULATOR.check
+    assert list(check(round_)) == []
+    _session_reports(round_)
+    assert list(check(round_)) == [
+        domain.CheckFinding(
+            text=wording.text("quota_brake.check.silent"), severity=domain.Severity.FAULT
+        )
+    ]
+    _session_reports(round_, failed=True)
+    assert len(check(round_)) == 1
+    _session_reports(round_, _level(10.0))
+    assert list(check(round_)) == []
+
+
+def test_a_state_file_without_the_field_does_not_halt(tmp_path):
+    brake.write(tmp_path, brake.State(silent=True))
+    assert brake.read(tmp_path).silent
+    path = tmp_path / brake.FILE_NAME
+    content = json.loads(path.read_text(encoding="utf-8"))
+    content.pop("silent")
+    path.write_text(json.dumps(content), encoding="utf-8")
+    assert brake.read(tmp_path) == brake.State()
 
 
 # --- Rules 5, 6, 7 --------------------------------------------------------------------------
@@ -350,7 +444,9 @@ def test_recording_without_level_keeps_the_known_level_of_the_same_window(tmp_pa
     state = _record(tmp_path, before, [_reported(LONG, None, reset)], CATEGORY.REQUEST, now)
     assert state.limits[LONG] == _long(85.0, reset, measured=now - HOUR)
     assert state.series.marks[-1] == _mark(85.0, now, reset)
-    no = _decide(CATEGORY.LEGACY, state, now)
+    assert state.silent  # the kept level is not one the session reported
+    assert _decide(CATEGORY.LEGACY, state, now).until is None
+    no = _decide(CATEGORY.LEGACY, dataclasses.replace(state, silent=False), now)
     assert not no.allowed and no.until == reset
     assert "85 %" in no.reason
 
@@ -512,7 +608,7 @@ def test_broken_file_counts_as_empty_and_is_replaced(tmp_path, caplog):
     assert caplog.text == ""
     assert state.limits[SHORT] == _short(5.0, now + HOUR, measured=now)
     content = json.loads(path.read_text(encoding="utf-8"))
-    assert set(content) == {"limits", "day", "legacy_used", "series"}
+    assert set(content) == {"limits", "day", "legacy_used", "series", "silent"}
     assert set(content["series"]) == {"name", "length", "marks"}
     assert set(content["series"]["marks"][0]) == {"used", "measured", "reset"}
     assert set(content["limits"][SHORT]) == {"used", "measured", "reset", "rejected", "length"}
@@ -577,6 +673,7 @@ def test_display_of_the_calculator_reads_the_settings(tmp_path, monkeypatch):
 
 
 _JOB = domain.AiJob(task_type="update", text="hello")
+_FAILED = domain.AiAnswer(error_type=next(iter(domain.AiErrorType)), reason="stopped")
 
 _DEFAULT_VALUES = {
     defaults.LEGACY_SHARE_5H: 50,
@@ -586,6 +683,9 @@ _DEFAULT_VALUES = {
     "times.quiet_window_end": 6,
     "times.rest_days": [6],
     "times.holiday": [],
+    "times.legacy_window_start": 0,
+    "times.legacy_window_end": 0,
+    "times.legacy_rest_days": [5, 6],
 }
 
 
@@ -620,6 +720,82 @@ def test_thresholds_and_rest_from_the_settings():
     assert brake.rest(settings) == time_rule.Rest(
         start=22, end=6, rest_days=frozenset({6}), holiday=frozenset({date(2026, 12, 25)})
     )
+    settings.values |= {"times.legacy_window_start": 20, "times.legacy_window_end": 7}
+    assert brake.rest(settings) == time_rule.Rest(
+        start=20, end=7, rest_days=frozenset({5, 6}), holiday=frozenset({date(2026, 12, 25)})
+    )
+
+
+@pytest.mark.parametrize(("own", "start"), [(False, 22), (True, 20)])
+def test_the_legacy_window_moves_release_and_day(tmp_path, monkeypatch, own, start):
+    """Own hours 20–7: legacy runs from 20:00 and the daily share starts there, in the state
+    file as in the release; without them both follow the quiet window 22–6."""
+    hours = {"times.legacy_window_start": 20, "times.legacy_window_end": 7} if own else {}
+    settings = _Settings(hours, work_dir=tmp_path)
+    evening = WEDNESDAY.replace(hour=start)
+    now = [evening - timedelta(minutes=1)]
+    monkeypatch.setattr(clock, "now", lambda: now[0])
+    legacy = [_session(os.getpid(), CATEGORY.LEGACY)]
+    monkeypatch.setattr(ai_ledger, "run_end", lambda work_dir: legacy)
+    reset = WEDNESDAY + 3 * DAY
+    _session_reports(settings, _reported(LONG, 10.0, reset))
+    assert brake.read(tmp_path).day == date(2026, 12, 15)
+    assert quota_brake.may_launch(settings, CATEGORY.LEGACY, 10).until == evening
+    now[0] = evening
+    assert quota_brake.may_launch(settings, CATEGORY.LEGACY, 10) == YES
+    _session_reports(settings, _reported(LONG, 12.0, reset))
+    assert brake.read(tmp_path).day == date(2026, 12, 16)
+    assert quota_brake.may_launch(settings, CATEGORY.LEGACY, 10).until == evening + DAY
+
+
+_FREE_DAYS = {
+    "de": ("an Ruhetagen", "an den freien Tagen des Altbestands"),
+    "en": ("on rest days", "on the free days of legacy cases"),
+    "en_gb": ("on rest days", "on the free days of legacy cases"),
+    "es": ("en días de descanso", "en los días libres del fondo existente"),
+}
+
+
+@pytest.mark.parametrize(
+    ("language", "days"),
+    [
+        ("de", "an seinen freien Tagen"),
+        ("en", "on their free days"),
+        ("en_gb", "on their free days"),
+        ("es", "en sus días libres"),
+    ],
+)
+def test_the_command_names_the_free_days_with_own_hours(language, days):
+    """The line only appears with hours of their own; then the free days apply."""
+    catalog.use(language)
+    try:
+        line = wording.text("quota_brake.command.legacy_window", start=20, end=7)
+    finally:
+        catalog.use("en")
+    assert line.endswith(days) and "20:00" in line and "7:00" in line
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("own", [False, True])
+def test_the_reason_names_the_days_that_apply(tmp_path, monkeypatch, language, own):
+    """Own hours: the free days of legacy cases, not the rest days, which in energy saving mode are
+    all seven. The display gives the same reason."""
+    values = {
+        "times.legacy_window_start": 20,
+        "times.legacy_window_end": 7,
+        "times.rest_days": [0, 1, 2, 3, 4, 5, 6],
+    }
+    settings = _Settings(values if own else {}, work_dir=tmp_path)
+    monkeypatch.setattr(clock, "now", lambda: WEDNESDAY.replace(hour=12))
+    monkeypatch.setattr(ai_ledger, "run_end", lambda work_dir: [])
+    catalog.use(language)
+    try:
+        reason = quota_brake.may_launch(settings, CATEGORY.LEGACY, 10).reason
+        assert reason.endswith(_FREE_DAYS[language][own])
+        assert ("20:00" if own else "22:00") in reason
+        assert reason in quota_brake.display(settings)
+    finally:
+        catalog.use("en")
 
 
 # --- The calculator at the extension point and its reference --------------------------------
@@ -631,6 +807,7 @@ def test_the_module_directory_loads_the_brake():
     assert loaded.name == "brake" and loaded.wording is wording.CATALOG
     assert loaded.may_launch is quota_brake.may_launch
     assert loaded.record is quota_brake.record and loaded.display is quota_brake.display
+    assert loaded.check is quota_brake.check
     assert loaded.settings == defaults.SETTINGS
     (ai_quota,) = loaded.commands
     assert ai_quota.function is command.run and ai_quota.addon == "quota_brake"

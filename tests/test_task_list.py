@@ -32,11 +32,12 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import dossier_assignment, key_facts, task_list
+from vbkb.tasks import document_ai, dossier_assignment, key_facts, task_list
 
 DAY = datetime(2026, 11, 23, 10, 0)  # Monday, working hours
 NIGHT = datetime(2026, 11, 23, 23, 0)
 CHANGE = datetime(2026, 11, 20, 9, 0)
+RESTING = NIGHT - timedelta(days=300)
 TYPE = "Projekt"
 STEP = domain.AiStep
 LEVEL = task_list.Level
@@ -240,14 +241,21 @@ class World:
     def keywords(self, total: str) -> None:
         ai_cache.keywords_save(self.book, checksum=total, keywords=["Lieferung"], model="m")
 
-    def facts(self, total: str, facts: dict[str, Any] | None = None, *, job: str = "a1") -> None:
+    def facts(
+        self,
+        total: str,
+        facts: dict[str, Any] | None = None,
+        *,
+        job: str = "a1",
+        look_up: bool = False,
+    ) -> None:
         ai_cache.facts_save(
             self.book,
             checksum=total,
             facts=facts if facts is not None else {"performance": "Lieferung"},
             job=job,
             full=False,
-            total_look_up=False,
+            total_look_up=look_up,
             model="m",
         )
 
@@ -391,85 +399,180 @@ def test_rest_day_is_night(world: World):
     assert _short(world.items(sunday)) == [(_id(3301), STEP.INITIAL_FILL, 4)]
 
 
-def test_category_per_item(world: World):
-    for level, category in [
-        (LEVEL.REQUEST, CATEGORY.REQUEST),
-        (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE),
-        (LEVEL.REFILL, CATEGORY.MAINTENANCE),
-        (LEVEL.INITIAL_FILL, CATEGORY.LEGACY),
-        (LEVEL.LEGACY, CATEGORY.LEGACY),
-    ]:
-        assert task_list.CATEGORY[level] is category
-    assert list(LEVEL) == sorted(LEVEL)
-    assert LEVEL.REFILL < LEVEL.INITIAL_FILL < LEVEL.LEGACY
+def test_category_per_item():
+    """Running cases are maintenance, resting ones legacy, whatever the step."""
+    assert [(int(level), task_list.CATEGORY[level]) for level in LEVEL] == [
+        (1, CATEGORY.REQUEST),
+        (2, CATEGORY.MAINTENANCE),
+        (3, CATEGORY.MAINTENANCE),
+        (4, CATEGORY.MAINTENANCE),
+        (5, CATEGORY.LEGACY),
+        (6, CATEGORY.LEGACY),
+        (7, CATEGORY.LEGACY),
+    ]
 
 
 def test_order_of_the_levels(tmp_path: Path, fake_clock: FakeClock):
-    """Request, update, refill, initial fills (newest case first), dormant case; with the
-    categories request, maintenance, legacy (the initial fill goes through the brake)."""
+    """All seven levels: request; of running cases documents, key facts and update, then refill,
+    then initial fill; of resting cases first everything of the prepared ones, then the initial
+    fill of the others, last their documents and key facts."""
     world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
-    dormant = world.dossier(3301, change=NIGHT - timedelta(days=200))
-    refill = world.dossier(3302, filled=True, parts={"key_figures": None})
-    new = world.dossier(3303)
-    on = world.dossier(3304, filled=True, base=[])
-    requested = world.dossier(3305)
-    world.request("3305.json", dossier_id=requested)
+    read = {"reason": {}}
+    unprepared = world.dossier(3301, change=RESTING)
+    prepared = world.dossier(3302, filled=True, base=[], change=RESTING, parts=read)
+    gap = world.dossier(3303, filled=True, change=RESTING, parts={**read, "key_figures": None})
+    new = world.dossier(3304)
+    refill = world.dossier(3305, filled=True, parts={**read, "key_figures": None})
+    on = world.dossier(3306, filled=True, base=[], parts=read)
+    requested = world.dossier(3307)
+    world.request("3307.json", dossier_id=requested)
+    for number in (3303, 3305, 3306, 3307):
+        world.facts(world.total(number, "Vertrag.txt"))
+        world.state(number, facts_fingerprint=_fingerprint(world, number))
+    world.parts(3307, read)
 
-    items = world.items()
+    items = world.items(NIGHT, FACTS)
 
     assert _short(items) == [
         (requested, STEP.INITIAL_FILL, 1),
+        (new, STEP.DOCUMENTS, 2),
+        (new, STEP.KEY_FACTS, 2),
         (on, STEP.UPDATE, 2),
         (refill, STEP.REFILL, 3),
         (new, STEP.INITIAL_FILL, 4),
-        (dormant, STEP.INITIAL_FILL, 4),
+        (prepared, STEP.DOCUMENTS, 5),
+        (prepared, STEP.KEY_FACTS, 5),
+        (prepared, STEP.UPDATE, 5),
+        (gap, STEP.REFILL, 5),
+        (unprepared, STEP.INITIAL_FILL, 6),
+        (unprepared, STEP.DOCUMENTS, 7),
+        (unprepared, STEP.KEY_FACTS, 7),
     ]
     assert [p.category for p in items.item] == [
         CATEGORY.REQUEST,
-        CATEGORY.MAINTENANCE,
-        CATEGORY.MAINTENANCE,
-        CATEGORY.LEGACY,
-        CATEGORY.LEGACY,
+        *[CATEGORY.MAINTENANCE] * 5,
+        *[CATEGORY.LEGACY] * 7,
     ]
     ledger.close(world.book)
 
 
-def test_legacy_only_with_legacy_prepare(world: World):
-    """Without "legacy prepare" the dormant cases rest."""
-    world.dossier(3301, change=NIGHT - timedelta(days=200))
+def test_legacy_only_with_legacy_prepare(tmp_path: Path, fake_clock: FakeClock):
+    """Without "legacy prepare" only the resting cases never prepared rest (levels 6 and 7);
+    a resting one already prepared goes on (level 5)."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": False}})
+    world.dossier(3301, change=RESTING)
+    prepared = world.dossier(3302, filled=True, base=[], change=RESTING, parts={"reason": {}})
     assert world.round.value("ai.legacy_prepare") is False
-    assert world.items().item == ()
+    assert _short(world.items(NIGHT, FACTS)) == [
+        (prepared, STEP.DOCUMENTS, 5),
+        (prepared, STEP.KEY_FACTS, 5),
+        (prepared, STEP.UPDATE, 5),
+    ]
+    ledger.close(world.book)
 
 
-def test_last_changed_first(world: World):
+def test_refill_of_a_resting_case_is_legacy(world: World):
+    dossier = world.dossier(3301, filled=True, change=RESTING, parts={"key_figures": None})
+    (item,) = world.items().item
+    assert (item.dossier_id, item.step) == (dossier, STEP.REFILL)
+    assert (item.level, item.category) == (LEVEL.LEGACY, CATEGORY.LEGACY)
+
+
+@pytest.mark.parametrize(
+    ("now", "running", "resting"),
+    [
+        (datetime(2026, 11, 23, 23, 0), True, True),  # quiet window only
+        (datetime(2026, 11, 24, 2, 0), True, True),  # both
+        (datetime(2026, 11, 24, 7, 0), False, True),  # legacy window only
+        (datetime(2026, 11, 24, 10, 0), False, False),  # neither
+        (datetime(2026, 11, 25, 10, 0), False, True),  # free day of the legacy window
+        (datetime(2026, 11, 22, 10, 0), True, True),  # rest day of the quiet window
+    ],
+)
+def test_legacy_window_brings_only_legacy(
+    tmp_path: Path, fake_clock: FakeClock, now: datetime, running: bool, resting: bool
+):
+    """Running cases come in the quiet window, resting ones in the quiet window or in the legacy
+    window. A correction on a resting case is maintenance and waits for the quiet window."""
+    times = {
+        "quiet_window_start": 22,
+        "quiet_window_end": 4,
+        "rest_days": [5, 6],
+        "legacy_window_start": 1,
+        "legacy_window_end": 9,
+        "legacy_rest_days": [2],
+    }
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}, "times": times})
+    new = world.dossier(3301)
+    corrected = world.dossier(3302, filled=True, change=RESTING)
+    world.notes(3302, "- 2026-11-20 10:00 Anna: Lieferzeit ist das Wichtigste.")
+    prepared = world.dossier(3303, filled=True, base=[], change=RESTING)
+    unprepared = world.dossier(3304, change=RESTING)
+
+    items = world.items(now)
+
+    expected = [(corrected, STEP.UPDATE, 2), (new, STEP.INITIAL_FILL, 4)] if running else []
+    if resting:
+        expected += [(prepared, STEP.UPDATE, 5), (unprepared, STEP.INITIAL_FILL, 6)]
+    assert _short(items) == expected
+    assert items.night is running
+    ledger.close(world.book)
+
+
+def test_initial_fills_counts_only_resting_cases(tmp_path: Path, fake_clock: FakeClock):
+    """At any time of day; those of running cases do not wait for the brake. Without "legacy
+    prepare" there are none."""
+    for prepare, count in ((True, 1), (False, 0)):
+        world = World(tmp_path / str(prepare), fake_clock, {"ai": {"legacy_prepare": prepare}})
+        world.dossier(3301)
+        world.dossier(3302, change=RESTING)
+        assert task_list.initial_fills(world.round, world.book, now=DAY) == count
+        ledger.close(world.book)
+
+
+def test_last_changed_first(tmp_path: Path, fake_clock: FakeClock):
+    """Within one level, here all of running cases, the last changed one comes first."""
+    world = World(tmp_path, fake_clock, {"times": {"active_days": 75}})
     older = world.dossier(3301, change=CHANGE - timedelta(days=5))
     newest = world.dossier(3302, change=CHANGE)
     middle = world.dossier(3303, change=CHANGE - timedelta(days=1))
     assert [p.dossier_id for p in world.items().item] == [newest, middle, older]
+    ledger.close(world.book)
+
+
+def test_a_file_date_of_1970_comes_last_and_stops_nothing(tmp_path: Path, fake_clock: FakeClock):
+    """Under Windows such a time has no `timestamp()`; the list is built all the same."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
+    epoch = world.dossier(3301, change=datetime(1970, 1, 1))
+    healthy = world.dossier(3302, change=RESTING)
+    assert [p.dossier_id for p in world.items().item] == [healthy, epoch]
+    assert task_list.initial_fills(world.round, world.book, now=DAY) == 2
+    ledger.close(world.book)
 
 
 def test_dormant_by_active_days(tmp_path: Path, fake_clock: FakeClock):
     """ "Dormant" is measured by `times.active_days`: the initial fill of a dormant case waits
     for "legacy prepare", that of an active one does not."""
-    world = World(tmp_path / "a", fake_clock)
+    off = {"legacy_prepare": False}
+    world = World(tmp_path / "a", fake_clock, {"ai": off, "times": {"active_days": 75}})
     world.dossier(3301, change=NIGHT - timedelta(days=76))
     assert world.items().item == ()
     ledger.close(world.book)
 
-    world = World(tmp_path / "b", fake_clock, {"times": {"active_days": 80}})
+    world = World(tmp_path / "b", fake_clock, {"ai": off, "times": {"active_days": 80}})
     dossier = world.dossier(3301, change=NIGHT - timedelta(days=76))
     assert _short(world.items()) == [(dossier, STEP.INITIAL_FILL, 4)]
     ledger.close(world.book)
 
 
-# --- Initial fill through the brake ---------------------------------------------------------------
+# --- Running or resting --------------------------------------------------------------------------
 
 
-def test_initial_fill_of_an_active_case_is_legacy(world: World):
-    """The initial fill of an active case goes through the brake like the legacy."""
+def test_initial_fill_of_an_active_case_is_maintenance(world: World):
+    """What counts is that the case is running, not the kind of work."""
     dossier = world.dossier(3301)
     item = _item(world.items(), dossier, STEP.INITIAL_FILL)
-    assert (item.level, item.category) == (LEVEL.INITIAL_FILL, CATEGORY.LEGACY)
+    assert (item.level, item.category) == (LEVEL.INITIAL_FILL, CATEGORY.MAINTENANCE)
 
 
 def test_update_of_an_active_case_stays_maintenance(world: World):
@@ -479,53 +582,57 @@ def test_update_of_an_active_case_stays_maintenance(world: World):
 
 
 def test_initial_fill_before_the_legacy(tmp_path: Path, fake_clock: FakeClock):
-    """First fill (active and dormant cases), then the documents and key facts of dormant
-    cases."""
+    """The initial fill of a running case comes before all resting ones; among these the prepared
+    ones first, then the initial fill of the others before their documents and key facts."""
     world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
-    dormant = NIGHT - timedelta(days=300)
-    old = world.dossier(3301, filled=True, change=dormant, parts={"reason": {}})
-    resting = world.dossier(3302, change=dormant)
+    old = world.dossier(3301, filled=True, change=RESTING, parts={"reason": {}})
+    resting = world.dossier(3302, change=RESTING)
     new = world.dossier(3303)
-    switch = task_list.Switch(keywords=True, facts=True)
 
-    items = world.items(NIGHT, switch)
+    items = world.items(NIGHT, task_list.Switch(keywords=True, facts=True))
 
     assert _short(items) == [
         (new, STEP.DOCUMENTS, 2),
         (new, STEP.KEY_FACTS, 2),
         (new, STEP.INITIAL_FILL, 4),
-        (resting, STEP.INITIAL_FILL, 4),
         (old, STEP.DOCUMENTS, 5),
-        (resting, STEP.DOCUMENTS, 5),
         (old, STEP.KEY_FACTS, 5),
-        (resting, STEP.KEY_FACTS, 5),
+        (resting, STEP.INITIAL_FILL, 6),
+        (resting, STEP.DOCUMENTS, 7),
+        (resting, STEP.KEY_FACTS, 7),
     ]
-    assert [p.category for p in items.item[2:]] == [CATEGORY.LEGACY] * 6
+    assert [p.category for p in items.item] == [CATEGORY.MAINTENANCE] * 3 + [CATEGORY.LEGACY] * 5
     ledger.close(world.book)
 
 
-def test_brake_outside_the_window_holds_the_initial_fill_not_the_request(world: World):
-    """The brake says no outside its window: the initial fill waits, the request runs."""
-    new = world.dossier(3301)
+def test_brake_outside_the_window_holds_the_initial_fill_not_the_request(
+    tmp_path: Path, fake_clock: FakeClock
+):
+    """The brake says no outside its window: the initial fill of a resting case waits, the
+    request and the initial fill of a running case do not wait for it."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
+    resting = world.dossier(3301, change=RESTING)
     requested = world.dossier(3302)
+    running = world.dossier(3303)
     world.request("3302.json", dossier_id=requested)
     items = world.items()
-    request = _item(items, requested, STEP.INITIAL_FILL)
-    fill = _item(items, new, STEP.INITIAL_FILL)
 
     rest = time_rule.Rest(start=22, end=6, rest_days=frozenset(), holiday=frozenset())
     thresholds = brake.Thresholds(share_5h=50.0, share_day=2.0, week_limit=80.0)
 
-    def decide(category: domain.AiCategory) -> domain.AiRelease:
-        return brake.decide(category, brake.State(), DAY, thresholds, rest, 0)
+    def allowed(dossier_id: str) -> bool:
+        category = _item(items, dossier_id, STEP.INITIAL_FILL).category
+        return brake.decide(category, brake.State(), DAY, thresholds, rest, 0).allowed
 
     before = catalog.language()
     catalog.use("en")
     try:
-        assert decide(request.category).allowed
-        assert not decide(fill.category).allowed
+        assert allowed(requested)
+        assert allowed(running)
+        assert not allowed(resting)
     finally:
         catalog.use(before)
+    ledger.close(world.book)
 
 
 def test_without_documents_and_nothing_new_no_item(world: World):
@@ -1072,6 +1179,156 @@ def test_list_loads_no_full_text(world: World, monkeypatch: pytest.MonkeyPatch):
     assert set(depths) == {text_cache.BEGINNING}
 
 
+# --- Look-up of a missing total ----------------------------------------------------------------
+
+LOOK_UP = task_list.Switch(facts=True, total_from=("Eigenes Angebot",))
+QUOTE = {"document_type": "Eigenes Angebot"}
+
+
+def _quote(world: World, number: int = 3301, **more: Any) -> tuple[str, str]:
+    """A prepared dossier whose only document is a read quote without an amount; the key facts
+    are up to date."""
+    more = {"filled": True, "parts": {"reason": {}}, **more}
+    dossier = world.dossier(number, {"Angebot.txt": "Angebot."}, **more)
+    total = world.total(number, "Angebot.txt")
+    world.facts(total, QUOTE)
+    world.state(number, facts_fingerprint=_fingerprint(world, number))
+    return dossier, total
+
+
+def _look_up_failed(world: World, dossier: str, total: str, times: int) -> None:
+    inputs = task_list.look_up_inputs([total])
+    for number in range(times):
+        world.ai(dossier, STEP.DOCUMENTS, inputs, ERROR, run=f"ki_runde-{number}", reason="x")
+
+
+def test_due_look_up_alone_gives_documents_and_key_facts(world: World):
+    """No document is open, only the look-up of a total: the documents step comes with the state
+    of the look-up, the key facts provisionally behind it. Without the types nothing is due."""
+    dossier, total = _quote(world)
+    assert world.items(NIGHT, FACTS).item == ()
+    documents, reason = world.items(NIGHT, LOOK_UP).item
+    assert (documents.step, reason.step) == (STEP.DOCUMENTS, STEP.KEY_FACTS)
+    assert documents.inputs == task_list.look_up_inputs([total])
+    assert documents.documents == ()
+
+    fresh = task_list.still_open(world.round, world.book, documents, switch=LOOK_UP)
+    assert fresh == documents
+    world.facts(total, {**QUOTE, "amounts": []}, look_up=True)
+    for item in (documents, reason):
+        assert task_list.still_open(world.round, world.book, item, switch=LOOK_UP) is None
+
+
+def test_look_up_without_a_total_found_is_not_due_again(world: World):
+    dossier, total = _quote(world)
+    assert STEP.DOCUMENTS in _steps(world.items(NIGHT, LOOK_UP), dossier)
+    world.facts(total, {**QUOTE, "amounts": []}, look_up=True)
+    assert world.items(NIGHT, LOOK_UP).item == ()
+
+
+def test_look_up_failed_twice_is_given_up_and_holds_up_no_request(world: World):
+    """Failed once it comes again, but not in the same run; failed twice it is not due any more,
+    and a request ends as prepared."""
+    dossier, total = _quote(world)
+    world.request("3301.json", dossier_id=dossier)
+    _look_up_failed(world, dossier, total, 1)
+    assert STEP.DOCUMENTS in _steps(world.items(DAY, LOOK_UP), dossier)
+    assert STEP.DOCUMENTS not in _steps(world.items(DAY, LOOK_UP, run="ki_runde-0"), dossier)
+
+    _look_up_failed(world, dossier, total, 2)
+    (item,) = world.items(DAY, LOOK_UP).item
+    assert (item.end, item.last) == (END.PREPARE, True)
+    assert task_list.given_up(world.round, world.book, item, switch=LOOK_UP) is None
+
+
+def test_look_up_given_up_is_not_due_at_night(world: World):
+    dossier, total = _quote(world)
+    _look_up_failed(world, dossier, total, 2)
+    assert world.items(NIGHT, LOOK_UP).item == ()
+
+
+def _broken_beside(world: World, dossier: str, times: int, run: str = "ki_runde-a") -> str:
+    """A second, unread document beside the quote whose reading failed `times`; its state."""
+    inputs = document_ai.task_list_total([world.file(3301, "Kaputt.txt", "Kaputt.")])
+    for number in range(times):
+        world.ai(dossier, STEP.DOCUMENTS, inputs, ERROR, run=f"{run}{number}", reason="broken")
+    return inputs
+
+
+def test_look_up_beside_a_given_up_document(world: World):
+    """Only once the open document is given up does the look-up get its own step, at night as
+    well as after a requested deep scan; failed once, the one documents step does both."""
+    dossier, total = _quote(world)
+    inputs = _broken_beside(world, dossier, 1)
+    once = _item(world.items(NIGHT, LOOK_UP), dossier, STEP.DOCUMENTS)
+    assert once.inputs == inputs
+
+    _broken_beside(world, dossier, 1, "ki_runde-b")
+    alone = _item(world.items(NIGHT, LOOK_UP), dossier, STEP.DOCUMENTS)
+    assert (alone.inputs, alone.documents) == (task_list.look_up_inputs([total]), ())
+    assert task_list.still_open(world.round, world.book, alone, switch=LOOK_UP) == alone
+    assert task_list.still_open(world.round, world.book, once, switch=LOOK_UP) == alone
+
+    world.deep_scan(dossier, task_list.RUN_TYPE_DEEP_SCAN)
+    raised = _item(world.items(DAY, LOOK_UP), dossier, STEP.DOCUMENTS)
+    assert (raised.level, raised.inputs) == (LEVEL.REQUEST, alone.inputs)
+
+    _look_up_failed(world, dossier, total, 2)
+    assert STEP.DOCUMENTS not in _steps(world.items(NIGHT, LOOK_UP), dossier)
+
+
+@pytest.mark.parametrize("look_up_failed", [0, 2])
+def test_request_with_a_given_up_document_and_a_look_up(world: World, look_up_failed: int):
+    """The look-up behind it changes nothing: the request ends as not possible, with the reason
+    of the given-up document."""
+    dossier, total = _quote(world)
+    world.request("3301.json", dossier_id=dossier)
+    _broken_beside(world, dossier, 2)
+    _look_up_failed(world, dossier, total, look_up_failed)
+    (item,) = world.items(DAY, LOOK_UP).item
+    assert (item.end, item.reason, item.last) == (END.NOT_POSSIBLE, "broken", True)
+    assert task_list.given_up(world.round, world.book, item, switch=LOOK_UP) == "broken"
+
+
+def test_look_up_only_with_text(world: World):
+    """A quote without readable text gives no step; text that only the deep scan found counts."""
+    dossier = world.dossier(3301, {"Angebot.pdf": None}, filled=True, parts={"reason": {}})
+    total = world.total(3301, "Angebot.pdf")
+    world.facts(total, QUOTE)
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    assert world.items(NIGHT, LOOK_UP).item == ()
+    for text, steps in ((" ", []), ("Angebot.", [STEP.DOCUMENTS, STEP.KEY_FACTS])):
+        entry = text_cache.Entry(kind="pdf", text_source="ocr", text=text, truncated=False)
+        text_cache.store(world.round.start.work_dir, text_cache.FULL, total, entry)
+        assert _steps(world.items(NIGHT, LOOK_UP), dossier) == steps
+
+
+def test_look_up_category_like_the_case(tmp_path: Path, fake_clock: FakeClock):
+    """Running: maintenance; resting: legacy at level 5, never prepared at level 7, that only
+    with `ai.legacy_prepare`; requested: request."""
+    for prepare in (True, False):
+        world = World(tmp_path / str(prepare), fake_clock, {"ai": {"legacy_prepare": prepare}})
+        running, _ = _quote(world, 3301)
+        resting, _ = _quote(world, 3302, change=RESTING)
+        never, _ = _quote(world, 3303, change=RESTING, filled=False)
+        requested, _ = _quote(world, 3304, change=RESTING)
+        world.request("3304.json", dossier_id=requested)
+        found = {
+            p.dossier_id: (p.level, p.category)
+            for p in world.items(NIGHT, LOOK_UP).item
+            if p.step is STEP.DOCUMENTS
+        }
+        expected = {
+            requested: (LEVEL.REQUEST, CATEGORY.REQUEST),
+            running: (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE),
+            resting: (LEVEL.LEGACY, CATEGORY.LEGACY),
+        }
+        if prepare:
+            expected[never] = (LEVEL.LEGACY_DOCUMENTS, CATEGORY.LEGACY)
+        assert found == expected
+        ledger.close(world.book)
+
+
 # --- Notes and key facts -----------------------------------------------------------------------
 
 
@@ -1260,6 +1517,17 @@ def test_correction_before_the_initial_fill_is_worked_in(world: World, fake_cloc
     assert world.items(NIGHT, WITHOUT).item == ()
 
 
+def test_correction_on_a_resting_case_updates_at_level_2(world: World):
+    """An open correction raises the update of a resting case; new core documents alone do not."""
+    dossier = world.dossier(3301, filled=True, base=[], change=RESTING)
+    item = _item(world.items(), dossier, STEP.UPDATE)
+    assert (item.level, item.category) == (LEVEL.LEGACY, CATEGORY.LEGACY)
+
+    world.notes(3301, "- 2026-11-20 10:00 Anna: Lieferzeit ist das Wichtigste.")
+    item = _item(world.items(), dossier, STEP.UPDATE)
+    assert (item.level, item.category) == (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE)
+
+
 # --- Parties -----------------------------------------------------------------------------------
 
 
@@ -1277,8 +1545,10 @@ def _occurrences(text: str) -> manifest.Occurrences:
 
 
 def test_parties_at_level_2(world: World):
-    """Changed occurrences bring parties to level 2; identical ones with a missing list too."""
+    """Changed occurrences bring parties to level 2; identical ones with a missing list too.
+    Of a resting case they are legacy."""
     world.occurrences[_id(3301)] = _occurrences("Muster GmbH, 12345 Ort")
+    world.occurrences[_id(3302)] = _occurrences("Muster GmbH, 12345 Ort")
     dossier = world.dossier(3301, filled=True)
     parties = task_list.Switch(parties=True)
     item = _item(world.items(NIGHT, parties), dossier, STEP.PARTIES)
@@ -1292,6 +1562,10 @@ def test_parties_at_level_2(world: World):
     world.parts(3301, {dossier_parts.PARTIES: None})
     assert _steps(world.items(NIGHT, parties), dossier) == [STEP.PARTIES]
     assert world.items(NIGHT, WITHOUT).item == ()
+
+    resting = world.dossier(3302, filled=True, change=RESTING)
+    item = _item(world.items(NIGHT, parties), resting, STEP.PARTIES)
+    assert (item.level, item.category) == (LEVEL.LEGACY, CATEGORY.LEGACY)
 
 
 def test_parties_without_occurrences_not_due(world: World):
@@ -1364,7 +1638,7 @@ def test_still_open_last_item_no_longer_due_is_prepared(world: World):
 
 
 def _without_state(folder, names=()):
-    return dossier_parts.Parts(state=None, parts={}, inventory=None, edit=None)
+    return dossier_parts.Parts(state=None, parts={}, inventory=None, edit=None, errors=None)
 
 
 def _locked(folder, names=()):
@@ -1402,31 +1676,60 @@ def test_still_open_dossier_just_not_readable_waits(world: World, monkeypatch: p
     assert task_list.still_open(world.round, world.book, item, switch=WITHOUT) is None
 
 
-def test_still_open_update_turned_initial_fill_goes_through_the_brake(world: World):
+@pytest.mark.parametrize(
+    ("change", "before", "after", "category"),
+    [
+        (CHANGE, LEVEL.MAINTENANCE, LEVEL.INITIAL_FILL, CATEGORY.MAINTENANCE),
+        (RESTING, LEVEL.LEGACY, LEVEL.LEGACY_INITIAL_FILL, CATEGORY.LEGACY),
+    ],
+    ids=["running", "resting"],
+)
+def test_still_open_update_turned_initial_fill_keeps_the_category(
+    world: World, change: datetime, before: Any, after: Any, category: Any
+):
     """If the basis is gone before the session, the update becomes an initial fill — with the
-    level and category of the initial fill (through the brake), not those of the update."""
-    dossier = world.dossier(3301, filled=True, base=[])
+    level of the initial fill; whether the case is running stays as in the list."""
+    dossier = world.dossier(3301, filled=True, base=[], change=change)
     item = _item(world.items(), dossier, STEP.UPDATE)
-    assert item.level is LEVEL.MAINTENANCE
+    assert (item.level, item.category) == (before, category)
 
     world.state(3301, base=None)
     fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
     assert fresh is not None and fresh.step is STEP.INITIAL_FILL
-    assert (fresh.level, fresh.category) == (LEVEL.INITIAL_FILL, CATEGORY.LEGACY)
+    assert (fresh.level, fresh.category) == (after, category)
 
 
-def test_still_open_initial_fill_turned_update_runs_unbraked(world: World):
+@pytest.mark.parametrize(
+    ("change", "correction", "level", "category"),
+    [
+        (CHANGE, False, LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE),
+        (RESTING, False, LEVEL.LEGACY, CATEGORY.LEGACY),
+        (RESTING, True, LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE),
+    ],
+    ids=["running", "resting", "resting with correction"],
+)
+def test_still_open_initial_fill_turned_update(
+    tmp_path: Path,
+    fake_clock: FakeClock,
+    change: datetime,
+    correction: bool,
+    level: Any,
+    category: Any,
+):
     """If the dossier was filled meanwhile and a core document is still new, the initial fill
-    becomes an update — maintenance, without the brake."""
-    dossier = world.dossier(3301)
+    becomes an update — legacy for a resting case, unless a correction is open."""
+    world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
+    dossier = world.dossier(3301, change=change)
     item = _item(world.items(), dossier, STEP.INITIAL_FILL)
-    assert item.category is CATEGORY.LEGACY
 
     world.parts(3301, FULL_PARTS)
     world.state(3301, base=[])
+    if correction:
+        world.notes(3301, "- 2026-11-20 10:00 Anna: Lieferzeit ist das Wichtigste.")
     fresh = task_list.still_open(world.round, world.book, item, switch=WITHOUT)
     assert fresh is not None and fresh.step is STEP.UPDATE
-    assert (fresh.level, fresh.category) == (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE)
+    assert (fresh.level, fresh.category) == (level, category)
+    ledger.close(world.book)
 
 
 def test_still_open_keeps_the_level_of_a_resting_case(tmp_path: Path, fake_clock: FakeClock):
@@ -1436,7 +1739,10 @@ def test_still_open_keeps_the_level_of_a_resting_case(tmp_path: Path, fake_clock
     resting = world.dossier(3301, change=NIGHT - timedelta(days=300))
     switch = task_list.Switch(keywords=True, facts=True)
     items = world.items(NIGHT, switch)
-    for step, level in ((STEP.DOCUMENTS, LEVEL.LEGACY), (STEP.INITIAL_FILL, LEVEL.INITIAL_FILL)):
+    for step, level in (
+        (STEP.DOCUMENTS, LEVEL.LEGACY_DOCUMENTS),
+        (STEP.INITIAL_FILL, LEVEL.LEGACY_INITIAL_FILL),
+    ):
         item = _item(items, resting, step)
         assert item.level is level
         fresh = task_list.still_open(world.round, world.book, item, switch=switch)

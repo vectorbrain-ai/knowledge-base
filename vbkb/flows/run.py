@@ -20,7 +20,8 @@ service):
 6. Read, the newest file first; before each case the run calls the passed checkmark
    `meanwhile`. If a case fails, the next one goes on.
 7. Then quote search and web output, in the sweep the folder directory — byproducts, their
-   failure does not cost the run.
+   failure does not cost the run. Without work only the page of the customization follows
+   (`_Customization.md`, written only if it changed).
 8. Run end into the system log: without text if the run went through; otherwise with the reason.
 
 A run writes no heartbeat and starts no daemons; the tick does that.
@@ -61,6 +62,7 @@ from vbkb.storage import dossier_key, file_store, ledger, manifest
 from vbkb.tasks import (
     case_read,
     clean_up,
+    document_errors,
     dossier_assignment,
     folder_directory,
     quote_search,
@@ -247,6 +249,7 @@ def _one(
             dossier=assignment.dossier,
         )
     ledger.once_more_enter(book, dossier_id=assignment.dossier_id, who=FROM_HAND)
+    errors_clear(round_, assignment)
     try:
         was_read = case_read.read(
             assignment, items, round_=round_, book=book, run=identifier, features=features
@@ -272,6 +275,17 @@ def _one(
         run=identifier,
         dossier=assignment.dossier,
     )
+
+
+def errors_clear(round_: settings.Settings, assignment: dossier_assignment.Assignment) -> None:
+    """After a "once more" line the documents count anew: their line in the dossier goes. If that
+    fails, the reading goes on; the AI round makes up for it."""
+    if assignment.dossier is None:
+        return
+    try:
+        document_errors.clear(round_, assignment.dossier, dossier_id=str(assignment.dossier_id))
+    except (OSError, domain.Environment, domain.UnitError) as error:
+        _log.warning("errors.md not removed (%s)", log.error_text(error))
 
 
 def _event(
@@ -590,7 +604,8 @@ class _Cycle:
         self.was_read.append(assignment)
 
     def afterwards(self, book: ledger.Ledger) -> None:
-        """Quote search, web output, in the sweep the folder directory."""
+        """Quote search, web output (without work only the customization), in the sweep the
+        folder directory."""
         round_ = self.round
         dossier_ids = [z.dossier_id for z in self.was_read if z.dossier_id is not None]
         if self.was_read:
@@ -610,6 +625,11 @@ class _Cycle:
         elif self.cleaned_up:
             with log.by_product(web, __name__, log_as=WEB_OUTPUT):
                 web_output.overview_write(round_, book=book)
+        else:
+            # Without work the overview stays as it is, the customization follows every run.
+            what = wording.text("heartbeat.customization")
+            with log.by_product(what, __name__, log_as="customization"):
+                web_output.customization_write(round_)
         if self.is_sweep:
             what = wording.text("heartbeat.folder_directory")
             with log.by_product(what, __name__, log_as="folder directory"):
