@@ -11,9 +11,8 @@ fills the display. The connector itself knows only two calls:
   the model of the task type and the size sent in KB (`text_quantity_kb`). Dossier of the
   session it takes from the running session of this process, which the core entered before the
   start (if it is not unambiguous, it stays empty). It keeps no state of its own.
-- `check`: notices for the overall check — login missing, about to expire or expired,
-  a permission rule in the Claude settings lifts the write protection of the dossier session
-  (`check`).
+- `check`: notices for the overall check — program or login missing, login about to expire or
+  expired (`check`).
 
 It recommends the quota calculator `brake` (`quota`); `vbkb ai-agent` sets it when this
 connector is chosen. Its display texts (label in that choice, check notices) are in the

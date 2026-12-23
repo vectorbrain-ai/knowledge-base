@@ -108,7 +108,8 @@ class World:
         )
 
     def ai(self, text: str, *files: str) -> None:
-        self.ai_plan.append(json.dumps({"text": text, "files": list(files)}))
+        lines = ["=== files", *(f"file: {file}" for file in files)] if files else []
+        self.ai_plan.append("\n".join([*lines, "=== answer", text, "=== end"]))
 
     def _launch(self, round_, job):
         self.ai_runs += 1

@@ -10,12 +10,6 @@ from vbkb.base import catalog
 CATALOG = catalog.Catalog.of_package("vbkb.addons.mobile_upload.texts")
 text = CATALOG.text
 
-
-def language_sentence() -> str:
-    """The sentence of the job that names the language of the texts (placeholder `{language}`)."""
-    return f"Write all text values in {catalog.language_name()}."
-
-
 # --- Job for the AI ---------------------------------------------------------------------------
 
 JOB = (
@@ -26,11 +20,16 @@ JOB = (
     "Find the matching folder that already exists. All folders are listed in {directory} in "
     "the memory {memory} (one line each: type, tab, path relative to the drive of that type); "
     "the dossiers in the memory help to match numbers and names. "
-    "Do not create or change anything.\n\n"
-    'Reply with JSON only: {{"target": "<path of the folder relative to the drive, separated '
-    'by /, without drive letter and without machine>"}}. If no folder fits with certainty, '
-    'reply {{"target": ""}}; do not guess.\n\n'
-    "{language}"
+    "Do not create or change anything."
+)
+# The form of the answer, appended to the job (`answer_lines.block_section`).
+FOLDER_HINT = (
+    "path of the folder relative to the drive, separated by /, without drive letter and without "
+    "machine"
+)
+ANSWER_RULES = (
+    "Name exactly one folder. If no folder fits with certainty, leave `folder:` empty; do not "
+    "guess."
 )
 WITHOUT_TEXT = "(no text)"
 

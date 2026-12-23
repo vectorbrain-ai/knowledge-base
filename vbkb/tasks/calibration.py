@@ -5,29 +5,42 @@ Started by hand, for a case that has been read (its manifest); category "mainten
 it also works when the legacy stock rests. The job (`ai_jobs.calibration`) carries series,
 rejected candidates, folder terms, thresholds and the lists with examples
 (`ai.calibration.example.<list>`, empty = the first three), never the file list. The answer
-has the form `{"<list>": ["<term>", …]}`.
+comes in lines, `<list>: <term>` for each term (`ai_jobs.calibration_heads`).
 
 Every proposal is checked: only the lists in `LISTS` (the other term lists are supplemented
-only by a person), only text with at least `MINIMUM` characters; whatever is already in the
-effective list (case-insensitive) is a duplicate. Nothing is entered here: `supplement`
-delivers the new values of `supplement.read.<list>` (earlier supplement plus the new terms),
-which `config.write` writes with backup and change log (trigger).
+only by a person), only terms with at least `MINIMUM` characters and only one per line;
+whatever is already in the effective list (case-insensitive) is a duplicate. Quotation marks and
+the like around a whole term are taken off before (`_bare`). What cannot be used is shown to the
+operator with its reason, unreadable lines too. Nothing is entered here: `supplement` delivers
+the new values of `supplement.read.<list>` (earlier supplement plus the new terms), which
+`config.write` writes with backup and change log (trigger).
 """
 
 import dataclasses
+import re
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any
 
 from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import registry, settings
 from vbkb.render import ai_jobs, wording
-from vbkb.rules import series_rule
+from vbkb.rules import answer_lines, series_rule
 from vbkb.storage import ledger, manifest
-from vbkb.tasks import ai_session, document_ai
+from vbkb.tasks import ai_session
 
 TASK_TYPE = str(domain.AiStep.CALIBRATION)
 MINIMUM = 3
+# What the job itself shows for "nothing" or for any term, and other words for "nothing": as an
+# answer it is no term. Compared without brackets and full stop around it.
+PLACEHOLDERS = frozenset({"none", "empty", "keine", "n/a", "<term>"})
+# What an AI puts around a whole term, opening and closing; it does not belong to the term.
+PAIRS = (
+    *((mark, mark) for mark in ('"', "'", "”", "’", "`", "**")),
+    *(("„", "“"), ("„", "”"), ("“", "”"), ("‚", "‘"), ("‚", "’"), ("‘", "’")),
+    *(("«", "»"), ("»", "«"), ("‹", "›"), ("›", "‹"), ("<", ">")),
+)
+SEVERAL = re.compile("[,;]")
+WITHOUT_LIST = "?"  # shown instead of the list for a line that names none
 STEM_FOLDER = "."
 EXAMPLE = "ai.calibration.example."
 SUPPLEMENT = "supplement.read."
@@ -40,6 +53,11 @@ LISTS = tuple(
     for name in registry.ENTRIES
     if name.startswith(EXAMPLE) and name.removeprefix(EXAMPLE) not in ONLY_FROM_HAND
 )
+
+# In front of a line that the reader could not use: bullet or number, and marks around the name or
+# the whole line.
+_IN_FRONT = re.compile(r"^(?:(?:[-*]|[0-9]+[.)])\s+)+")
+_MARKED = re.compile(r"^(\*\*|`)(.+?)\1")
 
 _log = log.logger(__name__)
 
@@ -57,7 +75,7 @@ class Reject:
     """A proposal that is no good, with reason (wording)."""
 
     items: str
-    term: Any
+    term: str
     reason: str
 
 
@@ -148,50 +166,86 @@ def execute(
 
 
 def proposal_check(answer: str, lists: Mapping[str, Iterable[str]]) -> _Check:
-    """Checks every proposal of the answer against the effective lists; an answer that is not a
-    JSON object is a `UnitError`."""
-    value = document_ai.json_from_answer((answer or "").strip().lstrip("﻿"))
-    if not isinstance(value, Mapping):
-        raise domain.UnitError("no usable answer: not an object with lists")
+    """Checks every proposal of the answer against the effective lists. `UnitError` if the answer
+    broke off or the block with the terms is missing; a block without terms proposes nothing."""
+    # The job shows one block; one block per list must not lose any either.
+    heads = [dataclasses.replace(head, repeat=True) for head in ai_jobs.calibration_heads(lists)]
+    blocks = answer_lines.read_blocks(answer, heads)
+    if not blocks.end:
+        raise domain.UnitError("no closing line: the answer broke off")
+    if not blocks.of(ai_jobs.TERMS) and ai_jobs.TERMS not in blocks.lost:
+        raise domain.UnitError(f"no usable answer: no block `{ai_jobs.TERMS}`")
     seen = {name: {b.casefold() for b in terms_} for name, terms_ in lists.items()}
     valid: list[Proposal] = []
     duplicates: list[Proposal] = []
     reject: list[Reject] = []
-    for items, proposals in value.items():
-        if items not in seen:
-            key = (
-                "calibration.none_term_list"
-                if READ + items in registry.ENTRIES
-                else "calibration.unknown_list"
-            )
-            for term in proposals if isinstance(proposals, list) else [proposals]:
-                reject.append(Reject(items, term, wording.text(key)))
-            continue
-        if not isinstance(proposals, list):
-            reject.append(Reject(items, proposals, wording.text("calibration.none_list")))
-            continue
-        for term in proposals:
-            reason = _reason(term)
-            if reason is not None:
-                reject.append(Reject(items, term, reason))
-                continue
-            term = term.strip()
-            if term.casefold() in seen[items]:
-                duplicates.append(Proposal(items, term))
-                continue
-            seen[items].add(term.casefold())
-            valid.append(Proposal(items, term))
+    for block in blocks.of(ai_jobs.TERMS):
+        for items, terms in block.items():
+            for answered in terms:
+                term = _bare(answered)
+                # First, because a person may enter what is rejected here, such as a comma
+                if term.casefold() in seen[items]:
+                    duplicates.append(Proposal(items, term))
+                    continue
+                reason = _reason(term)
+                if reason is not None:
+                    reject.append(Reject(items, answered, reason))
+                    continue
+                seen[items].add(term.casefold())
+                valid.append(Proposal(items, term))
+    reject += [_dropped(line, seen) for line in blocks.dropped]
     return _Check(valid=tuple(valid), duplicates=tuple(duplicates), reject=tuple(reject))
 
 
-def _reason(term: Any) -> str | None:
-    if not isinstance(term, str):
-        return wording.text("calibration.none_text")
-    if not term.strip():
+def _is_placeholder(term: str) -> bool:
+    return term.casefold().strip(" ().") in PLACEHOLDERS
+
+
+def _bare(term: str) -> str:
+    """The term without the pairs of marks around the whole of it. Marks that belong to it stay:
+    `"A" and "B"`, and the pattern `**/tmp/**`."""
+    while not _is_placeholder(term):
+        for start, end in PAIRS:
+            inner = term[len(start) : -len(end)]
+            if (
+                term == f"{start}{inner}{end}"
+                and inner.strip()
+                and start not in inner
+                and end not in inner
+                and not (start == "**" and (inner[0] in "/\\" or inner[-1] in "/\\"))
+            ):
+                term = inner.strip()
+                break
+        else:
+            break
+    return term
+
+
+def _reason(term: str) -> str | None:
+    if _is_placeholder(term) or not any(character.isalnum() for character in term):
         return wording.text("calibration.empty")
-    if len(term.strip()) < MINIMUM:
+    if SEVERAL.search(term):
+        return wording.text("calibration.several_terms")
+    if len(term) < MINIMUM:
         return wording.text("calibration.too_short", minimum=MINIMUM)
     return None
+
+
+def _dropped(line: str, known: Iterable[str]) -> Reject:
+    """A line that the reader could not use, for the operator: without a list or a term whole. A
+    known list is among them if the line stands outside of the block with the terms or has marks
+    that the reader does not know. The term is shown as it was answered."""
+    name, _, term = _MARKED.sub(r"\2", _IN_FRONT.sub("", line)).partition(":")
+    items, term = name.strip(" \t*`"), term.strip()
+    if not items or not term:
+        return Reject(WITHOUT_LIST, line, wording.text("calibration.unreadable"))
+    if items in known:
+        key = "calibration.other_form"
+    elif READ + items in registry.ENTRIES:
+        key = "calibration.none_term_list"
+    else:
+        key = "calibration.unknown_list"
+    return Reject(items, term, wording.text(key))
 
 
 def supplement(round_: settings.Settings, proposals: Iterable[Proposal]) -> dict[str, list[str]]:

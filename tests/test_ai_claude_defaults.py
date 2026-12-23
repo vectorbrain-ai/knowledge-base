@@ -52,7 +52,7 @@ def test_task_types_are_the_core_steps_and_the_hello():
         ("update", Choice("opus", "high")),
         ("refill", Choice("sonnet", "low")),
         ("key_facts", Choice("sonnet", "medium")),
-        ("parties", Choice("claude-haiku-5-5", "medium")),
+        ("parties", Choice("sonnet", "medium")),
         ("calibration", Choice("sonnet", "medium")),
         ("documents", Choice("claude-haiku-5-5", "low")),
         ("hello", Choice("sonnet", "low")),
@@ -60,8 +60,8 @@ def test_task_types_are_the_core_steps_and_the_hello():
     ],
 )
 def test_defaults_per_task_type(tmp_path, task_type, choice):
-    """The measured defaults: initial fill Sonnet/low, key facts Sonnet/medium, parties
-    Haiku 5.5/medium, keywords and facts per document Haiku 5.5/low; update large/high,
+    """The measured defaults: initial fill Sonnet/low, key facts and parties Sonnet/medium,
+    keywords and facts per document Haiku 5.5/low; update large/high,
     calibration medium/medium; refill and "hello" like the initial fill."""
     assert defaults.model(_round(tmp_path), task_type) == choice
 
@@ -75,7 +75,7 @@ def test_model_can_be_changed_per_task_type(tmp_path):
 
 def test_effort_is_separately_configurable(tmp_path):
     round_ = _round(tmp_path, {"ai_claude": {"parties": {"effort": "low"}}})
-    assert defaults.model(round_, "parties") == Choice("claude-haiku-5-5", "low")
+    assert defaults.model(round_, "parties") == Choice("sonnet", "low")
     assert defaults.model(round_, "key_facts") == Choice("sonnet", "medium")
 
 

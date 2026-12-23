@@ -883,6 +883,9 @@ TEXTS: dict[str, str] = {
     "document_index.figure.with": "with keywords: {count}",
     "document_index.figure.ai_without": "no keywords from the AI: {count}",
     "document_index.figure.open": "keywords still open: {count}",
+    "document_index.figure.without_facts": (
+        "no facts from the AI (such as type, date, parties, amounts): {count}"
+    ),
     "document_index.figure.without_text": "without text: {count}",
     "document_index.stem_folder": "(root folder)",
     "document_index.without_text": "without text",
@@ -903,8 +906,9 @@ TEXTS: dict[str, str] = {
     "calibration.trigger": "Calibration on case {case}",
     "calibration.unknown_list": "unknown list",
     "calibration.none_term_list": "no term list that the calibration adds to",
-    "calibration.none_list": "no list of terms",
-    "calibration.none_text": "no text",
+    "calibration.unreadable": "line not readable",
+    "calibration.other_form": "line not in the required form; add it by hand if needed",
+    "calibration.several_terms": "several terms in one line (comma or semicolon)",
     "calibration.empty": "empty",
     "calibration.too_short": "too short (under {minimum} characters)",
     "calibration.duplicate": "already in the list",

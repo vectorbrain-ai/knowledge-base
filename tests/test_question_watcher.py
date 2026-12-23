@@ -265,7 +265,7 @@ def test_question_goes_to_the_ai_without_code_and_quote(world):
     world.new(11, text=f"{CODE}  Stand\nbei 4711?\n> alte Frage {CODE}")
     world.run()
     [job] = world.ai.jobs
-    assert job.endswith("Stand bei 4711?")
+    assert job.partition("\n\n## Answer\n")[0].endswith("Stand bei 4711?")
     assert CODE not in job and "alte Frage" not in job
 
 
@@ -352,11 +352,11 @@ def test_quiet_reasons_are_told_apart(world):
     ]
 
 
-def test_empty_json_answer_stays_quiet(world):
-    """An empty agent answer sends nothing and the mark advances: also JSON with empty text."""
+def test_answer_of_heads_without_content_stays_quiet(world):
+    """An empty agent answer sends nothing and the mark advances: also heads without content."""
     world.create()
     world.new(11)
-    world.ai.plan = ['{"text": "", "files": []}']
+    world.ai.plan = ["=== answer\n=== end"]
     world.run()
     assert world.sent == [] and world.read_pointer().mark == "11"
 
@@ -468,6 +468,44 @@ def test_timeout_gives_notice_without_second_attempt(world):
     assert world.ai.runs == 1 and world.read_pointer().mark == "11"
     assert (balance.abandon, balance.answered) == (1, 0)
     assert world.line_with("ABANDONED") == ["[test] ABANDONED mark=11 reason=timeout"]
+    world.run()
+    assert world.ai.runs == 1 and len(world.sent) == 1
+
+
+def test_ai_session_error_gives_notice_without_second_attempt(world):
+    """The AI session fails at this question (such as "Prompt is too long") → at once the
+    sentence "not answerable", no second AI run; the log names the reason and the next message
+    is answered in the same run."""
+    world.create()
+    world.new(11)
+    world.new(12)
+    world.ai.plan = [BROKEN]
+    balance = world.run()
+    assert world.sent == [
+        (BOSS, DE[questions.NOT_ANSWERABLE], "11"),
+        (BOSS, "Antwort 2", "12"),
+    ]
+    assert world.ai.runs == 2 and world.read_pointer().mark == "12"
+    assert (balance.abandon, balance.answered) == (1, 1)
+    assert world.line_with("ABANDONED") == ["[test] ABANDONED mark=11 reason=ai_failed"]
+    assert world.line_with("AI FAILED") == ["[test] AI FAILED mark=11: AI answer failed: broken"]
+
+
+@pytest.mark.parametrize(
+    "raw", ['{"text": "Fertig.", "files": []}', "=== files\nVertrag.pdf\n=== answer\n=== end"]
+)
+@pytest.mark.parametrize("kind", [watcher.Type.TEXT, watcher.Type.LANGUAGE])
+def test_unusable_answer_gives_notice_without_second_attempt(world, raw, kind):
+    """JSON or format lines without content never reach the employee: at once the sentence "not
+    answerable", no second AI run, no waiting; the log does not carry the answer."""
+    world.create()
+    world.new(11, type=kind)
+    world.ai.plan = [raw]
+    balance = world.run()
+    assert world.sent == [(BOSS, DE[questions.NOT_ANSWERABLE], "11")]
+    assert world.ai.runs == 1 and world.read_pointer().mark == "11"
+    assert (balance.abandon, balance.answered) == (1, 0)
+    assert world.line_with("ABANDONED") == ["[test] ABANDONED mark=11 reason=unusable"]
     world.run()
     assert world.ai.runs == 1 and len(world.sent) == 1
 
@@ -777,8 +815,8 @@ def test_remembered_answer_of_a_removed_sender_does_not_go_out(world):
 
 
 def test_unexpected_error_within_the_deadline_stops_the_run(world):
-    """A text that arrives as bytes (single-part PDF mail), or an error of the AI session
-    before the time → the run ends with this error, nothing sent, nothing advanced; the
+    """A text that arrives as bytes (single-part PDF mail) → the run ends with this error,
+    nothing sent, nothing advanced; the
     message comes again in the next run, it does not count as skipped."""
     world.create()
     world.new(11, text=b"%PDF-1.7")
@@ -788,18 +826,6 @@ def test_unexpected_error_within_the_deadline_stops_the_run(world):
     with pytest.raises(TypeError):
         world.run()
     assert world.channel.fetched == ["10", "10"]
-
-
-def test_ai_session_error_before_sending_is_not_swallowed(world):
-    """Value error before sending is not swallowed: an error of the AI session (not "too
-    complex", not "not reachable") is not "skipped", the run ends with it."""
-    world.create()
-    world.new(11)
-    world.ai.plan = [BROKEN]
-    with pytest.raises(domain.UnitError, match="broken"):
-        world.run()
-    assert world.sent == [] and world.read_pointer().mark == "10"
-    assert not world.line_with("SKIPPED")
 
 
 def test_unexpected_error_past_the_deadline_is_skipped_without_notice(world, fake_clock):
@@ -861,7 +887,7 @@ def test_answer_to_voice_message_starts_with_what_was_understood(telegram):
     language, text = (g[1] for g in telegram.sent)
     assert language == "Verstanden: „stand bei 6378“\n\n6378 läuft."
     assert text == "6378 läuft."
-    assert telegram.ai.jobs[0].endswith("stand bei 6378")
+    assert telegram.ai.jobs[0].partition("\n\n## Answer\n")[0].endswith("stand bei 6378")
 
 
 def test_understood_prefix_comes_from_the_config(telegram):
@@ -1111,6 +1137,21 @@ def test_intake_without_ai_waits_like_a_question(world):
     world.new(11, attachments=(Path("a.pdf"),))
     balance = world.run()
     assert balance.abort and world.read_pointer().mark == "10"
+
+
+def test_intake_with_failed_ai_session_gives_notice(world):
+    """If the AI session of the storage fails at this message, the sender learns it at once."""
+
+    def accept(job):
+        raise domain.UnitError("AI answer failed: broken")
+
+    world.attachments = accept
+    world.create()
+    world.new(11, attachments=(Path("a.pdf"),))
+    world.run()
+    assert world.sent == [(BOSS, DE[questions.NOT_ANSWERABLE], "11")]
+    assert world.read_pointer().mark == "11"
+    assert world.line_with("ABANDONED") == ["[test] ABANDONED mark=11 reason=ai_failed"]
 
 
 # --- Create read pointer (path comes from the command-line argument) ----------------------------

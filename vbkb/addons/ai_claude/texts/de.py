@@ -37,15 +37,6 @@ TEXTS: dict[str, str] = {
         "Anmeldung der KI läuft am {until} ab (noch {days} Tage) — vorher neu anmelden: "
         "{new_login}."
     ),
-    "ai_claude.check.settings_unreadable": (
-        "Claude-Einstellungen {file}: nicht prüfbar ({error}) — ob eine Erlaubnisregel den "
-        "Schreibschutz der Akten-Sitzung aufhebt, ist unbekannt."
-    ),
-    "ai_claude.check.rule_allows_write": (
-        "Claude-Einstellungen {file}: die Erlaubnisregel „{rule}“ erlaubt Schreiben im "
-        "Gedächtnis ({memory}) — der Schreibschutz der Akten-Sitzung ist aufgehoben; die Regel "
-        "dort entfernen."
-    ),
     # Gründe einer gescheiterten Sitzung (`call`) — Störung „KI angehalten“, Meldungsfenster
     "ai_claude.reason.program_missing": "Programm {program} nicht gefunden",
     "ai_claude.reason.start_failed": "Start von {program} gescheitert: {reason}",
@@ -106,8 +97,5 @@ TEXTS: dict[str, str] = {
     "config.ai_claude.folder": (
         "Claude-Ordner des Benutzers, unter dem der Dauerbetrieb läuft: seine Einstellungen und "
         "seine Anmeldedatei."
-    ),
-    "config.ai_claude.computer_settings": (
-        "Claude-Einstellungen für alle Benutzer dieses Rechners; leer = keine."
     ),
 }

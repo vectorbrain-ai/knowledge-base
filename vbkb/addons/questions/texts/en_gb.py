@@ -70,11 +70,15 @@ TEXTS: dict[str, str] = {
         '{setting}[{place}] is not a valid regular expression: "{expression}" ({reason}) — '
         "please correct it"
     ),
+    "questions.job_with_form": (
+        "{setting} still names an answer format (JSON or “files”). The program appends the answer "
+        "format itself — please remove it from the text"
+    ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.questions.job": (
         "Job for the AI per question; {{question}}, {{company}} (company.name), {{memory}} "
         "(machine.memory) and {{language}} (the sentence naming the answer language) are filled "
-        "in. The answer comes as JSON with text and files."
+        "in. The answer format does not belong in it, the program appends it itself."
     ),
     "config.questions.answer_time_s": (
         "Computing time of the AI per question in seconds, then the notice “too complex”."

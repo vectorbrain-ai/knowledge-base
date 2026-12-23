@@ -1,12 +1,12 @@
 """Tests for `tasks.dossier_session`: initial fill, update and refill of a dossier.
 
-The AI is a test connector that writes into
-the working copy (or, as a fault, into the real dossier); the items come from the
-task list, just as the AI round gets them.
+The AI is a test connector that answers in lines (or, as a fault, writes into the real
+dossier); the items come from the task list, just as the AI round gets them.
 """
 
 import dataclasses
 import json
+import logging
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -134,32 +134,41 @@ def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
     return posed
 
 
-# --- AI: writes into the copy ------------------------------------------------------------------
+# --- AI: answers in lines ----------------------------------------------------------------------
 
-Writer = Callable[[Path, Path], None]  # (copy, real dossier)
+Writer = Callable[[Path], str]  # real dossier → answer
+END = "=== end"
+
+
+def _text(*lines: str) -> Writer:
+    """The AI answers with exactly these lines."""
+    return lambda _dossier: "\n".join(lines)
+
+
+def _blocks(**parts: Any) -> list[str]:
+    """The lines of these parts without the closing line: an object field by field (an empty
+    value is a line without a value), text raw under its head, `None` has no head."""
+    lines: list[str] = []
+    for name, value in parts.items():
+        if value is None:
+            continue
+        lines.append(f"=== {name}")
+        if isinstance(value, str):
+            lines.append(value)
+            continue
+        for field, content in value.items():
+            for entry in (content or [""]) if isinstance(content, list) else [content]:
+                text = " | ".join(entry.values()) if isinstance(entry, dict) else entry
+                lines.append(f"{field}: {text}".rstrip())
+    return lines
 
 
 def _writes(**parts: Any) -> Writer:
-    """The AI writes these parts into the copy: an object as JSON, text or bytes raw,
-    `None` deletes the file."""
-
-    def write(copy: Path, _dossier: Path) -> None:
-        for name, value in parts.items():
-            path = copy / f"{name}.json"
-            if value is None:
-                path.unlink(missing_ok=True)
-            elif isinstance(value, bytes):
-                path.write_bytes(value)
-            elif isinstance(value, str):
-                path.write_text(value, encoding="utf-8")
-            else:
-                path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-
-    return write
+    """The AI answers with these parts (`_blocks`) and the closing line."""
+    return _text(*_blocks(**parts), END)
 
 
-def _nothing(_copy: Path, _dossier: Path) -> None:
-    return None
+_nothing = _text(END)
 
 
 class World:
@@ -356,11 +365,10 @@ class World:
         def launch(_state, job: domain.AiJob) -> domain.AiAnswer:
             self.jobs.append(job)
             self.copies.append({p.name: p.read_bytes() for p in sorted(self.copy.iterdir())})
-            if remainder:
-                remainder.pop(0)(self.copy, self.folder)
+            text = remainder.pop(0)(self.folder) if remainder else END
             if error_type is not None:
                 return domain.AiAnswer(error_type=error_type, reason="preset")
-            return domain.AiAnswer(text="finished")
+            return domain.AiAnswer(text=text)
 
         base = connector_example.connector(no=no)
         return dataclasses.replace(base, launch=launch)
@@ -437,7 +445,7 @@ def test_initial_fill_publishes_and_sets_state(world):
 
 
 def test_initial_fill_with_rightly_empty_section_is_ok(world):
-    """An empty file is a rightly empty section; nothing is left to refill."""
+    """A head without lines is a rightly empty section; nothing is left to refill."""
     world.dossier()
     end = world.session(world.item(STEP.INITIAL_FILL), _writes(**{**ALL, "situation": {}}))
     assert end.result is RESULT.OK
@@ -470,6 +478,54 @@ def test_core_document_only_in_archive_enters_the_basis(world):
     assert STEP.UPDATE not in world.steps()
 
 
+def test_sentence_before_the_answer_does_no_harm(world):
+    world.dossier()
+    writer = _text("I have read everything. Here is the answer:", "", *_blocks(**ALL), END)
+    assert world.session(world.item(STEP.INITIAL_FILL), writer).result is RESULT.OK
+    assert dict(world.was_read_parts().parts) == ALL
+
+
+# What the initial fill delivers besides situation and header, and why these two are missing
+_INCOMPLETE = {
+    "no head": (*_blocks(key_figures=KEY_FIGURES, short_image=SHORT_IMAGE), END),
+    "nothing readable": (
+        *_blocks(key_figures=KEY_FIGURES, short_image=SHORT_IMAGE, situation="geheim"),
+        "=== header",
+        "condition: abgegeben",
+        END,
+    ),
+    "cut off": _blocks(key_figures=KEY_FIGURES, short_image=SHORT_IMAGE, situation=SITUATION),
+}
+
+
+@pytest.mark.parametrize("lines", _INCOMPLETE.values(), ids=_INCOMPLETE)
+def test_incomplete_initial_fill_is_completed_by_the_refill(world, caplog, lines):
+    """What was delivered is taken over; exactly the rest is due as a refill, and the log names
+    it without the content of unreadable lines."""
+    world.dossier()
+    with caplog.at_level(logging.INFO):
+        end = world.session(world.item(STEP.INITIAL_FILL), _text(*lines))
+    assert end.result is RESULT.OK
+    was_read = world.was_read_parts()
+    assert was_read.parts == {
+        "key_figures": KEY_FIGURES,
+        "short_image": SHORT_IMAGE,
+        "situation": None,
+        "header": None,
+    }
+    assert was_read.state["base"] == [world.total(CONTRACT)]
+    assert was_read.state["incorporated_until"] == WAS_READ.date().isoformat()
+    assert "missing in the answer, left to the refill: situation, header" in caplog.text
+    assert "geheim" not in caplog.text and "abgegeben" not in caplog.text
+
+    [item] = world.items().item
+    assert item.step is STEP.REFILL and item.parts == ("situation", "header")
+    end = world.session(item, _writes(situation=SITUATION, header=HEADER), run=RUN_2)
+    assert end.result is RESULT.OK
+    assert dict(world.was_read_parts().parts) == ALL
+    assert world.steps() == []
+
+
 # --- Update ------------------------------------------------------------------------------------
 
 
@@ -480,18 +536,12 @@ def _filled_with_new_core(world: World, **parts: Any) -> None:
 
 
 def test_update_only_allowed_parts(world):
-    """Only "Lage" is updated; short picture, broken head and a foreign file
-    stay out. The session gets only the extract of the new core document."""
+    """Only "Lage" is updated, the parts not named stay. The session gets only the extract of
+    the new core document."""
     _filled_with_new_core(world)
     beforehand = world.was_read_parts()
     new_situation = {**SITUATION, "state": "Montage im Dezember"}
-    writer = _writes(
-        short_image={"description": "Anders."},
-        situation=new_situation,
-        header="{broken",
-        foreign={"x": 1},
-    )
-    end = world.session(world.item(STEP.UPDATE), writer)
+    end = world.session(world.item(STEP.UPDATE), _writes(situation=new_situation))
 
     assert end.result is RESULT.OK
     was_read = world.was_read_parts()
@@ -499,42 +549,56 @@ def test_update_only_allowed_parts(world):
     assert was_read.parts["short_image"] == beforehand.parts["short_image"]
     assert was_read.parts["header"] == beforehand.parts["header"]
     assert was_read.parts["key_figures"] == beforehand.parts["key_figures"]
-    assert not (dossier_parts.parts_folder(world.folder) / "foreign.json").exists()
     assert was_read.state["base"] == sorted([world.total(CONTRACT), world.total(JOB)])
     assert was_read.state["incorporated_until"] == NEW.date().isoformat()
     assert was_read.state["still_not_incorporated"] is None
     [job] = world.jobs
     assert job.task_type == "update"
-    assert "`situation.json`" in job.text and "`short_image.json`" not in job.text
+    assert "=== situation" in job.text and "short_image" not in job.text
     extract = world.copies[0][working_copy.CORE_DOCUMENTS].decode("utf-8")
     assert "Montage im Dezember" in extract and "Vertrag über die Lieferung." not in extract
     assert STEP.UPDATE not in world.steps()
 
 
-def test_update_gets_todays_text_in_the_copy(world):
+def test_update_gets_todays_text_in_the_job(world):
+    """The content of today stands in the job, in the lines of the answer; the working copy
+    holds only the extract."""
     _filled_with_new_core(world)
     world.session(world.item(STEP.UPDATE), _nothing)
-    copy = world.copies[0]
-    assert json.loads(copy["situation.json"]) == SITUATION
-    assert json.loads(copy["header.json"]) == HEADER
-    assert "läuft" in world.jobs[0].text
+    assert list(world.copies[0]) == [working_copy.CORE_DOCUMENTS]
+    text = world.jobs[0].text
+    assert "\nstate: läuft\npoints: Abnahme | 2026-12-01\n" in text
+    assert "\ncondition: open\n" in text
 
 
 def test_update_does_not_write_invalid_head(world):
-    """An invalid head is neither named nor written and stays as it was."""
+    """An invalid head is not named and stays as it was; an answer with it all the same fails,
+    like every block that was not asked for."""
     _filled_with_new_core(world, header={"condition": "abgegeben"})
-    end = world.session(
-        world.item(STEP.UPDATE), _writes(header=HEADER, situation={**SITUATION, "state": "new"})
-    )
+    item = world.item(STEP.UPDATE)
+    beforehand = world.content()
+    new = {**SITUATION, "state": "new"}
+    end = world.session(item, _writes(header=HEADER, situation=new))
+    assert end.result is RESULT.ERROR
+    assert world.content() == beforehand
+    end = world.session(item, _writes(situation=new), run=RUN_2)
     assert end.result is RESULT.OK
-    assert world.was_read_parts().parts["header"] == {"condition": "abgegeben"}
-    assert "header.json" not in world.copies[0]
-    assert "`header.json`" not in world.jobs[0].text
+    parts = world.was_read_parts().parts
+    assert parts["header"] == {"condition": "abgegeben"} and parts["situation"] == new
+    assert "header" not in world.jobs[0].text.casefold()
 
 
-@pytest.mark.parametrize("writer", [_nothing, _writes(short_image={"description": "Neu."})])
+@pytest.mark.parametrize(
+    "writer",
+    [
+        _nothing,
+        _text("Nothing changes.", END),
+        _writes(situation=SITUATION, header=HEADER),
+        _writes(situation={}),
+    ],
+)
 def test_update_without_change_is_ok(world, writer):
-    """Nothing or only non-updatable parts written: ok, the AI files stay,
+    """Nothing written or only what stands there already: ok, the AI files stay,
     state and basis follow the documents, the dossier does not return to the list."""
     _filled_with_new_core(world)
     beforehand = world.content()
@@ -549,24 +613,224 @@ def test_update_without_change_is_ok(world, writer):
     assert STEP.UPDATE not in world.steps()
 
 
-def test_emptied_snippet_in_update_leaves_the_old_one(world):
+@pytest.mark.parametrize("emptied", [{}, {"state": "", "points": []}])
+def test_emptied_snippet_in_update_leaves_the_old_one(world, emptied):
     _filled_with_new_core(world)
-    end = world.session(world.item(STEP.UPDATE), _writes(situation={}, key_figures=None))
-    assert end.result is RESULT.OK
+    end = world.session(world.item(STEP.UPDATE), _writes(situation=emptied, key_figures=None))
+    assert end.result is RESULT.OK and end.reason is None
     parts = world.was_read_parts().parts
     assert parts["situation"] == SITUATION and parts["key_figures"] == KEY_FIGURES
 
 
+def test_field_left_out_in_update_keeps_its_content(world):
+    _filled_with_new_core(world)
+    end = world.session(
+        world.item(STEP.UPDATE),
+        _writes(situation={"state": "Montage"}, key_figures={"performance": ["Wartung"]}),
+    )
+    assert end.result is RESULT.OK
+    parts = world.was_read_parts().parts
+    assert parts["situation"] == {**SITUATION, "state": "Montage"}
+    assert parts["key_figures"] == {**KEY_FIGURES, "performance": ["Wartung"]}
+
+
+def test_field_without_a_value_in_update_is_emptied(world):
+    _filled_with_new_core(world)
+    end = world.session(
+        world.item(STEP.UPDATE), _writes(situation={"points": []}, key_figures={"location": ""})
+    )
+    assert end.result is RESULT.OK
+    assert end.reason == "remove: points: Abnahme · bis: 01.12.2026"
+    parts = world.was_read_parts().parts
+    assert parts["situation"] == {"state": SITUATION["state"]}
+    assert parts["key_figures"] == {"performance": KEY_FIGURES["performance"]}
+
+
+def test_list_with_an_unreadable_line_in_update_is_only_extended(world, caplog):
+    """If something in a block is unreadable, nobody knows what is missing in its lists: the old
+    entries stay in front, only new ones are added, nothing is emptied. Other blocks are not
+    concerned."""
+    _filled_with_new_core(world)
+    with caplog.at_level(logging.INFO):
+        end = world.session(
+            world.item(STEP.UPDATE),
+            _text(
+                "=== situation",
+                "state: läuft",
+                "points: Übergabe | 2027-01-05",
+                "points: geheim | demnächst",
+                "points: Abnahme | 2026-12-01",
+                "=== key_figures",
+                "location:",
+                "performance: Montage",
+                END,
+            ),
+        )
+    assert end.result is RESULT.OK
+    parts = world.was_read_parts().parts
+    assert parts["situation"] == {
+        "state": SITUATION["state"],
+        "points": [*SITUATION["points"], {"what": "Übergabe", "until": "2027-01-05"}],
+    }
+    assert parts["key_figures"] == {"performance": ["Montage"]}
+    assert end.reason == "remove: Leistung: Lieferung"
+    assert "1 unreadable line(s)" in caplog.text
+    assert "geheim" not in caplog.text and "demnächst" not in caplog.text
+
+
+def test_unreadable_line_in_update_empties_nothing(world):
+    _filled_with_new_core(world)
+    end = world.session(
+        world.item(STEP.UPDATE),
+        _text("=== situation", "state:", "points: Übergabe", "Rest folgt", END),
+    )
+    assert end.result is RESULT.OK and end.reason is None
+    assert world.was_read_parts().parts["situation"] == {
+        "state": SITUATION["state"],
+        "points": [*SITUATION["points"], {"what": "Übergabe"}],
+    }
+
+
+def test_old_entry_in_another_form_does_not_count_as_removed(world):
+    """Empty subfields, line breaks and `|` in the old content do not come back like that from
+    the answer: nothing is reported as removed, and what is the same is not written."""
+    old = {
+        "state": "läuft",
+        "points": [{"what": "Abnahme\nTeil 1 | Nord", "until": ""}, {"what": "Montage"}],
+    }
+    _filled_with_new_core(world, situation=old)
+    item = world.item(STEP.UPDATE)
+    before = world.content()["_Parts/situation.json"]
+    lines = [z for z in _today(world, item) if z.startswith("points: ")]
+    assert len(lines) == 2
+    end = world.session(item, _text("=== situation", "state: läuft", *lines, END))
+    assert end.result is RESULT.OK and end.reason is None
+    assert world.content()["_Parts/situation.json"] == before
+
+
+_OLD_FORM = {
+    "state": "Absatz eins\n\n- a\n  - b",
+    "points": [
+        {"what": "[[Plan|Der Plan]]", "until": ""},
+        {"what": "Abnahme\nNord", "until": "2026-12-01"},
+        {"what": "Montage"},
+    ],
+}
+
+
+def test_what_is_written_back_unchanged_keeps_its_old_value(world):
+    """Per field and per list entry: blank lines, indentation, `|` and empty subfields stay as
+    they were beside a change; the removed entry is the only one in the reason."""
+    _filled_with_new_core(world, situation=_OLD_FORM)
+    item = world.item(STEP.UPDATE)
+    today = [z for z in _today(world, item) if z.startswith(("state: ", "points: "))]
+    assert len(today) == 6
+    lines = [z for z in today if "Abnahme" not in z]
+    end = world.session(item, _text("=== situation", "points: Neu | 2027", *lines, END))
+    assert end.result is RESULT.OK
+    assert end.reason == "remove: points: Abnahme Nord · bis: 01.12.2026"
+    plan, _, montage = _OLD_FORM["points"]
+    assert world.was_read_parts().parts["situation"] == {
+        "state": _OLD_FORM["state"],
+        "points": [{"what": "Neu", "until": "2027"}, plan, montage],
+    }
+
+
+def test_change_in_one_field_leaves_the_others_byte_for_byte(world):
+    _filled_with_new_core(world, situation=_OLD_FORM)
+    item = world.item(STEP.UPDATE)
+    points = [z for z in _today(world, item) if z.startswith("points: ")]
+    before = world.content()["_Parts/situation.json"]
+    end = world.session(item, _text("=== situation", "state: neu", *points, END))
+    assert end.result is RESULT.OK and end.reason is None
+    old, new = (json.dumps(text).encode("utf-8") for text in (_OLD_FORM["state"], "neu"))
+    assert before.count(old) == 1
+    assert world.content()["_Parts/situation.json"] == before.replace(old, new)
+
+
+def test_damaged_list_keeps_the_old_values_of_its_entries(world):
+    _filled_with_new_core(world, situation=_OLD_FORM)
+    lines = ("points: Montage", "points: Neu", "points: x | bald")
+    end = world.session(world.item(STEP.UPDATE), _text("=== situation", *lines, END))
+    assert end.result is RESULT.OK and end.reason is None
+    assert world.was_read_parts().parts["situation"] == {
+        **_OLD_FORM,
+        "points": [*_OLD_FORM["points"], {"what": "Neu"}],
+    }
+
+
+def _today(world: World, item: task_list.Item) -> list[str]:
+    """The lines of the job of an update without its answer section, from a session that is not
+    answered."""
+    world.session(item, connector=world.connector(error_type=domain.AiErrorType.ENVIRONMENT))
+    text, _, answer = world.jobs[-1].text.partition("\n## Answer\n")
+    assert answer
+    return text.splitlines()
+
+
+_NEW_SITUATION = _blocks(situation={**SITUATION, "state": "new"})
+_FAILED_UPDATE = {
+    "no closing line": (_NEW_SITUATION, "no closing line"),
+    "nothing readable in a block": (
+        [*_NEW_SITUATION, "=== header", "condition: abgegeben", END],
+        "header: nothing readable",
+    ),
+    "wrong head": ([*_NEW_SITUATION, "=== key_figurs", "location: Süd", END], "unusable head"),
+    "part not allowed": (
+        [*_NEW_SITUATION, "=== short_image", "description: Neu.", END],
+        "unusable head",
+    ),
+    "part twice": ([*_NEW_SITUATION, *_NEW_SITUATION, END], "unusable head"),
+    "first head forgotten": (["location: Süd", *_NEW_SITUATION, END], "unusable head"),
+    "second paragraph without its field name": (
+        ["=== situation", "state: new", "second paragraph", END],
+        "situation: unreadable lines beside the changed state",
+    ),
+    "second paragraph looks like a head": (
+        ["=== situation", "state: new", "**second paragraph**", END],
+        "situation: unreadable lines beside the changed state",
+    ),
+    "head between two parts forgotten": (
+        [*_NEW_SITUATION, "location: Süd", END],
+        "outside of the blocks",
+    ),
+    "field after the closing line": ([*_NEW_SITUATION, END, "location: Süd"], "unusable head"),
+    "fact on the line of the head": (
+        [*_NEW_SITUATION, "=== header: open", END],
+        "unusable head",
+    ),
+    "JSON": (
+        ["=== situation", json.dumps(SITUATION, ensure_ascii=False), END],
+        "situation: nothing readable",
+    ),
+    "no answer in lines": (["finished"], "no usable answer"),
+}
+
+
+@pytest.mark.parametrize(("lines", "in_reason"), _FAILED_UPDATE.values(), ids=_FAILED_UPDATE)
+def test_update_that_may_lack_something_fails(world, caplog, lines, in_reason):
+    """Otherwise the new documents would count as incorporated although something is missing."""
+    _filled_with_new_core(world)
+    beforehand = world.content()
+    with caplog.at_level(logging.INFO):
+        end = world.session(world.item(STEP.UPDATE), _text(*lines))
+    assert end.result is RESULT.ERROR and in_reason in end.reason
+    assert world.content() == beforehand
+    assert STEP.UPDATE in world.steps()
+    for content in ("abgegeben", "Süd", "Abnahme"):
+        assert content not in end.reason and content not in caplog.text
+
+
 def test_update_does_not_fill_a_missing_snippet(world):
-    """A missing part is not taken over (the refill does that), the others
+    """A missing part is not asked for (the refill does that), the others
     are updated, no fault."""
     _filled_with_new_core(world, situation=None)
     new = {**KEY_FIGURES, "location": "Süd"}
-    end = world.session(world.item(STEP.UPDATE), _writes(situation=SITUATION, key_figures=new))
+    end = world.session(world.item(STEP.UPDATE), _writes(key_figures=new))
     assert end.result is RESULT.OK
     parts = world.was_read_parts().parts
     assert parts["situation"] is None and parts["key_figures"] == new
-    assert "situation.json" not in world.copies[0]
+    assert "situation" not in world.jobs[0].text
     assert STEP.REFILL in world.steps()
 
 
@@ -574,15 +838,9 @@ def test_removed_field_drops_out_before_the_session(world):
     """A field the config no longer knows is not seen by the AI; the update
     goes through and publishes without the field."""
     _filled_with_new_core(world, key_figures={**KEY_FIGURES, "old_field": "weg damit"})
-    copy_beforehand: dict[str, Any] = {}
-
-    def writer(copy: Path, _dossier: Path) -> None:
-        copy_beforehand.update(json.loads((copy / "key_figures.json").read_text(encoding="utf-8")))
-        _writes(key_figures={**copy_beforehand, "location": "Süd"})(copy, _dossier)
-
-    end = world.session(world.item(STEP.UPDATE), writer)
+    end = world.session(world.item(STEP.UPDATE), _writes(key_figures={"location": "Süd"}))
     assert end.result is RESULT.OK
-    assert "old_field" not in copy_beforehand
+    assert "old_field" not in world.jobs[0].text and "weg damit" not in world.jobs[0].text
     assert world.was_read_parts().parts["key_figures"] == {**KEY_FIGURES, "location": "Süd"}
 
 
@@ -650,7 +908,7 @@ def test_correction_rewrites_all_text_sections(world):
     assert world.was_read_parts().parts["short_image"] == new
     text = world.jobs[0].text
     assert "Die Montage ist das Wichtigste am Auftrag." in text
-    assert "`short_image.json`" in text
+    assert "=== short_image" in text
     assert STEP.UPDATE not in world.steps()
 
 
@@ -684,7 +942,28 @@ def test_refill_does_not_change_the_basis(world):
     for field in ("base", "incorporated_until", "still_not_incorporated"):
         assert was_read.state[field] == beforehand[field]
     assert world.jobs[0].task_type == "refill"
-    assert "situation.json" not in world.copies[0] and "key_figures.json" in world.copies[0]
+    assert "=== situation" in world.jobs[0].text and "key_figures" not in world.jobs[0].text
+
+
+def test_refill_without_one_of_the_parts_takes_the_others(world):
+    world.dossier(filled=True, parts={"key_figures": None, "situation": None})
+    base = world.was_read_parts().state["base"]
+    end = world.session(world.item(STEP.REFILL), _writes(situation=SITUATION))
+    assert end.result is RESULT.OK
+    was_read = world.was_read_parts()
+    assert was_read.parts["situation"] == SITUATION and was_read.parts["key_figures"] is None
+    assert was_read.state["base"] == base
+    assert world.item(STEP.REFILL).parts == ("key_figures",)
+
+
+def test_refill_without_the_closing_line_lacks_the_last_part(world):
+    world.dossier(filled=True, parts={"key_figures": None, "situation": None})
+    lines = _blocks(key_figures=KEY_FIGURES, situation=SITUATION)
+    end = world.session(world.item(STEP.REFILL), _text(*lines))
+    assert end.result is RESULT.OK
+    parts = world.was_read_parts().parts
+    assert parts["key_figures"] == KEY_FIGURES and parts["situation"] is None
+    assert world.item(STEP.REFILL).parts == ("situation",)
 
 
 @pytest.mark.parametrize("header", [None, {"condition": "abgegeben"}])
@@ -700,7 +979,7 @@ def test_refill_writes_the_missing_head(world, header):
     for part in ("key_figures", "short_image", "situation"):
         assert was_read.parts[part] == beforehand.parts[part]
     assert was_read.state["base"] == beforehand.state["base"]
-    assert "`header.json`" in world.jobs[0].text
+    assert "=== header" in world.jobs[0].text
 
 
 def test_refill_with_invalid_head_is_fault_old_head_stays(world):
@@ -708,7 +987,7 @@ def test_refill_with_invalid_head_is_fault_old_head_stays(world):
     beforehand = world.content()
     end = world.session(world.item(STEP.REFILL), _writes(header={"condition": "finished"}))
     assert end.result is RESULT.ERROR
-    assert "condition" in end.reason and "finished" in end.reason
+    assert "header: nothing readable" in end.reason and "finished" not in end.reason
     assert world.content() == beforehand
 
 
@@ -731,24 +1010,32 @@ def _only_then(world: World) -> task_list.Item:
 @pytest.mark.parametrize(
     ("scenario", "in_reason"),
     [
-        ("part_missing", "situation: missing"),
-        ("header_broken", "header: not a JSON object"),
+        ("no_answer_in_lines", "no usable answer"),
+        ("only_the_closing_line", "situation: missing"),
+        ("only_a_part_cut_off", "key_figures: missing"),
+        ("nothing_readable", "header: nothing readable"),
         ("ai_notifies_error", "preset"),
         ("refill_without_part", "situation: missing"),
+        ("refill_only_the_closing_line", "situation: missing"),
     ],
 )
 def test_unusable_result_is_fault_dossier_unchanged(world, scenario, in_reason):
-    """Fault with reason, the dossier byte-identical, the copy gone."""
-    if scenario == "refill_without_part":
+    """No part delivered at all: fault with reason, the dossier byte-identical, the copy gone."""
+    if scenario.startswith("refill"):
         world.dossier(filled=True, parts={"situation": None})
         item = world.item(STEP.REFILL)
-        connector = world.connector(_writes(key_figures={"location": "Süd"}))
+        other = _writes(key_figures={"location": "Süd"})
+        connector = world.connector(other if scenario == "refill_without_part" else _nothing)
     else:
         item = _only_then(world)
-        if scenario == "part_missing":
-            connector = world.connector(_writes(**{**ALL, "situation": None}))
-        elif scenario == "header_broken":
-            connector = world.connector(_writes(**{**ALL, "header": "{"}))
+        if scenario == "no_answer_in_lines":
+            connector = world.connector(_text("finished"))
+        elif scenario == "only_the_closing_line":
+            connector = world.connector(_nothing)
+        elif scenario == "only_a_part_cut_off":
+            connector = world.connector(_text(*_blocks(key_figures=KEY_FIGURES)))
+        elif scenario == "nothing_readable":
+            connector = world.connector(_writes(header={"condition": "abgegeben"}))
         else:
             connector = world.connector(_writes(**ALL), error_type=domain.AiErrorType.JOB)
     beforehand = world.content()
@@ -761,47 +1048,42 @@ def test_unusable_result_is_fault_dossier_unchanged(world, scenario, in_reason):
     assert attempt.result is RESULT.ERROR and in_reason in attempt.reason
 
 
-def test_term_outside_the_value_list_fails(world):
+def test_term_outside_the_value_list_is_never_taken_over(world, caplog):
+    """It drops out alone; the header, of which nothing remains, is refilled."""
     item = _only_then(world)
-    beforehand = world.content()
-    end = world.session(item, _writes(**{**ALL, "header": {"condition": "abgegeben"}}))
-    assert end.result is RESULT.ERROR
-    assert "condition" in end.reason and "abgegeben" in end.reason
-    assert world.content() == beforehand
-    assert not dossier_parts.is_filled(world.was_read_parts().state)
-
-
-def test_bom_yes_code_fence_no(world):
-    """A BOM does not disturb; a code fence breaks the file."""
-    item = _only_then(world)
-    with_bom = b"\xef\xbb\xbf" + json.dumps(SITUATION, ensure_ascii=False).encode("utf-8")
-    fence = "```json\n" + json.dumps(SITUATION) + "\n```\n"
-    beforehand = world.content()
-    end = world.session(item, _writes(**{**ALL, "situation": fence}))
-    assert end.result is RESULT.ERROR and "situation" in end.reason
-    assert world.content() == beforehand
-    end = world.session(item, _writes(**{**ALL, "situation": with_bom}), run=RUN_2)
+    with caplog.at_level(logging.INFO):
+        end = world.session(item, _writes(**{**ALL, "header": {"condition": "abgegeben"}}))
     assert end.result is RESULT.OK
-    assert world.was_read_parts().parts["situation"] == SITUATION
+    assert dict(world.was_read_parts().parts) == {**ALL, "header": None}
+    assert world.item(STEP.REFILL).parts == ("header",)
+    assert "1 unreadable line(s) or term(s)" in caplog.text and "abgegeben" not in caplog.text
 
 
-def test_code_fence_in_update_fails(world):
-    _filled_with_new_core(world)
-    beforehand = world.content()
-    fence = "```json\n" + json.dumps({**SITUATION, "state": "new"}) + "\n```\n"
-    end = world.session(
-        world.item(STEP.UPDATE), _writes(situation=fence, key_figures={"location": "Süd"})
-    )
-    assert end.result is RESULT.ERROR
-    assert world.content() == beforehand
-
-
-def test_foreign_field_fails(world):
+@pytest.mark.parametrize("fence", ["```", "```text"])
+def test_bom_and_code_fence_do_not_disturb(world, fence):
     item = _only_then(world)
-    beforehand = world.content()
-    end = world.session(item, _writes(**{**ALL, "key_figures": {**KEY_FIGURES, "wetter": "kalt"}}))
-    assert end.result is RESULT.ERROR and "wetter" in end.reason
-    assert world.content() == beforehand
+    end = world.session(item, _text("\ufeff" + fence, *_blocks(**ALL), END, "```"))
+    assert end.result is RESULT.OK
+    assert dict(world.was_read_parts().parts) == ALL
+
+
+def test_code_fence_in_update_does_not_disturb(world):
+    _filled_with_new_core(world)
+    new = {**SITUATION, "state": "new"}
+    end = world.session(world.item(STEP.UPDATE), _text("```", *_blocks(situation=new), END, "```"))
+    assert end.result is RESULT.OK
+    assert world.was_read_parts().parts["situation"] == new
+
+
+def test_foreign_field_drops_out_alone(world, caplog):
+    item = _only_then(world)
+    with caplog.at_level(logging.INFO):
+        end = world.session(
+            item, _writes(**{**ALL, "key_figures": {**KEY_FIGURES, "wetter": "kalt"}})
+        )
+    assert end.result is RESULT.OK
+    assert dict(world.was_read_parts().parts) == ALL
+    assert "1 unreadable line(s)" in caplog.text and "kalt" not in caplog.text
 
 
 def test_invalid_head_in_update_fails(world):
@@ -812,7 +1094,7 @@ def test_invalid_head_in_update_fails(world):
         _writes(header={"condition": "abgegeben"}, situation={**SITUATION, "state": "new"}),
     )
     assert end.result is RESULT.ERROR
-    assert "condition" in end.reason and "abgegeben" in end.reason
+    assert "header: nothing readable" in end.reason and "abgegeben" not in end.reason
     assert world.content() == beforehand
 
 
@@ -829,13 +1111,13 @@ def test_environment_leaves_the_dossier_and_clears_the_copy(world):
 
 
 def test_abort_in_session_dossier_unchanged(world):
-    """Ctrl+C in the middle of the session with a half copy and a file in the real dossier: the
+    """Ctrl+C in the middle of the session with a file in the real dossier: the
     dossier stays byte-identical, the copy is gone, the abort goes on."""
     _filled_with_new_core(world)
     beforehand = world.content()
 
-    def abort(copy: Path, dossier: Path) -> None:
-        (copy / "situation.json").write_text("{half", encoding="utf-8")
+    def abort(dossier: Path) -> str:
+        assert world.copy.exists()
         (dossier_parts.parts_folder(dossier) / "key_figures.json").write_text(
             "{}", encoding="utf-8"
         )
@@ -853,11 +1135,11 @@ def test_writing_into_real_dossier_is_reset(world):
     _filled_with_new_core(world)
     beforehand = world.content()
 
-    def writer(copy: Path, dossier: Path) -> None:
-        _writes(situation={**SITUATION, "state": "new"})(copy, dossier)
+    def writer(dossier: Path) -> str:
         (dossier_parts.parts_folder(dossier) / "key_figures.json").write_text(
             json.dumps({"location": "Süd"}), encoding="utf-8"
         )
+        return _writes(situation={**SITUATION, "state": "new"})(dossier)
 
     end = world.session(world.item(STEP.UPDATE), writer)
     assert end.result is RESULT.ERROR
@@ -869,9 +1151,9 @@ def test_new_file_in_real_dossier_is_removed(world):
     item = _only_then(world)
     beforehand = world.content()
 
-    def writer(copy: Path, dossier: Path) -> None:
-        _writes(**ALL)(copy, dossier)
+    def writer(dossier: Path) -> str:
         (dossier_parts.parts_folder(dossier) / "situation.json").write_text("{}", encoding="utf-8")
+        return _writes(**ALL)(dossier)
 
     end = world.session(item, writer)
     assert end.result is RESULT.ERROR
@@ -886,9 +1168,9 @@ def test_employee_writes_further_during_the_session_text_stays(world):
     further = dossier_parts.parts_folder(world.folder) / human_task.FURTHER
     entry = "Ansprechpartner: chef@beispiel.test\n"
 
-    def writer(copy: Path, dossier: Path) -> None:
-        _writes(**ALL)(copy, dossier)
+    def writer(dossier: Path) -> str:
         further.write_text(entry, encoding="utf-8")
+        return _writes(**ALL)(dossier)
 
     end = world.session(item, writer)
     assert end.result is RESULT.OK
@@ -899,11 +1181,11 @@ def test_session_destroys_the_state_it_stays_intact(world):
     item = _only_then(world)
     beforehand = world.was_read_parts().state
 
-    def writer(copy: Path, dossier: Path) -> None:
-        _writes(**ALL)(copy, dossier)
+    def writer(dossier: Path) -> str:
         (dossier_parts.parts_folder(dossier) / dossier_parts.STATE).write_text(
             "{}", encoding="utf-8"
         )
+        return _writes(**ALL)(dossier)
 
     end = world.session(item, writer)
     assert end.result is RESULT.ERROR
@@ -917,10 +1199,10 @@ def test_session_sets_only_the_basis_it_is_reset(world):
     """The basis comes back (not filled), the document count of the import stays."""
     item = _only_then(world)
 
-    def writer(copy: Path, dossier: Path) -> None:
-        _writes(**ALL)(copy, dossier)
+    def writer(dossier: Path) -> str:
         world.state(base=[world.total(CONTRACT)])
         world.state(count_documents=7)  # the import in between
+        return _writes(**ALL)(dossier)
 
     end = world.session(item, writer)
     assert end.result is RESULT.ERROR
@@ -1073,10 +1355,10 @@ def test_delta_text_against_basis_takes_the_entries_from_the_stock(world):
 def test_new_manifest_during_session_is_updated(world):
     world.dossier()
 
-    def writer(copy: Path, dossier: Path) -> None:
-        _writes(**ALL)(copy, dossier)
+    def writer(dossier: Path) -> str:
         world.file(JOB, "Nachtrag: Montage im Dezember.", date=NEW)
         world.ingest(new=True)
+        return _writes(**ALL)(dossier)
 
     end = world.session(world.item(STEP.INITIAL_FILL), writer)
     assert end.result is RESULT.OK
@@ -1092,7 +1374,7 @@ def test_new_manifest_during_session_is_updated(world):
 
 def test_failed_twice_writes_the_line_into_the_dossier(world):
     item = _only_then(world)
-    broken = _writes(**{**ALL, "situation": None})
+    broken = _nothing
     first_one = world.session(item, broken)
     assert first_one.result is RESULT.ERROR and not first_one.abandon
     assert world.was_read_parts().edit is None
@@ -1110,7 +1392,7 @@ def test_failed_twice_writes_the_line_into_the_dossier(world):
 def test_update_failed_twice_names_the_documents(world):
     _filled_with_new_core(world)
     item = world.item(STEP.UPDATE)
-    broken = _writes(situation="{")
+    broken = _text(*_blocks(situation=SITUATION))
     world.session(item, broken)
     end = world.session(item, broken, run=RUN_2)
     assert end.abandon

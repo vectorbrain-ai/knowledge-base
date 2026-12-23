@@ -21,7 +21,7 @@
     },
     "parties": {
       "_model": "Text. Model for the parties from the occurrences.",
-      "model": "claude-haiku-5-5",
+      "model": "sonnet",
       "_effort": "Text. Effort for the parties from the occurrences (low, medium, high).",
       "effort": "medium"
     },
@@ -60,8 +60,6 @@
     "_program": "Path (environment variables like %NAME% are resolved). The program Claude Code: a name is searched in the search path, a path must exist as a file.",
     "program": "claude",
     "_folder": "Path (environment variables like %NAME% are resolved). Folder with the Claude settings and login file of the user the service runs under.",
-    "folder": "%USERPROFILE%/.claude",
-    "_computer_settings": "Path (environment variables like %NAME% are resolved). Settings of Claude for all users of this computer; empty = none.",
-    "computer_settings": "%ProgramFiles%/ClaudeCode/managed-settings.json"
+    "folder": "%USERPROFILE%/.claude"
   }
 }

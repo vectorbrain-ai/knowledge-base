@@ -73,11 +73,15 @@ TEXTS: dict[str, str] = {
         "{setting}[{place}] ist kein gültiger regulärer Ausdruck: „{expression}“ ({reason}) — "
         "korrigieren"
     ),
+    "questions.job_with_form": (
+        "{setting} nennt noch ein Antwortformat (JSON oder „files“). Das Programm hängt das "
+        "Antwortformat selbst an — bitte aus dem Text entfernen"
+    ),
     # Erklärungen der Einstellungen (Beipackzettel, `vbkb config-reference`)
     "config.questions.job": (
         "Auftrag an die KI je Frage; {{question}}, {{company}} (company.name), {{memory}} "
         "(machine.memory) und {{language}} (der Satz, der die Sprache der Antwort nennt) werden "
-        "eingesetzt. Die Antwort kommt als JSON mit text und files."
+        "eingesetzt. Das Antwortformat gehört nicht hinein, das Programm hängt es selbst an."
     ),
     "config.questions.answer_time_s": (
         "Rechenzeit der KI je Frage in Sekunden, danach der Hinweis „zu komplex“."

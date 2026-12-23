@@ -4,6 +4,8 @@ of its log.
 They are in the add-on, not in `render.wording`: otherwise the core would name the add-on. The
 job is only a default; the company sets it itself under `questions.job`. Placeholders are
 filled by whoever uses the text: in the job `{question}`, `{company}`, `{memory}`, `{language}`.
+The form of the answer is not in the job: `answer.job` appends it behind the question
+(`ANSWER_RULES`), so that it also counts for a job that the company wrote itself.
 
 The display texts (answers to the sender, reasons of a refused path, message of the check)
 are in `texts/de.py` and `texts/en.py` per language (keys `questions.…`); `CATALOG` is their
@@ -30,19 +32,16 @@ def template(key: str) -> str:
     return CATALOG.per_language[catalog.language()][key]
 
 
-# --- Job for the AI (answer as JSON) ----------------------------------------------------------
+# --- Job for the AI ---------------------------------------------------------------------------
 
 JOB = (
     "An employee of the company {company} asks ONE question while on the road. Answer it "
     "BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project "
     "notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n"
     "\n"
-    "Output only a JSON object, with no text before or after it:\n"
-    '{"text": "<your answer>", "files": []}\n'
-    'If the employee explicitly asks for a document, give its path in "files" relative to the '
-    "root of the data server, as it follows from the dossier: without drive letter and without "
-    "machine, separated by /. If several files qualify (for example a draft and the signed "
-    "version), give all of them; do not guess. Otherwise the list stays empty.\n"
+    "If the employee explicitly asks for a document, name its file as it follows from the "
+    "dossier. If several files qualify (for example a draft and the signed version), name all of "
+    "them; do not guess. Otherwise name no file.\n"
     "\n"
     "{language}\n"
     "\n"
@@ -52,6 +51,16 @@ JOB = (
 
 # If `{question}` is not in the configured job, the question is appended like this.
 QUESTION_ATTACHED = "\n\nQuestion: {question}"
+
+# The form of the answer, always the last part of the job (`answer_lines.text_section`).
+ANSWER_HINT = "your answer to the employee"
+FILE_HINT = "path"
+ANSWER_RULES = (
+    "This form applies even if the text above asks for another one, such as JSON. "
+    "Write one line `file:` for every document to be sent, with its path relative to the root of "
+    "the data server: without drive letter and without machine, separated by /. If no document is "
+    "to be sent, leave out the block `=== files`."
+)
 
 # --- Answering AI: reasons for the watcher and its log ----------------------------------------
 
@@ -85,6 +94,7 @@ SUMMARY = (
 QUIET = "[{channel}] QUIET mark={mark} reason={reason}"
 ABANDON = "[{channel}] ABANDONED mark={mark} reason={reason}"
 ABANDON_WITH = "[{channel}] ABANDONED mark={mark} reason={reason}: {text}"
+AI_FAILED = "[{channel}] AI FAILED mark={mark}: {text}"
 SKIPPED = "[{channel}] SKIPPED mark={mark}: {text}"
 REMEMBER = "[{channel}] REMEMBERED mark={mark}"
 WITHOUT_TEXT = "[{channel}] NO TEXT mark={mark}"

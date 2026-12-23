@@ -42,6 +42,55 @@ def test_step_without_stop_is_no_answer():
     assert read.text is None and read.work
 
 
+STEP = rec.step_start() + rec.text("half")
+
+
+@pytest.mark.parametrize(
+    ("stdout", "cut_off"),
+    [
+        (STEP + rec.step_finish("length"), "length"),
+        (rec.SHORT + STEP + rec.step_finish("length"), "length"),
+        # a word nobody knows yet is an end too
+        (STEP + rec.step_finish("something-new"), "something-new"),
+        # broken off: between two steps, or within a step
+        (STEP + rec.step_finish("tool-calls"), None),
+        (STEP, None),
+        (STEP + rec.step_finish("length") + rec.step_start(), None),
+        # without a word it is not known how the step ended
+        (STEP + rec.step_finish("length").replace('"length"', "null"), None),
+        (STEP + rec.step_finish(""), None),
+        ("", None),
+    ],
+)
+def test_cut_off_is_the_last_step_that_ended_otherwise(stdout, cut_off):
+    read = output.read(stdout)
+    assert read.cut_off == cut_off and read.text is None
+
+
+def test_answer_after_a_step_cut_off_without_text_counts():
+    read = output.read(rec.step_start() + rec.step_finish("length") + rec.SHORT)
+    assert read.text == "LEMON-4711" and read.cut_off is None
+
+
+def test_rest_after_a_cut_off_text_is_no_answer():
+    # opencode lets the AI go on after a length limit; the last step holds only the rest
+    first = rec.step_start() + rec.text("=== header\ncond") + rec.step_finish("length")
+    rest = rec.step_start() + rec.text("=== end") + rec.step_finish("stop")
+    read = output.read(first + rest)
+    assert read.text is None and read.cut_off == "length"
+
+
+@pytest.mark.parametrize("word", ["error", "unknown"])
+def test_fault_of_the_provider_is_not_a_cut_off_answer(word):
+    read = output.read(rec.step_start() + rec.text("half") + rec.step_finish(word))
+    assert read.text is None and read.cut_off is None
+
+
+def test_answer_before_a_step_that_broke_off_does_not_count():
+    read = output.read(rec.SHORT + rec.step_start() + rec.text("half"))
+    assert read.text is None and read.cut_off is None
+
+
 @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"])
 def test_unicode_line_separator_in_the_text_keeps_the_event_whole(separator):
     # JSON leaves these characters raw in a string; only "\n" ends an event line.

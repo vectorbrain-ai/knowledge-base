@@ -6,7 +6,6 @@ mail, a mailbox move, password at the inbox changed, a mail does not load, the o
 the recipient, and the service as its own process.
 """
 
-import json
 import logging
 import os
 import subprocess
@@ -36,9 +35,7 @@ def world(tmp_path, monkeypatch, caplog):
     world.a_places(
         {
             "ai": {"connector": connector_example.NAME},
-            connector_example.ADDON: {
-                "answer": json.dumps({"text": ANSWER, "files": []}, ensure_ascii=False)
-            },
+            connector_example.ADDON: {"answer": f"=== answer\n{ANSWER}\n=== end"},
         }
     )
     with connector_example.mounted():
@@ -107,7 +104,7 @@ def test_mail_with_attachment_and_mobile_upload_lands_in_the_file_store(world):
     world.a_places(
         {
             "features": {"addons": ["questions", "mail", "mobile_upload"]},
-            connector_example.ADDON: {"answer": json.dumps({"target": "1001/Verträge"})},
+            connector_example.ADDON: {"answer": "=== target\nfolder: 1001/Verträge\n=== end"},
         }
     )
     folder = world.locations.volume("Projekt") / "1001" / "Verträge"
@@ -136,7 +133,7 @@ def test_mail_forwarded_as_attachment_lies_as_eml_in_the_file_store(world):
     world.a_places(
         {
             "features": {"addons": ["questions", "mail", "mobile_upload"]},
-            connector_example.ADDON: {"answer": json.dumps({"target": "1001/Schriftverkehr"})},
+            connector_example.ADDON: {"answer": "=== target\nfolder: 1001/Schriftverkehr\n=== end"},
         }
     )
     folder = world.locations.volume("Projekt") / "1001" / "Schriftverkehr"
@@ -191,7 +188,7 @@ def test_forwarded_normally_says_the_mail_is_not_stored(world, subject, as_enclo
     world.a_places(
         {
             "features": {"addons": ["questions", "mail", "mobile_upload"]},
-            connector_example.ADDON: {"answer": json.dumps({"target": "1001/Schriftverkehr"})},
+            connector_example.ADDON: {"answer": "=== target\nfolder: 1001/Schriftverkehr\n=== end"},
         }
     )
     (world.locations.volume("Projekt") / "1001" / "Schriftverkehr").mkdir(parents=True)

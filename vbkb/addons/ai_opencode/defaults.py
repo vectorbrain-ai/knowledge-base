@@ -50,7 +50,7 @@ SETTING_FROM: dict[str, str] = {
     REFILL: INITIAL_FILL,
     HELLO: INITIAL_FILL,
 }
-# Task types that write with tools in the working copy of a dossier
+# Task types that work with read tools in the working copy of a dossier and in the memory
 WITH_TOOL = frozenset({INITIAL_FILL, UPDATE, REFILL})
 # Task types that work with read tools in the memory and write nothing
 ONLY_READ = frozenset({INQUIRY})

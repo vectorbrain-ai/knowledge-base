@@ -889,28 +889,29 @@ class _Round:
     # --- Request ---
 
     def sequence_end(self, item: task_list.Item, outcome: _Outcome) -> None:
-        """After the last item of a request: succeeded → "ist aufbereitet"; the step
-        failed for the second time → "nicht möglich"; otherwise it stays."""
+        """After the last item of a request: succeeded → "ist aufbereitet", also with given-up
+        documents, but "nicht möglich" if another step is given up (`task_list.given_up`); the
+        step failed for the second time → "nicht möglich"; otherwise it stays."""
         request = item.request
         if outcome.result is domain.Result.OK:
-            given_up = task_list.given_up(
+            failure = task_list.given_up(
                 self.round, self.book, item, switch=self.features.switch, run=self.run
             )
-            if given_up is None:
+            if failure is None:
                 requests.dossier_finish(self.round, request, feedback.State.FINISHED)
             else:
-                reason = self.cause(dataclasses.replace(item, reason=given_up), None)
+                reason = self.cause(item, failure)
                 requests.dossier_finish(self.round, request, feedback.State.ERROR, reason=reason)
             self.finish.add(request.file)
             return
-        kind = self.abandon(item, outcome)
-        if kind is not None:
-            reason = self.cause(item, kind)
+        failure = self.abandon(item, outcome)
+        if failure is not None:
+            reason = self.cause(item, failure)
             requests.dossier_finish(self.round, request, feedback.State.ERROR, reason=reason)
             self.finish.add(request.file)
 
-    def abandon(self, item: task_list.Item, outcome: _Outcome) -> tally_rule.FailType | None:
-        """The type of the last failure, if the step (any but parties) is now given up — also
+    def abandon(self, item: task_list.Item, outcome: _Outcome) -> tally_rule.Failure | None:
+        """The last failure, if the step (any but parties) is now given up — also
         if the line in the dossier could not be written."""
         if item.step is domain.AiStep.PARTIES or (outcome.result not in _FAILED):
             return None
@@ -922,12 +923,13 @@ class _Round:
         )
         if not (outcome.abandon or tally.abandon) or not tally.failures:
             return None
-        return tally.failures[-1].type
+        return tally.failures[-1]
 
-    def cause(self, item: task_list.Item, kind: tally_rule.FailType | None) -> str:
+    def cause(self, item: task_list.Item, failure: tally_rule.Failure | None) -> str:
         """The reason for "nicht möglich": the line "Nicht möglich: …" of the dossier as it
-        stands there; if it cannot be read, the same line built anew, otherwise the reason
-        of the list."""
+        stands there; if it cannot be read or is gone (a later session of the dossier succeeded
+        and removed it), the same line built anew from the failure; without one the reason of
+        the list."""
         try:
             line = (dossier_parts.read(item.dossier).edit or "").strip()
         except OSError as error:
@@ -935,15 +937,15 @@ class _Round:
             line = ""
         if line.startswith(side_sheets.not_possible()):
             return line
-        if kind is not None:
-            today = clock.now().date()
-            return side_sheets.edit(at=today, reason=kind, papers_from=None).strip()
+        if failure is not None:
+            day = failure.time.date()
+            return side_sheets.edit(at=day, reason=failure.type, papers_from=None).strip()
         return item.reason or ""
 
     def request_finish(self, item: task_list.Item) -> None:
         """An item without a session: report the end of the request and acknowledge it."""
         state = _END_STATE[item.end]
-        reason = self.cause(item, None) if item.end is task_list.End.NOT_POSSIBLE else ""
+        reason = self.cause(item, item.failure) if item.end is task_list.End.NOT_POSSIBLE else ""
         requests.dossier_finish(self.round, item.request, state, reason=reason)
         self.finish.add(item.request.file)
 

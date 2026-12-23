@@ -6,20 +6,23 @@ dossier session `dateien/`) comes from the old program: other jobs, partly other
 Playback therefore recognizes type and dossier from the new job and maps the old answer onto
 the fields the new job names:
 
-- **Documents** (`# Read documents`): per `Checksum:` the recorded facts of that content
-  (old date marks `K<n>` become the date that stood behind the mark in the old excerpt).
-  The recording has no keywords: if the job asks for some, an empty list comes back.
-  A content without a recording is missing in the answer.
-- **Read amounts** (`# Read amounts`): per `Checksum:` the recorded re-reading of the
-  amounts (`Du liest Beträge nach`).
+- **Documents** (`# Read documents`): per `### Entry <n>` the recorded facts of that document as
+  lines under `=== <n>`, only the lines the job names (old date marks `K<n>` become the date that
+  stood behind the mark in the old excerpt). The job names no checksum: the document is found by
+  its `Path:`, in the recording by `Pfad:`. The recording has no keywords: if the job asks for
+  some, an empty line comes back. A document without a recording is missing in the answer.
+- **Read amounts** (`# Read amounts`): per entry the recorded re-reading of the amounts
+  (`Du liest Beträge nach`), also as lines and found by the path; if the old job of the amounts
+  has none, the one from the recorded documents applies.
 - **Key facts** (`# Key facts for “<folder>”`): the old answer `{<part>: …, "unsicher"}`
-  as `{"parts": …, "uncertain": …}`, per part only the fields of the job.
+  as lines, a block `=== <part>` per part with only the fields of the job, then
+  `=== uncertain` with a line `point: …` per point; empty values have no line.
 - **Dossier session** (`# Initial fill|Update|Refill of the dossier for case <no.>`): the
-  recorded parts `_Parts\\<part>.json` as `<part>.json` in the work directory of the call,
-  per part only the fields of the job; a part from which nothing drops is byte-identical.
-- **Parties** (`# Parties for case <no.>`): the old list `neu` as `parties` (the old field
-  `rollen` becomes `role`, unless the job names `rollen` itself), plus `contradictions`, per
-  entry only the fields of the job.
+  recorded parts `_Parts\\<part>.json` as lines, a block `=== <part>` per part (also `header`)
+  with only the fields of the job; a part without a recording is missing in the answer.
+- **Parties** (`# Parties for case <no.>`): the old list `neu` as lines, a block `=== party` per
+  entry with only the fields of the job (the old field `rollen` becomes `role`, unless the job
+  names `rollen` itself), then the contradictions under `=== contradictions`, if any.
 
 Mapping fields means: foreign fields drop, terms only from the allowed list, dates only as ISO
 dates (year, year-month or full date); empty values stay as they were. If no call matches,
@@ -28,7 +31,7 @@ playback answers with an AI error.
 Control in the playback folder: `playback.json` (`recorded`, `mode` `normal` or `limit`,
 `reset` in seconds since 1970). In mode `limit` it reports the 5-hour window as full
 (rejected, with reset) like `claude`, without an answer. Every call leaves a transcript under
-`calls\\` (type, key, sources, missing checksums, dropped fields, arguments).
+`calls\\` (type, key, sources, missing paths, dropped fields, arguments).
 
 Call (from the stand-in `bin/claude`, see `stand_in`): `python -I -X utf8 playback.py <folder>
 <arguments …>`, the
@@ -54,12 +57,14 @@ LIMIT = "limit"
 LIMIT_TEXT = "You've hit your 5-hour limit"
 NONE_ANSWER = "Wiedergabe: kein Aufruf der Aufzeichnung passt zu diesem Auftrag"
 
-_CHECKSUM = re.compile(r"^Checksum: ([0-9a-f]{64})\s*$", re.M)  # new job
+_NEW_ENTRY = re.compile(r"^### Entry (\d+)\nPath: (.*)$", re.M)
+_ANSWER_LINE = re.compile(r"^(\w+): <", re.M)  # the lines the job names in its answer section
 _OLD_ENTRY = re.compile(r"^### ([0-9a-f]{64})\s*$", re.M)
+_OLD_PATH = re.compile(r"^Pfad: (.*)$", re.M)
 _MARK = re.compile(r"\[(K\d+)\]\s*(\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2})")
 _ONLY_MARK = re.compile(r"K\d+")
 _DATE = re.compile(r"\d{4}(-\d{2}(-\d{2})?)?")
-_SECTION = re.compile(r"^### `(\w+)\.json` — .*$", re.M)
+_SECTION = re.compile(r"^### `(\w+)` — .*$", re.M)  # dossier session and key facts: the part
 _FIELD = re.compile(r"^(?P<indent> *)- (?P<name>\w+) \((?P<remainder>.*)$")
 _TYPES = (
     ("text)", "text"),
@@ -218,6 +223,12 @@ def _old_ones_entries(job: str) -> dict[str, str]:
     }
 
 
+def _old_path(text: str) -> str | None:
+    """The path in an entry of the old job."""
+    hit = _OLD_PATH.search(text)
+    return hit.group(1).strip() if hit else None
+
+
 def index_build(recorded: Path) -> dict:
     """Orders the calls of the recording by type and key; later ones take precedence."""
     index: dict = {
@@ -243,13 +254,19 @@ def index_build(recorded: Path) -> dict:
                     index["facts"][total] = {
                         "facts": _mark_resolve(entry["facts"], marks),
                         "source": name,
+                        "rel_path": _old_path(text),
+                        "text": text,
                     }
         elif beginning.startswith("Du liest Beträge nach") and isinstance(answer, dict):
+            texts = _old_ones_entries(job)
             for total, items in answer.items():
                 if isinstance(items, list):
+                    text = texts.get(total, "")
                     index["amounts"][total] = {
                         "amounts": from_recording("amounts", items),
                         "source": name,
+                        "rel_path": _old_path(text),
+                        "text": text,
                     }
         elif beginning.startswith("Du schreibst die Grundangaben"):
             hit = re.search(r"Ordner „(.+?)“", beginning)
@@ -263,6 +280,9 @@ def index_build(recorded: Path) -> dict:
             hit = re.search(r"Nummernkern (\S+)", beginning)
             if hit:
                 index["parties"][hit.group(1)] = name
+    for total, entry in index["amounts"].items():
+        if entry["rel_path"] is None and total in index["facts"]:
+            entry.update({key: index["facts"][total][key] for key in ("rel_path", "text")})
     return index
 
 
@@ -321,7 +341,7 @@ def _field_lines(text: str, beginning: int) -> list[str]:
 
 
 def sections(job: str) -> dict[str, list[dict]]:
-    """Per part (`### `<part>.json` — …`) its fields."""
+    """Per part (`### `<part>` — …`) its fields."""
     return {
         hit.group(1): field_read(_field_lines(job, hit.start())) for hit in _SECTION.finditer(job)
     }
@@ -413,6 +433,146 @@ def _rel_path(rel_path: str, dropped: list[str]):
     return _REL_PATH
 
 
+# --- Documents: answer in lines ---------------------------------------------------------------
+
+_LISTS = {
+    "appointments": ("appointment", ("type", "from", "until", "change", "what")),
+    "parties": ("party", ("role", "name", "postal_address")),
+    "numbers": ("number", ("type", "value")),
+    "amounts": ("amount", ("type", "value", "net")),
+    "criteria": ("criterion", ("type", "value")),
+    "revokes": ("revokes", ("group", "type", "value")),
+}
+_PLACE = ("street", "postal_code", "location")
+
+
+def _part(value) -> str:
+    """A value as part of a line: folded, without the separator."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return " ".join(str(value).replace("|", "/").split())
+
+
+def in_lines(entries: dict[int, dict]) -> str:
+    """The answer in lines: per number the keywords (`keywords`) and facts in the form of the
+    data. A number that is not there is omitted."""
+    lines = []
+    for number, data in entries.items():
+        lines.append(f"=== {number}")
+        for key, value in data.items():
+            if key == "keywords":
+                lines.append(f"keywords: {' | '.join(map(_part, value))}".rstrip())
+            elif key in _LISTS:
+                name, parts = _LISTS[key]
+                for item in value or []:
+                    lines.append(f"{name}: " + " | ".join(_part(item.get(p)) for p in parts))
+            elif isinstance(value, dict):
+                lines.append(f"{key}: " + " | ".join(_part(value.get(p)) for p in _PLACE))
+            elif value not in (None, ""):
+                lines.append(f"{key}: {_part(value)}")
+    return "\n".join([*lines, "=== end"])
+
+
+def _only_asked(facts: dict, job: str, dropped: list[str]) -> dict:
+    """The facts whose line the answer section of the job names."""
+    names = set(_ANSWER_LINE.findall(job.split("\n## Answer\n", 1)[-1].split("\n## Entries", 1)[0]))
+    result = {}
+    for key, value in facts.items():
+        if (_LISTS[key][0] if key in _LISTS else key) in names:
+            result[key] = value
+        else:
+            dropped.append(key)
+    return result
+
+
+# --- Key facts, dossier session and parties: answer in named blocks ---------------------------
+
+
+def in_blocks(
+    parts: dict[str, dict], fields: dict[str, list[dict]], uncertain: list[str] | None = None
+) -> str:
+    """The answer in lines: per part (with its `fields` from `sections`) a block, then the
+    uncertain points (`None`: without their block)."""
+    lines = []
+    for part, content in parts.items():
+        lines.append(f"=== {part}")
+        for field in fields[part]:
+            lines += _field_as_lines(field, content.get(field["name"]))
+    if uncertain is not None:
+        lines += ["=== uncertain", *(f"point: {' '.join(point.split())}" for point in uncertain)]
+    return "\n".join([*lines, "=== end"])
+
+
+def party_field_lines(job: str) -> list[str]:
+    """The lines of the fields per party in the job."""
+    start = job.find("## Fields per party")
+    return _field_lines(job, start) if start >= 0 else []
+
+
+def in_party_blocks(parties: list[dict], fields: list[dict], contradictions: list[str]) -> str:
+    """The answer in lines: a block per party, then the contradictions, if any."""
+    lines = []
+    for party in parties:
+        lines.append("=== party")
+        for field in fields:
+            lines += _field_as_lines(field, party.get(field["name"]))
+    if contradictions:
+        lines.append("=== contradictions")
+        lines += [f"point: {' '.join(sentence.split())}" for sentence in contradictions]
+    return "\n".join([*lines, "=== end"])
+
+
+def _field_as_lines(field: dict, value) -> list[str]:
+    if value in (None, "", [], {}):
+        return []
+    kind = field["type"]
+    if kind == "text":
+        texts = value.splitlines()
+    elif kind == "texts":
+        texts = [" ".join(text.split()) for text in value]
+    elif kind == "entries":
+        texts = [
+            " | ".join(p for sub in field["under"] for p in _places(sub, entry.get(sub["name"])))
+            for entry in value
+        ]
+    else:
+        texts = [" | ".join(_places(field, value))]
+    return [f"{field['name']}: {text}" for text in texts if text.strip(" |")]
+
+
+def _places(field: dict, value) -> list[str]:
+    """A value as the places of a line: a period takes two, a list is separated with `;`."""
+    if field["type"] == "period":
+        return [_part((value or {}).get(key)) for key in ("from", "until")]
+    if field["type"] in ("texts", "values"):
+        return ["; ".join(map(_part, value or []))]
+    return [_part(value)]
+
+
+def new_entries(job: str) -> list[tuple[int, str, str]]:
+    """Number, path and text of the entries of a documents job or a job of the amounts."""
+    places = list(_NEW_ENTRY.finditer(job))
+    ends = [hit.start() for hit in places[1:]] + [len(job)]
+    return [
+        (int(hit[1]), hit[2].strip(), job[hit.end() : end])
+        for hit, end in zip(places, ends, strict=True)
+    ]
+
+
+def _recorded(entries: dict, rel_path: str, text: str) -> dict | None:
+    """The entry of a document in a part of the index. If several cases have the same path, the
+    one whose text shares the most words."""
+    candidates = [f for f in entries.values() if f["rel_path"] == rel_path]
+    words = set(re.findall(r"\w+", text))
+    return max(
+        candidates,
+        key=lambda f: len(words & set(re.findall(r"\w+", f["text"]))),
+        default=None,
+    )
+
+
 # --- Answer per type ----------------------------------------------------------------------
 
 
@@ -420,9 +580,8 @@ def _folder_answer(recorded: Path, name: str) -> dict | None:
     return _json_from(_result_text((recorded / name / "stdout.txt").read_text("utf-8")))
 
 
-def answers(job: str, index: dict, recorded: Path, work_dir: Path) -> dict:
-    """The answer to a job: `text` (or empty), `sources`, `type`, `key`, `missing`, `dropped`; it
-    writes the files of the dossier session into `work_dir`."""
+def answers(job: str, index: dict, recorded: Path) -> dict:
+    """The answer to a job: `text` (or empty), `sources`, `type`, `key`, `missing`, `dropped`."""
     header = job.lstrip().splitlines()[0] if job.strip() else ""
     dropped: list[str] = []
     result = {"type": "?", "key": None, "sources": [], "missing": [], "text": None}
@@ -432,31 +591,29 @@ def answers(job: str, index: dict, recorded: Path, work_dir: Path) -> dict:
         keywords = "\n## Keywords\n" in job
         facts = "\n## Facts\n" in job
         answer = {}
-        for total in _CHECKSUM.findall(job):
-            entry = {}
+        for number, rel_path, text in new_entries(job):
+            entry = {"keywords": []} if keywords else {}
             if facts:
-                find = index["facts"].get(total)
+                find = _recorded(index["facts"], rel_path, text)
                 if find is None:
-                    result["missing"].append(total)
+                    result["missing"].append(rel_path)
                     continue
                 result["sources"].append(find["source"])
-                entry["facts"] = find["facts"]
-            if keywords:
-                entry["keywords"] = []
-            answer[total] = entry
-        result["text"] = json.dumps(answer, ensure_ascii=False)
+                entry.update(_only_asked(find["facts"], job, dropped))
+            answer[number] = entry
+        result["text"] = in_lines(answer)
 
     elif header.startswith("# Read amounts"):
         result["type"] = "amounts"
         answer = {}
-        for total in _CHECKSUM.findall(job):
-            look_up = index["amounts"].get(total)
+        for number, rel_path, text in new_entries(job):
+            look_up = _recorded(index["amounts"], rel_path, text)
             if look_up is None:
-                result["missing"].append(total)
+                result["missing"].append(rel_path)
                 continue
             result["sources"].append(look_up["source"])
-            answer[total] = {"amounts": look_up["amounts"]}
-        result["text"] = json.dumps(answer, ensure_ascii=False)
+            answer[number] = {"amounts": look_up["amounts"]}
+        result["text"] = in_lines(answer)
 
     elif header.startswith("# Key facts for “"):
         result["type"] = "key_facts"
@@ -471,9 +628,7 @@ def answers(job: str, index: dict, recorded: Path, work_dir: Path) -> dict:
                 for part, fields in sections(job).items()
             }
             uncertain = [p for p in old.get("uncertain", []) if isinstance(p, str)]
-            result["text"] = json.dumps(
-                {"parts": parts, "uncertain": uncertain}, ensure_ascii=False
-            )
+            result["text"] = in_blocks(parts, sections(job), uncertain)
 
     elif hit := re.match(
         r"# (Initial fill|Update|Refill) of the dossier for case (\S+)",
@@ -489,20 +644,14 @@ def answers(job: str, index: dict, recorded: Path, work_dir: Path) -> dict:
                 from_recording("part", d.stem): d
                 for d in (recorded / source / _RECORDED_FILES).rglob("*.json")
             }
-            written = []
+            parts = {}
             for part, fields in sections(job).items():
                 if part not in parts_old:
                     result["missing"].append(part)
                     continue
-                raw = parts_old[part].read_bytes()
-                beforehand = len(dropped)
-                new = map_fields(json.loads(raw.decode("utf-8-sig")), fields, f"{part}.", dropped)
-                # Unchanged: the file as the AI wrote it; otherwise the mapped one.
-                if len(dropped) > beforehand:
-                    raw = json.dumps(new, ensure_ascii=False, indent=2).encode("utf-8")
-                (work_dir / f"{part}.json").write_bytes(raw)
-                written.append(part)
-            result["text"] = f"Geschrieben: {', '.join(written)}."
+                old = json.loads(parts_old[part].read_text("utf-8-sig"))
+                parts[part] = map_fields(old, fields, f"{part}.", dropped)
+            result["text"] = in_blocks(parts, sections(job))
 
     elif hit := re.match(r"# Parties for case (\S+)", header):
         result["type"] = "parties"
@@ -512,8 +661,7 @@ def answers(job: str, index: dict, recorded: Path, work_dir: Path) -> dict:
         old = from_recording("parties", _folder_answer(recorded, source) if source else None)
         if isinstance(old, dict):
             result["sources"].append(source)
-            start = job.find("## Fields per party")
-            fields = field_read(_field_lines(job, start)) if start >= 0 else []
+            fields = field_read(party_field_lines(job))
             items = []
             names = {f["name"] for f in fields}
             # renamed only if the job does not name the old field itself
@@ -525,9 +673,7 @@ def answers(job: str, index: dict, recorded: Path, work_dir: Path) -> dict:
                 if new:
                     items.append(new)
             contradictions = [w for w in old.get("contradictions", []) if isinstance(w, str)]
-            result["text"] = json.dumps(
-                {"parties": items, "contradictions": contradictions}, ensure_ascii=False
-            )
+            result["text"] = in_party_blocks(items, fields, contradictions)
 
     result["dropped"] = dropped
     return result
@@ -614,7 +760,7 @@ def main(argv: list[str]) -> int:
         content = {"mode": LIMIT, "type": None}
     else:
         index = index_load(folder, recorded)
-        content = answers(job, index, recorded, Path.cwd())
+        content = answers(job, index, recorded)
         text, return_value = output(content["text"], recorded, content["sources"])
         content = {k: v for k, v in content.items() if k != "text"}
         content["mode"] = NORMAL

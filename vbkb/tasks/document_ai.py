@@ -16,13 +16,17 @@ One run on a case:
 3. Text: the full text of the deep scan if it contains something, otherwise the beginning from
    ingesting; an empty entry of the depth does not count. The body of a mail is in the text.
 4. Bundles per type of question (both, keywords only, facts only, notes) at the limits of the
-   config; per bundle one session through `ai_session`. If documents are missing in the
-   answer, it is asked once more; if they are missing again, they count as "without". An unusable
-   answer leaves only its bundle open; a halt (circuit breaker, refusal, AI switched off) ends
-   the run, what was stored stays.
+   config; per bundle one session through `ai_session`. The AI answers in lines
+   (`rules.answer_lines`); an unreadable line drops out alone and is only counted in the log. If
+   documents are missing in the answer or it broke off in the last one, it is asked once more;
+   if they are missing again, they count as "without". If the second answer breaks off before the
+   last document, what is readable is stored, but it is a failed attempt and the rest stays open.
+   An unusable answer leaves only its bundle open; a halt (circuit breaker, refusal, AI switched
+   off) ends the run, what was stored stays.
 5. Look-up of the quote total: a document of a type from `total_from` without an amount and
-   without a mark is asked once about amounts with a shortened full text — due after the store,
-   also without new documents; never after a halt. What stays open then is on the task list
+   without a mark is asked about amounts with a shortened full text — due after the store,
+   also without new documents; never after a halt. The answer comes in lines and is asked for
+   once more by the same rules as in 4. What stays open then is on the task list
    again (`task_list.look_up_due`, the one rule for both). An item without documents is this
    point alone: the open documents may be given up and get no bundle.
 6. Then document index and web page of the dossier anew, both from the store.
@@ -37,7 +41,6 @@ count. Terms outside the lists of the config are dropped.
 from __future__ import annotations
 
 import dataclasses
-import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
@@ -48,7 +51,7 @@ from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import registry, settings
 from vbkb.render import ai_jobs, document_index
-from vbkb.rules import document_rule, facts_list
+from vbkb.rules import answer_lines, document_rule, facts_list
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -74,7 +77,6 @@ WITHOUT_STATE = "dossier state missing or invalid"
 _CHECKSUM = re.compile(r"[0-9a-f]{64}")
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MONTH = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
-_CODE_FENCE = re.compile(r"^```[A-Za-z]*\s*\n(.*?)\n?```\s*$", re.DOTALL)
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -367,16 +369,43 @@ def _merge(places: list[tuple[int, int]]) -> list[tuple[int, int]]:
 # --- Reading the answer ----------------------------------------------------------------------
 
 
-def json_from_answer(text: str) -> Any:
-    """The answer as JSON, also in a code fence; otherwise `domain.UnitError`."""
-    raw = (text or "").strip()
-    fence = _CODE_FENCE.match(raw)
-    if fence is not None:
-        raw = fence.group(1).strip()
-    try:
-        return json.loads(raw)
-    except ValueError as error:
-        raise domain.UnitError(f"no usable answer: not JSON ({error})") from None
+@_fixed
+class _Answered:
+    """An answer in lines, per checksum of the job. `content` holds the data of the documents that
+    count as answered; the others were omitted. `broke_off`: the second answer ended before the
+    last document or left nothing readable of it, so the omitted ones may just not have been
+    reached."""
+
+    content: Mapping[str, Mapping[str, Any]]
+    broke_off: bool
+
+    def complete(self) -> None:
+        """`domain.UnitError` if the answer broke off; to be called once the content is stored."""
+        if self.broke_off:
+            raise domain.UnitError("no usable answer: it broke off before the end")
+
+
+def _answered(text: str, job: ai_jobs.BundleJob, *, again: bool, what: str) -> _Answered:
+    """Reads the answer to a job; `again` is the second question, `what` names it in the log.
+
+    The document in which the first answer broke off counts as omitted and is asked again as a
+    whole; the second time what is readable of it counts."""
+    count = len(job.checksums)
+    answer = answer_lines.read(text, job.fields, count=count)
+    if answer.unreadable:
+        _log.warning(
+            "[AI] %s: %d unreadable line(s) in the answer discarded.", what, answer.unreadable
+        )
+    reached = count in answer.cut_off | set(answer.entries)
+    nothing = any(not answer.entries.get(number) for number in answer.cut_off)
+    broke_off = again and bool(answer.cut_off) and (nothing or not reached)
+    content = {}
+    for number, data in answer.entries.items():
+        # Cut off right after the head, nothing is known about the document
+        if number in answer.cut_off and (not again or (broke_off and not data)):
+            continue
+        content[job.checksums[number - 1]] = data
+    return _Answered(content=content, broke_off=broke_off)
 
 
 def keywords_check(value: Any, at_most: int) -> list[str] | None:
@@ -772,7 +801,8 @@ def edit(
         _look_up(condition, case)
 
     keyword_now = ai_cache.keywords_load(book) if keywords else {}
-    index = _index_write(round_, folder, case, keyword_now)
+    facts_now = ai_cache.facts_load(book) if facts else {}
+    index = _index_write(round_, folder, case, keyword_now, facts_now)
     value_page = _page_value(round_)
     page = dossier_publish.web_page(folder, dossier_id=dossier_id, values=value_page)
     remainder, _, _ = _open_ones(
@@ -780,7 +810,7 @@ def edit(
         case,
         notes,
         cache_keywords=keyword_now,
-        cache_facts=ai_cache.facts_load(book) if facts else {},
+        cache_facts=facts_now,
         keyword_part=keyword_part,
         facts=facts,
         version=version,
@@ -1022,9 +1052,9 @@ def _questions(
     *,
     parts: Mapping[str, set[str]] | None = None,
 ) -> dict[str, set[str]] | None:
-    """One session for a bundle; what is good in the answer is stored. Result: per checksum the
-    parts (keywords, facts) that were missing in the answer; `None` if the session did not
-    succeed (then the bundle stays open)."""
+    """One session for a bundle; what is good in the answer is stored. With `parts` it is the
+    follow-up question about them. Result: per checksum the parts (keywords, facts) that were
+    missing in the answer; `None` if the session did not succeed (then the bundle stays open)."""
     values = condition.values
     with_keywords = kind in (_BOTH, _KEYWORDS)
     with_facts = kind != _KEYWORDS
@@ -1047,26 +1077,20 @@ def _questions(
     to_total = {e.total: e for e in entries}
     allowed = {d.checksum: _mark_from(condition, to_total[d.checksum], d) for d in documents}
 
-    def evaluate(answer: str) -> dict[str, set[str]]:
-        value = json_from_answer(answer)
-        if not isinstance(value, Mapping):
-            raise domain.UnitError("no usable answer: not an object")
-        foreign = [s for s in value if s not in to_total]
-        if foreign:
-            _log.warning(
-                "[AI] Documents: %d unknown checksum(s) in the answer discarded.", len(foreign)
-            )
+    def evaluate(text: str) -> dict[str, set[str]]:
+        answer = _answered(text, job, again=parts is not None, what="Documents")
         missing: dict[str, set[str]] = {}
-        for total, entry in to_total.items():
+        for total in job.checksums:
+            entry = to_total[total]
             if parts is not None:
                 question = set(parts[total])
             else:
                 question = _question(entry, with_keywords, with_facts)
-            content = value.get(total)
-            content = content if isinstance(content, Mapping) else {}
+            content = answer.content.get(total)
             open_ = set()
             if _KEYWORDS in question:
-                items = keywords_check(content.get("keywords"), values.keyword.max_keywords)
+                words = content.get("keywords") if content is not None else None
+                items = keywords_check(words, values.keyword.max_keywords)
                 if items is None:
                     open_.add(_KEYWORDS)
                 else:
@@ -1076,7 +1100,7 @@ def _questions(
                     condition.keywords += 1
             if _FACTS in question:
                 was_read = facts_check(
-                    content.get("facts"),
+                    content,
                     values=values,
                     allowed=allowed[total].allowed,
                     months=allowed[total].months,
@@ -1090,6 +1114,7 @@ def _questions(
             if open_:
                 missing[total] = open_
         condition.date_fields += sum(len(m.date_fields) for m in allowed.values())
+        answer.complete()
         return missing
 
     session = ai_session.execute(
@@ -1138,9 +1163,11 @@ def _facts_save(condition: _Run, entry: _Entry, facts: Mapping[str, Any]) -> Non
 # --- Look-up of the quote total --------------------------------------------------------------
 
 
-def look_up_job(documents: Sequence[ai_jobs.Document], values: Values) -> str:
-    """The job of the look-up: amounts from the shortened full text, JSON only."""
+def look_up_job(documents: Sequence[ai_jobs.Document], values: Values) -> ai_jobs.BundleJob:
+    """The job of the look-up: amounts from the shortened full text, the answer in lines. Each
+    checksum may occur only once (`ai_jobs.bundle`)."""
     types = values.lists.amount_type
+    fields = (ai_jobs.AMOUNT_FIELD,)
     lines = [
         "# Read amounts",
         "",
@@ -1149,13 +1176,7 @@ def look_up_job(documents: Sequence[ai_jobs.Document], values: Values) -> str:
         "",
         "Amount types: " + (("only " + ", ".join(types)) if types is not None else "free"),
         "",
-        "## Answer",
-        "",
-        "Answer with JSON only, without Markdown and without any text before or after it, "
-        "one entry per checksum:",
-        '{"<checksum>": {"amounts": [{"type": "<type>", "value": "<amount with currency>", '
-        '"net": "yes"}]}}',
-        "",
+        *answer_lines.section(fields, count=len(documents)),
         ai_jobs.language_line(),
         "",
         f"## Entries ({len(documents)})",
@@ -1164,13 +1185,18 @@ def look_up_job(documents: Sequence[ai_jobs.Document], values: Values) -> str:
     for number, document in enumerate(documents, start=1):
         lines += [
             f"### Entry {number}",
-            f"Checksum: {document.checksum}",
             f"Path: {document.rel_path}",
             "",
             document.text,
             "",
         ]
-    return "\n".join(lines).rstrip("\n") + "\n"
+    return ai_jobs.BundleJob(
+        text="\n".join(lines).rstrip("\n") + "\n",
+        version="",
+        date_fields=0,
+        fields=fields,
+        checksums=tuple(d.checksum for d in documents),
+    )
 
 
 def _look_up(condition: _Run, case: manifest.Manifest) -> None:
@@ -1207,9 +1233,44 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
     for bundle in ai_jobs.bundle(
         documents, max_documents=values.bundle_max_documents, max_char=values.bundle_max_char
     ):
-        _look_up_questions(condition, bundle, cache, inputs)
+        _look_up_bundle(condition, bundle, cache, inputs)
         if condition.halt:
             return
+
+
+def _look_up_bundle(
+    condition: _Run,
+    bundle: list[ai_jobs.Document],
+    cache: Mapping[str, ai_cache.Facts],
+    inputs: str,
+) -> None:
+    """Ask a bundle, ask for missing documents once more, then "asked, no amount"."""
+    missing = _look_up_questions(condition, bundle, cache, inputs)
+    if not missing or condition.halt:
+        return
+    again = [d for d in bundle if d.checksum in missing]
+    missing = _look_up_questions(condition, again, cache, inputs, again=True)
+    if missing is None or condition.halt:
+        return
+    for total in missing:
+        _look_up_save(condition, total, cache[total], [])
+
+
+def _look_up_save(
+    condition: _Run, total: str, old: ai_cache.Facts, amounts: list[dict[str, Any]]
+) -> None:
+    """Stores a document as looked up; the amounts that it already had stay."""
+    so_far = _objects(old.facts.get("amounts"))
+    ai_cache.facts_save(
+        condition.book,
+        checksum=total,
+        facts={**old.facts, "amounts": [*so_far, *amounts]},
+        job=old.job,
+        full=old.full,
+        total_look_up=True,
+        model=condition.model,
+    )
+    condition.look_up += 1
 
 
 def _look_up_questions(
@@ -1217,35 +1278,20 @@ def _look_up_questions(
     bundle: list[ai_jobs.Document],
     cache: Mapping[str, ai_cache.Facts],
     inputs: str,
-) -> None:
-    question = {d.checksum for d in bundle}
-    text = look_up_job(bundle, condition.values)
+    *,
+    again: bool = False,
+) -> set[str] | None:
+    """One session for a bundle; the documents in the answer are stored. Result: the checksums that
+    were missing in it, nothing of them is stored; `None` if the session did not succeed."""
+    job = look_up_job(bundle, condition.values)
 
-    def evaluate(answer: str) -> int:
-        value = json_from_answer(answer)
-        if not isinstance(value, Mapping):
-            raise domain.UnitError("no usable answer: not an object")
-        answered = 0
-        for total in question:
-            content = value.get(total)
-            old = cache[total]
-            if isinstance(content, Mapping) and isinstance(content.get("amounts"), list):
-                new_amounts = amount_check(content["amounts"], condition.values, condition.counter)
-            else:
-                new_amounts = []  # the document is missing: asked, no amount (once)
-            so_far = _objects(old.facts.get("amounts"))
-            facts = {**old.facts, "amounts": [*so_far, *new_amounts]}
-            ai_cache.facts_save(
-                condition.book,
-                checksum=total,
-                facts=facts,
-                job=old.job,
-                full=old.full,
-                total_look_up=True,
-                model=condition.model,
-            )
-            answered += 1
-        return answered
+    def evaluate(text: str) -> set[str]:
+        answer = _answered(text, job, again=again, what="Look-up")
+        for total, content in answer.content.items():
+            amounts = amount_check(content.get("amounts"), condition.values, condition.counter)
+            _look_up_save(condition, total, cache[total], amounts)
+        answer.complete()
+        return set(job.checksums) - set(answer.content)
 
     condition.bundle += 1
     session = ai_session.execute(
@@ -1257,16 +1303,16 @@ def _look_up_questions(
         inputs=inputs,
         category=condition.category,
         run=condition.run,
-        job=lambda: domain.AiJob(task_type=TASK_TYPE, text=text),
+        job=lambda: domain.AiJob(task_type=TASK_TYPE, text=job.text),
         evaluate=evaluate,
         names=condition.names,
     )
     if session.round_end:
         condition.halt = True
-    if session.result is domain.Result.OK:
-        condition.look_up += session.value
-    else:
+    if session.result is not domain.Result.OK:
         _log.warning("[AI] Look-up stays open (%s).", session.result.value)
+        return None
+    return session.value
 
 
 # --- Index and page --------------------------------------------------------------------------
@@ -1277,8 +1323,9 @@ def _index_write(
     folder: Path,
     case: manifest.Manifest,
     keywords: Mapping[str, ai_cache.Keywords],
+    facts: Mapping[str, ai_cache.Facts],
 ) -> bool:
-    """The document index of the dossier from the manifest and the store of keywords."""
+    """The document index of the dossier from the manifest and the stores of keywords and facts."""
     work_dir = round_.start.work_dir
     without = {o.rel_path for o in case.without_result}
     loose = {z.checksum for z in case.files if z.archive is None and z.rel_path in without}
@@ -1296,6 +1343,7 @@ def _index_write(
         series_list=case.series_list,
         with_text=with_text,
         keywords={s: list(z.keywords) for s, z in keywords.items()},
+        facts={s: z.facts for s, z in facts.items()},
         phases=round_.value("read.phases"),
         group_starting_at=round_.value("read.index_group_starting_at"),
         group_names=round_.value("read.index_group_names"),

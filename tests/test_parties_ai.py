@@ -8,6 +8,7 @@ The examples are neutral (roles customer, client, planner).
 import dataclasses
 import json
 import logging
+from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -57,7 +58,6 @@ GERMAN_FIELDS = tuple(
 )
 CUSTOMER = {"role": ["Kunde"], "company": "Muster AG"}
 PLANNER = {"role": ["Planer"], "company": "Nord GmbH"}
-NOTHING = {"parties": []}
 
 
 def place(text: str = "Muster AG\nHauptstr. 1\n12345 Musterstadt", rel_path: str = "Briefe/a.txt"):
@@ -76,11 +76,16 @@ FIRST = place()
 SECONDARY = place("Nord GmbH\nWeg 2\n54321 Nordstadt", rel_path="Briefe/b.txt")
 
 
-def answer(*new: dict[str, Any], contradictions: list[Any] | None = None) -> str:
-    value: dict[str, Any] = {"parties": list(new)}
-    if contradictions is not None:
-        value["contradictions"] = contradictions
-    return json.dumps(value, ensure_ascii=False)
+def answer(*new: dict[str, Any], contradictions: Sequence[str] = ()) -> str:
+    """The answer in lines: a block per party, the contradictions, the closing line."""
+    lines: list[str] = []
+    for party in new:
+        lines.append("=== party")
+        for name, value in party.items():
+            lines.append(f"{name}: {'; '.join(value) if isinstance(value, list) else value}")
+    if contradictions:
+        lines += ["=== contradictions", *(f"point: {sentence}" for sentence in contradictions)]
+    return "\n".join([*lines, "=== end"])
 
 
 @pytest.fixture
@@ -193,7 +198,7 @@ class World:
             assert job.task_type == "parties"
             if error_type is not None:
                 return domain.AiAnswer(error_type=error_type, reason="Prompt is too long")
-            return domain.AiAnswer(text=remainder.pop(0) if remainder else json.dumps(NOTHING))
+            return domain.AiAnswer(text=remainder.pop(0) if remainder else answer())
 
         return dataclasses.replace(
             connector_example.connector(), may_launch=may_launch, launch=launch
@@ -306,42 +311,133 @@ def test_entry_without_role_is_listed_under_no_role(world: World, entry):
     assert "\n## Ohne Rolle\n\n- **Firma:** Ohne AG" in world.page()
 
 
-def test_role_outside_the_list_fails(world: World):
-    """Role outside the value list — list byte-identical, no page, not done,
-    the message names the term; the dossier stays due."""
+def test_role_outside_the_list_drops_out_alone(world: World, caplog: pytest.LogCaptureFixture):
+    """Role outside the value list — the party and its other role stay; the log only counts."""
+    with caplog.at_level(logging.WARNING):
+        end = world.session(answer({"role": ["Pförtner", "Kunde"], "company": "Tor AG"}))
+    assert end.result is RESULT.OK
+    assert world.items()["parties"] == [{"role": ["Kunde"], "company": "Tor AG"}]
+    assert "1 unreadable" in caplog.text
+    assert "Pförtner" not in caplog.text and "Tor AG" not in caplog.text
+
+
+READABLE = "=== party\ncompany: A AG\n"
+UNUSABLE = {
+    "no_lines": "Keine neuen Beteiligten.",
+    "json": '{"parties": [{"company": "A AG"}], "contradictions": []}',
+    "broken_off": READABLE + "=== party\ncompany: B A",
+    "broken_off_after_a_block": READABLE,
+    "unknown_head": "=== person\ncompany: A AG\n=== end",
+    "no_known_field": "=== party\ntelefon: 123\n=== end",
+    "only_a_foreign_role": "=== party\nrole: Pförtner\n=== end",
+    "no_party_but_contradictions": (
+        "=== person\ncompany: A AG\n=== contradictions\npoint: zwei\n=== end"
+    ),
+    "contradictions_without_field": READABLE + "=== contradictions\n- zwei Kunden\n=== end",
+    "contradictions_without_field_alone": "=== contradictions\n- zwei Kunden\n=== end",
+    "contradictions_misspelled": READABLE + "=== contradiction\npoint: zwei Kunden\n=== end",
+    "contradiction_in_the_head": READABLE + "=== contradictions: zwei Kunden\n=== end",
+    "contradiction_in_the_party": READABLE + "- point: zwei Kunden\n=== end",
+}
+
+
+@pytest.mark.parametrize("text", UNUSABLE.values(), ids=UNUSABLE)
+def test_unusable_answer_is_an_error_and_writes_nothing(world: World, text):
+    """Broken off, nothing readable of the parties or unreadable contradictions — the list stays
+    byte-identical, no page, failure; the base does not advance, the dossier stays due."""
     beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
-    end = world.session(answer({"role": ["Pförtner"], "company": "Tor AG"}))
-    assert end.result is RESULT.ERROR and "Pförtner" in end.reason
+    end = world.session(text)
+    assert end.result is RESULT.ERROR
+    assert "zwei" not in end.reason and "A AG" not in end.reason
     assert world.list_location.read_bytes() == beforehand and world.page() is None
     assert world.state()["parties_base"] is None
     assert world.tasks(RUN_2)
 
 
-UNUSABLE = [
-    "kein JSON",
-    "[]",
-    '{"contradictions": []}',
-    '{"parties": {}}',
-    '{"parties": ["Muster AG"]}',
-    '{"parties": [{"role": [], "company": ""}]}',
-    '{"parties": [{"company": "A AG", "telefon": "123"}]}',
-    '{"parties": [], "contradictions": "zwei Kunden"}',
-    '{"parties": [], "contradictions": [1]}',
-]
+def test_unreadable_party_leaves_the_others(world: World, caplog: pytest.LogCaptureFixture):
+    """One party of three without a readable line, an empty block: the others count and the base
+    advances; the log only counts, nothing is made up."""
+    lost = "=== party\nFirma ohne Feld GmbH\n=== party\n"
+    with caplog.at_level(logging.WARNING):
+        end = world.session(answer(CUSTOMER).replace("=== end", lost) + answer(PLANNER))
+    assert end.result is RESULT.OK
+    assert world.items() == {"parties": [CUSTOMER, PLANNER], "contradictions": []}
+    assert world.state()["parties_base"] == world.imprint() and world.tasks(RUN_2) == []
+    assert "1 unreadable" in caplog.text and "Firma ohne Feld" not in caplog.text
 
 
-@pytest.mark.parametrize("text", UNUSABLE)
-def test_unusable_answer_is_an_error_and_writes_nothing(world: World, text):
-    """Nine unusable forms — neither list nor page, failure."""
-    end = world.session(text)
+@pytest.mark.parametrize("between", ["", "---", "2."])
+def test_two_parties_without_a_head_between_them_are_an_error(world: World, between):
+    """They must not become one party, nor may the base advance without them, even if another
+    party is readable."""
+    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    mixed = f"=== party\nrole: Kunde\ncompany: A AG\n{between}\nrole: Planer\ncompany: B AG\n"
+    end = world.session(mixed + answer(PLANNER))
     assert end.result is RESULT.ERROR
-    assert world.items() is None and world.page() is None
+    assert "several in one block" in end.reason and "A AG" not in end.reason
+    assert world.list_location.read_bytes() == beforehand and world.page() is None
+    assert world.state()["parties_base"] is None
+
+
+def test_text_of_a_party_over_several_lines_is_one_party(world: World):
+    text = "=== party\nrole: Kunde\nrole: Planer\ncompany: A AG\ncompany: Weg 1\n=== end"
+    assert world.session(text).result is RESULT.OK
+    assert world.items()["parties"] == [{"role": ["Kunde", "Planer"], "company": "A AG\nWeg 1"}]
 
 
 def test_answer_with_bom_and_code_fence_is_read(world: World):
-    """Leading BOM, whitespace and code fence around a valid object."""
-    end = world.session("\ufeff  \n```json\n" + answer(CUSTOMER) + "\n```\n")
+    """Leading BOM, whitespace and code fence around a valid answer."""
+    end = world.session("\ufeff  \n```text\n" + answer(CUSTOMER) + "\n```\n")
     assert end.result is RESULT.OK and world.items()["parties"] == [CUSTOMER]
+
+
+def test_the_same_is_stored_as_from_json(world: World):
+    """Contact persons and several roles: the list holds what the answer in JSON brought, also
+    in the order of the fields and with every character of the values."""
+    before = {
+        "parties": [
+            {
+                "role": ["Kunde", "Auftraggeber"],
+                "company": "Muster Bau- und Handels  GmbH * Co.",
+                "persons": [
+                    {"name": "A. Beispiel", "function": "Leitung", "mail": "a@b.de"},
+                    {"name": "B. Beispiel", "mail": "b@b.de"},
+                ],
+            },
+            {"role": ["Planer"], "company": "Nord GmbH"},
+        ],
+        "contradictions": ["Zwei  Firmen als Kunde: A - B."],
+    }
+    text = """=== party
+role: Kunde; Auftraggeber
+company: Muster Bau- und Handels  GmbH * Co.
+persons: A. Beispiel | Leitung | a@b.de
+persons: B. Beispiel | | b@b.de
+=== party
+role: Planer
+company: Nord GmbH
+=== contradictions
+point: Zwei  Firmen als Kunde: A - B.
+=== end"""
+    values = dataclasses.replace(world.values, fields=(*GERMAN_FIELDS, PERSONS))
+    assert world.session(text, values=values).result is RESULT.OK
+    assert json.dumps(world.items()) == json.dumps(before)
+
+
+def test_known_party_with_empty_fields_is_not_appended_again(world: World):
+    """A list from the time of the JSON answers may hold empty fields, a new entry never does."""
+    old = {"role": [], "company": "Muster AG", "persons": None}
+    beforehand = world.list_set({"parties": [old], "contradictions": []})
+    assert world.session(answer({"company": "Muster AG"})).result is RESULT.OK
+    assert world.list_location.read_bytes() == beforehand
+
+
+def test_inputs_are_the_same_as_before_the_answer_in_lines(world: World):
+    """The checksum of the inputs, taken from the code before the change: nothing is due again
+    only because the job reads differently."""
+    assert world.item().inputs == (
+        "b132103997533329444e99677118493e22dbddc1b38cf649d02acb40162f86e4"
+    )
 
 
 # --- Nothing new -------------------------------------------------------------------------------
@@ -391,6 +487,13 @@ def test_contradiction_box(world: World):
     assert world.items()["contradictions"] == ["Zwei Firmen als Kunde genannt."]
     html = (world.folder / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
     assert 'data-goto="parties">Widersprüche</button>' in html
+
+
+def test_a_block_per_contradiction_is_read(world: World):
+    """The head repeated for every contradiction, like that of the parties: none is lost."""
+    blocks = "".join(f"=== contradictions\npoint: {w}\n" for w in ("one", "two"))
+    assert world.session(blocks + answer(CUSTOMER)).result is RESULT.OK
+    assert world.items() == {"parties": [CUSTOMER], "contradictions": ["one", "two"]}
 
 
 def test_contradictions_are_appended_without_duplicates(world: World):
@@ -482,7 +585,7 @@ def test_template_is_in_the_order_with_placeholders(world: World):
     [text] = world.jobs
     assert "Vorlage der Firma ." in text and "{company}" not in text
     assert "12345 Musterstadt" in text and "Kunde, Auftraggeber, Planer" in text
-    assert '"contradictions"' in text
+    assert "one sentence under `=== contradictions`" in text and '"contradictions"' not in text
 
 
 # --- Errors and faults -------------------------------------------------------------------------
@@ -784,6 +887,6 @@ def test_whitespace_stays_contradiction_single_line():
     assert "- **Firma:** Muster  GmbH" in text
     assert "> - zwei Firmen genannt" in text
     new, contradictions = parties_ai.answer_check(
-        json.dumps({"parties": [], "contradictions": ["a  b\nc"]}), [], {}
+        answer(contradictions=["a  b\u2028c"]), [], {}, what=NAME
     )
-    assert contradictions == ["a  b c"]
+    assert new == [] and contradictions == ["a  b c"]

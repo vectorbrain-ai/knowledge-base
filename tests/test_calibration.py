@@ -1,14 +1,13 @@
 """Tests for `tasks.calibration`: AI proposals for the term lists of the config.
 
 The AI is a test connector
-with a given answer in the form of the job (`{"<list>": ["<term>"]}`). Nothing is
+with a given answer in the form of the job (one line `<list>: <term>` per term). Nothing is
 entered here: the calibration delivers the checked proposals and the new values of
 `supplement.read.<list>`; writing with backup and change log is taken over by
 `config.write`.
 """
 
 import dataclasses
-import json
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -21,7 +20,7 @@ from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.base import clock
 from vbkb.config import settings
-from vbkb.render import wording
+from vbkb.render import ai_jobs, wording
 from vbkb.rules import change, series_rule
 from vbkb.storage import ledger, manifest
 from vbkb.tasks import calibration
@@ -70,6 +69,11 @@ SERIES = manifest.Series(
     via_term=False,
 )
 REJECT = manifest.SeriesReject(rel_path="Post", pattern=series_rule.pattern("m1.eml"), similar=0.5)
+
+
+def lines(*proposals: str) -> str:
+    """An answer of the AI with these lines."""
+    return "\n".join(["=== terms", *proposals, "=== end"])
 
 
 @pytest.fixture
@@ -128,7 +132,7 @@ class World:
             assert job.task_type == "calibration"
             if error_type is not None:
                 return domain.AiAnswer(error_type=error_type, reason="preset")
-            return domain.AiAnswer(text=text if text is not None else "{}")
+            return domain.AiAnswer(text=text if text is not None else lines())
 
         return dataclasses.replace(
             connector_example.connector(), may_launch=may_launch, launch=launch
@@ -137,7 +141,9 @@ class World:
     def calibration(
         self, answer: Any = None, *, dossier_id: str = DOSSIER_ID, **more: Any
     ) -> calibration.Result:
-        text = answer if isinstance(answer, str) or answer is None else json.dumps(answer)
+        text = answer
+        if isinstance(answer, dict):
+            text = lines(*(f"{name}: {term}" for name, terms in answer.items() for term in terms))
         return calibration.execute(
             self.round,
             self.book,
@@ -204,25 +210,191 @@ def test_duplicate_is_reported_not_written(world: World):
 
 
 def test_unknown_array_and_too_short_term_are_rejected(world: World):
-    """Six rejected, each with a reason; only the valid one ("gut") stays."""
+    """Every rejected term is shown with its reason; only the valid one ("good") stays. A list
+    without a term says nothing."""
     result = world.calibration(
         {
             "fantasie": ["word"],
-            "threshold_series": ["eight"],
-            "series_folder": ["ab", " ", 5, "good"],
-            "core_documents": "Gutachten",
+            "threshold_series": ["eight: nine"],
+            "series_folder": ["ab", "", "(none)", "good"],
         }
     )
     assert result.valid == (V("series_folder", "good"),)
-    reasons = [(a.items, a.reason) for a in result.reject]
-    assert reasons == [
-        ("fantasie", wording.text("calibration.unknown_list")),
-        ("threshold_series", wording.text("calibration.none_term_list")),
-        ("series_folder", wording.text("calibration.too_short", minimum=3)),
-        ("series_folder", wording.text("calibration.empty")),
-        ("series_folder", wording.text("calibration.none_text")),
-        ("core_documents", wording.text("calibration.none_list")),
+    assert [(a.items, a.term, a.reason) for a in result.reject] == [
+        ("series_folder", "ab", wording.text("calibration.too_short", minimum=3)),
+        ("series_folder", "(none)", wording.text("calibration.empty")),
+        ("fantasie", "word", wording.text("calibration.unknown_list")),
+        ("threshold_series", "eight: nine", wording.text("calibration.none_term_list")),
     ]
+
+
+def test_only_unknown_lists_are_rejected_not_a_failure(world: World):
+    """Nothing valid, but the operator sees what the AI suggested; Markdown is left out."""
+    result = world.calibration(lines("- **fantasie:** word", "- other: thing"))
+    assert result.result is RESULT.OK and result.valid == ()
+    unknown = wording.text("calibration.unknown_list")
+    assert [(a.items, a.term, a.reason) for a in result.reject] == [
+        ("fantasie", "word", unknown),
+        ("other", "thing", unknown),
+    ]
+
+
+def test_unreadable_lines_are_shown_with_reason(world: World):
+    """A line without a list name, and one of a known list below a foreign heading: neither is
+    entered, both are shown whole."""
+    result = world.calibration(
+        lines("series_folder: raw_data", "readings", "=== notes", "core_documents: Gutachten")
+    )
+    assert result.valid == (V("series_folder", "raw_data"),)
+    unreadable = wording.text("calibration.unreadable")
+    assert [(a.items, a.term, a.reason) for a in result.reject] == [
+        ("?", "readings", unreadable),
+        ("?", "=== notes", unreadable),
+        ("core_documents", "Gutachten", wording.text("calibration.other_form")),
+    ]
+
+
+@pytest.mark.parametrize("term", ["a1x, b2x, c3x", "a1x;b2x", '["a1x", "b2x"]', '"a1x", "b2x"'])
+def test_several_terms_in_one_line_are_rejected_whole(world: World, term):
+    """An enumeration would never match a name as one term; it is not split either, because a
+    folder name may contain a comma."""
+    result = world.calibration(lines(f"core_documents: {term}", "core_documents: Gutachten"))
+    assert result.valid == (V("core_documents", "Gutachten"),)
+    several = wording.text("calibration.several_terms")
+    assert [(a.items, a.term, a.reason) for a in result.reject] == [
+        ("core_documents", term, several)
+    ]
+
+
+def test_term_with_comma_from_the_own_list_is_a_duplicate(tmp_path: Path, fake_clock: FakeClock):
+    """A person may enter a name with a comma; if the AI repeats it, it is known."""
+    world = World(tmp_path, {"read": {"series_folder": ["Fotos, alt"]}})
+    result = world.calibration({"series_folder": ["fotos, alt"]})
+    assert result.duplicates == (V("series_folder", "fotos, alt"),)
+    assert result.valid == () and result.reject == ()
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        '"{}"',
+        "'{}'",
+        "„{}“",
+        "„{}”",
+        "“{}”",
+        "”{}”",
+        "‚{}‘",
+        "‘{}’",
+        "«{}»",
+        "»{}«",
+        "‹{}›",
+        "›{}‹",
+        "`{}`",
+        "**{}**",
+        "<{}>",
+        '**"{}"**',
+        "` {} `",
+    ],
+)
+def test_pair_around_a_term_is_taken_off(world: World, form):
+    """Also before the check for duplicates and for the length."""
+    result = world.calibration(
+        {"core_documents": [form.format(term) for term in ("Gutachten", "Vertrag", "ab")]}
+    )
+    assert result.valid == (V("core_documents", "Gutachten"),)
+    assert result.duplicates == (V("core_documents", "Vertrag"),)
+    assert [(a.term, a.reason) for a in result.reject] == [
+        (form.format("ab"), wording.text("calibration.too_short", minimum=3))
+    ]
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "<term>",
+        '"<term>"',
+        "<none>",
+        "none",
+        "None.",
+        "(none).",
+        "empty",
+        "keine",
+        "n/a",
+        "...",
+        "---",
+        '""',
+    ],
+)
+def test_placeholder_is_no_term(world: World, term):
+    """What stands for "nothing" and the template of the job are not entered."""
+    result = world.calibration({"core_documents": [term]})
+    assert result.valid == ()
+    assert [(a.term, a.reason) for a in result.reject] == [
+        (term, wording.text("calibration.empty"))
+    ]
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "*.dwg",
+        "*_final*",
+        "**/tmp/**",
+        "C# == x",
+        "Teil: A",
+        "#12",
+        "Men's",
+        '"A" und "B"',
+        "__alt__",
+        "keine Angabe",
+        "x < y > z",
+        "term",
+        "Stand 1. Mai",
+        "alt `neu` alt",
+    ],
+)
+def test_special_characters_in_a_term_stay(world: World, term):
+    """Only a pair around the whole term goes, also where a rejected line is shown."""
+    result = world.calibration(lines(f"core_documents: {term}", f"fantasie: {term}"))
+    assert result.valid == (V("core_documents", term),)
+    assert [(a.items, a.term) for a in result.reject] == [("fantasie", term)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "`core_documents`: *.dwg",
+        "`core_documents: *.dwg`",
+        "`core_documents:` *.dwg",
+        "1. core_documents: *.dwg",
+        "2) **core_documents:** *.dwg",
+    ],
+)
+def test_known_list_in_another_form_says_so(world: World, line):
+    """The reader does not know the form, but for the operator the line looks right: the reason
+    says what is wrong with it."""
+    result = world.calibration(lines(line, "series_folder: raw_data"))
+    assert result.valid == (V("series_folder", "raw_data"),)
+    assert [(a.items, a.term, a.reason) for a in result.reject] == [
+        ("core_documents", "*.dwg", wording.text("calibration.other_form"))
+    ]
+
+
+def test_repeated_block_loses_nothing(world: World):
+    """One block per list instead of one for all: every term counts."""
+    result = world.calibration(
+        "=== terms\nseries_folder: raw_data\n=== terms\ncore_documents: Gutachten\n=== end"
+    )
+    assert result.valid == (V("series_folder", "raw_data"), V("core_documents", "Gutachten"))
+    assert result.reject == ()
+
+
+def test_rejected_terms_are_not_logged(world: World, caplog: pytest.LogCaptureFixture):
+    """The log only counts: the lines contain words of the case."""
+    with caplog.at_level("DEBUG"):
+        result = world.calibration(lines("series_folder: raw_data", "fantasie: secretword"))
+    assert len(result.reject) == 1
+    assert "1 rejected" in caplog.text and "secretword" not in caplog.text
 
 
 def test_hand_only_lists_are_not_supplemented(world: World):
@@ -235,12 +407,31 @@ def test_hand_only_lists_are_not_supplemented(world: World):
     assert {"series_folder", "core_documents", "always_ingest"} <= set(calibration.LISTS)
 
 
-@pytest.mark.parametrize("text", ["Meine Vorschläge: rohdaten.", '[{"series_folder": "x"}]'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Meine Vorschläge: rohdaten.",
+        '{"series_folder": ["raw_data"]}',
+        "series_folder: raw_data\n=== end",
+        "=== end",
+        "",
+    ],
+    ids=["running_text", "json", "without_heading", "only_closing_line", "empty"],
+)
 def test_unreadable_answer_is_a_failure(world: World, text):
-    """Running text or no object — failure, nothing proposed, config unchanged."""
+    """Without the heading or without any line of the form — failure, nothing proposed, config
+    unchanged."""
     result = world.calibration(text)
     assert result.result is RESULT.ERROR and result.error
     assert result.valid == () and world.unchanged()
+
+
+@pytest.mark.parametrize("ending", ["", "\ncore_doc", "\ncore_documents: Gutach", "\n=== en"])
+def test_answer_that_broke_off_is_a_failure(world: World, ending):
+    """Without the closing line — failure; what was readable before is not proposed either."""
+    result = world.calibration(f"=== terms\nseries_folder: raw_data{ending}")
+    assert result.result is RESULT.ERROR and result.error
+    assert result.valid == result.duplicates == result.reject == () and world.unchanged()
 
 
 def test_empty_answer_is_no_failure(world: World):
@@ -251,8 +442,8 @@ def test_empty_answer_is_no_failure(world: World):
 
 
 def test_answer_in_a_code_block(world: World):
-    """The answer in a code block is read."""
-    result = world.calibration('```json\n{"series_folder": ["rohdaten"]}\n```')
+    """The answer in a code block is read, also behind a byte order mark."""
+    result = world.calibration(f"\ufeff```text\n{lines('series_folder: rohdaten')}\n```")
     assert result.valid == (V("series_folder", "rohdaten"),)
 
 
@@ -268,6 +459,19 @@ def test_job_has_sort_result_and_lists_but_no_file_list(tmp_path: Path, fake_clo
     assert "- core_documents: Vertrag\n  Examples: Vertrag" in text
     assert "secret_contract" not in text and "IMG_002" not in text
     assert "mail_extensions" not in text
+
+
+def test_job_and_reader_know_the_same_lists(world: World):
+    """An answer exactly as the job shows it is read: one line per list that may be supplemented."""
+    world.calibration({})
+    [text] = world.jobs
+    example = text.split("## Answer")[1]
+    for name in calibration.LISTS:
+        assert f"\n{name}: <term>\n" in example
+    answer = lines(*(f"{name}: new term" for name in calibration.LISTS))
+    result = world.calibration(answer)
+    assert result.valid == tuple(V(name, "new term") for name in calibration.LISTS)
+    assert ai_jobs.TERMS == "terms"
 
 
 def test_missing_case_gives_a_clear_error(world: World):

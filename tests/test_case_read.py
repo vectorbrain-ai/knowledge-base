@@ -26,6 +26,7 @@ from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import locations, settings
+from vbkb.flows import ai_round
 from vbkb.rules import change
 from vbkb.storage import (
     ai_cache,
@@ -36,7 +37,7 @@ from vbkb.storage import (
     ledger,
     manifest,
 )
-from vbkb.tasks import case_read, dossier_assignment, parties_occurrences, reader
+from vbkb.tasks import case_read, document_ai, dossier_assignment, parties_occurrences, reader
 
 TIME = datetime(2030, 3, 4, 10, 20, 30)
 PATTERN = r"^(?P<number>\d{4,5})[ _](?P<name>.+)$"
@@ -466,6 +467,63 @@ def test_read_in_keeps_the_keywords_in_the_document_index(world):
     assert "Lieferung" in index
     assert "mit Stichwörtern: 1" in index
     assert "noch ohne Stichwörter: 1" in index
+
+
+def _facts_store(world: World, content: bytes, facts: dict) -> None:
+    ai_cache.facts_save(
+        world.book,
+        checksum=checksum.from_bytes(content),
+        facts=facts,
+        job="example",
+        full=False,
+        total_look_up=False,
+        model="example",
+    )
+
+
+def _index_of_the_documents_run(world: World, dossier_id: str, dossier: Path) -> str:
+    """The index as the documents run writes it, with the switches of the AI round, no AI."""
+    round_ = world.round
+    features = ai_round.features(round_)
+    (dossier / dossier_sheets.DOCUMENT_INDEX).write_text("", encoding="utf-8")
+    result = document_ai.edit(
+        round_,
+        world.book,
+        None,
+        dossier_id=dossier_id,
+        category=domain.AiCategory.MAINTENANCE,
+        run=RUN,
+        names=lambda _: "1001_Halle",
+        values=features.value_documents,
+        keywords=features.switch.keywords,
+        facts=features.switch.facts,
+        max_bundle=0,
+    )
+    assert result.index and result.bundle == 0
+    return _index(dossier)
+
+
+@pytest.mark.parametrize("facts_on", [True, False])
+def test_read_in_and_documents_run_write_the_same_index(world, facts_on):
+    """Same case, same text from both, also the number without facts; if the project page has no
+    section from facts, the facts are switched off and the number is missing in both."""
+    config = {"features": {"deep_scan": {"enabled": True}}}
+    if not facts_on:
+        config["dossier"] = {"page": [{"title": "Text", "source": "fixed", "text": "Hallo"}]}
+    world.config(config)
+    files = {"a.txt": "eins\n", "b.txt": "zwei\n", "c.txt": "drei\n", "d.txt": "vier\n"}
+    world.case("Projekt", "1001_Halle", files)
+    _facts_store(world, b"eins\n", {})
+    _facts_store(world, b"zwei\n", {"document_type": "", "parties": [], "amounts": []})
+    _facts_store(world, b"drei\n", {"document_type": "Vertrag", "parties": []})
+    result = _read(world, "Projekt", "1001_Halle")
+
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    index = _index(dossier)
+    figure = "von der KI ohne Angaben (z. B. Art, Datum, Beteiligte, Beträge): 2 ·"
+    assert (figure in index) == facts_on
+    assert ("ohne Angaben" in index) == facts_on
+    assert _index_of_the_documents_run(world, result.assignment.dossier_id, dossier) == index
 
 
 def test_series_growth_changes_only_counter_and_period(world):

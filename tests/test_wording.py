@@ -436,7 +436,7 @@ def test_parties_and_calibration():
         "Kalibrierung am Vorgang 4711_Halle"
     )
     assert "keine Karte" in wording.text("calibration.without_manifest")
-    for key in ("unknown_list", "none_term_list", "none_list", "none_text"):
+    for key in ("unknown_list", "none_term_list", "unreadable"):
         assert wording.text(f"calibration.{key}")
     assert wording.text("calibration.empty") == "leer"
     assert wording.text("calibration.duplicate") == "steht schon in der Liste"

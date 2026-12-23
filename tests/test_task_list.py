@@ -22,7 +22,7 @@ from vbkb.base import catalog, checksum, clock
 from vbkb.config import locations, registry, settings
 from vbkb.flows import ai_round, deep_scan_trace
 from vbkb.render import ai_jobs
-from vbkb.rules import change, facts_list, time_rule
+from vbkb.rules import change, facts_list, tally_rule, time_rule
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -824,20 +824,95 @@ def test_request_given_up_dossier_session_is_not_possible(world: World):
     world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-1", reason="only_then")
     world.ai(dossier, STEP.INITIAL_FILL, inputs, ERROR, run="ki_runde-2", reason="second")
     (item,) = world.items(DAY).item
-    assert (item.end, item.reason, item.last) == (END.NOT_POSSIBLE, "second", True)
+    assert (item.end, item.failure.reason, item.last) == (END.NOT_POSSIBLE, "second", True)
 
 
-@pytest.mark.parametrize("step", [STEP.DOCUMENTS, STEP.KEY_FACTS])
-def test_request_given_up_other_step_is_not_possible(world: World, step):
-    """A given-up documents or key-facts step ends the request with "not possible",
-    not with "prepared"."""
+def _failed_twice(
+    world: World, dossier: str, step: domain.AiStep, inputs: str, reason: str | None = "second"
+) -> None:
+    world.ai(dossier, step, inputs, ERROR, run="ki_runde-1", reason="only_then")
+    world.ai(dossier, step, inputs, ERROR, run="ki_runde-2", reason=reason)
+
+
+def _sequence_of(listed: task_list.List) -> list[tuple[domain.AiStep | None, bool]]:
+    return [(i.step, i.last) for i in listed.item]
+
+
+def test_request_given_up_documents_do_not_hold_up_the_rest(world: World):
+    """Given-up documents are skipped, the rest of the sequence comes; nothing else due: the
+    request ends as prepared (the dossier itself says what was not evaluated)."""
     dossier = world.dossier(3301)
     world.request("3301.json", dossier_id=dossier)
-    (first,) = [i for i in world.items(DAY, FACTS).item if i.step is step]
-    world.ai(dossier, step, first.inputs, ERROR, run="ki_runde-1", reason="only_then")
-    world.ai(dossier, step, first.inputs, ERROR, run="ki_runde-2", reason="second")
+    documents = _item(world.items(DAY, FACTS), dossier, STEP.DOCUMENTS)
+    _failed_twice(world, dossier, STEP.DOCUMENTS, documents.inputs)
+    listed = world.items(DAY, FACTS)
+    assert _sequence_of(listed) == [(STEP.KEY_FACTS, False), (STEP.INITIAL_FILL, True)]
+    last = listed.item[-1]
+    assert task_list.given_up(world.round, world.book, last, switch=FACTS) is None
+
+    world.state(3301, base=world.totals(3301), facts_fingerprint=_fingerprint(world, 3301))
+    world.parts(3301, {**FULL_PARTS, "reason": {}})
+    fresh = task_list.still_open(world.round, world.book, last, switch=FACTS)
+    assert (fresh.end, fresh.failure, fresh.last) == (END.PREPARE, None, True)
+
+
+@pytest.mark.parametrize("reason", ["second", None])
+def test_request_given_up_key_facts_end_not_possible_after_the_rest(world: World, reason):
+    """The rest of the sequence still comes; only then the request ends as not possible, with the
+    failure — also if that has no reason (the AI process died)."""
+    dossier = world.dossier(3301)
+    world.facts(world.total(3301, "Vertrag.txt"))
+    world.request("3301.json", dossier_id=dossier)
+    key_facts = _item(world.items(DAY, FACTS), dossier, STEP.KEY_FACTS)
+    _failed_twice(world, dossier, STEP.KEY_FACTS, key_facts.inputs, reason)
+    (last,) = world.items(DAY, FACTS).item
+    assert (last.step, last.last) == (STEP.INITIAL_FILL, True)
+    given_up = task_list.given_up(world.round, world.book, last, switch=FACTS)
+    assert (given_up.type, given_up.reason) == (tally_rule.FailType.ERROR, reason)
+
+    world.state(3301, base=world.totals(3301))
+    world.parts(3301, FULL_PARTS)
     (item,) = world.items(DAY, FACTS).item
-    assert (item.end, item.reason, item.last) == (END.NOT_POSSIBLE, "second", True)
+    assert (item.end, item.failure, item.last) == (END.NOT_POSSIBLE, given_up, True)
+
+
+def test_request_given_up_initial_fill_and_the_last_step_drops_out(world: World):
+    """The initial fill is given up, the key facts behind the documents turn out not to be due:
+    the request ends as not possible, never as prepared."""
+    dossier = world.dossier(3301, parts={"reason": {}})
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    world.request("3301.json", dossier_id=dossier)
+    initial_fill = _item(world.items(DAY, FACTS), dossier, STEP.INITIAL_FILL)
+    _failed_twice(world, dossier, STEP.INITIAL_FILL, initial_fill.inputs)
+    listed = world.items(DAY, FACTS)
+    assert _sequence_of(listed) == [(STEP.DOCUMENTS, False), (STEP.KEY_FACTS, True)]
+    last = listed.item[-1]
+    fresh = task_list.still_open(world.round, world.book, last, switch=FACTS)
+    assert (fresh.end, fresh.failure.reason, fresh.step) == (END.NOT_POSSIBLE, "second", None)
+    assert fresh.last and fresh.request == last.request
+
+
+def test_request_given_up_key_facts_stay_behind_open_documents(world: World):
+    """What the documents bring can change the state of given-up key facts: they stay in the
+    sequence, and the check before the session decides."""
+    dossier = world.dossier(3301)
+    world.request("3301.json", dossier_id=dossier)
+    key_facts = _item(world.items(DAY, FACTS), dossier, STEP.KEY_FACTS)
+    _failed_twice(world, dossier, STEP.KEY_FACTS, key_facts.inputs)
+    listed = world.items(DAY, FACTS)
+    assert _sequence_of(listed) == [
+        (STEP.DOCUMENTS, False),
+        (STEP.KEY_FACTS, False),
+        (STEP.INITIAL_FILL, True),
+    ]
+    again = listed.item[1]
+    assert task_list.still_open(world.round, world.book, again, switch=FACTS) is None
+    world.facts(
+        world.total(3301, "Vertrag.txt"),
+        {"document_type": "Vertrag", "numbers": [{"type": "Auftragsnummer", "value": "A-1"}]},
+    )
+    fresh = task_list.still_open(world.round, world.book, again, switch=FACTS)
+    assert fresh.step is STEP.KEY_FACTS and fresh.inputs != key_facts.inputs
 
 
 def test_request_gives_new_attempts(world: World):
@@ -1279,15 +1354,21 @@ def test_look_up_beside_a_given_up_document(world: World):
 
 @pytest.mark.parametrize("look_up_failed", [0, 2])
 def test_request_with_a_given_up_document_and_a_look_up(world: World, look_up_failed: int):
-    """The look-up behind it changes nothing: the request ends as not possible, with the reason
-    of the given-up document."""
+    """The look-up behind the given-up document still runs, given up itself it is skipped as well;
+    in both cases the request ends as prepared."""
     dossier, total = _quote(world)
     world.request("3301.json", dossier_id=dossier)
     _broken_beside(world, dossier, 2)
     _look_up_failed(world, dossier, total, look_up_failed)
-    (item,) = world.items(DAY, LOOK_UP).item
-    assert (item.end, item.reason, item.last) == (END.NOT_POSSIBLE, "broken", True)
-    assert task_list.given_up(world.round, world.book, item, switch=LOOK_UP) == "broken"
+    *ahead, last = world.items(DAY, LOOK_UP).item
+    look_up = [] if look_up_failed else [task_list.look_up_inputs([total])]
+    assert [(i.step, i.inputs) for i in ahead] == [(STEP.DOCUMENTS, i) for i in look_up]
+    assert (last.step, last.last) == (STEP.KEY_FACTS, True)
+    world.facts(total, {**QUOTE, "amounts": []}, look_up=True)
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    fresh = task_list.still_open(world.round, world.book, last, switch=LOOK_UP)
+    assert (fresh.end, fresh.last) == (END.PREPARE, True)
+    assert task_list.given_up(world.round, world.book, last, switch=LOOK_UP) is None
 
 
 def test_look_up_only_with_text(world: World):

@@ -37,15 +37,6 @@ TEXTS: dict[str, str] = {
         "El inicio de sesión de la IA caduca el {until} (quedan {days} días) — vuelve a iniciar "
         "sesión antes: {new_login}."
     ),
-    "ai_claude.check.settings_unreadable": (
-        "Ajustes de Claude {file}: no se pueden comprobar ({error}) — no se sabe si una regla de "
-        "permisos anula la protección contra escritura de la sesión del expediente."
-    ),
-    "ai_claude.check.rule_allows_write": (
-        "Ajustes de Claude {file}: la regla de permisos «{rule}» permite escribir en la memoria "
-        "({memory}) — la protección contra escritura de la sesión del expediente queda anulada; "
-        "elimina allí la regla."
-    ),
     # Gründe einer gescheiterten Sitzung (`call`) — Störung „KI angehalten“, Meldungsfenster
     "ai_claude.reason.program_missing": "No se ha encontrado el programa {program}",
     "ai_claude.reason.start_failed": "No se ha podido iniciar {program}: {reason}",
@@ -123,8 +114,5 @@ TEXTS: dict[str, str] = {
     "config.ai_claude.folder": (
         "Carpeta con los ajustes de Claude y el archivo de inicio de sesión del usuario con el que "
         "se ejecuta el servicio."
-    ),
-    "config.ai_claude.computer_settings": (
-        "Ajustes de Claude para todos los usuarios de este equipo; vacío = ninguno."
     ),
 }

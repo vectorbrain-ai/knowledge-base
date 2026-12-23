@@ -164,17 +164,17 @@ State lives only in the ledger's system events (`fault_state.open_ones(ledger.fa
 
 ## Jobs sent to the AI (`vbkb/render/ai_jobs.py`)
 
-Pure renderer: everything passed in, nothing read or written, nothing provider-specific. Jobs are plain text (Markdown-like); answers requested are JSON (without fence; `document_ai.json_from_answer` strips a code fence). Jobs name a case by number or folder name, never by dossier ID; domain words come only from config (lists, hints, `features.facts.case`, `features.parties.case_genitive`). Every job ends with `language_line()` ("Write all text values in <language>.").
+Pure renderer: everything passed in, nothing read or written, nothing provider-specific. Jobs are plain text (Markdown-like); answers are lines, read by `rules.answer_lines`, and the program builds the data from them; only in the jobs that fill the working copy of a dossier does the AI write JSON files. Jobs name a case by number or folder name, never by dossier ID; domain words come only from config (lists, hints, `features.facts.case`, `features.parties.case_genitive`). Every job ends with `language_line()` ("Write all text values in <language>.").
 
 | Job function | Used by | Answer shape |
 |---|---|---|
 | `initial_fill`, `update`, `refill` | `dossier_session._prepare` | AI writes part files into the working copy; checked by `dossier_session._check` |
-| `key_facts` | `key_facts.execute` | `{"parts": {"<part>": {<fields>}}, "uncertain": ["<point>"]}` |
-| `document_job` | `document_ai._questions` | `{"<checksum>": {"keywords": [...], "facts": {...}}}` |
-| `parties` | `parties_ai.execute` | `{"parties": [...], "contradictions": [...]}` |
-| `calibration` | `calibration.execute` | `{"<list>": ["<term>", ...]}` |
+| `key_facts` | `key_facts.execute` | a block `=== <part>` per part and `=== uncertain`, then `=== end` |
+| `document_job` | `document_ai._questions` | a block `=== <entry number>` per document, then `=== end` |
+| `parties` | `parties_ai.execute` | a block `=== party` per party and `=== contradictions`, then `=== end` |
+| `calibration` | `calibration.execute` | a block `=== terms` with `<list>: <term>` per term, then `=== end` |
 
-`ai_jobs.version(FactsValue)` = first 12 hex chars of SHA-256 over the rendered facts part (documents + notes) and answer shape. Stored facts with another version are re-asked; changing lists, hints, reference or the fixed wording therefore re-reads all documents' facts.
+`ai_jobs.version(FactsValue)` = first 12 hex chars of SHA-256 over the rendered facts part (documents + notes) and a fixed text; the answer shape does not count. Stored facts with another version are re-asked; changing lists, hints, reference or the fixed wording therefore re-reads all documents' facts.
 
 `ai_jobs.bundle(documents, max_documents, max_char)`: bundles by count and characters, one document per checksum, an oversized document alone.
 

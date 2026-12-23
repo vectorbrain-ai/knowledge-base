@@ -6,7 +6,6 @@ missing (deadline 0), numbers new after a rest, bot blocked, long reply, unusabl
 "Verstanden" and notices, and the daemon as a process of its own.
 """
 
-import json
 import logging
 import os
 import subprocess
@@ -38,9 +37,7 @@ def world(tmp_path, monkeypatch, caplog):
     world.a_places(
         {
             "ai": {"connector": connector_example.NAME},
-            connector_example.ADDON: {
-                "answer": json.dumps({"text": ANSWER, "files": []}, ensure_ascii=False)
-            },
+            connector_example.ADDON: {"answer": f"=== answer\n{ANSWER}\n=== end"},
         }
     )
     with connector_example.mounted():
@@ -107,7 +104,7 @@ def test_file_with_mobile_upload_lands_in_the_file_store(world):
     world.a_places(
         {
             "features": {"addons": ["questions", "telegram", "mobile_upload"]},
-            connector_example.ADDON: {"answer": json.dumps({"target": "1001/Verträge"})},
+            connector_example.ADDON: {"answer": "=== target\nfolder: 1001/Verträge\n=== end"},
         }
     )
     folder = world.locations.volume("Projekt") / "1001" / "Verträge"
@@ -138,7 +135,7 @@ def test_memo_list_counts_up_unknown_ones_not_known_ones(world):
 def test_long_reply_goes_in_pieces(world):
     """Over 4096 characters → several messages, together the reply."""
     long = "".join(f"Zeile {i}: " + "z" * 60 + "\n" for i in range(100)).strip()
-    world.a_places({connector_example.ADDON: {"answer": json.dumps({"text": long, "files": []})}})
+    world.a_places({connector_example.ADDON: {"answer": f"=== answer\n{long}\n=== end"}})
     _create(world, "0:")
     world.telegram.text("Stand?", date=T0)
     assert _cycle(world).answered == 1

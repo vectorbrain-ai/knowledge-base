@@ -544,7 +544,8 @@ def test_language_without_file_is_a_load_error(tmp_path):
 
 
 def test_addon_jobs_english():
-    """Die Aufträge der Pakete sind englisch und nennen die Sprache der Akte per Platzhalter."""
+    """Die Aufträge der Pakete sind englisch und nennen die Sprache der Antwort per Platzhalter,
+    wo die KI Text schreibt (beim Ablegen nennt sie nur einen Ordner)."""
     texts = {
         "questions.JOB": questions_wording.JOB,
         "questions.QUESTION_ATTACHED": questions_wording.QUESTION_ATTACHED,
@@ -556,7 +557,7 @@ def test_addon_jobs_english():
         for word in ("Antworte", "Beantworte", "Frage", "Mitarbeiter"):
             assert word not in text, (name, word)
     assert "{language}" in questions_wording.JOB
-    assert "{language}" in mobile_upload_wording.JOB
+    assert "{language}" not in mobile_upload_wording.JOB
     for text in (questions_wording.JOB, mobile_upload_wording.JOB):
         assert "record" not in text
         assert "dossier" in text
@@ -564,7 +565,6 @@ def test_addon_jobs_english():
         for language, name in (("de", "German"), ("en", "English")):
             catalog.use(language)
             assert questions_wording.language_sentence() == f"Answer in {name}."
-            assert mobile_upload_wording.language_sentence() == f"Write all text values in {name}."
     finally:
         catalog.use("de")
 
@@ -574,7 +574,7 @@ def test_ai_job_code_is_english():
     or German date and page forms."""
     assert not re.search("[äöüÄÖÜß]", parties_ai.CONTRADICTION_HINT)
     assert "Widerspr" not in parties_ai.CONTRADICTION_HINT
-    assert '"contradictions"' in parties_ai.CONTRADICTION_HINT
+    assert "`=== contradictions`" in parties_ai.CONTRADICTION_HINT
     assert "widersprueche" not in parties_ai.CONTRADICTION_HINT
     for module in ("document_ai", "parties_ai", "reader"):
         source = (CODE / "tasks" / f"{module}.py").read_text(encoding="utf-8")

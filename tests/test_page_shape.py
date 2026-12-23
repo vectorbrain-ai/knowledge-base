@@ -119,7 +119,8 @@ def test_kinds():
     assert page_shape.SOURCES == ("ai", "facts", "script", "fixed")
     assert page_shape.BLOCKS == ("inventory", "further", "edit")
     assert page_shape.RESERVED == (
-        "state", "header", "inventory", "further", "edit", "key", "parties_list",
+        "state", "header", "inventory", "further", "edit", "key", "parties_list", "end",
+        "uncertain",
     )  # fmt: skip
 
 
@@ -175,7 +176,14 @@ def test_part_duplicate_across_sections(tmp_path):
 def test_part_parties_list_reserved(tmp_path):
     error = _error(tmp_path, _valid(_ai("B", _s("Parties_List"))))
     _a(error, "part „Parties_List“ is reserved", "(state, header, inventory, further, "
-         "edit, key, parties_list)")  # fmt: skip
+         "edit, key, parties_list, end, uncertain)")  # fmt: skip
+    assert len(error) == 1
+
+
+@pytest.mark.parametrize("part", ["end", "Uncertain"])
+def test_part_named_like_a_head_of_the_answer_reserved(tmp_path, part):
+    error = _error(tmp_path, _valid(_ai("B", _s(part))))
+    _a(error, f"part „{part}“ is reserved")
     assert len(error) == 1
 
 

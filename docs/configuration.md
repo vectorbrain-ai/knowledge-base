@@ -361,7 +361,7 @@ Its settings are in its own section of the config and take effect only when it i
 | `ai_claude.update.effort` | `"high"` | Text. Effort for the update of a dossier (low, medium, high). |
 | `ai_claude.key_facts.model` | `"sonnet"` | Text. Model for the key facts from the facts of the documents. |
 | `ai_claude.key_facts.effort` | `"medium"` | Text. Effort for the key facts from the facts of the documents (low, medium, high). |
-| `ai_claude.parties.model` | `"claude-haiku-5-5"` | Text. Model for the parties from the occurrences. |
+| `ai_claude.parties.model` | `"sonnet"` | Text. Model for the parties from the occurrences. |
 | `ai_claude.parties.effort` | `"medium"` | Text. Effort for the parties from the occurrences (low, medium, high). |
 | `ai_claude.calibration.model` | `"sonnet"` | Text. Model for the calibration. |
 | `ai_claude.calibration.effort` | `"medium"` | Text. Effort for the calibration (low, medium, high). |
@@ -377,7 +377,6 @@ Its settings are in its own section of the config and take effect only when it i
 | `ai_claude.login_account` | `""` | Text. Email address of the AI account that an expired login names; empty = none. |
 | `ai_claude.program` | Windows: `"claude"`<br>Linux: `"%HOME%/.local/bin/claude"` | Path (environment variables like %NAME% are resolved). The program Claude Code: a name is searched in the search path, a path must exist as a file. |
 | `ai_claude.folder` | Windows: `"%USERPROFILE%/.claude"`<br>Linux: `"%HOME%/.claude"` | Path (environment variables like %NAME% are resolved). Folder with the Claude settings and login file of the user the service runs under. |
-| `ai_claude.computer_settings` | Windows: `"%ProgramFiles%/ClaudeCode/managed-settings.json"`<br>Linux: `"/etc/claude-code/managed-settings.json"` | Path (environment variables like %NAME% are resolved). Settings of Claude for all users of this computer; empty = none. |
 
 ## Add-on `ai_opencode`
 
@@ -433,7 +432,7 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `questions.job` | `"An employee of the company {company} asks ONE question while on the road. Answer it BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n\nOutput only a JSON object, with no text before or after it:\n{\"text\": \"<your answer>\", \"files\": []}\nIf the employee explicitly asks for a document, give its path in \"files\" relative to the root of the data server, as it follows from the dossier: without drive letter and without machine, separated by /. If several files qualify (for example a draft and the signed version), give all of them; do not guess. Otherwise the list stays empty.\n\n{language}\n\nThe question:\n{question}"` | Text. Job for the AI per question; {question}, {company} (company.name), {memory} (machine.memory) and {language} (the sentence naming the answer language) are filled in. The answer comes as JSON with text and files. |
+| `questions.job` | `"An employee of the company {company} asks ONE question while on the road. Answer it BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n\nIf the employee explicitly asks for a document, name its file as it follows from the dossier. If several files qualify (for example a draft and the signed version), name all of them; do not guess. Otherwise name no file.\n\n{language}\n\nThe question:\n{question}"` | Text. Job for the AI per question; {question}, {company} (company.name), {memory} (machine.memory) and {language} (the sentence naming the answer language) are filled in. The answer format does not belong in it, the program appends it itself. |
 | `questions.answer_time_s` | `180` | Whole number (at least 1). Computing time of the AI per question in seconds, then the notice “too complex”. |
 | `questions.deadline_ai_min` | `5` | Whole number (at least 1). Minutes during which a message is retried from its first failure while the AI is not reachable; after that “not answerable”. |
 | `questions.deadline_drive_min` | `5` | Whole number (at least 1). Minutes during which a message is retried from its first failure while the data server or drive is not reachable; after that the fixed notice that the drive is not available. |

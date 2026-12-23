@@ -1,19 +1,23 @@
-"""Dossier session: the AI writes the AI parts of a dossier — initial fill, update,
-refill.
+"""Dossier session: the AI answers with the AI parts of a dossier — initial fill, update,
+refill. It only reads; the program builds the parts from the lines of its answer
+(`answer_lines`).
 
 Sequence per item of the task list:
 
 1. Read dossier, manifest and notes; the core documents (precedence of the config, only with
    text) from the manifest as it is now. The update gets only the core documents that are not in
    the base, initial fill and refill all.
-2. Create the working copy: initial fill empty, otherwise with today's valid AI parts and the
-   valid header, each without the fields the config no longer knows (silently, with a line in
-   the log); plus the core document extract up to `ai.core_document_max_kb`.
+2. Create the working copy with the core document extract up to `ai.core_document_max_kb`, and
+   nothing else. For the update the job shows today's content of the parts it may change and of
+   the valid header, each without the fields the config no longer knows (with a line in the log).
 3. Snapshot of the real dossier (`_Parts`), then the session via `ai_session` (attempt,
    quota calculator, circuit breakers); the size for the quota calculator is job plus extract.
 4. Evaluate: if the AI wrote in the real dossier, it is restored — error "session wrote into
-   the dossier". Otherwise the copy is checked (checks 2–5); a single wrong file,
-   and nothing is adopted.
+   the dossier". Otherwise the answer is read (`_check`). Initial fill and refill take every part
+   that was delivered; the rest stays missing and is refilled, and only an answer without any
+   part is an error. The update takes all or nothing: if anything may have been lost outside of
+   the blocks, the new documents must not count as incorporated. Within a block what cannot be
+   read never removes anything; a changed text beside it is an error (`_supplement`).
 5. Adopt via `dossier_publish` under the dossier lock: parts, the "Nicht möglich" line removed,
    the state last; then the web page. Initial fill and update set `base` (all core documents of
    the session, sorted), `incorporated_until` (day of the manifest of the session) and
@@ -32,7 +36,7 @@ import contextlib
 import dataclasses
 import json
 import os
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -41,7 +45,7 @@ from vbkb import domain
 from vbkb.base import clock, files, log
 from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs, side_sheets
-from vbkb.rules import document_rule
+from vbkb.rules import answer_lines, document_rule
 from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
@@ -68,8 +72,6 @@ AI_FIELDS = (
     "facts_from_notes",
     "facts_not_adopt",
 )
-
-_MISSING = object()  # no file in the copy (unlike `None`: file there, but broken)
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -226,12 +228,12 @@ def execute(
                 raise domain.UnitError(prepare)
             return prepare.job
 
-        def evaluate(_text: str) -> str | None:
+        def evaluate(text: str) -> str | None:
             nonlocal publish
             if snapshot.defer():
                 _log.warning("[AI] %s: %s — deferred.", item.name, WRITE_IN_DOSSIER)
                 raise domain.UnitError(WRITE_IN_DOSSIER)
-            adopt = _check(round_, shape, item, prepare)
+            adopt = _check(shape, item, prepare, text)
             values = _values(round_)
             _adopt(round_, item, adopt, values)
             publish = True  # from here on the dossier belongs to the session, nothing goes back
@@ -352,13 +354,14 @@ def _allowed(
 @_fixed
 class _Prepare:
     """The prepared session: job, size for the quota calculator, allowed parts, whether the header
-    belongs to it, and the content of the copy (name → value, without foreign fields)."""
+    belongs to it, and for the update today's content of both (name → value, without foreign
+    fields)."""
 
     job: domain.AiJob
     size_kb: int
     allowed: tuple[str, ...]
     with_header: bool
-    copy: Mapping[str, Any]
+    today: Mapping[str, Any]
     base: tuple[str, ...]
     incorporated_until: str | None
 
@@ -378,25 +381,13 @@ def _prepare(
     step = item.step
     allowed = _allowed(shape, item, was_read)
     header_valid = not shape.header_missing(was_read.parts.get(dossier_parts.HEADER))
-    copy: dict[str, Any] = {}
-    if step is not domain.AiStep.INITIAL_FILL:
-        for snippet in shape.snippet("ai"):
-            today = was_read.parts.get(snippet.part)
-            if not page_shape.missing(today, snippet.fields, shape.value_lists):
-                copy[snippet.part] = _known(item.name, snippet.part, today, snippet)
-        if header_valid:
-            copy[dossier_parts.HEADER] = _known(
-                item.name,
-                dossier_parts.HEADER,
-                was_read.parts[dossier_parts.HEADER],
-                shape.header_fields,
-            )
+    today: dict[str, Any] = {}
+    if step is domain.AiStep.UPDATE:
+        fields = _fields(shape)
+        for name in (*allowed, *([dossier_parts.HEADER] if header_valid else [])):
+            today[name] = _known(item.name, name, was_read.parts[name], fields[name])
     work_dir = round_.start.work_dir
-    working_copy.create(
-        work_dir,
-        item.dossier_id,
-        {f"{name}.json": _json_text(value) for name, value in copy.items()},
-    )
+    working_copy.create(work_dir, item.dossier_id)
     if step is domain.AiStep.UPDATE:
         base = set(was_read.state.get("base") or ())
         extract_cores = [k for k in was_read.cores if k.checksum not in base]
@@ -436,8 +427,8 @@ def _prepare(
         dossier = dataclasses.replace(dossier, shape=_only_allowed(shape, allowed))
         text = ai_jobs.update(
             dossier,
-            parts={t: copy[t] for t in allowed},
-            header=was_read.parts.get(dossier_parts.HEADER),
+            parts={t: today[t] for t in allowed},
+            header=today.get(dossier_parts.HEADER),
         )
     else:
         with_header = dossier_parts.HEADER in item.parts
@@ -452,15 +443,22 @@ def _prepare(
         size_kb=-(-size // working_copy.BYTE_PER_KB),
         allowed=tuple(t for t in allowed if t != dossier_parts.HEADER),
         with_header=with_header,
-        copy=copy,
+        today=today,
         base=tuple(sorted(k.checksum for k in was_read.cores)),
         incorporated_until=was_read.case.header.was_read.date().isoformat(),
     )
 
 
-def _known(dossier: str, name: str, value: Any, fields: Any) -> Any:
+def _fields(shape: page_shape.PageShape) -> dict[str, Sequence[page_shape.Field]]:
+    """The fields of every AI part and of the header."""
+    return {
+        **{s.part: s.fields for s in shape.snippet("ai")},
+        dossier_parts.HEADER: shape.header_fields,
+    }
+
+
+def _known(dossier: str, name: str, value: Any, fields: Sequence[page_shape.Field]) -> Any:
     """The value without the fields the config no longer knows (with a line in the log)."""
-    fields = fields.fields if isinstance(fields, page_shape.Snippet) else fields
     known, rel_path = page_shape.only_known(value, fields)
     if rel_path:
         _log.warning(
@@ -504,10 +502,6 @@ def _extract_document(core: _Core) -> working_copy.ExtractDocument:
     )
 
 
-def _json_text(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
-
-
 # --- Check -------------------------------------------------------------------------------------
 
 
@@ -521,50 +515,24 @@ class _Adopt:
 
 
 def _check(
-    round_: settings.Settings,
-    shape: page_shape.PageShape,
-    item: task_list.Item,
-    prepare: _Prepare,
+    shape: page_shape.PageShape, item: task_list.Item, prepare: _Prepare, answer: str
 ) -> _Adopt:
-    """The check of the copy; a single wrong file: `UnitError`."""
-    copy = working_copy.folder(round_.start.work_dir, item.dossier_id)
-    fields = {s.part: s.fields for s in shape.snippet("ai")}
-    fields[dossier_parts.HEADER] = shape.header_fields
-    names = [*prepare.allowed, *([dossier_parts.HEADER] if prepare.with_header else [])]
+    """What of the answer goes into the dossier; `UnitError` with all reasons if it is unusable.
+    What was unreadable appears in the log only as a number: it is content of documents."""
     update = item.step is domain.AiStep.UPDATE
-    error: list[str] = []
-    parts: dict[str, Any] = {}
-    remove: list[str] = []
-    for name in names:
-        value = _from_copy(copy, name)
-        if update:
-            old = prepare.copy.get(name)
-            if value is _MISSING or value == old:
-                continue
-            if value is None and name == dossier_parts.HEADER:
-                continue  # an unreadable header leaves the old one in place
-            if value is not None and not page_shape.has_content(value):
-                continue  # an emptied part leaves the old one in place
-        if value is _MISSING:
-            error.append(f"{name}: missing")
-            continue
-        if value is None:
-            error.append(f"{name}: not a JSON object")
-            continue
-        notices = page_shape.value_check(value, fields[name], shape.value_lists)
-        if notices:
-            error.append(f"{name}: {'; '.join(notices)}")
-            continue
-        parts[name] = value
-        if update:
-            remove += [
-                f"{field.caption or field.name}: {dossier_publish.entry_render(field, entry)}"
-                for field, entry in page_shape.dropped_entries(
-                    prepare.copy.get(name), value, fields[name]
-                )
-            ]
-    if error:
-        raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
+    heads = ai_jobs.dossier_heads(shape, prepare.allowed, header=prepare.with_header, update=update)
+    blocks = answer_lines.read_blocks(answer, heads)
+    if blocks.unreadable:
+        _log.warning(
+            "[AI] %s: %s — %d unreadable line(s) or term(s) in the answer discarded.",
+            item.name,
+            item.step,
+            blocks.unreadable,
+        )
+    if update:
+        parts, remove = _changed(shape, prepare, blocks)
+    else:
+        parts, remove = _delivered(item, [head.name for head in heads], blocks), []
     state: dict[str, Any] = {}
     if item.step is not domain.AiStep.REFILL:
         state = {
@@ -575,17 +543,121 @@ def _check(
     return _Adopt(parts=parts, state=state, remove=reason)
 
 
-def _from_copy(copy: Path, name: str) -> Any:
-    """A part from the copy: `_MISSING` without a file, `None` if it is not a JSON object (also
-    inside a code fence); a BOM does no harm."""
-    data = files.read_bytes(copy / f"{name}.json")
-    if data is None:
-        return _MISSING
-    try:
-        value = json.loads(data.decode("utf-8-sig"))
-    except (UnicodeDecodeError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
+def _delivered(
+    item: task_list.Item, names: Sequence[str], blocks: answer_lines.Blocks
+) -> dict[str, Any]:
+    """Initial fill and refill: every part that came completely, without the one in which the
+    answer broke off. A head without lines is an empty part. None at all is `UnitError`; what is
+    missing the task list offers as a refill."""
+    parts = {b.name: dict(b.data) for b in blocks.blocks if b.name != blocks.cut_off}
+    missing = [name for name in names if name not in parts]
+    if not parts:
+        error = [
+            f"{name}: {'nothing readable' if name in blocks.lost else 'missing'}"
+            for name in missing
+        ]
+        if not blocks.end:
+            error.append("no closing line: the answer broke off")
+        raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
+    if missing:
+        _log.warning(
+            "[AI] %s: %s — missing in the answer, left to the refill: %s",
+            item.name,
+            item.step,
+            ", ".join(missing),
+        )
+    return parts
+
+
+def _changed(
+    shape: page_shape.PageShape, prepare: _Prepare, blocks: answer_lines.Blocks
+) -> tuple[dict[str, Any], list[str]]:
+    """Update: the parts that change, and the removed list entries as the page shows them. An
+    answer in which something may be missing outside of the blocks is `UnitError`."""
+    error = [f"{name}: nothing readable" for name in blocks.lost]
+    if blocks.misplaced:
+        error.append("facts under an unusable head or outside of the blocks")
+    if not blocks.end:
+        error.append("no closing line: the answer broke off")
+    if error:
+        raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
+    fields = _fields(shape)
+    parts: dict[str, Any] = {}
+    remove: list[str] = []
+    for block in blocks.blocks:
+        value, dropped = _supplement(
+            block, prepare.today[block.name], fields[block.name], shape.value_lists
+        )
+        if value is None:
+            continue
+        parts[block.name] = value
+        remove += [
+            f"{field.caption or field.name}: {dossier_publish.entry_render(field, entry)}"
+            for field, entry in dropped
+        ]
+    return parts, remove
+
+
+def _supplement(
+    block: answer_lines.Block,
+    today: Mapping[str, Any],
+    fields: Sequence[page_shape.Field],
+    value_lists: Mapping[str, Sequence[str]],
+) -> tuple[dict[str, Any] | None, Sequence[tuple[page_shape.Field, Any]]]:
+    """The part after an update with its removed list entries; `None` if it stays as it is, also
+    if nothing would be left of it.
+
+    A field that is not named keeps its content, one named without a value is emptied. In a
+    `damaged` block nobody knows what is missing: nothing is emptied, lists only grow, and a text
+    that would change is `UnitError`: a paragraph of it may be what was lost. Compared is
+    the form in which today's content comes back from lines (`page_form`); what is the same there,
+    a field or a single entry, keeps today's value as it is."""
+    old = answer_lines.page_form(fields, value_lists, today)
+    new: dict[str, Any] = {}  # what changes, in the form of the answer; `None`: emptied
+    value = dict(today)
+    for field in fields:
+        name = field.name
+        if name not in block.data:
+            named = name in block.named and not block.damaged
+            if named and page_shape.has_content({name: today.get(name)}):
+                new[name] = None
+                value.pop(name)
+            continue
+        content = block.data[name]
+        if content == old.get(name):
+            continue
+        if field.type == "text" and block.damaged:
+            raise domain.UnitError(f"{block.name}: unreadable lines beside the changed {name}")
+        if field.type not in page_shape.LIST_TYPE:
+            new[name] = value[name] = content
+        elif not block.damaged:
+            new[name] = content
+            value[name] = _as_today(field, value_lists, today.get(name) or (), content)
+        elif more := [entry for entry in content if entry not in old.get(name, ())]:
+            new[name] = [*old.get(name, ()), *more]
+            value[name] = [*(today.get(name) or ()), *more]
+    if not new or not page_shape.has_content(value):
+        return None, ()
+    return value, page_shape.dropped_entries(old, {**old, **new}, fields)
+
+
+def _as_today(
+    field: page_shape.Field,
+    value_lists: Mapping[str, Sequence[str]],
+    today: Sequence[Any],
+    content: Sequence[Any],
+) -> list[Any]:
+    """The entries of the answer, each with today's value if that comes back from lines like it."""
+    left = [
+        (answer_lines.page_form((field,), value_lists, {field.name: [entry]}), entry)
+        for entry in today
+    ]
+    result = []
+    for entry in content:
+        form = {field.name: [entry]}
+        at = next((n for n, (old, _) in enumerate(left) if old == form), None)
+        result.append(entry if at is None else left.pop(at)[1])
+    return result
 
 
 # --- Adopt -------------------------------------------------------------------------------------

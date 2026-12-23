@@ -2,7 +2,7 @@
 
 Against the stand-in program of the test environment (never a real `claude`), outputs in the
 form of the recording. Cases: tool profiles and command line (no tools, model from the config;
-the dossier session works locally and writes into the memory only by permission; permission mode
+the dossier session runs in its working copy and only reads; permission mode
 instead of bypass; the bundle call switches the prompt cache off, the dossier session does not),
 job via stdin (also long),
 deadline, start failures, timeout, login, limit and other errors.
@@ -88,14 +88,14 @@ def test_dossier_session_is_local_and_memory_only_by_permission(round_, replace)
     """The dossier session runs in its working copy; the memory only through `--add-dir`."""
     copy = working_copy.folder(round_.start.work_dir, DOSSIER)
     copy.mkdir(parents=True)
-    replace.preset(_answer(tests.answer("finished"), files={"header.json": "{}"}))
+    replace.preset(_answer(tests.answer("finished")))
     run = call.launch(round_, _job("initial_fill"), dossier_id=DOSSIER)
     assert run.answer.text == "finished"
     [transcript] = replace.calls()
     arguments = transcript["arguments"]
-    assert Path(transcript["work_dir"]) == copy and (copy / "header.json").is_file()
+    assert Path(transcript["work_dir"]) == copy
     assert _value(arguments, "--add-dir") == str(round_.start.memory)
-    assert _value(arguments, "--tools") == call.TOOL_DOSSIER
+    assert _value(arguments, "--tools") == "Read,Glob,Grep"
     assert (_value(arguments, "--model"), _value(arguments, "--effort")) == ("sonnet", "low")
 
 
@@ -170,12 +170,10 @@ def test_without_tools_via_stand_in_program(round_, replace):
     assert transcript["arguments"][HEADER:] == RECORDED_WITHOUT_TOOLS[HEADER:]
 
 
-# Write permission of the dossier session, relative to the work folder (the working copy). On
-# purpose different from the recording (`--permission-mode acceptEdits` and a ban for the
-# memory): without asking (`-p`) `claude` refuses any other
-# write, but only with the explicit mode `default`; with "auto" from the computer's settings
-# the AI wrote into the memory in the trial run.
-ALLOWED_DOSSIER = ["--permission-mode", "default", "--allowedTools", "Edit(./**)"]
+# The dossier session only reads. On purpose different from the recording (`--permission-mode
+# acceptEdits` and a ban for the memory): no writing tool, and explicitly the mode `default`,
+# never a mode from the computer's settings.
+MODE_DOSSIER = ["--permission-mode", "default"]
 # Nothing from the user profile and no settings file of the user:
 # with real `claude`, `--safe-mode` alone kept the permission rules of `~/.claude/settings.json`
 # (memory written, `secrets.txt` read); only `--setting-sources ""` dropped them.
@@ -188,42 +186,44 @@ def _dossier_command(memory) -> list[str]:
     return call.command("claude", state, "initial_fill", choice)
 
 
-def test_dossier_session_allows_only_the_working_copy():
+def test_dossier_session_only_reads():
     """Dossier session: head and read permission for the memory as recorded, in front of them the
-    stricter switches of the new build (also nothing from the user profile); instead of permission
-    mode and write ban for the memory only the write permission for the working copy."""
+    stricter switches of the new build (also nothing from the user profile); only read tools
+    and no permission rule."""
     command = _dossier_command(PureWindowsPath(RECORDED_MEMORY))
     assert command[1 + HEADER :] == [
         "--tools",
-        call.TOOL_DOSSIER,
+        "Read,Glob,Grep",
         "--strict-mcp-config",
         *WITHOUT_USER_SETTINGS,
         "--add-dir",
         RECORDED_MEMORY,
-        *ALLOWED_DOSSIER,
+        *MODE_DOSSIER,
     ]
     assert sorted(command[1:]) == sorted(
         [
             *RECORDED_DOSSIER_SESSION[:HEADER],
             "--tools",
-            call.TOOL_DOSSIER,
+            "Read,Glob,Grep",
             "--strict-mcp-config",
             *WITHOUT_USER_SETTINGS,
             "--add-dir",
             RECORDED_MEMORY,
-            *ALLOWED_DOSSIER,
+            *MODE_DOSSIER,
         ]
     )
-    assert "acceptEdits" not in command and "--disallowedTools" not in command
+    for switch in ("acceptEdits", "--allowedTools", "--disallowedTools"):
+        assert switch not in command, switch
 
 
-def test_dossier_session_via_stand_in_program_allows_only_the_working_copy(round_, replace):
+def test_dossier_session_via_stand_in_program_only_reads(round_, replace):
     copy = working_copy.folder(round_.start.work_dir, DOSSIER)
     copy.mkdir(parents=True)
     replace.preset(_answer(tests.answer("finished")))
     call.launch(round_, _job("update"), dossier_id=DOSSIER)
     [transcript] = replace.calls()
-    assert transcript["arguments"][-4:] == ALLOWED_DOSSIER
+    assert transcript["arguments"][-2:] == MODE_DOSSIER
+    assert "--allowedTools" not in transcript["arguments"]
     assert "--disallowedTools" not in transcript["arguments"]
 
 
@@ -244,8 +244,7 @@ def test_no_volume_and_no_memory_path_except_the_read_permission(path):
     place = command.index("--add-dir")
     assert command[place + 1] == str(path)
     remainder = command[:place] + command[place + 2 :]
-    assert remainder[-1] == "Edit(./**)"
-    for part in remainder[:-1]:
+    for part in remainder:
         assert not any(char in part for char in "/\\:"), part
     assert not hasattr(call, "lock_path") and not hasattr(call, "_VOLUME")
 

@@ -3,12 +3,12 @@
 Without the cases that the Claude connector covers (error pattern, tool profile, work folder,
 deadline in the process). The question goes through the gate `tasks.ai_call` (task type `inquiry`,
 category Request); tested against the test connector `beispiel`, never against `claude`. The answer
-comes as JSON `{"text", "files"}`; „not reachable“ is `domain.Environment`, „too complex“
-`domain.Timeout`, an empty answer is no error.
+comes in lines: `=== files` with the paths, `=== answer` with free text; „not reachable“ is
+`domain.Environment`, „too complex“ `domain.Timeout`, an empty answer is no error, JSON is
+unusable.
 """
 
 import dataclasses
-import json
 
 import pytest
 
@@ -22,6 +22,7 @@ from vbkb.config import settings
 from vbkb.storage import ai_ledger, ledger
 
 QUESTION = "Wie ist der Stand bei 4711?"
+CONTRACT = "Projekte/1001/Verträge/v.pdf"
 CATEGORY = domain.AiCategory
 ERROR_TYPE = domain.AiErrorType
 
@@ -86,16 +87,30 @@ def fake_clock(monkeypatch):
     return state
 
 
+def _raw(*lines: str, files=()) -> str:
+    """The text of the AI in the demanded form."""
+    block = ["=== files", *(f"file: {file}" for file in files)] if files else []
+    return "\n".join([*block, "=== answer", *lines, "=== end"])
+
+
 # --- Job --------------------------------------------------------------------------------------
+
+
+def _own(round_, question: str = QUESTION) -> str:
+    """The job without the appended section on the form of the answer, which comes last."""
+    own, _, section = answer.job(round_, question).partition("\n\n## Answer\n")
+    assert "=== files\nfile: <" in section and "=== answer\n<" in section
+    assert section.rstrip().endswith("=== end")
+    return own
 
 
 def test_default_carries_neutral_job_and_question(world):
     """The default names no company
-    as long as `company.name` is empty, carries the question exactly once at the end and demands
-    the JSON with `text` and `files` (files only on explicit request)."""
-    text = answer.job(_round(world), QUESTION)
+    as long as `company.name` is empty, carries the question exactly once at the end and names
+    files only on explicit request."""
+    text = _own(_round(world))
     assert text.endswith(QUESTION) and text.count(QUESTION) == 1
-    assert '"text"' in text and '"files"' in text and "explicitly" in text
+    assert "explicitly" in text and "JSON" not in text
     for placeholder in ("{company}", "{question}", "{memory}"):
         assert placeholder not in text
 
@@ -104,7 +119,7 @@ def test_job_comes_from_the_config_and_foreign_braces_break_nothing(world):
     """The job comes from `questions.job`, the question is at the
     end; foreign braces (`{x}`, `{}`, `{0}`, an open `{`) stay as they are."""
     round_ = _round(world, {"questions": {"job": "Antworte {x} {} {0} { knapp: {question}"}})
-    assert answer.job(round_, QUESTION) == f"Antworte {{x}} {{}} {{0}} {{ knapp: {QUESTION}"
+    assert _own(round_) == f"Antworte {{x}} {{}} {{0}} {{ knapp: {QUESTION}"
 
 
 def test_job_inserts_the_company_name(world):
@@ -117,7 +132,7 @@ def test_job_inserts_the_company_name(world):
             "questions": {"job": "{company}/{company}: {question}"},
         },
     )
-    assert answer.job(round_, QUESTION) == f"Beispiel GmbH/Beispiel GmbH: {QUESTION}"
+    assert _own(round_) == f"Beispiel GmbH/Beispiel GmbH: {QUESTION}"
     default = answer.job(_round(world, {"questions": {"job": wording.JOB}}), QUESTION)
     assert "of the company Beispiel GmbH asks" in default
 
@@ -142,7 +157,18 @@ def test_job_without_placeholder_appends_the_question(world):
     """Without `{question}` it comes as
     „Question: …“ at the end."""
     round_ = _round(world, {"questions": {"job": "Antworte knapp."}})
-    assert answer.job(round_, QUESTION) == f"Antworte knapp.\n\nQuestion: {QUESTION}"
+    assert _own(round_) == f"Antworte knapp.\n\nQuestion: {QUESTION}"
+
+
+@pytest.mark.parametrize("job", ["Output only JSON: {question}", "Output only JSON."])
+def test_form_of_the_answer_comes_last_and_overrides_the_job(world, job):
+    """The own text of a company that still demands JSON stays as it is; the form appended behind
+    it and the question says that it counts all the same."""
+    text = answer.job(_round(world, {"questions": {"job": job}}), QUESTION)
+    assert text.startswith("Output only JSON")
+    section = text[text.index("## Answer") :]
+    assert QUESTION not in section
+    assert "even if the text above asks for another one, such as JSON" in section
 
 
 def test_inserted_values_are_not_replaced_again(world):
@@ -153,7 +179,7 @@ def test_inserted_values_are_not_replaced_again(world):
         {"company": {"name": "A {question} B"}, "questions": {"job": "{company} | {question}"}},
     )
     question = "Was ist {company} und {memory}?"
-    assert answer.job(round_, question) == "A {question} B | Was ist {company} und {memory}?"
+    assert _own(round_, question) == "A {question} B | Was ist {company} und {memory}?"
 
 
 # --- Call through the gate --------------------------------------------------------------------
@@ -306,47 +332,143 @@ def test_too_complex_notice_uses_the_decimal_sign_of_the_language(world):
 # --- Reading the answer -----------------------------------------------------------------------
 
 
-def test_json_answer_with_text_and_files(world):
-    """The answer is JSON `{"text", "files"}`; text without whitespace around it, files as
-    named (checked only when sending)."""
-    raw = json.dumps(
-        {"text": " Hier der Vertrag. ", "files": ["Projekte/1001/Verträge/v.pdf"]},
-        ensure_ascii=False,
-    )
+def test_answer_with_text_and_files(world):
+    """Text between `=== answer` and `=== end` with its paragraphs, files as named (checked only
+    when sending)."""
+    raw = _raw("", "Hier der Vertrag.", "", "Er gilt ab Mai. ", files=[CONTRACT])
     result = answer.answer(_round(world), _observe(text=f"\n{raw}\n")[0], QUESTION)
-    assert result == answer.Answer(
-        text="Hier der Vertrag.", files=("Projekte/1001/Verträge/v.pdf",)
-    )
-    assert not result.empty
+    assert result == answer.Answer(text="Hier der Vertrag.\n\nEr gilt ab Mai.", files=(CONTRACT,))
+    assert not result.empty and not result.unusable
+
+
+def test_missing_closing_line_the_text_goes_out_and_files_before_it_count():
+    raw = f"=== files\nfile: {CONTRACT}\nfile: b.pdf\n=== answer\nHier der Ver"
+    assert answer.read(raw) == answer.Answer(text="Hier der Ver", files=(CONTRACT, "b.pdf"))
+
+
+def test_missing_closing_line_without_text_after_it_drops_the_last_file():
+    """The last line of all could be cut off."""
+    raw = f"=== files\nfile: {CONTRACT}\nfile: Projekte/1001/Vertr"
+    assert answer.read(raw) == answer.Answer(text="", files=(CONTRACT,))
+    raw = f"=== answer\nHier.\n=== files\nfile: {CONTRACT}"
+    assert answer.read(raw) == answer.Answer(text="Hier.")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["", " \n ", "=== end", "=== answer\n\n=== end", "=== files\nfile:\n=== answer\n=== end"],
+)
+def test_nothing_or_heads_without_content_are_empty(raw):
+    """Quiet, not unusable."""
+    result = answer.read(raw)
+    assert result == answer.Answer(text="") and result.empty and not result.unusable
+
+
+def test_file_without_text_is_an_answer():
+    result = answer.read(f"=== files\nfile: {CONTRACT}\n=== end")
+    assert result == answer.Answer(text="", files=(CONTRACT,)) and not result.empty
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        "Vorgang 4711 ist fertig.",
-        '{"text": "abgeschnitten"',
-        '```json\n{"text": "x", "files": []}\n```',
-        "[1, 2]",
-        '"nur ein Text"',
-        '{"answer": "x"}',
-        '{"text": 5, "files": []}',
-        '{"text": "x", "files": "a.pdf"}',
-        '{"text": "x", "files": [3]}',
+        f"=== files\n{CONTRACT}\n=== answer\n=== end",
+        f"=== files\nfile: {CONTRACT}",
+        "Vorgang 4711 ist fertig.\n=== end",
+        "Vorgang 4711 ist fertig.\n=== answer\n=== end",
     ],
 )
-def test_invalid_json_counts_as_text_as_delivered(raw):
-    """No valid JSON of the demanded shape → the text as it came, without files; nothing
-    is repaired."""
-    assert answer.read(f"  {raw} \n") == answer.Answer(text=raw, files=())
+def test_format_lines_without_readable_content_are_unusable(raw):
+    assert answer.read(raw) == answer.Answer(text="", unusable=True)
 
 
-def test_json_without_files_and_empty_json():
-    """`files` may be missing (no files); empty text without files is empty (quiet), empty
-    text with files is not."""
-    assert answer.read('{"text": "Ja."}') == answer.Answer(text="Ja.")
-    assert answer.read('{"text": " ", "files": []}').empty
-    with_file = answer.read('{"text": "", "files": ["a.pdf"]}')
-    assert with_file == answer.Answer(text="", files=("a.pdf",)) and not with_file.empty
+@pytest.mark.parametrize(
+    "raw",
+    [
+        f"=== files\nfile: {CONTRACT}\n=== end\nAchtung: gekündigt.",
+        f"=== files\nfile: {CONTRACT}\n=== answer: Achtung, gekündigt.\n=== end",
+        f"=== files\nfile: {CONTRACT}\n=== antwort\nAchtung: gekündigt.\n=== end",
+        f"=== files\nfile: {CONTRACT}\nAchtung: gekündigt.\n=== end",
+        f"Achtung: gekündigt.\n=== files\nfile: {CONTRACT}\n=== end",
+    ],
+)
+def test_file_does_not_go_out_if_the_text_beside_it_is_lost(raw):
+    """The words of the AI may change what the file means; without them nothing goes out."""
+    assert answer.read(raw) == answer.Answer(text="", unusable=True)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Vorgang 4711 ist fertig.\n\nMehr nicht.",
+        "[1, 2]",
+        '"nur ein Text"',
+        "Die Maske heißt {Name} und {}.",
+        'In den Klammern {} steht "Name": der Kunde.',
+        'Im Feld steht {"Name"}, also der Kunde.',
+        "file: a.pdf",
+    ],
+)
+def test_without_a_format_line_everything_is_text(raw):
+    assert answer.read(f"  {raw} \n") == answer.Answer(text=raw)
+
+
+JSON = (
+    '{"text": "x", "files": []}',
+    '{"text": "abgeschnitten',
+    '{"te',
+    '{"text"',
+    '```json\n{\n  "text": "x"\n}\n```',
+    'Gern:\n{ "answer" : "x"}',
+    '[{"text": 5}]',
+    r"{\"text\": \"x\"}",
+)
+
+
+@pytest.mark.parametrize("raw", JSON)
+def test_json_never_goes_out(raw):
+    """With and without format lines, also cut off, in a code fence or as the path of a file; a
+    file beside it does not go out either."""
+    unusable = answer.Answer(text="", unusable=True)
+    assert answer.read(raw) == unusable
+    assert answer.read(_raw(raw, files=[CONTRACT])) == unusable
+    assert answer.read(_raw("Hier.", files=[raw.replace("\n", " ")])) == unusable
+
+
+@pytest.mark.parametrize("before", ["", "Hier:\n"])
+@pytest.mark.parametrize("files", [(), (CONTRACT,)])
+def test_form_wrapped_in_json_never_goes_out(before, files):
+    """An old job that asks for JSON can lead to both forms at once: the rest of the object would
+    stand below the text."""
+    raw = '{"text": "' + before + _raw("Hallo Welt.", files=files) + '", "files": []}'
+    assert answer.read(raw) == answer.Answer(text="", unusable=True)
+
+
+def test_json_before_the_answer_does_not_harm_it():
+    assert answer.read(JSON[0] + "\n" + _raw("Fertig.")) == answer.Answer(text="Fertig.")
+
+
+def test_file_line_in_the_text_stays_text():
+    """Only what stands in the block `=== files` is sent."""
+    assert answer.read(_raw("Siehe", "file: a.pdf")) == answer.Answer(text="Siehe\nfile: a.pdf")
+
+
+def test_file_below_a_mere_heading_is_not_sent():
+    raw = f"## Files\nfile: {CONTRACT}\n" + _raw("Hier.")
+    assert answer.read(raw) == answer.Answer(text="Hier.")
+
+
+def test_unknown_head_in_the_text_stays_text_without_its_marks():
+    assert answer.read(_raw("A", "=== Stand", "B")) == answer.Answer(text="A\nStand\nB")
+
+
+def test_closing_line_in_the_text_ends_the_answer():
+    assert answer.read(_raw("A", "=== end", "B")) == answer.Answer(text="A")
+
+
+def test_files_after_the_text_are_read():
+    raw = f"=== answer\nHier.\n=== files\nfile: {CONTRACT}\n=== end"
+    assert answer.read(raw) == answer.Answer(text="Hier.", files=(CONTRACT,))
 
 
 def test_inquiry_returns_the_raw_text_for_other_jobs(world):

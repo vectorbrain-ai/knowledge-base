@@ -439,4 +439,4 @@ close candidates, replay the cheaper one once more on its own (`--repetition 2`)
 more than an hour.
 
 Put the result into the config, `vbkb check`, done. Our measurement: `documents` Haiku/low,
-`parties` Haiku/medium, `key_facts` Sonnet/medium, `initial_fill` Sonnet/low.
+`parties` Sonnet/medium, `key_facts` Sonnet/medium, `initial_fill` Sonnet/low.

@@ -892,6 +892,9 @@ TEXTS: dict[str, str] = {
     "document_index.figure.with": "con palabras clave: {count}",
     "document_index.figure.ai_without": "sin palabras clave de la IA: {count}",
     "document_index.figure.open": "palabras clave pendientes: {count}",
+    "document_index.figure.without_facts": (
+        "sin datos de la IA (por ejemplo, tipo, fecha, partes, importes): {count}"
+    ),
     "document_index.figure.without_text": "sin texto: {count}",
     "document_index.stem_folder": "(carpeta raíz)",
     "document_index.without_text": "sin texto",
@@ -912,8 +915,9 @@ TEXTS: dict[str, str] = {
     "calibration.trigger": "Calibración en el caso {case}",
     "calibration.unknown_list": "lista desconocida",
     "calibration.none_term_list": "ninguna lista de términos a la que añada la calibración",
-    "calibration.none_list": "ninguna lista de términos",
-    "calibration.none_text": "ningún texto",
+    "calibration.unreadable": "línea ilegible",
+    "calibration.other_form": "línea sin la forma exigida; añádela a mano si hace falta",
+    "calibration.several_terms": "varios términos en una línea (coma o punto y coma)",
     "calibration.empty": "vacío",
     "calibration.too_short": "demasiado corto (menos de {minimum} caracteres)",
     "calibration.duplicate": "ya está en la lista",

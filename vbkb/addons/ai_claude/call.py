@@ -3,12 +3,10 @@
 It is started through `base.processes` with the deadline `ai.deadline_s` over the whole process
 tree; the job goes through standard input, never into the command line. Three tool profiles:
 
-- **Dossier session** (initial fill, update, refill): read and write tools, work directory is
-  the working copy of the dossier; the memory is readable via `--add-dir`. Writing is allowed
-  only relative to the work directory (`--allowedTools Edit(./**)`, applies to every writing
-  tool); `claude` rejects everything else without asking (`-p`) — no matter how the memory is
-  entered (drive, network path). Explicitly the permission mode `default`, never the bypass
-  mode. Nothing from the user profile and no settings file of the user
+- **Dossier session** (initial fill, update, refill): read tools only (`Read,Glob,Grep`), work
+  directory is the working copy of the dossier; the memory is readable via `--add-dir`. The
+  answer of the session is its last message, it writes no file. Explicitly the permission mode
+  `default`, never the bypass mode. Nothing from the user profile and no settings file of the user
   (`WITHOUT_USER_SETTINGS`): the permissions the admin gives his own Claude do not apply here.
 - **Read-only** (task type `inquiry` for add-ons: answer a question from the memory):
   read tools only (`Read,Glob,Grep` — run nothing, write nothing, no network), work directory
@@ -42,14 +40,13 @@ from vbkb.addons.ai_claude import defaults, output, wording
 from vbkb.base import processes
 from vbkb.storage import ai_ledger, working_copy
 
-TOOL_DOSSIER = "Read,Write,Edit,Glob,Grep"
-ALLOWED_DOSSIER = "Edit(./**)"
+# The tools of every session with tools
 TOOL_READ = "Read,Glob,Grep"
 # For every session with tools: nothing from the user profile (CLAUDE.md, hooks, skills) and no
 # settings file of the user, project or folder. `--safe-mode` alone keeps the permission rules of
-# `~/.claude/settings.json`; in a trial run with real `claude` they let the dossier session
-# write into the memory and read `secrets.txt` next to the code folder. The settings of the computer
-# (`managed-settings.json`) still apply; `check` looks at them.
+# `~/.claude/settings.json`; in a trial run with real `claude` they let the dossier session (then
+# still with write tools) write into the memory and read `secrets.txt` next to the code folder.
+# The settings of the computer (`managed-settings.json`) still apply; `check` looks at them.
 WITHOUT_USER_SETTINGS = ("--safe-mode", "--setting-sources", "")
 REASON_LENGTH = 300
 
@@ -121,17 +118,14 @@ def command(
         return [
             *parts,
             "--tools",
-            TOOL_DOSSIER,
+            TOOL_READ,
             "--strict-mcp-config",
             *WITHOUT_USER_SETTINGS,
             "--add-dir",
             str(settings.start.memory),
-            # explicitly: otherwise the mode from the computer's settings applies (e.g. "auto"),
-            # and that allows writing in the memory
+            # explicitly: otherwise the mode from the computer's settings applies (e.g. "auto")
             "--permission-mode",
             "default",
-            "--allowedTools",
-            ALLOWED_DOSSIER,
         ]
     if only_read(task_type):
         return [

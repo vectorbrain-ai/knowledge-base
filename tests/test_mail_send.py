@@ -6,7 +6,6 @@ sender (latch d); the limit is `mail.attachment_mb`. A choice "2" comes by mail 
 secret code.
 """
 
-import json
 import logging
 
 import pytest
@@ -37,7 +36,8 @@ def world(tmp_path, monkeypatch, caplog):
 
 
 def _ai(world: MailWorld, text: str, *files: str) -> None:
-    answer = json.dumps({"text": text, "files": list(files)}, ensure_ascii=False)
+    lines = ["=== files", *(f"file: {file}" for file in files)] if files else []
+    answer = "\n".join([*lines, "=== answer", text, "=== end"])
     world.a_places({connector_example.ADDON: {"answer": answer}})
 
 

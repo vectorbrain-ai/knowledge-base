@@ -27,7 +27,8 @@ A cycle goes like this:
    `questions.deadline_blockade_min` for the dispatch, a message not fetchable and every other
    error), it is given up:
    after "not reachable" and "not fetchable" with "not answerable" to the sender, otherwise
-   without notice. "Too complex" is no waiting but a hint, without a second attempt;
+   without notice. "Too complex" and a failure of the AI at this message itself (such as a
+   question that is too long) are no waiting but a hint, without a second attempt;
    a permanently rejected dispatch means skipped.
 
 Into the log of the service (`_channel_<channel>.log`) go the summary of the run, per special
@@ -464,6 +465,11 @@ def _edit(run: _Run, open_: channel.Channel, incoming: Incoming) -> str:
             return _remember_and_send(run, open_, incoming, hint, "timeout")
         except domain.Environment as error:
             raise _AiNotReachable(log.error_text(error)) from error
+        except domain.UnitError as error:
+            return _ai_failed(run, open_, incoming, error)
+        if result.unusable:
+            hint = questions.setting_text(round_, questions.NOT_ANSWERABLE)
+            return _remember_and_send(run, open_, incoming, hint, "unusable")
         dispatch = send.Dispatch()
         if query is not None and result.files:
             dispatch = _without_environment(send.plan, query, result.files)
@@ -518,11 +524,25 @@ def _attachments(run: _Run, open_: channel.Channel, incoming: Incoming, question
         text = run.context.attachments(job).strip()
     except domain.Environment as error:
         raise _AiNotReachable(log.error_text(error)) from error
+    except domain.UnitError as error:
+        return _ai_failed(run, open_, incoming, error)
     if not text:
         return _quiet(run, incoming, "none_answer")
     if incoming.forwarding:
         text = f"{text}\n\n{questions.setting_text(run.round, questions.FORWARDING_NOT_STORE)}"
     return _remember_and_send(run, open_, incoming, text, "")
+
+
+def _ai_failed(
+    run: _Run, open_: channel.Channel, incoming: Incoming, error: domain.UnitError
+) -> str:
+    """The AI failed at this message itself (such as a question that is too long): the hint "not
+    answerable" at once, without a second attempt; the log names the reason."""
+    _log.warning(
+        wording.AI_FAILED.format(channel=run.name, mark=incoming.mark, text=log.error_text(error))
+    )
+    hint = questions.setting_text(run.round, questions.NOT_ANSWERABLE)
+    return _remember_and_send(run, open_, incoming, hint, "ai_failed")
 
 
 def _quiet(run: _Run, incoming: Incoming, reason: str) -> str:

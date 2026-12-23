@@ -7,9 +7,11 @@ Sequence per item of the task list:
    list (documents with text, one per content, without series members; notes).
 2. If a correction that was read brings no fact (`only_advance`), no AI runs: only the read
    position of the corrections (`change_until`) advances.
-3. Otherwise a session without tools via `ai_session` (type `key_facts`). The answer must
-   contain every key facts part as an object according to the fields of the config and may name
-   "unsicher" only as a list of texts; a single wrong place, and nothing is adopted.
+3. Otherwise a session without tools via `ai_session` (type `key_facts`). The answer comes in
+   lines (`rules.answer_lines`), a block per key facts part and one for the uncertain points; an
+   unreadable line drops out alone and is only counted in the log. If a part is missing or has
+   nothing readable, or if the answer breaks off, nothing is adopted: the parts and the
+   fingerprint stay, so that the dossier is due again.
 4. Adopt via `dossier_publish` under the dossier lock: all key facts parts and in the state
    fingerprint of the facts list, `facts_missing` (required facts of the case type),
    `uncertain` (at most five single-line points), `facts_from_notes` (adopted corrections from
@@ -31,9 +33,9 @@ from vbkb import domain
 from vbkb.base import clock, log
 from vbkb.config import page_shape, registry, settings
 from vbkb.render import ai_jobs, side_sheets, wording
-from vbkb.rules import document_rule, facts_list
+from vbkb.rules import answer_lines, document_rule, facts_list
 from vbkb.storage import ai_cache, dossier_parts, human_task, ledger, manifest, text_cache
-from vbkb.tasks import ai_session, attempt, document_ai, dossier_publish, task_list
+from vbkb.tasks import ai_session, attempt, dossier_publish, task_list
 
 TASK_TYPE = str(domain.AiStep.KEY_FACTS)
 UNCERTAIN_AT_MOST = 5
@@ -121,7 +123,7 @@ def execute(
         return domain.AiJob(task_type=TASK_TYPE, text=text)
 
     def evaluate(answer: str) -> None:
-        parts, uncertain = answer_check(shape, answer)
+        parts, uncertain = answer_check(shape, answer, what=item.name)
         state = _box(round_, was_read, items, parts, values)
         state["facts_uncertain"] = uncertain
         page = _page_value(round_)
@@ -266,37 +268,36 @@ def _advance(
 # --- Answer ------------------------------------------------------------------------------------
 
 
-def answer_check(shape: page_shape.PageShape, answer: str) -> tuple[dict[str, Any], list[str]]:
-    """The parts and the uncertain points of an answer; what is no good: `UnitError` with
-    all reasons. "unsicher" may be missing; its points become single-line, empty ones drop out,
-    at most `UNCERTAIN_AT_MOST`."""
-    value = document_ai.json_from_answer(answer)
-    if not isinstance(value, Mapping):
-        raise domain.UnitError("no usable answer: not an object")
-    parts = value.get("parts")
-    if not isinstance(parts, Mapping):
-        raise domain.UnitError('no usable answer: "parts" missing or not an object')
-    error: list[str] = []
-    was_read: dict[str, Any] = {}
-    for snippet in shape.snippet("facts"):
-        part = parts.get(snippet.part)
-        if snippet.part not in parts:
-            error.append(f"{snippet.part}: missing")
-        elif not isinstance(part, Mapping):
-            error.append(f"{snippet.part}: not an object")
-        else:
-            notices = page_shape.value_check(part, snippet.fields, shape.value_lists)
-            if notices:
-                error.append(f"{snippet.part}: {'; '.join(notices)}")
-            was_read[snippet.part] = dict(part)
-    uncertain = value.get("uncertain", [])
-    if not isinstance(uncertain, list) or not all(isinstance(p, str) for p in uncertain):
-        error.append("uncertain: not a list of texts")
-        uncertain = []
+def answer_check(
+    shape: page_shape.PageShape, answer: str, *, what: str
+) -> tuple[dict[str, Any], list[str]]:
+    """The parts and the uncertain points of an answer; `what` names it in the log. An incomplete
+    answer is `UnitError` with all reasons: a part without its head, a part with lines of which
+    none is readable, no closing line. A head without lines is an empty part. The block of the
+    uncertain points may be missing but not be unreadable; the points become single-line, at most
+    `UNCERTAIN_AT_MOST`."""
+    blocks = answer_lines.read_blocks(answer, ai_jobs.key_facts_heads(shape))
+    if blocks.unreadable:
+        _log.warning(
+            "[AI] %s: %d unreadable line(s) or term(s) in the answer discarded.",
+            what,
+            blocks.unreadable,
+        )
+    names = [snippet.part for snippet in shape.snippet("facts")]
+    error = [
+        f"{name}: {'nothing readable' if name in blocks.lost else 'missing'}"
+        for name in names
+        if name in blocks.missing
+    ]
+    if ai_jobs.UNCERTAIN in blocks.lost:
+        error.append(f"{ai_jobs.UNCERTAIN}: nothing readable")
+    if not blocks.end:
+        error.append("no closing line: the answer broke off")
     if error:
         raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
-    points = [" ".join(p.split()) for p in uncertain if p.strip()]
-    return was_read, points[:UNCERTAIN_AT_MOST]
+    parts = {name: dict(blocks.of(name)[0]) for name in names}
+    points = [p for data in blocks.of(ai_jobs.UNCERTAIN) for p in data.get(ai_jobs.POINT.name, ())]
+    return parts, [" ".join(p.split()) for p in points][:UNCERTAIN_AT_MOST]
 
 
 # --- Boxes -------------------------------------------------------------------------------------

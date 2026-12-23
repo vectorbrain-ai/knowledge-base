@@ -4,14 +4,18 @@ read the answer.
 - **Job:** `questions.job` with `{question}`, `{company}` (`company.name`), `{memory}`
   (`machine.memory`) and `{language}` (the sentence naming the language of the answer),
   replaced in one pass — foreign braces stay as they are, and what was inserted is not
-  replaced again. If `{question}` is missing, it is appended as "Question: …" at the end.
+  replaced again. If `{question}` is missing, it is appended as "Question: …" at the end. The
+  form of the answer always comes last (`rules.answer_lines`): it is not part of the setting and
+  also counts if the own text of the company asks for another one.
 - **Call:** only through `tasks.ai_call`, task type `inquiry`, category request, without
   dossier. The deadline of the session is `questions.answer_time_s`: the connector gets the
   settings of the round, in which only `ai.deadline_s` is the answer time. Which connector
   answers and how, this module does not know.
-- **Answer:** JSON `{"text": …, "files": [ … ]}` (`files` may be missing); anything else is
-  the text as it came, without files. Nothing is repaired. Empty text without files is empty:
-  not an error, the watcher settles the message silently.
+- **Answer:** paths of files in the block `=== files`, free text below `=== answer`. Without any
+  format line everything is text, without files. Nothing is repaired. Empty text without files is
+  empty: not an error, the watcher settles the message silently. A JSON object, or format lines
+  without readable content, is unusable: it never goes out, the watcher sends the fixed text
+  "not answerable" at once. That is no error either, otherwise the message would be tried again.
 - **Error rule** (for attempt and deadline in the watcher): "not reachable" — no AI chosen,
   refusal by `may_launch`, error type environment or quota — is `domain.Environment`; if the
   session fails by itself after the answer time is over, it is "too complex",
@@ -21,7 +25,6 @@ Nothing is sent, remembered or logged here; the watcher does that.
 """
 
 import dataclasses
-import json
 import math
 import re
 from typing import Any
@@ -30,6 +33,7 @@ from vbkb import domain
 from vbkb.addons import questions
 from vbkb.addons.questions import wording
 from vbkb.base import clock
+from vbkb.rules import answer_lines
 from vbkb.tasks import ai_call
 
 TASK_TYPE = "inquiry"
@@ -38,20 +42,37 @@ COMPANY = "company.name"
 MEMORY = "machine.memory"
 
 _PLACEHOLDER = re.compile(r"\{(question|company|memory|language)\}")
+# A JSON object: a brace and a key in quotation marks, also escaped or cut off within or behind the
+# key. Mere braces in a sentence are none.
+_JSON_OBJECT = re.compile(r'\{\s*\\?"[^"]*(?:"\s*(?::|\Z)|\Z)')
+# Format lines inside a value of a JSON object: its end would stand below the text.
+_FORM_IN_JSON = re.compile(r'\{\s*\\?"[^"]*"\s*:\s*\\?"[^"]*==')
+_FILE_LINE = re.compile(r"\W*file\W*:", re.I)
+_TEXT = "answer"
+_FILES = answer_lines.Head(
+    name="files",
+    fields=(
+        answer_lines.Field(
+            name="file", shape=answer_lines.Shape.LINES, hint=wording.FILE_HINT, once=True
+        ),
+    ),
+    optional=True,
+)
 _NOT_REACHABLE = frozenset({domain.AiErrorType.ENVIRONMENT, domain.AiErrorType.QUOTA})
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Answer:
     """What the AI answered: the text and the paths it names for sending (relative to the root of
-    the file store, not yet checked)."""
+    the file store, not yet checked). `unusable`: it answered, but nothing of it may go out."""
 
     text: str
     files: tuple[str, ...] = ()
+    unusable: bool = False
 
     @property
     def empty(self) -> bool:
-        """Nothing to send: no text and no file."""
+        """Nothing to send: no text and no file (also if `unusable`)."""
         return not self.text and not self.files
 
 
@@ -59,7 +80,7 @@ class Answer:
 
 
 def job(round_: Any, question: str) -> str:
-    """The job for the AI for this question, from `questions.job`."""
+    """The job for the AI for this question: `questions.job`, then the form of the answer."""
     template = round_.value(questions.JOB)
     values = {
         "question": question,
@@ -70,7 +91,10 @@ def job(round_: Any, question: str) -> str:
     text = _PLACEHOLDER.sub(lambda hit: values[hit.group(1)], template)
     if "{question}" not in template:
         text += wording.QUESTION_ATTACHED.format(question=question)
-    return text
+    section = answer_lines.text_section(
+        _TEXT, (_FILES,), hint=wording.ANSWER_HINT, rules=wording.ANSWER_RULES
+    )
+    return "\n".join([text, "", *section])
 
 
 # --- Call -------------------------------------------------------------------------------------
@@ -122,19 +146,26 @@ def answer(round_: Any, connector: domain.AiConnector | None, question: str) -> 
 
 
 def read(raw: str) -> Answer:
-    """The answer from the text of the AI: JSON `{"text", "files"?}`, otherwise the text as
-    delivered (without surrounding whitespace), without files."""
-    raw = raw.strip()
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return Answer(text=raw)
-    if not isinstance(value, dict) or not isinstance(value.get("text"), str):
-        return Answer(text=raw)
-    files = value.get("files", [])
-    if not isinstance(files, list) or not all(isinstance(d, str) for d in files):
-        return Answer(text=raw)
-    return Answer(text=value["text"].strip(), files=tuple(files))
+    """The answer from the text of the AI: the free text and the files of the block `=== files`.
+    If the closing line is missing, the text counts as it is there; the last line of a block that
+    was cut off does not. Without a text, but with words in a wrong place, a file does not go out
+    either: they may say something about it."""
+    free = answer_lines.read_text(raw, _TEXT, (_FILES,))
+    files: tuple[str, ...] = ()
+    lost = False
+    if free.formatted:
+        heads = (_FILES, answer_lines.Head(name=_TEXT, fields=()))
+        blocks = answer_lines.read_blocks(free.rest, heads)
+        files = tuple(file for data in blocks.of(_FILES.name) for file in data.get("file", ()))
+        words = any(not _FILE_LINE.match(line) for line in blocks.dropped)
+        lost = not free.text and (words or (blocks.unreadable > 0 and not files))
+    if (
+        lost
+        or (free.formatted and _FORM_IN_JSON.search(raw))
+        or any(_JSON_OBJECT.search(part) for part in (free.text, *files))
+    ):
+        return Answer(text="", unusable=True)
+    return Answer(text=free.text, files=files)
 
 
 # --- Fixed hint "too complex" -----------------------------------------------------------------

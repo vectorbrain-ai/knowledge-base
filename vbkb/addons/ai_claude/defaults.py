@@ -50,12 +50,13 @@ LOW = "low"
 
 # Task type with its own model → (model, effort) as default: per task type the cheapest setting
 # that gave a correct result on three test cases (`tools/model_choice`); a company overrides it in
-# its customisation.
+# its customisation. The parties were measured again with answers in lines (two cases, three runs
+# each): the small model left out roles, the medium one did not.
 _DEFAULTS: dict[str, tuple[str, str]] = {
     INITIAL_FILL: (MEDIUM_MODEL, LOW),
     UPDATE: (LARGE, UP),
     KEY_FACTS: (MEDIUM_MODEL, MEDIUM_EFFORT),
-    PARTIES: (SMALL, MEDIUM_EFFORT),
+    PARTIES: (MEDIUM_MODEL, MEDIUM_EFFORT),
     CALIBRATION: (MEDIUM_MODEL, MEDIUM_EFFORT),
     DOCUMENTS: (SMALL, LOW),
     CHECK: (LARGE, MEDIUM_EFFORT),
@@ -67,7 +68,7 @@ SETTING_FROM: dict[str, str] = {
     REFILL: INITIAL_FILL,
     HELLO: INITIAL_FILL,
 }
-# Task types that write with tools in the working copy of a dossier
+# Task types that work with read tools in the working copy of a dossier and in the memory
 WITH_TOOL = frozenset({INITIAL_FILL, UPDATE, REFILL})
 # Task types that work with read tools in the memory and write nothing
 ONLY_READ = frozenset({INQUIRY})

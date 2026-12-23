@@ -69,6 +69,7 @@ TEXTS: dict[str, str] = {
     "ai_opencode.reason.login": "Anmeldung beim Anbieter abgelehnt: {notice}",
     "ai_opencode.reason.error": "Fehler der KI: {notice}",
     "ai_opencode.reason.deadline": "Frist von {deadline_s} s überschritten",
+    "ai_opencode.reason.cut_off": "Antwort der KI nicht zu Ende geschrieben (opencode: {word})",
     "ai_opencode.reason.no_answer": "keine Antwort (Rückgabe {return_value})",
     "ai_opencode.reason.no_answer_notice": "keine Antwort (Rückgabe {return_value}): {notice}",
     # Erklärungen der Einstellungen (Beipackzettel, `vbkb config-reference`)

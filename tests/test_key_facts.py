@@ -6,6 +6,8 @@ AI is a test connector that gives a fixed answer. The items come from the task l
 
 import dataclasses
 import json
+import logging
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -102,11 +104,17 @@ def appointment_part(*data: str) -> dict[str, Any]:
     return {"appointments": [{"type": "Zustellung", "date": day} for day in data]}
 
 
-def answer(parts: dict[str, Any] | None = None, **more: Any) -> str:
-    parts = (
-        {"appointments": appointment_part("2026-07-17"), "parties": {}} if parts is None else parts
-    )
-    return json.dumps({"parts": parts, **more}, ensure_ascii=False)
+def answer(parts: dict[str, Any] | None = None, uncertain: Sequence[str] = ()) -> str:
+    """The answer of the AI in lines: per part its entries, then the uncertain points."""
+    if parts is None:
+        parts = {"appointments": appointment_part("2026-07-17"), "parties": {}}
+    lines = []
+    for part, fields in parts.items():
+        lines.append(f"=== {part}")
+        for name, entries in fields.items():
+            lines += [f"{name}: {' | '.join(entry.values())}" for entry in entries]
+    lines += ["=== uncertain", *(f"point: {point}" for point in uncertain), "=== end"]
+    return "\n".join(lines)
 
 
 @pytest.fixture
@@ -293,7 +301,7 @@ def _filled(world: World) -> None:
 def test_first_session_writes_parts_and_state(world):
     world.dossier()
     world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
-    end = world.session(answer(uncertain=["Zustellung\nunklar"]))
+    end = world.session(answer(uncertain=["Zustellung  unklar"]))
     assert end.result is RESULT.OK and not end.abandon
     assert world.parts()["appointments"] == appointment_part("2026-07-17")
     assert (world.folder / "_Parts" / "appointments.json").is_file()
@@ -321,6 +329,20 @@ def test_same_fingerprint_not_due(world):
     new = {**DELIVERY, "type": "Abnahme", "from": "2026-08-01"}
     world.document("Abnahme/a.txt", {"appointments": [new]})
     assert STEP.KEY_FACTS in world.steps()
+
+
+def test_inputs_are_those_of_the_time_before_the_answer_in_lines(world):
+    """The checksum of the inputs decides whether a dossier is due and which attempts count.
+    Fixed values, computed with version 0.8.1.0: another value would ask about every dossier
+    again."""
+    world.dossier()
+    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
+    assert world.list_of_facts().fingerprint == (
+        "f52efd1de0a1d1066ed420acf1fb463be969ee9d4670c6efd66e406aae9760ba"
+    )
+    assert world.item().inputs == (
+        "21839ad138faf5dfad55387ce5f6e5e0a5c835dce4b5c6aa7958af40c6c1ef93"
+    )
 
 
 def test_empty_part_is_allowed(world):
@@ -412,49 +434,87 @@ def test_adopted_change_counts_too(world):
 
 # --- Unusable answers --------------------------------------------------------------------------
 
+LINE = "appointments: Zustellung | 2026-07-17"
+CUT_OFF = "no closing line"
+# The part `appointments` has content in the dossier; none of these answers may touch it.
 UNUSABLE = {
-    "part_missing": (answer({"appointments": appointment_part("2026-07-17")}), "parties: missing"),
-    "none_object": (answer({"appointments": [], "parties": {}}), "appointments: not an object"),
-    "ungueltiges_date": (
-        answer({"appointments": appointment_part("17.07.2026"), "parties": {}}),
-        "appointments",
+    "part_missing": (["=== parties", "=== uncertain", "=== end"], "appointments: missing"),
+    "other_part_missing": (["=== appointments", LINE, "=== end"], "parties: missing"),
+    "only_the_closing_line": (["=== end"], "appointments: missing · parties: missing"),
+    "invalid_date": (
+        ["=== appointments", "appointments: Zustellung | 17.07.2026", "=== parties", "=== end"],
+        "appointments: nothing readable",
     ),
     "foreign_field": (
-        answer({"appointments": {"appointments": [], "foreign": "x"}, "parties": {}}),
-        "unknown field",
+        ["=== appointments", "foreign: x", "=== parties", "=== end"],
+        "appointments: nothing readable",
     ),
-    "uncertain_none_list": (answer(uncertain="ein Satz"), "uncertain"),
-    "none_json": ("das ist kein JSON", "not JSON"),
+    "lines_under_a_foreign_head": (
+        ["=== appointments", "# Appointments", LINE, "=== parties", "=== end"],
+        "appointments",
+    ),
+    "uncertain_without_its_field": (
+        ["=== appointments", LINE, "=== parties", "=== uncertain", "- a sentence", "=== end"],
+        "uncertain: nothing readable",
+    ),
+    "cut_off_in_the_part": (["=== parties", "=== appointments", LINE, LINE[:-3]], CUT_OFF),
+    "cut_off_after_the_head": (["=== parties", "=== appointments"], CUT_OFF),
+    "only_the_closing_line_missing": (
+        ["=== appointments", LINE, "=== parties", "=== uncertain"],
+        CUT_OFF,
+    ),
+    "no_lines": (["none of the facts is of use"], "no usable answer"),
+    "json": (['{"parts": {"appointments": {}, "parties": {}}}'], "no usable answer"),
+    "empty": ([""], "no usable answer"),
 }
 
 
 @pytest.mark.parametrize("scenario", sorted(UNUSABLE))
-def test_missing_part_or_foreign_term_fails(tmp_path, fake_clock, scenario):
-    world = World(tmp_path, fake_clock)
-    try:
-        _filled(world)
-        new = {**DELIVERY, "type": "Abnahme", "from": "2026-08-01"}
-        world.document("Abnahme/a.txt", {"appointments": [new]})
-        beforehand = world.content()
-        text, reason = UNUSABLE[scenario]
-        end = world.session(text, run=RUN_2)
-        assert end.result is RESULT.ERROR and reason in end.reason
-        assert world.content() == beforehand
-    finally:
-        ledger.close(world.book)
+def test_unusable_answer_leaves_parts_and_state_alone(world, scenario):
+    _filled(world)
+    fingerprint = world.state()["facts_fingerprint"]
+    new = {**DELIVERY, "type": "Abnahme", "from": "2026-08-01"}
+    world.document("Abnahme/a.txt", {"appointments": [new]})
+    assert world.list_of_facts().fingerprint != fingerprint
+    beforehand = world.content()
+    lines, reason = UNUSABLE[scenario]
+    end = world.session("\n".join(lines), run=RUN_2)
+    assert end.result is RESULT.ERROR and reason in end.reason
+    assert world.content() == beforehand
+    assert world.parts()["appointments"] == appointment_part("2026-07-17")
+    assert world.state()["facts_fingerprint"] == fingerprint
+    assert STEP.KEY_FACTS in world.steps()  # due again, so nothing stays outdated in silence
 
 
-def test_term_outside_the_value_list_fails(world):
+def test_unreadable_line_drops_out_alone_and_only_its_number_is_logged(world, caplog):
+    world.dossier()
+    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
+    lines = ["=== appointments", LINE, "appointments: Abnahme | bald", "geheim: x", "=== parties"]
+    with caplog.at_level(logging.WARNING):
+        end = world.session("\n".join([*lines, "=== end"]))
+    assert end.result is RESULT.OK
+    assert world.parts() == {"appointments": appointment_part("2026-07-17"), "parties": {}}
+    [message] = [r.getMessage() for r in caplog.records if "discarded" in r.getMessage()]
+    assert NAME in message and " 2 " in message
+    assert "geheim" not in caplog.text and "Abnahme" not in caplog.text
+
+
+def test_uncertain_may_be_missing(world):
+    world.dossier()
+    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
+    end = world.session("\n".join(["=== appointments", LINE, "=== parties", "=== end"]))
+    assert end.result is RESULT.OK and world.state()["facts_uncertain"] == []
+
+
+def test_term_outside_the_value_list_drops_out_and_its_entry_stays(world):
     world.dossier()
     world.document("Vertrag/v.txt", {"parties": [{"role": "Lieferant", "name": "A GmbH"}]})
-    wrong = {"parties": {"parties": [{"role": "Erfunden", "name": "A GmbH"}]}}
-    end = world.session(answer({"appointments": {}, **wrong}))
-    assert end.result is RESULT.ERROR and "parties" in end.reason
-    assert world.parts()["parties"] is None
-    correct = {"parties": {"parties": [{"role": "Lieferant", "name": "A GmbH"}]}}
-    end = world.session(answer({"appointments": {}, **correct}), run=RUN_2)
+    entries = [{"role": "Erfunden", "name": "A GmbH"}, {"role": "lieferant", "name": "B AG"}]
+    end = world.session(answer({"appointments": {}, "parties": {"parties": entries}}))
     assert end.result is RESULT.OK
-    assert world.parts()["parties"] == correct["parties"]
+    assert world.parts()["parties"] == {
+        "parties": [{"name": "A GmbH"}, {"role": "Lieferant", "name": "B AG"}]
+    }
 
 
 # --- Boxes -------------------------------------------------------------------------------------
@@ -636,10 +696,10 @@ def test_box_shows_both_revocations_when_changing_back(world):
 def test_uncertain_at_most_five_single_line(world):
     world.dossier()
     world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
-    points = ["", "  "] + [f"Punkt {num}\nmit Umbruch" for num in range(8)]
+    points = ["", "  "] + [f"Punkt {num}\tmit  Abstand" for num in range(8)]
     world.session(answer(uncertain=points))
     uncertain = world.state()["facts_uncertain"]
-    assert uncertain == [f"Punkt {num} mit Umbruch" for num in range(5)]
+    assert uncertain == [f"Punkt {num} mit Abstand" for num in range(5)]
 
 
 def test_dossier_without_state_is_fault(world):
@@ -690,7 +750,7 @@ def test_no_other_step(world):
 
 def test_old_dossier_without_deep_scan_gets_documents_and_key_facts(world):
     world.dossier()
-    total = world.document("Vertrag/v.txt", None)
+    world.document("Vertrag/v.txt", None)
 
     def steps() -> list[domain.AiStep]:
         search = (STEP.DOCUMENTS, STEP.KEY_FACTS)
@@ -701,9 +761,7 @@ def test_old_dossier_without_deep_scan_gets_documents_and_key_facts(world):
     result = document_ai.execute(
         world.round,
         world.book,
-        connector_example.connector(
-            answer=json.dumps({total: {"facts": {"appointments": []}}}),
-        ),
+        connector_example.connector(answer="=== 1\n=== end"),
         item,
         run=RUN,
         names=lambda _: NAME,

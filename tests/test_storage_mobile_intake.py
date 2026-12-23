@@ -10,7 +10,6 @@ outside; locked identifier; size; cap; without the add-on attachments are silent
 
 import dataclasses
 import io
-import json
 import logging
 import zipfile
 from contextlib import contextmanager
@@ -130,8 +129,8 @@ class World:
             )
         )
 
-    def ai(self, target: str | None = TARGET, raw: str | None = None) -> None:
-        self.ai_plan.append(raw if raw is not None else json.dumps({"target": target}))
+    def ai(self, target: str = TARGET, raw: str | None = None) -> None:
+        self.ai_plan.append(raw if raw is not None else f"=== target\nfolder: {target}\n=== end")
 
     def _launch(self, round_, job):
         self.jobs.append(job.text)
@@ -273,18 +272,19 @@ def test_ai_request_names_text_files_and_folder_listing(world):
     (job,) = world.jobs
     assert "Vertrag zu 1001" in job and "vertrag.pdf" in job
     assert "_Folder_Directory.txt" in job and str(world.locations.memory) in job
-    assert '"target"' in job
+    assert "=== target\nfolder: <" in job and "JSON only" not in job
+    assert job.rstrip().endswith("write the line `=== end`.")
 
 
-def test_request_names_the_language_and_is_english(world):
-    """The request is in English; the language sentence names the configured language."""
+def test_request_is_english_and_names_no_language(world):
+    """The request is in English; it names no language, because a path is never translated."""
     world.locations.config_change({"language": "de"})
     world.folder()
     world.message(world.attachment("vertrag.pdf"), text="")
     world.ai(TARGET)
     world.run()
     (job,) = world.jobs
-    assert "Write all text values in German." in job
+    assert "German" not in job
     assert "(no text)" in job
     assert "Suche" not in job
 
@@ -349,6 +349,55 @@ def test_ai_without_target_nothing_filed(world):
     assert world.files() == []
     assert len(world.channel.sent) == 2
     assert all("kein Ziel" in text for _, text in world.channel.sent)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        '{"target": "1001/Verträge"}',
+        "folder: 1001/Verträge",
+        "=== end",
+        "=== target\n=== end",
+        "=== target\nfolder: 1001/Verträge",
+        "=== target\nfolder: 1001/Verträge\n=== target",
+        "=== target\nfolder: 1001/Verträge\nfolder: 1001\n=== end",
+        "=== target\nfolder: 1001/Verträge\nfolder: 1001/Verträge\n=== end",
+        "=== target\nfolder: 1001\n/Verträge\n=== end",
+        "=== target\nfolder: 1001/Verträge\n=== target\nfolder: 1001\n=== end",
+        "=== target\nfolder: 1001/Verträge\n=== other\nfolder: 1001\n=== end",
+        "=== target\nfolder: 1001/Verträge\n=== end\nfolder: 1001",
+        "folder: 1001\n=== target\nfolder: 1001/Verträge\n=== end",
+        "=== target: 1001\n=== target\nfolder: 1001/Verträge\n=== end",
+        "=== target 1001/Verträge\n=== target\nfolder: 1001\n=== end",
+        "=== target\nThe folder is 1001/Verträge.\n=== end",
+    ],
+)
+def test_ambiguous_target_counts_as_none(world, raw):
+    """The folder counts only with exactly one `folder:` line with content, the closing line, an
+    undamaged block and nothing in a wrong place. Otherwise an answer at once, no waiting."""
+    world.folder()
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(raw=raw)
+    world.run()
+    assert world.files() == []
+    assert len(world.jobs) == 1 and "kein Ziel" in world.answer()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "```\n=== target\nfolder: 1001/Verträge\n=== end\n```",
+        "I found it.\n\n=== target\nfolder: 1001/Verträge\n\n=== end",
+        "=== target\nfolder:\nfolder: 1001/Verträge\n=== end",
+    ],
+)
+def test_clear_target_counts_also_with_something_around_it(world, raw):
+    folder = world.folder()
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(raw=raw)
+    world.run()
+    assert (folder / "vertrag.pdf").read_bytes() == PDF
 
 
 # --- File types -------------------------------------------------------------------------------

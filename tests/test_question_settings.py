@@ -324,12 +324,12 @@ def test_citation_pattern_default_comes_from_the_language_file(tmp_path, monkeyp
         _round(_locations(tmp_path / "y", {"language": "de"}))
 
 
-def test_job_has_the_placeholders_and_demands_json():
-    """The job names `{question}`, `{company}`, `{memory}` and demands the answer as
-    JSON with `text` and `files`; only read, no follow-up questions."""
+def test_job_has_the_placeholders_and_names_no_format():
+    """The job names `{question}`, `{company}`, `{memory}`; only read, no follow-up questions.
+    The form of the answer is not in it: the program appends it."""
     for placeholder in ("{question}", "{company}", "{memory}", "{language}"):
         assert wording.JOB.count(placeholder) == 1, placeholder
-    assert '"text"' in wording.JOB and '"files"' in wording.JOB
+    assert "JSON" not in wording.JOB and '"' not in wording.JOB and "===" not in wording.JOB
     assert "No follow-up questions" in wording.JOB
 
 
@@ -395,6 +395,21 @@ def test_invalid_citation_pattern_is_a_fault(tmp_path):
     assert [b.severity for b in findings] == [SEVERITY.FAULT, SEVERITY.FAULT]
     assert f"{CITATION}[1]" in findings[0].text and "(offen" in findings[0].text
     assert f"{CITATION}[3]" in findings[1].text and "[z-a]" in findings[1].text
+
+
+@pytest.mark.parametrize("job", ["Output only JSON: {question}", 'Paths in "files". {question}'])
+@pytest.mark.parametrize("language", ["de", "en", "en_gb", "es"])
+def test_job_that_still_names_a_format_is_a_warning(tmp_path, job, language):
+    """The own job of a company that still demands JSON: a warning, no fault."""
+    config = {"language": language, "questions": {"job": job}}
+    [finding] = _check(_locations(tmp_path, config))
+    assert finding.severity is SEVERITY.WARNING
+    assert questions.JOB in finding.text and "JSON" in finding.text
+
+
+def test_own_job_without_a_format_reports_nothing(tmp_path):
+    config = {"questions": {"job": "Answer {question} briefly, look into the files."}}
+    assert _check(_locations(tmp_path, config)) == []
 
 
 def test_invalid_patterns_name_position_expression_and_reason():

@@ -23,7 +23,7 @@ directory puts both together. All other parts of the core stay the same when one
 | Category priority (request before maintenance/legacy), lock times after a refusal | core: `vbkb/flows/ai_round.py` (`_may_launch`, `decline`, `locked`), see [ai-round.md](ai-round.md) |
 | What an error type means for attempts, circuit breakers, faults | core callers, see [ai-round.md](ai-round.md), [faults-and-alerts.md](faults-and-alerts.md) |
 | Starting `claude`, tool profiles, parsing its output, mapping to error types, reporting the limits | connector: `call.py`, `output.py`, `__init__.py` |
-| Login/write-protection check | connector: `check.py` |
+| Program/login check | connector: `check.py` |
 | Whether a session may start, state of the limits, display text, command `vbkb ai-quota` | quota calculator `brake`: `vbkb/addons/quota_brake/` |
 
 ## Entry points
@@ -147,7 +147,7 @@ Defined in `vbkb/addons/ai_claude/defaults.py`.
 | `refill` | dossier session | setting of `initial_fill` | dossier |
 | `key_facts` | `vbkb/tasks/key_facts.py` | `sonnet` / `medium` | none |
 | `documents` | `vbkb/tasks/document_ai.py` | `claude-haiku-5-5` / `low` | none |
-| `parties` | `vbkb/tasks/parties_ai.py` | `claude-haiku-5-5` / `medium` | none |
+| `parties` | `vbkb/tasks/parties_ai.py` | `sonnet` / `medium` | none |
 | `calibration` | `vbkb/tasks/calibration.py` | `sonnet` / `medium` | none |
 | `hello` | `vbkb/tasks/circuit_breakers.py` (`HELLO`, text `"Hallo"`) | setting of `initial_fill` | none |
 | `check` | add-ons: judge a foreign text | `opus` / `medium` | none |
@@ -229,7 +229,7 @@ CLAUDE.md, hooks and skills of the user profile but keeps the permission rules o
 memory and the folder above the code folder (the setup writes none), with real `claude` they would
 let the dossier session write into the memory and both sessions read `secrets.txt`. With no settings file at all
 (user, project, local) only the command line and the computer's settings
-(`ai_claude.computer_settings`) apply. Settings that only stand in the user's `settings.json`
+(`managed-settings.json`) apply. Settings that only stand in the user's `settings.json`
 (e.g. a proxy under `env`) do not reach these sessions; they belong in the system environment or
 the computer's settings.
 
@@ -399,7 +399,7 @@ scripts call `vbkb ai-agent` first, then this command.
 
 ## Check (`vbkb/addons/ai_claude/check.py`)
 
-`check(settings)` reads only, never starts `claude`. Order and severity (the write-protection part is skipped if the memory path is not absolute or `ai_claude.computer_settings` is empty; a missing settings file is not a finding, `files.read_json` yields nothing):
+`check(settings)` reads only, never starts `claude`. Order and severity:
 
 | Finding | Severity | Condition |
 |---|---|---|
@@ -408,15 +408,11 @@ scripts call `vbkb ai-agent` first, then this command.
 | day invalid | warning | `ai_claude.token_create` not empty and not `YYYY-MM-DD` |
 | login expired | fault | today ≥ `token_create + token_valid_days` |
 | login expires soon | warning | within `token_early_warning_days` |
-| settings unreadable | warning | a settings file cannot be read |
-| write protection lifted | fault | a `permissions.allow` rule in `ai_claude.computer_settings` covers the memory for a write tool (`<folder>/settings.json` does not apply in the dossier session) |
 
-`covers(rule, memory, home=folder.parent)`: tool in `WRITE_TOOLS` (`Edit`, `Write`, `MultiEdit`,
-`NotebookEdit`); no path → covers; `//abs/path` or `~/path` → compared case-insensitively
-segment by segment with the memory path in Claude's POSIX form (`C:\a\b` → `/c/a/b`), true if
-the pattern hits the memory, something inside it, or a folder above it whose remaining glob can
-reach it (`**` always reaches); relative paths never cover. The new-login hint text depends on
-the system (`ai_claude.check.new_login` / `new_login_linux`).
+Permission rules in Claude's settings are not checked: no session has a writing tool, so no rule
+can let it write. Whether the program itself can write into the memory is found by the start check
+of the core (`vbkb/tasks/start_check.py`). The new-login hint text depends on the system
+(`ai_claude.check.new_login` / `new_login_linux`).
 
 ## Settings that steer it
 
@@ -432,7 +428,6 @@ Connector keys live under `ai_claude.*` and are registered only when this connec
 | `ai_claude.login_account` | `""` | account named in login messages |
 | `ai_claude.program` | Windows `claude`, Linux `%HOME%/.local/bin/claude` | program path |
 | `ai_claude.folder` | `%USERPROFILE%/.claude` / `%HOME%/.claude` | Claude user folder |
-| `ai_claude.computer_settings` | `%ProgramFiles%/ClaudeCode/managed-settings.json` / `/etc/claude-code/managed-settings.json` | machine-wide Claude settings |
 
 Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet_window_start`
 (22), `times.quiet_window_end` (4), `times.rest_days` ([5, 6]), `times.holiday`, and indirectly
@@ -444,8 +439,7 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 - Reads `<work_dir>\running\ai\<N>.lock` via `ai_ledger.run_end()` (written by the core gate).
 - Runs non-tool sessions in `<work_dir>\running\ai\`; dossier sessions in the dossier's working
   copy (reads `core_documents.md` size); `inquiry` in the memory.
-- Reads `<ai_claude.folder>\.credentials.json` (existence only) and
-  `ai_claude.computer_settings`.
+- Reads `<ai_claude.folder>\.credentials.json` (existence only).
 - The brake writes `<work_dir>\quota_brake.json` (see above).
 
 ## Failure behavior
@@ -467,7 +461,7 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 | `vbkb/addons/ai_claude/__init__.py` | `launch`, `CONNECTOR`, text quantity, translation of the windows into limits |
 | `vbkb/addons/ai_claude/call.py` | command line, tool profiles, work dir, env, error classification regexes |
 | `vbkb/addons/ai_claude/output.py` | stream-JSON parsing, window names |
-| `vbkb/addons/ai_claude/check.py` | overall-check findings, write-protection rule matching |
+| `vbkb/addons/ai_claude/check.py` | overall-check findings |
 | `vbkb/addons/ai_claude/defaults.py` | task types, models, setting keys, token state |
 | `vbkb/addons/ai_claude/wording.py`, `texts/*.py` | texts per language (`en`, `en_gb`, `de`, `es`) |
 | `vbkb/addons/quota_brake/brake.py` | rules, state file, display of the brake |

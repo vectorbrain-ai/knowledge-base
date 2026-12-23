@@ -1,14 +1,15 @@
-"""AI jobs: the text of each job for the AI, as plain text; answers are JSON.
+"""AI jobs: the text of each job for the AI, as plain text; the answers are lines
+(`rules.answer_lines`). The AI never writes files.
 
 Pure: everything a job needs is passed in (shape of the page, facts list, occurrences, config
 values); nothing is read or written, nothing provider-specific appears in it. The jobs always
 name the case by its number or folder name, never by the dossier ID, and never give a path.
 Domain words come only from the config (lists, hints, words for "case" and "dossiers").
 
-- Dossier jobs: `initial_fill`, `update`, `refill` (the AI writes parts into its working
-  copy) and `key_facts` (the AI answers with JSON).
-- Others: `document_job` (keywords and/or facts per bundle, also the notes), `parties`,
-  `calibration`.
+- Dossier jobs: `initial_fill`, `update`, `refill` (read with `dossier_heads`) and `key_facts`
+  (read with `key_facts_heads`).
+- Others: `document_job` (keywords and/or facts per bundle, also the notes), `parties` (read
+  with `parties_heads`), `calibration` (read with `calibration_heads`).
 
 Corrections from the notes take precedence over the documents and go into every dossier job,
 also for the text sections.
@@ -20,18 +21,32 @@ import dataclasses
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import PurePath
 from typing import Any, Protocol
 
 from vbkb.base import catalog, rel_path_text
 from vbkb.config import page_shape
-from vbkb.rules import facts_list
+from vbkb.rules import answer_lines, facts_list
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
 HEADER = "header"
+UNCERTAIN = "uncertain"  # block of the key facts besides the parts
+PARTY = "party"  # block of the parties answer, one per party
+CONTRADICTIONS = "contradictions"  # block of the parties answer besides the parties
+TERMS = "terms"  # the only block of the calibration answer
+# The only field of a block that is a list of sentences: one line per sentence.
+POINT = page_shape.Field(
+    name="point",
+    type="texts",
+    value_list="",
+    instruction="",
+    caption="",
+    header=False,
+    subfields=(),
+)
 VERSION_LENGTH = 12
 EXAMPLE_COUNT = 3
 INDENT = 2
@@ -46,6 +61,20 @@ _TYPE = {
     "case": "number of another case (text)",
     "entries": "list of entries with the subfields",
 }
+# The answer section of the facts job when its answer was still JSON. It goes into `version` as it
+# is: any other text would have every stored document read again although its facts are the same.
+_VERSION_ANSWER = (
+    "## Answer",
+    "",
+    "Answer only with JSON, without Markdown and without any text before or after it, one "
+    "entry per checksum:",
+    "{",
+    '  "<checksum>": {',
+    '    "facts": {<fields>}',
+    "  }",
+    "}",
+    "",
+)
 _DATE_GERMAN = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 _WHITESPACE = re.compile(r"\s+")
 
@@ -158,11 +187,14 @@ class FactsValue:
 @_fixed
 class BundleJob:
     """Text of the job, version (`version`, 12 characters) and the number of dates that were marked
-    "not a real date"."""
+    "not a real date". For reading the answer: `fields` are its lines, `checksums` the entries in
+    the order of their numbers (entry 1 first)."""
 
     text: str
     version: str
     date_fields: int
+    fields: tuple[answer_lines.Field, ...]
+    checksums: tuple[str, ...]
 
 
 @_fixed
@@ -255,8 +287,9 @@ def _fields(
 
 
 def _part(snippet: page_shape.Snippet, shape: page_shape.PageShape) -> list[str]:
+    """The section of a part, called like its block in the answer."""
     return [
-        f"### `{snippet.part}.json` — {snippet.section}",
+        f"### `{snippet.part}` — {snippet.section}",
         "",
         snippet.instruction.strip(),
         "",
@@ -268,7 +301,7 @@ def _part(snippet: page_shape.Snippet, shape: page_shape.PageShape) -> list[str]
 
 def _header(shape: page_shape.PageShape) -> list[str]:
     return [
-        f"### `{HEADER}.json` — Header of the dossier",
+        f"### `{HEADER}` — Header of the dossier",
         "",
         "Fields:",
         field_description(shape.header_fields, shape.value_lists),
@@ -276,16 +309,47 @@ def _header(shape: page_shape.PageShape) -> list[str]:
     ]
 
 
-def _json(value: Any) -> list[str]:
-    return ["```json", json.dumps(value, ensure_ascii=False, indent=2), "```", ""]
-
-
 _ONLY_PARTS = (
-    "Write each part as a JSON object to the file `<part>.json` in your working folder. "
-    "JSON only, no Markdown. Use only the fields named, and terms only from the lists named; "
-    "leave empty what you cannot support. Do not create any other files and do not change any "
-    "other file."
+    "Answer with the parts in the form of the section “Answer”. You can only read, not write "
+    "files. Use only the fields named, and terms only from the lists named; leave empty what you "
+    "cannot support."
 )
+_ONLY_CHANGES = (
+    "Write only the blocks in which something changes, and leave out the others. In such a block "
+    "write every field you change completely: of a list also all entries that stay, unchanged; an "
+    "entry you leave out is removed from the dossier. A field you leave out keeps its content; to "
+    "empty it, write its line without a value. If nothing changes at all, write only the line "
+    "`=== end`."
+)
+_IN_ONE_PIECE = (
+    "Read everything you need first. Then write the whole answer in one piece as your last "
+    "message; only this last message counts."
+)
+
+
+def dossier_heads(
+    shape: page_shape.PageShape, parts: Collection[str], *, header: bool, update: bool = False
+) -> tuple[answer_lines.Head, ...]:
+    """The blocks of the answer to a dossier job, for the job and for reading it: the AI parts
+    named in `parts` in page order, then the header if `header`. An `update` demands none of
+    them, the other jobs all."""
+    blocks = [(s.part, s.fields) for s in shape.snippet("ai") if s.part in parts]
+    if header:
+        blocks.append((HEADER, shape.header_fields))
+    return tuple(
+        answer_lines.page_head(name, fields, shape.value_lists, optional=update)
+        for name, fields in blocks
+    )
+
+
+def _end(dossier: Dossier, heads: Sequence[answer_lines.Head], *, which: str = "") -> list[str]:
+    """What closes every dossier job: corrections, hints and the form of the answer."""
+    return [
+        *_corrections(dossier.corrections),
+        *_hints(dossier.hints),
+        *answer_lines.block_section(heads, which=which),
+        _IN_ONE_PIECE,
+    ]
 
 
 def _files(dossier: Dossier, *, new: bool = False) -> list[str]:
@@ -317,10 +381,11 @@ def initial_fill(dossier: Dossier) -> str:
     """All AI parts and the header, from empty."""
     lines = [*_header_lines(dossier, "Initial fill"), *_skill(dossier), *_files(dossier)]
     lines += ["## Parts", "", _ONLY_PARTS, "", language_line(), ""]
-    for snippet in dossier.shape.snippet("ai"):
+    snippets = dossier.shape.snippet("ai")
+    for snippet in snippets:
         lines += _part(snippet, dossier.shape)
     lines += _header(dossier.shape)
-    lines += [*_corrections(dossier.corrections), *_hints(dossier.hints)]
+    lines += _end(dossier, dossier_heads(dossier.shape, [s.part for s in snippets], header=True))
     return _paragraph(lines)
 
 
@@ -347,25 +412,33 @@ def update(dossier: Dossier, *, parts: Mapping[str, Any], header: Any) -> str:
         "still correct stays.",
         "",
     ]
+    named: list[str] = []
     for snippet in shape.snippet("ai"):
         if not snippet.update:
             continue
         today = parts.get(snippet.part)
         if page_shape.missing(today, snippet.fields, shape.value_lists):
             continue
+        named.append(snippet.part)
         lines += _part(snippet, shape)
-        lines += _today(today)
-    if not shape.header_missing(header):
+        lines += _today(today, snippet.fields, shape)
+    with_header = not shape.header_missing(header)
+    if with_header:
         lines += _header(shape)
-        lines += _today(header)
-    lines += [*_corrections(dossier.corrections), *_hints(dossier.hints)]
+        lines += _today(header, shape.header_fields, shape)
+    heads = dossier_heads(shape, named, header=with_header, update=True)
+    lines += _end(dossier, heads, which=_ONLY_CHANGES)
     return _paragraph(lines)
 
 
-def _today(value: Any) -> list[str]:
-    if not page_shape.has_content(value):
+def _today(
+    value: Mapping[str, Any], fields: Sequence[page_shape.Field], shape: page_shape.PageShape
+) -> list[str]:
+    """The content of today in the lines of the answer: the AI imitates the form it sees."""
+    content = answer_lines.page_lines(fields, shape.value_lists, value)
+    if not content:
         return ["Current content: still empty", ""]
-    return ["Current content:", *_json(value)]
+    return ["Current content:", "", *content, ""]
 
 
 def refill(dossier: Dossier, *, missing: Sequence[str], header_missing: bool = False) -> str:
@@ -386,11 +459,23 @@ def refill(dossier: Dossier, *, missing: Sequence[str], header_missing: bool = F
             lines += _part(snippet, dossier.shape)
     if header_missing:
         lines += _header(dossier.shape)
-    lines += [*_corrections(dossier.corrections), *_hints(dossier.hints)]
+    lines += _end(dossier, dossier_heads(dossier.shape, missing, header=header_missing))
     return _paragraph(lines)
 
 
 # --- Key facts ---------------------------------------------------------------------------------
+
+
+def key_facts_heads(shape: page_shape.PageShape) -> tuple[answer_lines.Head, ...]:
+    """The blocks of the key-facts answer, for the job and for reading it: every part with
+    source "facts", then the uncertain points."""
+    return (
+        *(
+            answer_lines.page_head(snippet.part, snippet.fields, shape.value_lists)
+            for snippet in shape.snippet("facts")
+        ),
+        answer_lines.page_head(UNCERTAIN, (POINT,), {}),
+    )
 
 
 def key_facts(
@@ -417,7 +502,6 @@ def key_facts(
         "## Parts",
         "",
     ]
-    parts = [snippet.part for snippet in shape.snippet("facts")]
     for snippet in shape.snippet("facts"):
         lines += _part(snippet, shape)
     lines += [
@@ -434,19 +518,11 @@ def key_facts(
         "- Never enter anything revoked.",
         "- It is a contradiction only if the same occasion with the same date has different "
         "values or the meaning of a fact is ambiguous. Do not enter it; list it under "
-        "`uncertain` instead: at most five points, one short sentence each.",
+        f"`{UNCERTAIN}` instead: at most five points, one short sentence each.",
         "- A term that is not in the allowed list of a field is left out.",
         "",
         *_hints(hints),
-        "## Answer",
-        "",
-        "Answer only with JSON, without Markdown and without any text before or after it:",
-        '{"parts": {"<part>": {<fields>}}, "uncertain": ["<point>"]}',
-        "",
-        "The keys under `parts` are exactly the names of the parts without `.json`: "
-        + ", ".join(f"`{part}`" for part in parts)
-        + ".",
-        "",
+        *answer_lines.block_section(key_facts_heads(shape)),
         language_line(),
         "",
     ]
@@ -458,12 +534,13 @@ def key_facts(
 
 def version(values: FactsValue) -> str:
     """Version of the facts job: 12 characters of checksum over the finished facts part (for
-    documents and for notes) and the answer shape. So lists, word for the case, reference,
-    hints, location field, fields and the fixed text all count on their own."""
+    documents and for notes) and the fixed `_VERSION_ANSWER`. So lists, word for the case,
+    reference, hints, location field, fields and the fixed text all count on their own; the
+    shape of the answer does not."""
     parts = [
         _facts_part(values, notes=False),
         _facts_part(values, notes=True),
-        _answer(keywords=False, facts=True),
+        _VERSION_ANSWER,
     ]
     text = json.dumps(parts, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:VERSION_LENGTH]
@@ -581,21 +658,77 @@ def _facts_part(values: FactsValue, *, notes: bool) -> list[str]:
     return lines
 
 
-def _answer(*, keywords: bool, facts: bool) -> list[str]:
-    result = ["{", '  "<checksum>": {']
+# The line of an amount, the same in the documents job and in the look-up of the amounts.
+AMOUNT_FIELD = answer_lines.Field(
+    name="amount",
+    target="amounts",
+    shape=answer_lines.Shape.LIST,
+    parts=(
+        answer_lines.Part(key="type"),
+        answer_lines.Part(key="value", hint="value with currency"),
+        answer_lines.Part(key="net", hint="net yes/no"),
+    ),
+)
+
+
+def _answer_fields(
+    *, keywords: bool, facts: FactsValue | None, notes: bool
+) -> tuple[answer_lines.Field, ...]:
+    """The lines of the answer, only those that are asked; the targets are the keys of the stored
+    facts, plus `keywords`."""
+    field, part, shape = answer_lines.Field, answer_lines.Part, answer_lines.Shape
+    kind = part(key="type")
+    value = part(key="value")
+    fields = []
     if keywords:
-        result.append('    "keywords": ["<keyword>"]' + ("," if facts else ""))
-    if facts:
-        result.append('    "facts": {<fields>}')
-    result += ["  }", "}"]
-    return [
-        "## Answer",
-        "",
-        "Answer only with JSON, without Markdown and without any text before or after it, one "
-        "entry per checksum:",
-        *result,
-        "",
+        fields.append(field(name="keywords", shape=shape.WORDS, hint="keyword", always=True))
+    if facts is None:
+        return tuple(fields)
+    fields += [
+        field(name="document_type", hint="type"),
+        field(name="document_date", hint="YYYY-MM-DD"),
     ]
+    if facts.reference.strip():
+        fields.append(field(name="reference", hint="text"))
+    fields += [
+        field(
+            name="appointment",
+            target="appointments",
+            shape=shape.LIST,
+            parts=(
+                kind,
+                part(key="from"),
+                part(key="until"),
+                part(key="change", hint="change yes/no"),
+                part(key="what"),
+            ),
+            free=True,
+        ),
+        field(
+            name="party",
+            target="parties",
+            shape=shape.LIST,
+            parts=(part(key="role"), part(key="name"), part(key="postal_address")),
+        ),
+        field(
+            name=facts.location,
+            shape=shape.OBJECT,
+            parts=(part(key="street"), part(key="postal_code"), part(key="location")),
+        ),
+        field(name="number", target="numbers", shape=shape.LIST, parts=(kind, value), free=True),
+        AMOUNT_FIELD,
+        field(
+            name="criterion", target="criteria", shape=shape.LIST, parts=(kind, value), free=True
+        ),
+        field(name="performance", hint="text"),
+    ]
+    if notes:
+        fields.append(
+            field(
+                name="revokes", shape=shape.LIST, parts=(part(key="group"), kind, value), free=True
+            )
+        )
+    return tuple(fields)
 
 
 def _list_or_free(items: Sequence[str] | None) -> str:
@@ -628,7 +761,8 @@ def document_job(
         lines += _keyword_part(keywords)
     if facts is not None:
         lines += _facts_part(facts, notes=notes)
-    lines += _answer(keywords=keywords is not None, facts=facts is not None)
+    fields = _answer_fields(keywords=keywords is not None, facts=facts, notes=notes)
+    lines += answer_lines.section(fields, count=len(entries))
     lines += [language_line(), ""]
     if read_day is not None:
         lines += [
@@ -643,7 +777,6 @@ def document_job(
             text = _mark(text, document, read_day, date_field_days, counter)
         lines += [
             f"### Entry {number}",
-            f"Checksum: {document.checksum}",
             f"Path: {document.rel_path}",
             f"Type: {document.kind}",
             f"Date: {document.date}",
@@ -652,7 +785,13 @@ def document_job(
             "",
         ]
     edition = version(facts) if facts is not None else ""
-    return BundleJob(text=_paragraph(lines), version=edition, date_fields=counter[0])
+    return BundleJob(
+        text=_paragraph(lines),
+        version=edition,
+        date_fields=counter[0],
+        fields=fields,
+        checksums=tuple(d.checksum for d in entries),
+    )
 
 
 # --- Parties -----------------------------------------------------------------------------------
@@ -716,6 +855,18 @@ def _mail_header(header: MailHeader) -> str:
     )
 
 
+def parties_heads(
+    fields: Sequence[page_shape.Field], value_lists: Mapping[str, Sequence[str]]
+) -> tuple[answer_lines.Head, ...]:
+    """The blocks of the parties answer, for the job and for reading it: one per party, then the
+    contradictions. Without anything new the answer has neither. The line of the roles shows the
+    allowed terms: the list of the fields alone was not enough, the AI made up roles."""
+    return (
+        answer_lines.page_head(PARTY, fields, value_lists, repeat=True, show_terms=True),
+        answer_lines.page_head(CONTRADICTIONS, (POINT,), {}, optional=True),
+    )
+
+
 def parties(
     *,
     number: str,
@@ -730,7 +881,7 @@ def parties(
     hints: Sequence[str] = (),
 ) -> str:
     """The parties session (without tools): the template is in the text, as are all
-    occurrences and mail headers; the AI only returns new parties as JSON."""
+    occurrences and mail headers; the AI only returns new parties, in lines."""
     lines = [
         f"# Parties for case {number}",
         "",
@@ -761,11 +912,7 @@ def parties(
         field_description(fields, value_lists),
         "",
         *_hints(hints),
-        "## Answer",
-        "",
-        "Answer only with JSON, without Markdown and without any text before or after it:",
-        '{"parties": [{<fields>}]}',
-        "",
+        *answer_lines.block_section(parties_heads(fields, value_lists)),
         language_line(),
         "",
     ]
@@ -784,6 +931,15 @@ def example(
         name: tuple(own[name]) if own.get(name) else tuple(terms[:EXAMPLE_COUNT])
         for name, terms in lists.items()
     }
+
+
+def calibration_heads(lists: Iterable[str]) -> tuple[answer_lines.Head, ...]:
+    """The block of the calibration answer, for the job and for reading it: one line per term,
+    beginning with the name of its list."""
+    fields = tuple(
+        answer_lines.Field(name=name, shape=answer_lines.Shape.LINES, hint="term") for name in lists
+    )
+    return (answer_lines.Head(name=TERMS, fields=fields),)
 
 
 def calibration(
@@ -835,11 +991,10 @@ def calibration(
         lines.append(f"  Examples: {', '.join(choose[name]) if choose[name] else '—'}")
     lines += [
         "",
-        "## Answer",
+        "Write the suggested terms with exactly one term per line, never several with commas as "
+        "in the lists above. Leave out lists for which you suggest nothing.",
         "",
-        "Answer only with JSON, without Markdown and without any text before or after it: for "
-        'each list the suggested terms, {"<list>": ["<term>"]}.',
-        "",
+        *answer_lines.block_section(calibration_heads(lists)),
         language_line(),
         "",
     ]

@@ -66,6 +66,7 @@ TEXTS: dict[str, str] = {
     "ai_opencode.reason.login": "Login at the provider refused: {notice}",
     "ai_opencode.reason.error": "AI error: {notice}",
     "ai_opencode.reason.deadline": "Deadline of {deadline_s} s exceeded",
+    "ai_opencode.reason.cut_off": "AI answer not finished (opencode: {word})",
     "ai_opencode.reason.no_answer": "no answer (exit code {return_value})",
     "ai_opencode.reason.no_answer_notice": "no answer (exit code {return_value}): {notice}",
     # Explanations of the settings (config reference, `vbkb config-reference`)

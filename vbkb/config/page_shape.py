@@ -29,6 +29,7 @@ FIELD_TYPE = ("text", "texts", "date", "period", "value", "values", "case", "ent
 HEADER_TYPE = ("text", "value", "date")
 SOURCES = ("ai", "facts", "script", "fixed")
 BLOCKS = ("inventory", "further", "edit")
+# `end` and `uncertain` are heads of the AI answer in lines (`rules.answer_lines`).
 RESERVED = (
     "state",
     "header",
@@ -37,6 +38,8 @@ RESERVED = (
     "edit",
     "key",
     "parties_list",
+    "end",
+    "uncertain",
 )
 WITH_SNIPPETS = ("ai", "facts")
 LIST_TYPE = ("texts", "values", "entries")

@@ -146,23 +146,22 @@ def test_dossier_rules_in_the_order_of_the_finding():
         ("read", "*", "allow"),
         ("glob", "*", "allow"),
         ("grep", "*", "allow"),
-        ("edit", "*", "allow"),
         ("external_directory", "*", "deny"),
         ("external_directory", memory, "allow"),
         ("external_directory", everything, "allow"),
-        ("edit", memory, "deny"),
-        ("edit", everything, "deny"),
     ]
 
 
-def test_dossier_writes_only_in_the_working_copy_and_reads_the_memory():
-    """Read memory yes, edit memory no, edit working copy yes, outside no."""
-    rules = _agent_rules(call.run_config("update", memory=MEMORY, providers={}), "vbkb-file")
+@pytest.mark.parametrize("task_type", sorted(defaults.WITH_TOOL))
+def test_dossier_only_reads_working_copy_and_memory(task_type):
+    """Read working copy and memory yes, edit nowhere, outside nothing."""
+    rules = _agent_rules(call.run_config(task_type, memory=MEMORY, providers={}), "vbkb-file")
+    assert _allowed(rules, "read", WORK / "core_documents.md", WORK)
     assert _allowed(rules, "read", MEMORY / "note.md", WORK)
     assert _allowed(rules, "grep", MEMORY / "projects" / "p.md", WORK)
     assert not _allowed(rules, "edit", MEMORY / "note.md", WORK)
     assert not _allowed(rules, "edit", MEMORY / "new" / "deep.md", WORK)
-    assert _allowed(rules, "edit", WORK / "header.json", WORK)
+    assert not _allowed(rules, "edit", WORK / "header.json", WORK)
     assert not _allowed(rules, "edit", OUTSIDE / "b1.txt", WORK)
     assert not _allowed(rules, "read", OUTSIDE / "foreign.txt", WORK)
     for action in ("shell", "bash", "webfetch", "websearch", "skill", "question", "task"):
@@ -361,7 +360,9 @@ def test_run_config_of_the_dossier_session_names_the_memory(round_, stand_in):
     [transcript] = stand_in.calls()
     assert Path(transcript["work_dir"]) == copy
     rules = transcript["config"]["agents"]["vbkb-file"]["permissions"]
-    assert {"action": "edit", "resource": str(round_.start.memory), "effect": "deny"} in rules
+    memory = str(round_.start.memory)
+    assert {"action": "external_directory", "resource": memory, "effect": "allow"} in rules
+    assert "edit" not in {rule["action"] for rule in rules}
     assert transcript["arguments"][-2:] == ["--agent", "vbkb-file"]
 
 
@@ -505,6 +506,7 @@ def test_exit_code_alone_decides_nothing(round_, stand_in):
 
 
 AUTH = {"type": "provider.auth", "message": "Unauthorized", "status": 401}
+CUT_OFF = rec.step_start() + rec.text("half") + rec.step_finish("length")
 
 
 @pytest.mark.parametrize(
@@ -526,7 +528,18 @@ AUTH = {"type": "provider.auth", "message": "Unauthorized", "status": 401}
         (rec.step_start() + rec.error({"type": "unknown", "message": "x"}), Type.ENVIRONMENT),
         ("", Type.ENVIRONMENT),
         ("garbage\n", Type.ENVIRONMENT),
+        # the output breaks off: within a step, or between two steps
+        (rec.step_start() + rec.text("half"), Type.ENVIRONMENT),
         (rec.step_start() + rec.text("half") + rec.step_finish("tool-calls"), Type.ENVIRONMENT),
+        (CUT_OFF + rec.step_start() + rec.text("more"), Type.ENVIRONMENT),
+        # the AI ended by itself, but not with `stop`
+        (CUT_OFF, Type.JOB),
+        (rec.step_start() + rec.step_finish("content-filter"), Type.JOB),
+        (rec.SHORT + CUT_OFF, Type.JOB),
+        # quota and login first
+        (CUT_OFF + rec.FREE_LIMIT, Type.QUOTA),
+        (CUT_OFF + rec.RATE_LIMIT, Type.QUOTA),
+        (CUT_OFF + rec.error(AUTH), Type.ENVIRONMENT),
     ],
 )
 def test_every_error_line(round_, stand_in, stdout, error_type):
@@ -535,6 +548,18 @@ def test_every_error_line(round_, stand_in, stdout, error_type):
     assert answer.error_type is error_type and answer.text is None
     assert answer.reason and len(answer.reason) <= call.REASON_LENGTH
     assert answer.model == MODEL
+
+
+@pytest.mark.parametrize("task_type", sorted(defaults.SETTING_FROM))
+def test_answer_cut_off_is_job_for_every_task_type(round_, stand_in, task_type):
+    """Never the environment: that would halt the AI for all dossiers. The reason names the word
+    of opencode, and the cost of the session still counts."""
+    working_copy.folder(round_.start.work_dir, DOSSIER).mkdir(parents=True)
+    stand_in.preset(rec.step_start() + rec.text("half") + rec.step_finish("length", 0.5))
+    dossier = DOSSIER if call.with_tool(task_type) else None
+    answer = call.launch(round_, _job(task_type), dossier_id=dossier)
+    assert answer.error_type is Type.JOB and answer.text is None
+    assert "length" in answer.reason and answer.cost == pytest.approx(0.5)
 
 
 def test_error_reason_carries_the_message(round_, stand_in):

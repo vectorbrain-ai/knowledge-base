@@ -2,7 +2,7 @@
 
 Cases of the AI round, the AI commands and the quota cases that concern the round. Cases lie on the
 volume and are really read in, dossier requests are served by the service as in operation. The AI is
-a test connector that writes into the working copy of the running session; yes or no and the display
+a test connector that answers a dossier session in lines; yes or no and the display
 come from the test quota calculator (`tests.quota_example`, chosen via `ai.quota`); what the tasks
 themselves check is covered in their tests.
 """
@@ -22,7 +22,7 @@ import pytest
 
 from tests import connector_example, quota_example
 from tests.environment import locations as test_locations
-from tests.environment import places
+from tests.environment import places, playback
 from tests.environment.fake_clock import FakeClock
 from vbkb import cli, domain
 from vbkb.base import checksum, clock, locks, log, processes
@@ -49,7 +49,9 @@ from vbkb.tasks import (
     document_errors,
     dossier_assignment,
     dossier_publish,
+    dossier_session,
     faults,
+    feedback,
     key_facts,
     parties_ai,
     task_list,
@@ -97,7 +99,7 @@ PROCESSING = {
     "source": "script",
     "script": "edit",
 }
-PARTS = {"key_figures": {"location": "Nord"}, "header": {}}
+PARTS = "=== key_figures\nlocation: Nord\n=== header\n=== end"
 
 
 # --- The AI of the test ------------------------------------------------------------------------
@@ -105,10 +107,10 @@ PARTS = {"key_figures": {"location": "Nord"}, "header": {}}
 
 @dataclasses.dataclass
 class Ai:
-    """A test connector: writes the parts into the copy of the running session for a dossier
-    session and answers "done"; `behavior` can give a different answer per job (`None` = as
-    usual). Its `may_launch` — yes, or no after `release` — is that of the test quota calculator
-    (`calculator`), which the module directory composes with the connector."""
+    """A test connector: answers a dossier session with the parts (`PARTS`); `behavior` can give
+    a different answer per job (`None` = as usual). Its `may_launch` — yes, or no after
+    `release` — is that of the test quota calculator (`calculator`), which the
+    module directory composes with the connector."""
 
     work_dir: Path
     jobs: list[domain.AiJob] = dataclasses.field(default_factory=list)
@@ -134,10 +136,8 @@ class Ai:
         if job.task_type == "hello":
             return domain.AiAnswer(text="Hallo")
         [session] = ai_ledger.run_end(self.work_dir)
-        copy = working_copy.folder(self.work_dir, session.dossier_id)
-        for name, value in PARTS.items():
-            (copy / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
-        return domain.AiAnswer(text="finished")
+        assert working_copy.folder(self.work_dir, session.dossier_id).is_dir()
+        return domain.AiAnswer(text=PARTS)
 
     def connector(self) -> domain.AiConnector:
         return dataclasses.replace(connector_example.connector(), launch=self.launch)
@@ -634,10 +634,13 @@ def _case_with_documents(world: World, number: int, count: int, time_: datetime 
 def _facts_answer(job: domain.AiJob) -> domain.AiAnswer | None:
     if job.task_type != document_ai.TASK_TYPE:
         return None
-    totals = re.findall(r"Checksum: ([0-9a-f]{64})", job.text)
-    return domain.AiAnswer(
-        text=json.dumps({t: {"facts": {"document_type": "Vertrag"}} for t in totals})
-    )
+    return domain.AiAnswer(text=_every_document(job, "Vertrag"))
+
+
+def _every_document(job: domain.AiJob, document_type: str) -> str:
+    """The answer in lines that gives every entry of the job this type."""
+    numbers = [number for number, _, _ in playback.new_entries(job.text)]
+    return playback.in_lines({n: {"document_type": document_type} for n in numbers})
 
 
 def _document_jobs(world: World, number: int) -> list[str]:
@@ -756,12 +759,11 @@ def _quote_answer(job: domain.AiJob) -> domain.AiAnswer | None:
     """Every document is a quote without an amount; the look-up finds its total."""
     if job.task_type != document_ai.TASK_TYPE:
         return None
-    totals = re.findall(r"Checksum: ([0-9a-f]{64})", job.text)
-    if _is_look_up(job):
-        content = {"amounts": [{"type": "Angebotssumme", "value": "12.000 €", "net": "yes"}]}
-    else:
-        content = {"facts": {"document_type": "Eigenes Angebot"}}
-    return domain.AiAnswer(text=json.dumps(dict.fromkeys(totals, content)))
+    if not _is_look_up(job):
+        return domain.AiAnswer(text=_every_document(job, "Eigenes Angebot"))
+    content = {"amounts": [{"type": "Angebotssumme", "value": "12.000 €", "net": "yes"}]}
+    numbers = [number for number, _, _ in playback.new_entries(job.text)]
+    return domain.AiAnswer(text=playback.in_lines(dict.fromkeys(numbers, content)))
 
 
 def _is_look_up(job: domain.AiJob) -> bool:
@@ -833,15 +835,16 @@ def test_look_up_beside_a_given_up_document(tmp_path, monkeypatch, answer, night
     [broken] = [
         d.checksum for d in manifest.read(world.start.work_dir, world.dossier_id(3301)).files
     ]
+    given_up = " zu 3301."  # the text of the document; the job names no checksum
     unusable = domain.AiAnswer(text="unusable")
 
     def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
         if job.task_type != document_ai.TASK_TYPE:
             return None
-        if broken in job.text or (_is_look_up(job) and answer == "unusable"):
+        if given_up in job.text or (_is_look_up(job) and answer == "unusable"):
             return unusable
         if _is_look_up(job) and answer == "nothing found":
-            return domain.AiAnswer(text="{}")
+            return domain.AiAnswer(text="=== 1\n=== end")
         return _quote_answer(job)
 
     def night(day: int) -> list[domain.AiJob]:
@@ -868,7 +871,7 @@ def test_look_up_beside_a_given_up_document(tmp_path, monkeypatch, answer, night
     asked = [night(day) for day in (4, 5, 6, 7)]
 
     assert [len(jobs) for jobs in asked] == nights
-    assert all(_is_look_up(job) and broken not in job.text for jobs in asked for job in jobs)
+    assert all(_is_look_up(job) and given_up not in job.text for jobs in asked for job in jobs)
     assert failed() == 2
     read = ai_cache.facts_load(world.book())[quote]
     assert read.total_look_up is (answer != "unusable")
@@ -1322,10 +1325,10 @@ def test_failed_last_item_is_not_done(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("step", [STEP.DOCUMENTS, STEP.KEY_FACTS])
-def test_earlier_item_failed_twice_ends_not_possible(tmp_path, monkeypatch, step):
-    """An earlier item of the sequence fails twice in the second round: the sequence
-    goes on, the last item succeeds — but the request ends "nicht möglich" (with reason) in the
-    same run, never "ist aufbereitet"."""
+def test_earlier_item_failed_twice(tmp_path, monkeypatch, step):
+    """An earlier item of the sequence fails twice in the second round: the sequence goes on, the
+    last item succeeds. Key facts: the request ends "nicht möglich" (with reason) in the same run,
+    never "ist aufbereitet". Documents: "ist aufbereitet", the dossier says what is missing."""
     other = STEP.KEY_FACTS if step is STEP.DOCUMENTS else STEP.DOCUMENTS
     world, walk = _sequence_world(
         tmp_path,
@@ -1341,8 +1344,168 @@ def test_earlier_item_failed_twice_ends_not_possible(tmp_path, monkeypatch, step
     world.round(DAY + timedelta(minutes=5))
 
     assert [s for s, _ in walk.seen].count(step) == 2
-    assert "nicht möglich" in world.title(3301)
+    assert world.filled(3301)
+    end = "ist aufbereitet" if step is STEP.DOCUMENTS else "nicht möglich"
+    assert world.title(3301) == f"Akte 3301 {end}"
     assert world.notice(3301)["text"]
+    if step is STEP.KEY_FACTS:
+        _names_the_cause(world, "die KI-Sitzung ist mit einem Fehler abgebrochen")
+    assert world.located() == []
+
+
+def _ends(monkeypatch) -> list[feedback.State]:
+    """The ends reported to requests, in order."""
+    seen = []
+    finish = requests.dossier_finish
+
+    def finished(round_, request, state, **more):
+        seen.append(state)
+        return finish(round_, request, state, **more)
+
+    monkeypatch.setattr(requests, "dossier_finish", finished)
+    return seen
+
+
+@pytest.mark.parametrize("step", [STEP.DOCUMENTS, STEP.KEY_FACTS])
+def test_given_up_step_does_not_hold_up_the_initial_fill(tmp_path, monkeypatch, step):
+    """The step is given up while the initial fill still has an attempt left: the next round skips
+    the step, fills the dossier and ends the request, exactly once."""
+    good = [RESULT.OK] * 3
+    results = {STEP.DOCUMENTS: list(good), STEP.KEY_FACTS: list(good)}
+    results[step] = [RESULT.ERROR, RESULT.ERROR]
+    world, walk = _sequence_world(tmp_path, monkeypatch, results)
+    ends = _ends(monkeypatch)
+    if step is STEP.KEY_FACTS:  # the documents are read, so that only the key facts are due
+        monkeypatch.setattr(document_ai, "execute", document_ai_done(world, walk))
+    refused = domain.AiAnswer(error_type=domain.AiErrorType.JOB, reason="preset")
+    world.ai.behavior = lambda job: refused
+    world.round(DAY)
+    # The second attempt of the initial fill does not come about: only the step is given up.
+    with monkeypatch.context() as patch:
+        patch.setattr(dossier_session, "execute", _raise_os_error)
+        world.round(DAY + timedelta(minutes=5))
+    assert ends == [] and world.located() == ["3301"]
+
+    world.ai.behavior = None
+    round_ = world.round(DAY + timedelta(minutes=10))
+
+    assert [s for s, _ in walk.seen].count(step) == 2
+    assert round_.edit[-1].step is STEP.INITIAL_FILL and world.filled(3301)
+    documents = step is STEP.DOCUMENTS
+    assert ends == [feedback.State.FINISHED if documents else feedback.State.ERROR]
+    assert world.title(3301) == f"Akte 3301 {'ist aufbereitet' if documents else 'nicht möglich'}"
+    assert world.notice(3301)["text"]
+    assert world.located() == []
+
+
+def document_ai_done(world: World, walk: _Walk):
+    """The documents step of the walk that also stores facts for the documents."""
+
+    def execute(round_, book, connector, item, *, run, names, values, switch):
+        for total in item.documents:
+            ai_cache.facts_save(
+                book,
+                checksum=total,
+                facts={},
+                job=ai_jobs.version(switch.facts_value),
+                full=True,
+                total_look_up=False,
+                model="test",
+            )
+        walk.attempt(book, item, run)
+        return document_ai.Result()
+
+    return execute
+
+
+def test_initial_fill_given_up_and_the_last_step_drops_out(tmp_path, monkeypatch):
+    """The initial fill was given up; of the rest the last step is no longer due before it starts:
+    the request ends once, as not possible with the reason of the initial fill."""
+    world, walk = _sequence_world(
+        tmp_path, monkeypatch, {STEP.DOCUMENTS: [RESULT.OK], STEP.KEY_FACTS: []}
+    )
+    ends = _ends(monkeypatch)
+    listed = task_list.build(
+        world.setting,
+        world.book(),
+        now=DAY,
+        switch=ai_round.features(world.setting).switch,
+    )
+    [initial_fill] = [i for i in listed.item if i.step is STEP.INITIAL_FILL]
+    for number in range(2):
+        attempt = ledger.attempt_begin(
+            world.book(),
+            kind=domain.AttemptType.AI,
+            dossier_id=initial_fill.dossier_id,
+            run=f"earlier-{number}",
+            unit=domain.AttemptAi(step=STEP.INITIAL_FILL, inputs=initial_fill.inputs),
+        )
+        ledger.attempt_finish(world.book(), attempt.id, RESULT.ERROR, "preset")
+    due = task_list._due
+
+    def without_key_facts(dossier, context, *, provisional=True):
+        steps = due(dossier, context, provisional=provisional)
+        return [s for s in steps if provisional or s.step is not STEP.KEY_FACTS]
+
+    monkeypatch.setattr(task_list, "_due", without_key_facts)
+
+    round_ = world.round(DAY)
+
+    assert [s for s, _ in walk.seen] == [STEP.DOCUMENTS]
+    assert round_.edit[-1].end is task_list.End.NOT_POSSIBLE
+    assert ends == [feedback.State.ERROR]
+    assert world.edit(3301) is None
+    _names_the_cause(world, "die KI-Sitzung ist mit einem Fehler abgebrochen")
+    assert world.located() == []
+
+
+def _names_the_cause(world: World, cause: str) -> None:
+    """The window says "nicht möglich" with the sentence for the staff, nothing technical."""
+    assert world.title(3301) == "Akte 3301 nicht möglich"
+    text = world.notice(3301)["text"]
+    assert text.startswith(f"Die KI hat die Akte zweimal nicht geschafft — {cause}. ")
+    assert "Einlesen" not in text and "Technisch" not in text and "preset" not in text
+
+
+@pytest.mark.parametrize(
+    ("result", "cause"),
+    [
+        (RESULT.ERROR, "die KI-Sitzung ist mit einem Fehler abgebrochen"),
+        (RESULT.TIMEOUT, "die KI hat zu lange gebraucht"),
+        (None, "die KI-Sitzung ist abgestürzt"),
+    ],
+)
+def test_given_up_key_facts_keep_their_cause_after_the_initial_fill(
+    tmp_path, monkeypatch, result, cause
+):
+    """The key facts were given up on an earlier day (`None`: their attempts never ended), the
+    initial fill succeeds, no line stands in the dossier: the window still names the type and the
+    day of that failure."""
+    world, walk = _sequence_world(tmp_path, monkeypatch, {STEP.DOCUMENTS: [RESULT.OK]})
+    monkeypatch.setattr(document_ai, "execute", document_ai_done(world, walk))
+
+    def failing(round_, book, connector, item, *, run, names, values):
+        unit = domain.AttemptAi(step=item.step, inputs=item.inputs)
+        attempt = ledger.attempt_begin(
+            book, kind=domain.AttemptType.AI, dossier_id=item.dossier_id, run=run, unit=unit
+        )
+        if result is not None:
+            ledger.attempt_finish(book, attempt.id, result, "preset: job")
+        return key_facts.SessionEnd(result=result or RESULT.ERROR)
+
+    monkeypatch.setattr(key_facts, "execute", failing)
+    with monkeypatch.context() as patch:  # the initial fill does not come about yet
+        patch.setattr(dossier_session, "execute", _raise_os_error)
+        world.round(DAY)
+        world.round(DAY + timedelta(minutes=5))
+    assert world.located() == ["3301"]
+
+    round_ = world.round(DAY + timedelta(days=1))
+
+    assert [b.step for b in round_.edit] == [STEP.INITIAL_FILL] and world.filled(3301)
+    assert world.edit(3301) is None
+    _names_the_cause(world, cause)
+    assert "Akte am 23.11. zweimal nicht aufbereitet" in world.notice(3301)["text"]
     assert world.located() == []
 
 
@@ -1530,13 +1693,13 @@ def test_parties_run_in_the_run(tmp_path, monkeypatch):
     assert run_module.case(world.location.config, "3301").outcome is run_module.Outcome.WAS_READ
     dossier_id = world.dossier_id(3301)
     assert manifest.read(world.start.work_dir, dossier_id).occurrences.occurrences
-    answer = {"parties": [{"role": ["Auftraggeber"], "company": "Muster GmbH"}]}
+    answer = "=== party\nrole: Auftraggeber\ncompany: Muster GmbH\n=== end"
 
     def parties(job: domain.AiJob) -> domain.AiAnswer | None:
         if job.task_type != "parties":
             return None
         assert "| Rolle | Firma |" in job.text and "12345 Musterstadt" in job.text
-        return domain.AiAnswer(text=json.dumps(answer))
+        return domain.AiAnswer(text=answer)
 
     world.ai.behavior = parties
     world.request(3301)
@@ -2316,7 +2479,7 @@ def test_asked_anew_and_failed_twice_the_snippet_comes_back(tmp_path, monkeypatc
     [(line, in_web_page)] = seen  # both before the end of the request is reported
     assert line.startswith(NOT_EVALUATED) and in_web_page
     assert "27.11.2026" in line
-    assert "nicht möglich" in world.title(3301)
+    assert world.title(3301) == "Akte 3301 ist aufbereitet"
 
 
 def test_dossier_session_succeeds_and_the_snippet_stays(tmp_path, monkeypatch):
@@ -2404,12 +2567,9 @@ def test_given_up_look_up_stays_quiet_and_keeps_the_snippet(tmp_path, monkeypatc
     assert not any(NOT_EVALUATED in page for page in world.pages(3301))
 
     _case_with_documents(world, 3302, 1)
-    [broken] = [
-        d.checksum for d in manifest.read(world.start.work_dir, world.dossier_id(3302)).files
-    ]
 
     def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
-        if job.task_type == document_ai.TASK_TYPE and broken in job.text:
+        if job.task_type == document_ai.TASK_TYPE and " zu 3302." in job.text:
             return unusable
         return _quote_answer(job)
 

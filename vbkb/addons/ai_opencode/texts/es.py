@@ -70,6 +70,7 @@ TEXTS: dict[str, str] = {
     "ai_opencode.reason.login": "El proveedor ha rechazado el inicio de sesión: {notice}",
     "ai_opencode.reason.error": "Error de la IA: {notice}",
     "ai_opencode.reason.deadline": "Plazo de {deadline_s} s superado",
+    "ai_opencode.reason.cut_off": "La IA no ha terminado su respuesta (opencode: {word})",
     "ai_opencode.reason.no_answer": "sin respuesta (código de salida {return_value})",
     "ai_opencode.reason.no_answer_notice": (
         "sin respuesta (código de salida {return_value}): {notice}"

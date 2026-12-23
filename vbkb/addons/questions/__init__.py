@@ -11,7 +11,8 @@ watcher. At the extension point it therefore brings only:
 - `TABLES`: `questions_dispatch`, one row per sent file (channel, identifier, path,
   checksum, time) — log of the dispatch and count for the daily upper limit;
 - `WORDING`: the catalog of the display texts (`wording.CATALOG`, keys `questions.…`);
-- `check`: what `vbkb check` reports — only a citation pattern that cannot be translated.
+- `check`: what `vbkb check` reports — a citation pattern that cannot be translated, and a job
+  that still names a form of the answer (the program appends that itself).
   It has no secrets; those of the channels are checked by the channel add-ons;
 - `COMMANDS`: `vbkb admin`, the administration page of the channels in the browser, only on
   this computer and only while it is needed (`admin`; closes after `questions.admin_idle_min`).
@@ -98,6 +99,9 @@ def setting_text(round_: Any, key: str) -> str:
 
 # --- Check ------------------------------------------------------------------------------------
 
+# What only a job from before still names: the form of the answer was part of the setting then.
+_OLD_FORM = re.compile(r'json|"files"', re.I)
+
 
 def invalid_pattern(pattern: Iterable[str]) -> list[tuple[int, str, str]]:
     """The expressions of the citation pattern that cannot be translated: each a position,
@@ -113,8 +117,9 @@ def invalid_pattern(pattern: Iterable[str]) -> list[tuple[int, str, str]]:
 
 def check(round_: Any, secrets_file: Path | None) -> list[domain.CheckFinding]:
     """The messages of `questions` for `vbkb check`: one fault per invalid expression of the
-    citation pattern. Only reads; it does not need `secrets_file` (no secrets of its own)."""
-    return [
+    citation pattern, a warning if `questions.job` still names a form of the answer. Only reads; it
+    does not need `secrets_file` (no secrets of its own)."""
+    findings = [
         domain.CheckFinding(
             text=wording.text(
                 "questions.pattern_invalid",
@@ -127,3 +132,11 @@ def check(round_: Any, secrets_file: Path | None) -> list[domain.CheckFinding]:
         )
         for place, expression, reason in invalid_pattern(round_.value(CITATION_PATTERN))
     ]
+    if _OLD_FORM.search(round_.value(JOB)):
+        findings.append(
+            domain.CheckFinding(
+                text=wording.text("questions.job_with_form", setting=JOB),
+                severity=domain.Severity.WARNING,
+            )
+        )
+    return findings

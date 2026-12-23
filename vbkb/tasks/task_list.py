@@ -30,8 +30,10 @@ initial fills, refills, parties; within these the most recently changed case fir
 `once_more` line; cases that do not exist or are not unambiguous are acknowledged by the
 service, they have no `once_more` line and are skipped. Then it is a sequence of
 what is due on the dossier (documents, key facts, initial fill or update,
-refill); only the last item carries `last`. Nothing due: a single item `End.PREPARE`,
-a case without documents: `End.EMPTY`, an abandoned step (any but parties): `End.NOT_POSSIBLE`.
+refill); only the last item carries `last`. An abandoned step is skipped and does not hold up
+the rest. Nothing left to do: a single item `End.PREPARE`, or `End.NOT_POSSIBLE` with the failure
+if a step other than documents and parties is abandoned (given-up documents are named by
+`errors.md` in the dossier); a case without documents: `End.EMPTY`.
 
 **Corrections** from the open block of the notes (`notes_blocks`) make the key facts due as soon
 as they are read and younger than the read position in the state (`change_until`), and the text
@@ -51,9 +53,9 @@ another version of the facts job (`ai_jobs.version` over the facts value in the
 If no document and no note is open, the documents step is due all the same as long as the
 look-up of a total is (`look_up_due`, the same rule as in `document_ai`): the time was over,
 the connector said no or the AI did not answer right after the facts were stored. It has its
-own state (`look_up_inputs`); once given up it is not due any more and holds up no request.
+own state (`look_up_inputs`); once given up it is not due any more.
 If the step of the open documents is given up, the look-up comes as a second documents step
-behind it: the given-up one stays in front, so that a request still ends with its reason.
+behind it: the given-up one stays in front, `documents_given_up` reads it there.
 """
 
 import collections
@@ -95,6 +97,8 @@ _RANK = {
     domain.AiStep.PARTIES: 5,
 }
 _TEXT_SESSION = frozenset({domain.AiStep.INITIAL_FILL, domain.AiStep.UPDATE})
+# Given up, these steps do not make a request end as "not possible".
+_WITHOUT_END = frozenset({domain.AiStep.DOCUMENTS, domain.AiStep.PARTIES})
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -164,6 +168,8 @@ class Item:
     `parts`: the AI parts the session writes;
     `corrections`: checksums of the corrections that are not yet incorporated;
     `only_advance`: the key facts only advance the read position of the corrections, without AI.
+    `failure`: with `End.NOT_POSSIBLE` the last failure of the given-up step; `reason`: why the
+    dossier is not possible without such a step (`DOSSIER_NOT_READABLE`).
     """
 
     dossier_id: str
@@ -182,6 +188,7 @@ class Item:
     request: domain.Request | None = None
     last: bool = False
     end: End | None = None
+    failure: tally_rule.Failure | None = None
     reason: str | None = None
 
 
@@ -405,19 +412,24 @@ def still_open(
     except domain.Environment:
         return None  # Environment: the request stays and comes again in the next round
     if dossier is None:
-        return _end_instead_nothing(item, End.NOT_POSSIBLE, DOSSIER_NOT_READABLE)
+        return _end_instead_nothing(item, End.NOT_POSSIBLE, reason=DOSSIER_NOT_READABLE)
     equal = _TEXT_SESSION if item.step in _TEXT_SESSION else {item.step}
     for step in _due(dossier, context, provisional=False):
         if step.step in equal and context.may(dossier.dossier_id, step):
             new = _item(dossier, step, _level_again(item, step))
             return dataclasses.replace(new, request=item.request, last=item.last)
-    return _end_instead_nothing(item, End.PREPARE)
+    return _end_instead_nothing(item, *_rest_end(dossier, context))
 
 
-def _end_instead_nothing(item: Item, kind: End, reason: str | None = None) -> Item | None:
-    """If the last item of a request drops out, it ends anyway: as in `_sequence` `End.PREPARE` if
-    nothing is due any more; `End.NOT_POSSIBLE` for an unreadable dossier. Any other item simply
-    drops out."""
+def _end_instead_nothing(
+    item: Item,
+    kind: End,
+    failure: tally_rule.Failure | None = None,
+    *,
+    reason: str | None = None,
+) -> Item | None:
+    """If the last item of a request drops out, it ends anyway: as in `_sequence` with
+    `_rest_end`; `End.NOT_POSSIBLE` for an unreadable dossier. Any other item simply drops out."""
     if item.request is None or not item.last:
         return None
     return dataclasses.replace(
@@ -430,6 +442,7 @@ def _end_instead_nothing(item: Item, kind: End, reason: str | None = None) -> It
         corrections=(),
         only_advance=False,
         end=kind,
+        failure=failure,
         reason=reason,
     )
 
@@ -441,25 +454,36 @@ def given_up(
     *,
     switch: Switch,
     run: str | None = None,
-) -> str | None:
-    """The reason of a given-up step (any but parties) of the dossier of `item`, else `None` —
-    asked after the last item of a request succeeded: an earlier item given up in the same run
-    must not end as "prepared". Dossier not readable or environment: `None`, as before."""
+) -> tally_rule.Failure | None:
+    """The last failure of a given-up step (any but documents and parties) of the dossier of
+    `item`; `None` if there is no such step — asked after the last item of a request succeeded:
+    with a step given up before or in the same run it must not end as "prepared". Dossier not
+    readable or environment: `None`, as before."""
     context = _Context.load(round_, book, switch=switch, run=run)
     entry = manifest.stock(round_.start.work_dir).get(item.dossier_id)
     try:
         dossier = _dossier_read(round_, context, entry, item.dossier_id)
     except domain.Environment:
         return None
-    if dossier is None:
-        return None
+    return None if dossier is None else _given_up(dossier, context)
+
+
+def _given_up(dossier: "_Dossier", context: "_Context") -> tally_rule.Failure | None:
+    """`given_up` for a dossier already read. Given-up documents and look-ups do not count: the
+    dossier is prepared without them, `errors.md` says what was not evaluated."""
     for step in _due(dossier, context, provisional=False):
-        if step.step is domain.AiStep.PARTIES:
+        if step.step in _WITHOUT_END:
             continue
         tally = context.tally(dossier.dossier_id, step)
         if tally.abandon:
-            return tally.failures[-1].reason
+            return tally.failures[-1]
     return None
+
+
+def _rest_end(dossier: "_Dossier", context: "_Context") -> tuple[End, tally_rule.Failure | None]:
+    """The end of a request for which nothing is left to do, with the failure behind it."""
+    failure = _given_up(dossier, context)
+    return (End.PREPARE if failure is None else End.NOT_POSSIBLE), failure
 
 
 def documents_given_up(
@@ -527,11 +551,13 @@ def _not_readable(
 
 
 def _sequence(dossier: "_Dossier", context: "_Context", request: domain.Request) -> list[Item]:
-    """The items of a dossier request; the last carries `last`."""
+    """The items of a dossier request; the last carries `last`. Given-up steps are skipped, except
+    key facts behind a documents step: what is read there can change their state, `still_open`
+    decides before the session."""
     level = Level.REQUEST
 
-    def end(kind: End, reason: str | None = None) -> list[Item]:
-        return [_item(dossier, None, level, request=request, end=kind, reason=reason, last=True)]
+    def end(kind: End, failure: tally_rule.Failure | None = None) -> list[Item]:
+        return [_item(dossier, None, level, request=request, end=kind, failure=failure, last=True)]
 
     if dossier.count == 0:
         return end(End.EMPTY)
@@ -539,17 +565,16 @@ def _sequence(dossier: "_Dossier", context: "_Context", request: domain.Request)
     for step in _due(dossier, context):
         if step.step is domain.AiStep.PARTIES:
             continue
-        tally = context.tally(dossier.dossier_id, step)
-        session = step.step in circuit_breakers.DOSSIER_SESSION
-        if tally.abandon:
-            return end(End.NOT_POSSIBLE, tally.failures[-1].reason)
+        behind_documents = step.step is domain.AiStep.KEY_FACTS and bool(sequence)
+        if context.tally(dossier.dossier_id, step).abandon and not behind_documents:
+            continue
         if context.in_this_run(dossier.dossier_id, step):
-            if session:
+            if step.step in circuit_breakers.DOSSIER_SESSION:
                 return []
             continue
         sequence.append(_item(dossier, step, level, request=request))
     if not sequence:
-        return end(End.PREPARE)
+        return end(*_rest_end(dossier, context))
     sequence[-1] = dataclasses.replace(sequence[-1], last=True)
     return sequence
 
@@ -661,7 +686,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
         )
         steps.append(documents)
     # The step of the open documents looks up as well; only given up it no longer runs. It stays
-    # in front all the same: a request ends with its reason.
+    # in front all the same: `documents_given_up` reads it here.
     if look_up is not None and (
         documents is None or context.tally(dossier.dossier_id, documents).abandon
     ):
@@ -716,7 +741,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
 
 def _look_up_step(dossier: _Dossier, context: "_Context") -> _Step | None:
     """The documents step for the look-up of the missing totals alone; `None` if none is due or
-    it was given up — left out here already, so that it does not end a request."""
+    it was given up."""
     if not dossier.look_up:
         return None
     step = _Step(step=domain.AiStep.DOCUMENTS, inputs=look_up_inputs(dossier.look_up))
@@ -870,7 +895,7 @@ def _item(
     *,
     request: domain.Request | None = None,
     end: End | None = None,
-    reason: str | None = None,
+    failure: tally_rule.Failure | None = None,
     last: bool = False,
 ) -> Item:
     values: dict[str, Any] = {}
@@ -894,7 +919,7 @@ def _item(
         request=request,
         last=last,
         end=end,
-        reason=reason,
+        failure=failure,
         **values,
     )
 

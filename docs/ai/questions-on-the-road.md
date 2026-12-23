@@ -117,7 +117,7 @@ sequenceDiagram
     D->>D: latch.authorized (whitelist + GEHEIMCODE in text)
     D->>D: latch.question (cut citation, remove code)
     D->>AI: inquiry: task type inquiry, category request, ai.deadline_s = questions.answer_time_s
-    AI-->>D: JSON text + files ["P-2026-014 .../02 Quotation/Q26-0087 Rev B Quotation Grand Spa Hotel.docx"]
+    AI-->>D: === files with file: P-2026-014 .../02 Quotation/Q26-0087 Rev B Quotation Grand Spa Hotel.docx, === answer with text
     D->>FS: send.plan: rel_path_check, file_under each volume, size limit
     D->>L: today_send count in questions_dispatch vs questions.send.per_day
     D->>D: state.answer_remember (questions/answer_mail.json)
@@ -169,10 +169,10 @@ sequenceDiagram
 
 `vbkb/addons/questions/answer.py`:
 
-- Job from `questions.job` (default `wording.JOB`), placeholders `{question}`, `{company}` (`company.name`), `{memory}` (`machine.memory`), `{language}` ("Answer in <language>."), replaced in one regex pass. Missing `{question}` → appended `"\n\nQuestion: ..."`.
+- Job from `questions.job` (default `wording.JOB`), placeholders `{question}`, `{company}` (`company.name`), `{memory}` (`machine.memory`), `{language}` ("Answer in <language>."), replaced in one regex pass. Missing `{question}` → appended `"\n\nQuestion: ..."`. The answer form (`answer_lines.text_section`, `wording.ANSWER_RULES`) is always appended last, not part of the setting; it says that it applies even if the text above asks for another form. `questions.check` warns if `questions.job` still names `JSON` or `"files"`.
 - Call only via `tasks.ai_call.call`, task type `inquiry`, `domain.AiCategory.REQUEST`, no dossier; settings proxy `_WithAnswerTime` overrides `ai.deadline_s` with `questions.answer_time_s`. Connector details: [ai-connector-claude.md](ai-connector-claude.md).
 - Error rule: not an answer / error type `ENVIRONMENT` or `QUOTA` / no connector → `domain.Environment`; error after answer time elapsed → `domain.Timeout`; else `domain.UnitError`.
-- `read`: JSON `{"text": str, "files": [str]}`; anything else → whole raw text, no files. Nothing repaired.
+- `read` (`answer_lines.read_text`, rest via `read_blocks`): lines `file: <path>` in the block `=== files`, free text below `=== answer` up to the next known head or `=== end`. No format line at all → whole text, no files. `=== end` missing → text counts as it is. Nothing repaired. JSON object (brace plus quoted key) in text or path, or format lines without readable content → `Answer.unusable`: never sent, `questions.texts.not_answerable` at once.
 
 ## Sending originals
 
@@ -195,7 +195,7 @@ flowchart TD
     C -->|"refused"| R2["line 'Not filed: name - reason'"]
     C -->|"ok"| D{"today_store >= mobile_upload.per_day?"}
     D -->|"yes"| R3["all refused: upper_limit"]
-    D -->|"no"| E["answer.inquiry with wording.JOB: target folder as JSON"]
+    D -->|"no"| E["answer.inquiry with wording.JOB: target folder as line folder:"]
     E -->|"Timeout"| R4["all refused: too_long"]
     E -->|"Environment"| W["passes up: watcher waits (_AiNotReachable)"]
     E --> F["_target: rel_path_check + existing folder under a volume"]
@@ -205,7 +205,7 @@ flowchart TD
 ```
 
 - `file_check.reason`: never macro Office (`MACRO_EXTENSIONS`, `vbaProject.bin` inside Zip, `_VBA_PROJECT`/`Macros` in OLE compound), never executables (`EXECUTABLE` extensions or `MZ` header); extension required and in `mobile_upload.file_type`; size ≤ `mobile_upload.max_mb` MB. ZIP never unpacked (only the directory read). No virus check.
-- AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply `{"target": "<relative folder>"}`; empty target = no certain fit. A folder is never created.
+- AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply block `=== target` with one line `folder: <relative folder>` and `=== end`; empty `folder:` = no certain fit. `_folder`: missing `=== end`, a second folder, a damaged block or a misplaced line = no target named. A folder is never created.
 - Store: `file_store.store(file, folder/file.name, root=volume.path)`. `TargetPresent` → `present`; `Forbidden` → `forbidden`; `NotWritable` → `write_permission`. Each failure is a reply line, not a wait.
 - Upper limit counted from successful `mobile_upload_storage` attempts (`intake.today_store`) per channel and identifier; it is also re-applied per file while storing a batch (rest refused `upper_limit`). Refused files (file check) do not stop the others; one target folder serves all accepted files of a message.
 - Reply lines (catalog, en): `Filed: {path}` / `Not filed: {name} — {reason}`; de: `Abgelegt: {path}` / `Nicht abgelegt: {name} — {reason}`.
@@ -234,7 +234,7 @@ Broken JSON in the state folder counts as missing. Ledger details: [data-and-sto
 
 | Key | Default | Effect |
 |---|---|---|
-| `questions.job` | `wording.JOB` | AI job template |
+| `questions.job` | `wording.JOB` | AI job template, without the answer form |
 | `questions.answer_time_s` | 180 | AI deadline per question (also mobile upload) |
 | `questions.deadline_ai_min` | 5 | wait while AI unreachable |
 | `questions.deadline_drive_min` | 5 | wait while file store unreachable |
@@ -260,6 +260,7 @@ Secrets (secrets file via `secret_store`): `IMAP_PASS`, `SMTP_PASS`, `GEHEIMCODE
 | Send fault (network, server) | `_SendFault` | `questions.deadline_blockade_min` | abandoned silently, reason `dispatch_permanent` |
 | Permanent recipient reject | `domain.UnitError` in `_send` | – | `skipped` immediately |
 | AI too slow | `domain.Timeout` | – | hint `questions.texts.timeout` (`{minutes}`), no retry |
+| AI answer unusable (JSON, format lines without content) | none (`Answer.unusable`) | – | `not_answerable` at once, reason `unusable`, no retry |
 | Any other error | passes through | `questions.deadline_blockade_min` | abandoned silently, reason `error` |
 
 Deadline start = first failed attempt of this mark since its last success (`state.deadline_begin` → `rules.tally_rule.first_one_fail`). While waiting, the read pointer stays; this message and all later ones wait (log `WAIT`). An unexpected error inside the deadline aborts the daemon (`Work aborted` + traceback); the tick restarts it next time. Daemon outages are reported by the tick; see [faults-and-alerts.md](faults-and-alerts.md). Nothing in these add-ons writes to the `system` log.
@@ -274,7 +275,7 @@ Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SU
 | `vbkb/addons/questions/watcher.py` | cycle, message types (`Type`), `Incoming`, `Access`, error/deadline rule, `secure_name`, `file_put`, `create_read_pointer` |
 | `vbkb/addons/questions/latch.py` | whitelist, secret code, question cutting |
 | `vbkb/addons/questions/channel.py` | channel interface, latch d (`answer`) |
-| `vbkb/addons/questions/answer.py` | AI job, call, JSON reading, "too complex" text |
+| `vbkb/addons/questions/answer.py` | AI job with answer form, call, reading the lines, "too complex" text |
 | `vbkb/addons/questions/send.py` | path checks, search under volumes, selection, per-day limit, dispatch log |
 | `vbkb/addons/questions/state.py` | read pointer, deadlines, JSON state files |
 | `vbkb/addons/questions/admin.py`, `admin_page.py` | administration page: server, actions, protection; HTML and form values |

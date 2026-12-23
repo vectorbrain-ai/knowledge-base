@@ -158,8 +158,10 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
         {"domain", "storage.ledger", "base.files", "base.clock", "rules.tally_rule"}
     ),
     # The answer AI: the AI through the gate (task type `inquiry`), failure classes, the clock for
-    # "too complex".
-    "addons.questions.answer": frozenset({"domain", "tasks.ai_call", "base.clock"}),
+    # "too complex", the lines of the answer.
+    "addons.questions.answer": frozenset(
+        {"domain", "tasks.ai_call", "base.clock", "rules.answer_lines"}
+    ),
     # The watcher: one attempt of the package kind per message, its log, the time of the run; as
     # a service through the core helper of the tick, the config read like a round (module
     # directory, usual location, location of the secrets file), the ledger with package kinds and
@@ -312,7 +314,8 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     # The intake: check and store folders only through the file store, the upload as an attempt
     # of the package kind (read the ledger for the upper limit), the name of the folder listing for
     # the job, checksum, clock and log; from `questions` the AI (`answer`), the comparison of the
-    # identifier (`latch`), foreign paths and volumes as for sending originals.
+    # identifier (`latch`), foreign paths and volumes as for sending originals; the lines of the
+    # answer.
     "addons.mobile_upload.intake": frozenset(
         {
             "domain",
@@ -320,6 +323,7 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
             "storage.ledger",
             "storage.web_folder",
             "tasks.attempt",
+            "rules.answer_lines",
             "base.log",
             "base.checksum",
             "base.clock",

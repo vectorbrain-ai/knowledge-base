@@ -809,7 +809,7 @@ def test_test_mail_fails_with_reason(mail_location, capsys):
 
 # --- vbkb calibration -------------------------------------------------------------------------
 
-PROPOSALS = {"core_documents": ["Gutachten", "ab"]}
+PROPOSALS = "=== terms\ncore_documents: Gutachten\ncore_documents: ab\nfantasie: Wort\n=== end"
 
 
 @pytest.fixture
@@ -818,7 +818,7 @@ def calibration_location(location):
     location.config_change(
         {
             "ai": {"connector": connector_example.NAME, "quota": "brake"},
-            connector_example.ADDON: {"answer": json.dumps(PROPOSALS)},
+            connector_example.ADDON: {"answer": PROPOSALS},
         }
     )
     location.case_create("Projekt", "1001_Halle", {"Bericht/a.txt": "eins\n"})
@@ -828,8 +828,8 @@ def calibration_location(location):
 
 
 def test_calibration_dry_prints_the_suggestions(calibration_location, capsys):
-    """One valid and one too short suggestion; `--dry` returns 0, the output names the valid
-    one, "abgelehnt" and "zu kurz", the config stays unchanged."""
+    """One valid and one too short suggestion and one for an unknown list; `--dry` returns 0, the
+    output names each, the rejected ones with reason, the config stays unchanged."""
     capsys.readouterr()
     beforehand = calibration_location.config.read_bytes()
 
@@ -838,6 +838,7 @@ def test_calibration_dry_prints_the_suggestions(calibration_location, capsys):
     output = capsys.readouterr().out
     assert "gültig: core_documents: Gutachten" in output
     assert "abgelehnt: core_documents: ab — zu kurz" in output
+    assert "abgelehnt: fantasie: Wort — unbekannte Liste" in output
     assert calibration_location.config.read_bytes() == beforehand
     assert _changes(calibration_location) == []
 
@@ -858,6 +859,24 @@ def test_calibration_enters_the_valid_ones(calibration_location, capsys):
         trigger,
     ]
     assert "eingetragen: 1 Begriff(e)" in capsys.readouterr().out
+
+
+def test_calibration_with_a_cut_off_answer_is_an_error(calibration_location, capsys):
+    """Without the closing line: return value 1 and a message; nothing is shown as valid or
+    entered."""
+    calibration_location.config_change(
+        {connector_example.ADDON: {"answer": PROPOSALS.removesuffix("\n=== end")}}
+    )
+    capsys.readouterr()
+    beforehand = calibration_location.config.read_bytes()
+
+    assert _with_config(calibration_location, "calibration", "--case", "1001") == 1
+
+    output = capsys.readouterr().out
+    assert "Kalibrierung nicht gelungen: " in output
+    assert "gültig" not in output and "eingetragen" not in output
+    assert calibration_location.config.read_bytes() == beforehand
+    assert _changes(calibration_location) == []
 
 
 def test_calibration_unknown_case_does_not_ask_the_ai(calibration_location, capsys, monkeypatch):

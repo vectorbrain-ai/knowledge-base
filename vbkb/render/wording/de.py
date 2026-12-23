@@ -890,6 +890,9 @@ TEXTS: dict[str, str] = {
     "document_index.figure.with": "mit Stichwörtern: {count}",
     "document_index.figure.ai_without": "von der KI ohne Stichwörter: {count}",
     "document_index.figure.open": "noch ohne Stichwörter: {count}",
+    "document_index.figure.without_facts": (
+        "von der KI ohne Angaben (z. B. Art, Datum, Beteiligte, Beträge): {count}"
+    ),
     "document_index.figure.without_text": "ohne Text: {count}",
     "document_index.stem_folder": "(Stammordner)",
     "document_index.without_text": "ohne Text",
@@ -909,8 +912,9 @@ TEXTS: dict[str, str] = {
     "calibration.trigger": "Kalibrierung am Vorgang {case}",
     "calibration.unknown_list": "unbekannte Liste",
     "calibration.none_term_list": "keine Begriffsliste, die die Kalibrierung ergänzt",
-    "calibration.none_list": "keine Liste von Begriffen",
-    "calibration.none_text": "kein Text",
+    "calibration.unreadable": "Zeile nicht lesbar",
+    "calibration.other_form": "Zeile nicht in der verlangten Form; bei Bedarf von Hand eintragen",
+    "calibration.several_terms": "mehrere Begriffe in einer Zeile (Komma oder Semikolon)",
     "calibration.empty": "leer",
     "calibration.too_short": "zu kurz (unter {minimum} Zeichen)",
     "calibration.duplicate": "steht schon in der Liste",

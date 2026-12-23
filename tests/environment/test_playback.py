@@ -13,6 +13,7 @@ from tests.environment import playback
 from vbkb.addons.ai_claude import output
 from vbkb.config import page_shape
 from vbkb.render import ai_jobs
+from vbkb.rules import answer_lines
 from vbkb.tasks import document_ai
 
 S1 = "a" * 64
@@ -112,9 +113,9 @@ def _call(root: Path, name: str, job: str, answer, files=None) -> None:
 def _recorded(root: Path) -> Path:
     old_documents = (
         "Unten stehen Einträge aus der Akte.\n\nDOKUMENTE\n\n"
-        f"### {S1}\nGewünscht: nur Angaben\nDatum im Dateinamen: [K1]05.03.2025\n"
+        f"### {S1}\nGewünscht: nur Angaben\nPfad: a.pdf\nDatum im Dateinamen: [K1]05.03.2025\n"
         "Text mit [K2]2024-12-01.\n\n"
-        f"### {S2}\nGewünscht: nur Angaben\nText [K1]07.07.2023\n"
+        f"### {S2}\nGewünscht: nur Angaben\nPfad: b.pdf\nText [K1]07.07.2023\n"
     )
     _call(
         root,
@@ -135,7 +136,7 @@ def _recorded(root: Path) -> Path:
     _call(
         root,
         "20260101-000002",
-        f"Unten stehen Einträge aus der Akte.\n\n### {S2}\nText [K1]08.08.2023\n",
+        f"Unten stehen Einträge aus der Akte.\n\n### {S2}\nPfad: b.pdf\nText [K1]08.08.2023\n",
         {S2: {"angaben": {"dokumentdatum": "K1"}}},
     )
     _call(
@@ -193,10 +194,39 @@ def _recorded(root: Path) -> Path:
     return root
 
 
-def _document(total: str) -> ai_jobs.Document:
+def _document(total: str, rel_path: str = "", text: str = "Text") -> ai_jobs.Document:
     return ai_jobs.Document(
-        checksum=total, rel_path=f"{total[0]}.pdf", kind="pdf", date="", text="Text"
+        checksum=total, rel_path=rel_path or f"{total[0]}.pdf", kind="pdf", date="", text=text
     )
+
+
+def _key_facts_read(text: str, shape: page_shape.PageShape) -> dict[str, dict]:
+    """The key facts per block, as the program reads them; every line must be readable."""
+    answer = answer_lines.read_blocks(text, ai_jobs.key_facts_heads(shape))
+    assert answer.end and not answer.missing and not answer.unreadable
+    return {block.name: block.data for block in answer.blocks}
+
+
+def _parts_read(text: str, shape: page_shape.PageShape, *parts: str, header: bool = True) -> dict:
+    """The parts of a dossier session as the program reads them: all there, every line readable."""
+    answer = answer_lines.read_blocks(text, ai_jobs.dossier_heads(shape, parts, header=header))
+    assert answer.end and not answer.missing and not answer.unreadable
+    return {block.name: block.data for block in answer.blocks}
+
+
+def _parties_read(text: str, fields, value_lists) -> tuple[list[dict], list[str]]:
+    """Parties and contradictions, as the program reads them; every line must be readable."""
+    answer = answer_lines.read_blocks(text, ai_jobs.parties_heads(fields, value_lists))
+    assert answer.end and not answer.unreadable
+    points = [p for data in answer.of(ai_jobs.CONTRADICTIONS) for p in data["point"]]
+    return list(answer.of(ai_jobs.PARTY)), points
+
+
+def _was_read(text: str, job: ai_jobs.BundleJob) -> dict[int, dict]:
+    """The answer to a documents job as the program reads it; every line must be readable."""
+    answer = answer_lines.read(text, job.fields, count=len(job.checksums))
+    assert answer.end and not answer.unreadable
+    return dict(answer.entries)
 
 
 def _dossier() -> ai_jobs.Dossier:
@@ -208,47 +238,63 @@ def _dossier() -> ai_jobs.Dossier:
     )
 
 
-def _answer(tmp_path, job: str, work_dir: Path | None = None) -> dict:
+def _answer(tmp_path, job: str) -> dict:
     recorded = _recorded(tmp_path / "recorded")
     index = playback.index_build(recorded)
-    return playback.answers(job, index, recorded, work_dir or tmp_path)
+    return playback.answers(job, index, recorded)
 
 
-def test_documents_per_checksum_with_date_instead_of_marker(tmp_path):
+def test_documents_per_entry_with_date_instead_of_marker(tmp_path):
     job = ai_jobs.document_job(
         [_document(S1), _document(S2), _document(S3)],
         keywords=ai_jobs.KeywordValue(),
         facts=ai_jobs.FactsValue(location="site"),
-    ).text
-    result = _answer(tmp_path, job)
-    answer = json.loads(result["text"])
+    )
+    result = _answer(tmp_path, job.text)
+    answer = _was_read(result["text"], job)
     assert result["type"] == "documents"
-    assert answer[S1] == {
-        "facts": {
-            "document_date": "2025-03-05",
-            "appointments": [{"type": "Auftrag", "from": "2024-12-01", "until": None}],
-            "amounts": [{"type": "Angebotssumme", "value": "1 EUR"}],
-        },
+    assert answer[1] == {
         "keywords": [],
+        "document_date": "2025-03-05",
+        "appointments": [
+            {"type": "Auftrag", "from": "2024-12-01", "until": "", "change": "", "what": ""}
+        ],
+        "amounts": [{"type": "Angebotssumme", "value": "1 EUR", "net": ""}],
     }
-    assert answer[S2]["facts"] == {"document_date": "2023-08-08"}
-    assert S3 not in answer and result["missing"] == [S3]
+    assert answer[2] == {"keywords": [], "document_date": "2023-08-08"}
+    assert 3 not in answer and result["missing"] == ["c.pdf"]
     assert result["sources"] == ["20260101-000001", "20260101-000002"]
+
+
+def test_same_path_in_two_cases_is_told_apart_by_the_text(tmp_path):
+    for number, (total, word) in enumerate(((S1, "Halle"), (S2, "Brunnen")), start=1):
+        _call(
+            tmp_path / "recorded",
+            f"20260101-00000{number}",
+            f"Unten stehen Einträge aus der Akte.\n\n### {total}\nPfad: x.pdf\n\n{word} alt\n",
+            {total: {"angaben": {"leistung": word}}},
+        )
+    index = playback.index_build(tmp_path / "recorded")
+    facts = ai_jobs.FactsValue(location="site")
+    for total, word in ((S1, "Halle"), (S2, "Brunnen")):
+        job = ai_jobs.document_job([_document(total, "x.pdf", f"{word} alt")], facts=facts)
+        result = playback.answers(job.text, index, tmp_path / "recorded")
+        assert _was_read(result["text"], job) == {1: {"performance": word}}
 
 
 def test_amounts_are_looked_up_from_the_recording_follow_up(tmp_path):
     job = document_ai.look_up_job([_document(S1), _document(S2)], LOOK_UP)
-    result = _answer(tmp_path, job)
+    result = _answer(tmp_path, job.text)
     assert result["type"] == "amounts"
-    assert json.loads(result["text"]) == {
-        S1: {"amounts": [{"type": "Auftragssumme", "value": "2 EUR", "net": True}]}
+    assert _was_read(result["text"], job) == {
+        1: {"amounts": [{"type": "Auftragssumme", "value": "2 EUR", "net": "yes"}]}
     }
-    assert result["missing"] == [S2] and result["sources"] == ["20260101-000003"]
+    assert result["missing"] == ["b.pdf"] and result["sources"] == ["20260101-000003"]
 
 
 def test_only_keywords_gives_empty_lists(tmp_path):
-    job = ai_jobs.document_job([_document(S3)], keywords=ai_jobs.KeywordValue()).text
-    assert json.loads(_answer(tmp_path, job)["text"]) == {S3: {"keywords": []}}
+    job = ai_jobs.document_job([_document(S3)], keywords=ai_jobs.KeywordValue())
+    assert _was_read(_answer(tmp_path, job.text)["text"], job) == {1: {"keywords": []}}
 
 
 def test_basic_facts_by_folder_name_only_fields_of_the_job(tmp_path):
@@ -257,22 +303,45 @@ def test_basic_facts_by_folder_name_only_fields_of_the_job(tmp_path):
     )
     result = _answer(tmp_path, job)
     assert result["key"] == "1 Beispiel"
-    assert json.loads(result["text"]) == {
-        "parts": {
-            "key_figures": {
-                "vorhaben": "Halle",
-                "appointments": [
-                    {"what": "", "date": None},
-                    {"what": "Beginn", "date": "2025-01-02"},
-                    {"what": "Bau", "period": {"from": "2025-02"}},
-                    {"what": "without"},
-                ],
-            },
-            "type": {"types": ["Rohbau"]},
+    assert _key_facts_read(result["text"], SHAPE) == {
+        "key_figures": {
+            "vorhaben": "Halle",
+            "appointments": [
+                {"what": "Beginn", "date": "2025-01-02"},
+                {"what": "Bau", "period": {"from": "2025-02"}},
+                {"what": "without"},
+            ],
         },
-        "uncertain": ["Punkt eins"],
+        "type": {"types": ["Rohbau"]},
+        "uncertain": {"point": ["Punkt eins"]},
     }
     assert "key_figures.foreign" in result["dropped"]
+
+
+def test_every_field_type_of_the_key_facts_in_lines():
+    """What the playback writes as lines, the reader of the program reads back unchanged."""
+    under = [_field("num", "case"), _field("role", "values", "types"), _field("notes", "texts")]
+    fields = (
+        _field("free", "text"),
+        _field("items", "texts"),
+        _field("time", "period"),
+        _field("level", "value", "status"),
+        _field("kinds", "values", "types"),
+        _field("lines", "entries", under=under),
+    )
+    section = dataclasses.replace(SHAPE.sections[0], snippet=(_snippet("p", *fields),))
+    shape = dataclasses.replace(SHAPE, sections=(section,))
+    job = ai_jobs.key_facts(folder_name="1", shape=shape, items=types.SimpleNamespace(text=""))
+    content = {
+        "free": "a\nb | c",
+        "items": ["a; b", "c"],
+        "time": {"until": "2026"},
+        "level": "Offen",
+        "kinds": ["Rohbau", "Ausbau"],
+        "lines": [{"num": "7", "role": ["Ausbau", "Rohbau"], "notes": ["x", "y"]}, {"num": "8"}],
+    }
+    text = playback.in_blocks({"p": content}, playback.sections(job), [])
+    assert _key_facts_read(text, shape) == {"p": content, "uncertain": {}}
 
 
 def test_unknown_folder_gets_no_answer(tmp_path):
@@ -282,51 +351,82 @@ def test_unknown_folder_gets_no_answer(tmp_path):
     assert _answer(tmp_path, job)["text"] is None
 
 
-def test_initial_fill_writes_the_job_parts_into_the_work_dir(tmp_path):
-    tasks = tmp_path / "copy"
-    tasks.mkdir()
-    result = _answer(tmp_path, ai_jobs.initial_fill(_dossier()), tasks)
+def test_initial_fill_answers_with_the_parts_of_the_job(tmp_path):
+    result = _answer(tmp_path, ai_jobs.initial_fill(_dossier()))
     assert result["type"] == "initial_fill"
-    assert sorted(p.name for p in tasks.iterdir()) == ["about_what.json", "header.json"]
-    # the job does not name "foreign"; the empty list stays
-    about_what = json.loads((tasks / "about_what.json").read_text("utf-8"))
-    assert about_what == {"short_edition": "Eine Halle.", "misc": []}
-    # nothing is dropped: the file as the AI wrote it
-    assert (tasks / "header.json").read_text("utf-8") == '{"status": "Offen"}'
+    # the job does not name "foreign"; the empty list has no line
+    assert result["dropped"] == ["about_what.foreign"]
+    assert _parts_read(result["text"], SHAPE, "about_what") == {
+        "about_what": {"short_edition": "Eine Halle."},
+        "header": {"status": "Offen"},
+    }
+
+
+def test_part_without_a_recording_is_missing_in_the_answer(tmp_path):
+    [section] = [s for s in SHAPE.sections if s.source == "ai"]
+    other = dataclasses.replace(section, snippet=(_snippet("other", _field("free", "text")),))
+    dossier = dataclasses.replace(
+        _dossier(), shape=dataclasses.replace(SHAPE, sections=(section, other))
+    )
+    result = _answer(tmp_path, ai_jobs.initial_fill(dossier))
+    assert result["missing"] == ["other"]
+    assert "=== other" not in result["text"] and result["text"].endswith("\n=== end")
 
 
 def test_participants_role_instead_of_roles_only_allowed_terms(tmp_path):
+    fields = (_field("role", "values", "roles"), _field("company", "text"))
+    value_lists = {"roles": ("Auftraggeber", "Auftraggeber")}
     job = ai_jobs.parties(
         number="1",
         template="Liste",
         occurrences=[],
         mail_headers=[],
-        fields=(_field("role", "values", "roles"), _field("company", "text")),
-        value_lists={"roles": ("Auftraggeber", "Auftraggeber")},
+        fields=fields,
+        value_lists=value_lists,
     )
-    answer = json.loads(_answer(tmp_path, job)["text"])
-    assert answer == {
-        "parties": [{"role": ["Auftraggeber"], "company": "A GmbH"}],
-        "contradictions": ["Zwei Namen für A."],
-    }
+    assert _parties_read(_answer(tmp_path, job)["text"], fields, value_lists) == (
+        [{"role": ["Auftraggeber"], "company": "A GmbH"}],
+        ["Zwei Namen für A."],
+    )
+
+
+def test_parties_with_contact_persons_and_without_anything_new():
+    """Entries with subfields as lines; without party and contradiction only the closing line."""
+    persons = _field("persons", "entries", under=[_field("name", "text"), _field("mail", "text")])
+    fields = (_field("company", "text"), persons)
+    job = ai_jobs.parties(
+        number="1",
+        template="Liste",
+        occurrences=[],
+        mail_headers=[],
+        fields=fields,
+        value_lists={},
+    )
+    was_read = playback.field_read(playback.party_field_lines(job))
+    party = {"company": "A GmbH", "persons": [{"name": "B"}, {"name": "C", "mail": "c@d.de"}]}
+    text = playback.in_party_blocks([party, {"company": "E"}], was_read, [])
+    assert _parties_read(text, fields, {}) == ([party, {"company": "E"}], [])
+    assert playback.in_party_blocks([], was_read, []) == "=== end"
 
 
 def test_participants_roles_stays_when_the_job_names_it(tmp_path):
     """If the job itself names the old field `rollen` (fields from the customization of the
     recording), it is not renamed."""
+    fields = (_field("rollen", "values", "roles"), _field("company", "text"))
+    value_lists = {"roles": ("Auftraggeber", "Auftraggeber")}
     job = ai_jobs.parties(
         number="1",
         template="Liste",
         occurrences=[],
         mail_headers=[],
-        fields=(_field("rollen", "values", "roles"), _field("company", "text")),
-        value_lists={"roles": ("Auftraggeber", "Auftraggeber")},
+        fields=fields,
+        value_lists=value_lists,
     )
     result = _answer(tmp_path, job)
-    assert json.loads(result["text"]) == {
-        "parties": [{"rollen": ["Auftraggeber"], "company": "A GmbH"}],
-        "contradictions": ["Zwei Namen für A."],
-    }
+    assert _parties_read(result["text"], fields, value_lists) == (
+        [{"rollen": ["Auftraggeber"], "company": "A GmbH"}],
+        ["Zwei Namen für A."],
+    )
     assert not [w for w in result["dropped"] if w.endswith((".rollen", ".role"))]
 
 
@@ -335,12 +435,12 @@ def test_as_process_like_claude_and_in_limit_mode(tmp_path):
     folder = tmp_path / "playback"
     program = shutil.which("claude", path=str(playback.setup(folder, recorded)))
     assert program is not None
-    job = ai_jobs.document_job([_document(S2)], facts=ai_jobs.FactsValue(location="site")).text
+    job = ai_jobs.document_job([_document(S2)], facts=ai_jobs.FactsValue(location="site"))
 
     def launch() -> tuple[output.Output, int]:
         run = subprocess.run(
             [str(program), "-p", "--model", "m"],
-            input=job.encode(),
+            input=job.text.encode(),
             capture_output=True,
             cwd=tmp_path,
         )
@@ -348,7 +448,7 @@ def test_as_process_like_claude_and_in_limit_mode(tmp_path):
 
     was_read, return_value = launch()
     assert return_value == 0 and not was_read.result.error
-    assert json.loads(was_read.result.text) == {S2: {"facts": {"document_date": "2023-08-08"}}}
+    assert _was_read(was_read.result.text, job) == {1: {"document_date": "2023-08-08"}}
     assert was_read.window[output.WEEK].state == 2.0
 
     playback.control_write(folder, {"mode": playback.LIMIT, "reset": 1797534000})
@@ -370,7 +470,7 @@ def test_playback_finds_every_job_type(tmp_path):
     dossier = _dossier()
     jobs = {
         "documents": ai_jobs.document_job([_document(S1)], keywords=ai_jobs.KeywordValue()).text,
-        "amounts": document_ai.look_up_job([_document(S1)], LOOK_UP),
+        "amounts": document_ai.look_up_job([_document(S1)], LOOK_UP).text,
         "key_facts": ai_jobs.key_facts(
             folder_name="1 Beispiel", shape=SHAPE, items=types.SimpleNamespace(text="")
         ),
@@ -387,9 +487,7 @@ def test_playback_finds_every_job_type(tmp_path):
         ),
     }
     for name, job in jobs.items():
-        work = tmp_path / name
-        work.mkdir()
-        assert playback.answers(job, index, recorded, work)["type"] == name
+        assert playback.answers(job, index, recorded)["type"] == name
 
 
 # --- Probe in the shape of the real recording (`_logs\golden_master\aufzeichnung\ki`) ---------
@@ -438,7 +536,8 @@ def _real_recording(root: Path) -> Path:
         root,
         "20261210-195333-362949-21384",
         "Du liest Beträge nach. Unten stehen Dokumente, jedes mit einer Überschrift "
-        "`### <Prüfsumme>`, dem Pfad und dem vollständigen Text.",
+        "`### <Prüfsumme>`, dem Pfad und dem vollständigen Text.\n\n"
+        f"### {R2}\nPfad: 2. Angebote/Angebot.pdf\n\nAngebot\n",
         {R2: [{"art": "Angebotssumme", "wert": "61.448,00 EUR", "netto": True}]},
     )
     _call(
@@ -545,39 +644,46 @@ def test_playback_reads_real_recording(tmp_path):
     )
 
     def answer(job: str, name: str) -> dict:
-        work = tmp_path / name
-        work.mkdir()
-        result = playback.answers(job, index, recorded, work)
+        result = playback.answers(job, index, recorded)
         assert result["type"] == name and result["sources"] and not result["missing"], result
-        return {**result, "work": sorted(work.iterdir())}
+        return result
 
-    documents = answer(
-        ai_jobs.document_job([_document(R1)], facts=ai_jobs.FactsValue(location="einsatzort")).text,
-        "documents",
+    job = ai_jobs.document_job(
+        [_document(R1, "4. Rechnungen/1.AR.pdf")],
+        facts=ai_jobs.FactsValue(location="einsatzort", reference="Hauptangebot oder Nachtrag"),
     )
-    assert json.loads(documents["text"])[R1]["facts"] == {
+    documents = answer(job.text, "documents")
+    assert _was_read(documents["text"], job)[1] == {
         "document_type": "Rechnung",
         "document_date": "2026-01-29",
         "reference": "Hauptangebot",
         "appointments": [
             {
                 "type": "Abschlagsrechnung",
-                "from": None,
-                "until": None,
-                "change": False,
+                "from": "",
+                "until": "",
+                "change": "no",
                 "what": "1. Abschlagsrechnung",
             }
         ],
         "parties": [{"role": "Auftraggeber", "name": "Muster AG", "postal_address": "Weg 1"}],
-        "einsatzort": {"street": None, "postal_code": "27568", "location": "Musterstadt"},
+        "einsatzort": {"street": "", "postal_code": "27568", "location": "Musterstadt"},
         "numbers": [{"type": "Rechnungs-Nr.", "value": "A 26004"}],
-        "amounts": [{"type": "Abschlagsrechnung", "value": "140,05 EUR", "net": True}],
+        "amounts": [{"type": "Abschlagsrechnung", "value": "140,05 EUR", "net": "yes"}],
         "performance": "Lieferung und Montage",
     }
+    # What the job does not ask for does not come back
+    job = ai_jobs.document_job(
+        [_document(R1, "4. Rechnungen/1.AR.pdf")], facts=ai_jobs.FactsValue(location="site")
+    )
+    fewer = playback.answers(job.text, index, recorded)
+    assert not {"reference", "einsatzort"} & set(_was_read(fewer["text"], job)[1])
+    assert fewer["dropped"] == ["reference", "einsatzort"]
 
-    amounts = answer(document_ai.look_up_job([_document(R2)], LOOK_UP), "amounts")
-    assert json.loads(amounts["text"]) == {
-        R2: {"amounts": [{"type": "Angebotssumme", "value": "61.448,00 EUR", "net": True}]}
+    job = document_ai.look_up_job([_document(R2, "2. Angebote/Angebot.pdf")], LOOK_UP)
+    amounts = answer(job.text, "amounts")
+    assert _was_read(amounts["text"], job) == {
+        1: {"amounts": [{"type": "Angebotssumme", "value": "61.448,00 EUR", "net": "yes"}]}
     }
 
     key_facts = answer(
@@ -588,41 +694,44 @@ def test_playback_reads_real_recording(tmp_path):
         ),
         "key_facts",
     )
-    content = json.loads(key_facts["text"])
-    assert content["parts"]["eckdaten"]["nummern"] == [
+    content = _key_facts_read(key_facts["text"], REAL_SHAPE)
+    assert content["eckdaten"]["nummern"] == [
         {"wer": "Auftraggeber (Projekt-Nr.)", "nr": "2500012685"}
     ]
-    assert content["parts"]["ort"] == {"ort": "Musterstadt", "plz": "27568"}
-    assert content["uncertain"] == ["Auftragssumme: zwei Fassungen; welche gilt, ist offen."]
+    assert content["ort"] == {"ort": "Musterstadt", "plz": "27568"}
+    assert content["uncertain"] == {
+        "point": ["Auftragssumme: zwei Fassungen; welche gilt, ist offen."]
+    }
 
     header = {"teilnehmer": "AG: Muster AG", "projekt_status": "Offen"}
-    for name, job, files in (
-        ("initial_fill", ai_jobs.initial_fill(dossier), ["header.json", "worum.json"]),
-        (
-            "update",
-            ai_jobs.update(dossier, parts={"worum": {"kurzfassung": "alt"}}, header=header),
-            ["header.json", "worum.json"],
-        ),
-        ("refill", ai_jobs.refill(dossier, missing=["worum"]), ["worum.json"]),
+    update = ai_jobs.update(dossier, parts={"worum": {"kurzfassung": "alt"}}, header=header)
+    for name, job, with_header in (
+        ("initial_fill", ai_jobs.initial_fill(dossier), True),
+        ("update", update, True),
+        ("refill", ai_jobs.refill(dossier, missing=["worum"]), False),
     ):
-        written = {p.name: json.loads(p.read_text("utf-8")) for p in answer(job, name)["work"]}
-        assert sorted(written) == files
-        assert written["worum.json"]["kurzfassung"] == "Musterstadt, eine Halle."
-        if "header.json" in written:
-            assert written["header.json"]["projekt_status"] == "Aktuell"
+        text = answer(job, name)["text"]
+        assert ("=== header" in text) is with_header
+        parts = _parts_read(text, REAL_SHAPE, "worum", header=with_header)
+        assert parts.pop("worum") == {"kurzfassung": "Musterstadt, eine Halle."}
+        if with_header:
+            assert parts.pop("header") == {**header, "projekt_status": "Aktuell"}
+        assert not parts
 
+    fields = (_field("role", "values", "roles"), _field("firma", "text"))
+    value_lists = {"roles": ("Auftraggeber", "Auftraggeber")}
     parties = answer(
         ai_jobs.parties(
             number="6436",
             template="Liste",
             occurrences=[],
             mail_headers=[],
-            fields=(_field("role", "values", "roles"), _field("firma", "text")),
-            value_lists={"roles": ("Auftraggeber", "Auftraggeber")},
+            fields=fields,
+            value_lists=value_lists,
         ),
         "parties",
     )
-    assert json.loads(parties["text"]) == {
-        "parties": [{"role": ["Auftraggeber"], "firma": "Muster AG"}],
-        "contradictions": ["Auftraggeber: zwei Firmen genannt."],
-    }
+    assert _parties_read(parties["text"], fields, value_lists) == (
+        [{"role": ["Auftraggeber"], "firma": "Muster AG"}],
+        ["Auftraggeber: zwei Firmen genannt."],
+    )

@@ -1,10 +1,9 @@
 """Tests of `tasks.document_ai`: keywords and facts per document.
 
-The AI is a test connector that answers from the checksums in the job or returns a given answer.
+The AI is a test connector that answers from the entries in the job or returns a given answer.
 """
 
 import dataclasses
-import json
 import logging
 import re
 from collections.abc import Callable
@@ -16,6 +15,7 @@ import pytest
 
 from tests import connector_example
 from tests.environment import locations as test_locations
+from tests.environment import playback
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.base import checksum, clock
@@ -74,7 +74,7 @@ VALUES = document_ai.Values(
 )
 CATEGORY = domain.AiCategory.MAINTENANCE
 ERROR_TYPE = domain.AiErrorType
-TOTAL = re.compile(r"Checksum: ([0-9a-f]{64})")
+ENTRY_PATH = re.compile(r"^### Entry \d+\nPath: (.*)$", re.M)
 DEEP_SCAN = "2026-11-22T02:00:00"
 
 
@@ -94,12 +94,23 @@ def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 Responder = Callable[[str], domain.AiAnswer]
 
 
+class Job(str):
+    """The text of a job, with the checksums of its entries in their order. The job does not name
+    them; the world knows them by the path."""
+
+    checksums: tuple[str, ...]
+
+
 def totals(job: str) -> list[str]:
-    return TOTAL.findall(job)
+    assert isinstance(job, Job)
+    return list(job.checksums)
 
 
-def answer(value: Any) -> domain.AiAnswer:
-    return domain.AiAnswer(text=json.dumps(value, ensure_ascii=False))
+def in_lines(job: str, entries: dict[str, dict[str, Any]]) -> domain.AiAnswer:
+    """The answer in lines to a job: per checksum the data of its entry; a document of
+    the job that is not there is omitted."""
+    numbers = {total: number for number, total in enumerate(totals(job), start=1)}
+    return text(playback.in_lines({numbers[t]: data for t, data in entries.items()}))(job)
 
 
 def regular(
@@ -108,11 +119,11 @@ def regular(
     *,
     without: set[str] = frozenset(),
 ) -> Responder:
-    """Answers per checksum of the job with what the job asks for (except `without`)."""
+    """Answers per entry of the job with what the job asks for (except `without`)."""
 
     def answers(job: str) -> domain.AiAnswer:
         if "# Read amounts" in job:
-            return answer({s: {"amounts": []} for s in totals(job) if s not in without})
+            return in_lines(job, {s: {"amounts": []} for s in totals(job) if s not in without})
         result = {}
         for total in totals(job):
             if total in without:
@@ -121,9 +132,9 @@ def regular(
             if "## Keywords" in job:
                 entry["keywords"] = list(keywords or ["Lieferung", "Montage"])
             if "## Facts" in job:
-                entry["facts"] = dict(facts or {"document_type": "Vertrag"})
+                entry.update(facts or {"document_type": "Vertrag"})
             result[total] = entry
-        return answer(result)
+        return in_lines(job, result)
 
     return answers
 
@@ -145,7 +156,7 @@ class World:
         self.round = settings.for_round(settings.start(self.locations.config))
         self.book = ledger.open_ledger(self.round.start.log_folder)
         self.files: dict[str, dict[str, dict[str, Any]]] = {}
-        self.jobs: list[str] = []
+        self.jobs: list[Job] = []
         self.answers: list[Responder] = []
         self.standard: Responder = regular()
 
@@ -235,11 +246,23 @@ class World:
     def notes(self, text_: str, number: int = 4711) -> None:
         (self.folder(number) / human_task.NOTES).write_text(text_, encoding="utf-8")
 
+    def job(self, raw: str) -> Job:
+        to_path = {
+            rel_path: line["total"]
+            for files in self.files.values()
+            for rel_path, line in files.items()
+        }
+        built = Job(raw)
+        # A note is no file of the case: it stays with its path
+        built.checksums = tuple(to_path.get(p, p) for p in ENTRY_PATH.findall(raw))
+        return built
+
     def connector(self) -> domain.AiConnector:
         def launch(_settings, job: domain.AiJob) -> domain.AiAnswer:
-            self.jobs.append(job.text)
+            asked = self.job(job.text)
+            self.jobs.append(asked)
             responder = self.answers.pop(0) if self.answers else self.standard
-            return responder(job.text)
+            return responder(asked)
 
         return dataclasses.replace(connector_example.connector(), launch=launch)
 
@@ -812,7 +835,7 @@ def test_error_path_returns_a_complete_result(world):
 def test_process_broken_bundle_stays_open(world):
     world.dossier()
     total = world.file("D/a.txt", "A")
-    result = world.run(text("das ist kein JSON"))
+    result = world.run(text("das ist keine Antwort"))
     assert not result.halt and total not in world.keywords()
     assert result.open == 1
     [attempt] = world.attempts()
@@ -874,25 +897,208 @@ def test_follow_up_that_answers_replaces_without_keywords(world):
 
 def test_missing_checksum_twice_counts_as_without(world):
     world.dossier()
-    b = world.file("D/b.txt", "B")
-    world.run(regular(without={b}), regular(without={b}))
+    a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
+    world.run(regular(without={b, c}), regular(without={b}))
+    assert [totals(j) for j in world.jobs] == [[a, b, c], [b, c]]
     assert world.keywords()[b].without and world.facts()[b].facts == {}
+    assert world.facts()[c].facts["document_type"] == "Vertrag"
     world.run(run=RUN_2)
     assert len(world.jobs) == 2
 
 
-def test_answer_in_a_code_block_and_with_an_unknown_checksum(world):
+def test_index_counts_documents_without_facts(world):
+    """Left out twice and answered without a find both count; what has facts does not."""
+    world.dossier()
+    a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
+
+    def answer(job: str) -> domain.AiAnswer:
+        return in_lines(
+            job, {a: {"keywords": ["x"]}, c: {"keywords": ["x"], "document_type": "Vertrag"}}
+        )
+
+    world.run(answer, regular(without={b}))
+    assert world.facts()[a].facts["parties"] == [] and world.facts()[b].facts == {}
+    index = world.index().read_text(encoding="utf-8")
+    assert "von der KI ohne Angaben (z. B. Art, Datum, Beteiligte, Beträge): 2 ·" in index
+
+
+def test_index_without_the_number_if_facts_are_switched_off(world):
+    world.dossier()
+    total = world.file("D/a.txt", "a")
+    ai_cache.facts_save(
+        world.book,
+        checksum=total,
+        facts={},
+        job="earlier",
+        full=False,
+        total_look_up=False,
+        model="example",
+    )
+    world.run(facts=False)
+    assert "ohne Angaben" not in world.index().read_text(encoding="utf-8")
+
+
+def test_answer_in_a_code_block_and_with_an_unknown_number(world, caplog):
     world.dossier()
     a = world.file("D/a.txt", "A")
-    foreign = _total("foreign")
-    content = {a: {"keywords": ["Eins", "", "eins", " Zwei "]}, foreign: {"keywords": ["X"]}}
-    raw = "```json\n" + json.dumps(content) + "\n```"
-    world.run(text(raw), facts=False)
+    raw = "```\n=== 1\nkeywords: Eins | | eins |  Zwei \n=== 2\nkeywords: Geheim\n=== end\n```"
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        world.run(text(raw), facts=False)
     save = world.keywords()
-    assert save[a].keywords == ("Eins", "Zwei") and foreign not in save
+    assert set(save) == {a} and save[a].keywords == ("Eins", "Zwei")
+    # Only the number goes into the log: the lines contain content of the documents
+    assert "[AI] Documents: 2 unreadable line(s) in the answer discarded." in caplog.text
+    assert "Geheim" not in caplog.text and len(world.jobs) == 1
 
 
-def test_broken_json_leaves_bundle_open_next_one_runs(world):
+def test_broken_line_loses_only_itself(world):
+    world.dossier()
+    a = world.file("D/a.txt", "Lieferung am 01.12.2026")
+    b = world.file("D/b.txt", "B")
+    raw = (
+        "=== 1\nkeywords: Eins\nparty: Kunde | A GmbH | Weg 1 | zu viel\nUnsinn\n"
+        "document_type: Vertrag\nappointment: Lieferung | 2026-12-01\n"
+        "=== 2\nkeywords: Zwei\nnumber: Nr. | N-7\n=== end"
+    )
+    world.run(text(raw))
+    assert len(world.jobs) == 1
+    facts = world.facts()
+    assert facts[a].facts["document_type"] == "Vertrag" and facts[a].facts["parties"] == []
+    assert [t["from"] for t in facts[a].facts["appointments"]] == ["2026-12-01"]
+    assert facts[b].facts["numbers"] == [{"type": "Nr.", "value": "N-7"}]
+    assert {t: k.keywords for t, k in world.keywords().items()} == {a: ("Eins",), b: ("Zwei",)}
+
+
+def test_cut_off_answer_asks_once_more_with_the_last_document(world):
+    world.dossier()
+    a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
+    raw = "=== 1\ndocument_type: Vertrag\n=== 2\ndocument_type: Rechnung\nnumber: Nr. | N-"
+    world.run(text(raw), regular(facts={"document_type": "Angebot"}), with_keyword=False)
+    assert [totals(j) for j in world.jobs] == [[a, b, c], [b, c]]
+    types = {t: line.facts["document_type"] for t, line in world.facts().items()}
+    assert types == {a: "Vertrag", b: "Angebot", c: "Angebot"}
+
+
+def test_cut_off_follow_up_keeps_what_is_readable_and_leaves_the_rest_open(world, caplog):
+    """What the AI did not get to is not "without facts": the follow-up is a failed attempt."""
+    world.dossier()
+    a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
+    again = "=== 1\ndocument_type: Rechnung\nnumber: Nr. | N-7\namount: Summe | 1.2"
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        result = world.run(text("=== 1\ndocument_type: Ver"), text(again), with_keyword=False)
+    assert [totals(j) for j in world.jobs] == [[a, b, c], [a, b, c]]
+    facts = world.facts()
+    assert set(facts) == {a} and result.open == 2
+    assert facts[a].facts["document_type"] == "Rechnung"
+    assert facts[a].facts["numbers"] == [{"type": "Nr.", "value": "N-7"}]
+    assert facts[a].facts["amounts"] == []  # the last line is half an amount
+    assert [v.result for v in world.attempts()] == [domain.Result.OK, domain.Result.ERROR]
+    assert "[AI] Documents: batch stays open (error)." in caplog.text
+
+
+def test_follow_up_cut_off_right_after_a_head_leaves_that_document_open(world):
+    world.dossier()
+    a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
+    again = "=== 1\ndocument_type: Rechnung\n=== 2"
+    result = world.run(text("=== end"), text(again), with_keyword=False)
+    assert set(world.facts()) == {a} and result.open == 2
+
+
+@pytest.mark.parametrize("again", ["=== 1", "=== 1\ndocument_type: Ver"])
+def test_follow_up_about_one_document_that_leaves_nothing_readable_keeps_it_open(world, again):
+    """The usual case after a break-off: only the last document is asked again."""
+    world.dossier()
+    a, b = (world.file(f"D/{name}.txt", name) for name in "ab")
+    first = "=== 1\ndocument_type: Rechnung\n=== 2\ndocument_type: Ver"
+    result = world.run(text(first), text(again), with_keyword=False)
+    assert [totals(j) for j in world.jobs] == [[a, b], [b]]
+    assert set(world.facts()) == {a} and result.open == 1
+    assert [v.result for v in world.attempts()] == [domain.Result.OK, domain.Result.ERROR]
+
+
+def test_follow_up_cut_off_in_the_last_document_counts(world):
+    """The AI got to every document: what is readable counts, what is missing is "without"."""
+    world.dossier()
+    a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
+    again = "=== 1\ndocument_type: Rechnung\n=== 3\ndocument_type: Vertrag\nnumber: Nr. | N-"
+    result = world.run(text("=== end"), text(again), with_keyword=False)
+    facts = world.facts()
+    assert [facts[t].facts.get("document_type") for t in (a, b, c)] == ["Rechnung", None, "Vertrag"]
+    assert facts[b].facts == {} and facts[c].facts["numbers"] == [] and result.open == 0
+    assert [v.result for v in world.attempts()] == [domain.Result.OK] * 2
+
+
+def test_cut_off_follow_up_ends_after_two_attempts(world):
+    """If the follow-up gets nowhere twice at the same state, the documents are given up."""
+    world.dossier()
+    for name in "ab":
+        world.file(f"D/{name}.txt", name)
+    switch = task_list.Switch(facts=True, facts_value=VALUES.facts_value())
+
+    def items(run: str) -> list[task_list.Item]:
+        built = task_list.build(world.round, world.book, now=NIGHT, switch=switch, run=run)
+        return [p for p in built.item if p.step is domain.AiStep.DOCUMENTS and p.end is None]
+
+    for run in (RUN, RUN_2):
+        [item] = items(run)
+        world.run(text("=== end"), text("=== 1\nnumber: N"), run=run, inputs=item.inputs)
+    results = [v.result for v in world.attempts()]
+    assert results == [domain.Result.OK, domain.Result.ERROR] * 2
+    assert world.facts() == {} and items("ki_runde-20261125T230000-abcdef") == []
+
+
+def test_entry_without_facts_is_answered_but_its_keywords_are_missing(world):
+    world.dossier()
+    a = world.file("D/a.txt", "A")
+    world.run(text("=== 1\n=== end"), text("=== 1\nkeywords: Eins\n=== end"))
+    assert world.keywords()[a].keywords == ("Eins",)
+    assert world.facts()[a].facts["document_type"] == ""
+    assert "## Keywords" in world.jobs[1] and "## Facts" not in world.jobs[1]
+
+
+def test_empty_keywords_line_is_an_answer(world):
+    world.dossier()
+    a = world.file("D/a.txt", "A")
+    world.run(text("=== 1\nkeywords:\n=== end"), facts=False)
+    assert world.keywords()[a].without and len(world.jobs) == 1
+
+
+def test_reference_and_renamed_location_field(world):
+    world.dossier(deep_scan=False)
+    a = world.file("D/a.txt", "A")
+    values = document_ai.Values(location="place_of_work", reference="Gehört zu?")
+    raw = "=== 1\nreference: Angebot 7\nplace_of_work: Weg 1 | 12345 | Musterstadt\n=== end"
+    world.run(text(raw), values=values)
+    assert "\nplace_of_work: <street> | <postal code> | <location>\n" in world.jobs[0]
+    facts = world.facts()[a].facts
+    assert facts["reference"] == "Angebot 7"
+    assert facts["place_of_work"] == {
+        "street": "Weg 1",
+        "postal_code": "12345",
+        "location": "Musterstadt",
+    }
+
+
+def test_only_the_closing_line_asks_once_more_then_without(world):
+    world.dossier()
+    a = world.file("D/a.txt", "A")
+    result = world.run(text("=== end"), text("=== end"))
+    assert len(world.jobs) == 2 and result.open == 0
+    assert world.facts()[a].facts == {} and world.keywords()[a].without
+
+
+@pytest.mark.parametrize(
+    "raw", ['{"1": {"facts": {"document_type": "Vertrag"}}}', "Sorry, I cannot do that.", ""]
+)
+def test_answer_without_a_head_is_a_failed_attempt(world, raw):
+    world.dossier()
+    world.file("D/a.txt", "A")
+    result = world.run(text(raw))
+    assert world.facts() == {} and world.keywords() == {} and result.open == 1
+    assert [v.result for v in world.attempts()] == [domain.Result.ERROR]
+
+
+def test_unusable_answer_leaves_bundle_open_next_one_runs(world):
     world.dossier()
     only_then = [world.file(f"D/{num}.txt", f"T{num}") for num in range(2)]
     second = world.file("D/9.txt", "T9")
@@ -922,21 +1128,21 @@ def test_stop_error_in_the_follow_up_keeps_the_first_answer(world):
     assert a in world.keywords() and b not in world.keywords()
 
 
-def test_stop_error_in_the_follow_up_of_the_facts_keeps_the_first_answer(world):
+def test_stop_error_in_the_follow_up_of_the_keywords_keeps_the_first_answer(world):
     world.dossier()
     a = world.file("D/a.txt", "A")
     b = world.file("D/b.txt", "B")
 
-    def only_keywords_for_b(job: str) -> domain.AiAnswer:
+    def only_facts_for_b(job: str) -> domain.AiAnswer:
         result = {
-            a: {"keywords": ["A"], "facts": {"document_type": "Vertrag"}},
-            b: {"keywords": ["B"]},
+            a: {"keywords": ["A"], "document_type": "Vertrag"},
+            b: {"document_type": "Vertrag"},
         }
-        return answer(result)
+        return in_lines(job, result)
 
-    result = world.run(only_keywords_for_b, error(ERROR_TYPE.QUOTA))
+    result = world.run(only_facts_for_b, error(ERROR_TYPE.QUOTA))
     assert result.halt
-    assert set(world.keywords()) == {a, b} and set(world.facts()) == {a}
+    assert set(world.keywords()) == {a} and set(world.facts()) == {a, b}
 
 
 def test_max_bundles_limits_the_run(world):
@@ -1212,7 +1418,7 @@ QUOTE = {"document_type": "eigenes Angebot"}
 def look_up(amounts: list[dict[str, Any]], *, without: set[str] = frozenset()) -> Responder:
     def answers(job: str) -> domain.AiAnswer:
         assert "# Read amounts" in job
-        return answer({s: {"amounts": amounts} for s in totals(job) if s not in without})
+        return in_lines(job, {s: {"amounts": amounts} for s in totals(job) if s not in without})
 
     return answers
 
@@ -1225,11 +1431,28 @@ def test_look_up_job_english():
         date="2026-01-01",
         text="Offer 12,000 EUR",
     )
-    job = document_ai.look_up_job([document], LOOK_UP)
+    job = document_ai.look_up_job([document], LOOK_UP).text
     assert job.startswith("# Read amounts\n")
     assert ai_jobs.language_line() in job
     assert job.index("## Answer") < job.index(ai_jobs.language_line()) < job.index("## Entries")
     assert not re.search("[äöüÄÖÜß]", job)
+
+
+def test_look_up_job_asks_for_the_amount_line_of_the_documents_job():
+    documents = [
+        ai_jobs.Document(checksum=c * 64, rel_path=f"A/{c}.txt", kind="", date="", text="Offer")
+        for c in "ba"
+    ]
+    job = document_ai.look_up_job(documents, LOOK_UP)
+    full = ai_jobs.document_job(documents, facts=LOOK_UP.facts_value())
+    assert [f for f in full.fields if f.name == "amount"] == list(job.fields)
+    assert job.checksums == ("b" * 64, "a" * 64)
+    lines = job.text.splitlines()
+    assert [z for z in lines if re.match(r"\w+: <", z)] == [
+        "amount: <type> | <value with currency> | <net yes/no>"
+    ]
+    assert "=== 1" in lines and "Checksum" not in job.text and "{" not in job.text
+    assert "### Entry 1\nPath: A/b.txt\n\nOffer\n" in job.text
 
 
 def _quote_was_read(world: World, rel_path: str = "A/angebot.txt", **more: Any) -> str:
@@ -1334,8 +1557,7 @@ def test_total_read_afterwards_only_for_total_off(world):
     contract = world.file("V/vertrag.txt", "Vertrag")
 
     def read(job: str) -> domain.AiAnswer:
-        contract_type = {"document_type": "Vertrag"}
-        return answer({quote: {"facts": QUOTE}, contract: {"facts": contract_type}})
+        return in_lines(job, {quote: QUOTE, contract: {"document_type": "Vertrag"}})
 
     amounts = [
         {"type": "Angebotssumme", "value": "12.000 €", "net": "yes"},
@@ -1399,17 +1621,118 @@ def test_broken_follow_up_is_an_error_and_has_an_attempt_limit(world):
     assert len(world.jobs) == 2
 
 
-def test_follow_up_answer_without_the_document_counts_as_followed_up(world):
-    """If a document that was asked about is missing in the answer, it
-    counts as followed up without an amount; the next run does not ask again (before: anew
-    daily)."""
+AMOUNT = {"type": "Angebotssumme", "value": "12.000 €", "net": "yes"}
+AMOUNT_LINE = "amount: Angebotssumme | 12.000 € | yes"
+
+
+def _three_quotes(world: World) -> list[str]:
+    world.dossier(deep_scan=False)
+    return [_quote_was_read(world, f"A/{name}.txt") for name in "abc"]
+
+
+def test_look_up_without_the_document_asks_once_more_then_counts_as_looked_up(world):
+    """If a document is missing in the answer, it is asked about once more; missing again, it
+    counts as looked up without an amount, and the next run does not ask again."""
+    a, b, c = _three_quotes(world)
+    result = world.run(
+        look_up([AMOUNT], without={b, c}), look_up([AMOUNT], without={c}), values=LOOK_UP
+    )
+    assert [totals(j) for j in world.jobs] == [[a, b, c], [b, c]]
+    facts = world.facts()
+    assert all(facts[t].total_look_up for t in (a, b, c))
+    assert [facts[t].facts["amounts"] for t in (a, b, c)] == [[AMOUNT], [AMOUNT], []]
+    assert (result.look_up, result.bundle) == (3, 2)
+    world.run(run=RUN_2, values=LOOK_UP)
+    assert len(world.jobs) == 2
+
+
+def test_look_up_with_only_the_head_is_answered(world):
     world.dossier(deep_scan=False)
     quote = _quote_was_read(world)
-    world.run(look_up([], without={quote}), values=LOOK_UP)
-    assert world.facts()[quote].total_look_up
-    beforehand = len(world.jobs)
-    world.run(values=LOOK_UP)
-    assert len(world.jobs) == beforehand
+    world.run(text("=== 1\n=== end"), values=LOOK_UP)
+    assert len(world.jobs) == 1 and world.facts()[quote].total_look_up
+
+
+def test_look_up_cut_off_asks_again_and_stores_no_amount_twice(world):
+    """The document in which the answer broke off is asked about again as a whole; nothing of it
+    is stored before. What it already had stays."""
+    world.dossier(deep_scan=False)
+    a, b = (_quote_was_read(world, f"A/{name}.txt") for name in "ab")
+    before = {"type": "Angebotssumme", "value": "", "net": "no"}
+    ai_cache.facts_save(
+        world.book,
+        checksum=b,
+        facts={**QUOTE, "amounts": [before]},
+        job=ai_jobs.version(LOOK_UP.facts_value()),
+        full=False,
+        total_look_up=False,
+        model="m",
+    )
+    cut_off = f"=== 1\n{AMOUNT_LINE}\n=== 2\n{AMOUNT_LINE}\namount: Angebotssumme | 1.2"
+    world.run(text(cut_off), look_up([AMOUNT]), values=LOOK_UP)
+    assert [totals(j) for j in world.jobs] == [[a, b], [b]]
+    facts = world.facts()
+    assert facts[a].facts["amounts"] == [AMOUNT]
+    assert facts[b].facts == {**QUOTE, "amounts": [before, AMOUNT]}
+
+
+def test_look_up_cut_off_twice_leaves_open_what_was_not_reached(world):
+    """The readable amount is stored, once; the documents the AI did not get to stay due."""
+    a, b, c = _three_quotes(world)
+    cut_off = text(f"=== 1\n{AMOUNT_LINE}\namount: Angebotssumme | 1.2")
+    result = world.run(cut_off, cut_off, values=LOOK_UP)
+    assert [totals(j) for j in world.jobs] == [[a, b, c], [a, b, c]]
+    facts = world.facts()
+    assert [facts[t].total_look_up for t in (a, b, c)] == [True, False, False]
+    assert facts[a].facts["amounts"] == [AMOUNT] and result.look_up == 1
+    assert [v.result for v in world.attempts()] == [domain.Result.OK, domain.Result.ERROR]
+    world.run(look_up([AMOUNT]), run=RUN_2, values=LOOK_UP)
+    assert totals(world.jobs[-1]) == [b, c]
+    assert [world.facts()[t].facts["amounts"] for t in (a, b, c)] == [[AMOUNT]] * 3
+
+
+def test_look_up_cut_off_in_the_last_document_of_the_second_question_counts(world):
+    a, b, c = _three_quotes(world)
+    again = f"=== 1\n=== 3\n{AMOUNT_LINE}\namount: Angebotssumme | 1.2"
+    result = world.run(text("=== end"), text(again), values=LOOK_UP)
+    facts = world.facts()
+    assert [facts[t].facts["amounts"] for t in (a, b, c)] == [[], [], [AMOUNT]]
+    assert all(facts[t].total_look_up for t in (a, b, c)) and result.look_up == 3
+
+
+def test_look_up_cut_off_ends_after_two_attempts(world):
+    _three_quotes(world)
+    for run in (RUN, RUN_2):
+        world.run(text("=== end"), text("=== 1\namount: Ange"), run=run, values=LOOK_UP)
+    results = [v.result for v in world.attempts()]
+    assert results == [domain.Result.OK, domain.Result.ERROR] * 2
+    world.run(run="ki_runde-20261125T230000-abcdef", values=LOOK_UP)
+    assert len(world.jobs) == 4
+    assert not any(line.total_look_up for line in world.facts().values())
+
+
+@pytest.mark.parametrize("second", [text("broken"), error(ERROR_TYPE.QUOTA)])
+def test_look_up_whose_second_question_fails_stays_open(world, second):
+    """Without an answer to the second question nobody knows whether there is an amount: only the
+    missing document stays due."""
+    a, b, c = _three_quotes(world)
+    result = world.run(look_up([AMOUNT], without={b}), second, values=LOOK_UP)
+    facts = world.facts()
+    assert [facts[t].total_look_up for t in (a, b, c)] == [True, False, True]
+    assert "amounts" not in facts[b].facts and result.look_up == 2
+    world.run(look_up([AMOUNT]), run=RUN_2, values=LOOK_UP)
+    assert totals(world.jobs[-1]) == [b] and world.facts()[b].total_look_up
+
+
+def test_look_up_logs_only_the_number_of_unreadable_lines(world, caplog):
+    world.dossier(deep_scan=False)
+    quote = _quote_was_read(world)
+    raw = f"=== 1\n{AMOUNT_LINE}\nGeheim\nnumber: Geheim | 1\n=== end"
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        world.run(text(raw), values=LOOK_UP)
+    assert world.facts()[quote].facts["amounts"] == [AMOUNT]
+    assert "[AI] Look-up: 2 unreadable line(s) in the answer discarded." in caplog.text
+    assert "Geheim" not in caplog.text
 
 
 def test_follow_up_only_for_documents_of_the_manifest(world):

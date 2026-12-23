@@ -6,10 +6,11 @@ from pathlib import PurePath
 
 import pytest
 
+from tests.environment.locations import fresh_locations
 from vbkb.base import catalog
-from vbkb.config import page_shape
+from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs as aj
-from vbkb.rules import facts_list
+from vbkb.rules import answer_lines, facts_list
 from vbkb.storage import manifest
 
 DOSSIER_ID = "a1b2c3d4e5f6a7b8"
@@ -108,12 +109,20 @@ def test_jobs_leave_inventory_and_page_to_the_script_and_forbid_inventing():
         assert "invent nothing" in text.casefold()
 
 
-def test_jobs_forbid_further_files():
+def test_jobs_demand_the_answer_in_one_piece_and_no_files():
+    more = {"corrections": ("Der Beginn ist der 3. Mai.",), "hints": ("Kurz fassen.",)}
     for text in (
-        aj.initial_fill(dossier()),
-        aj.update(dossier(), parts={}, header=None),
+        aj.initial_fill(dossier(**more)),
+        aj.update(dossier(**more), parts={"status": STATUS_TODAY}, header=HEADER_TODAY),
+        aj.refill(dossier(**more), missing=["status"]),
     ):
-        assert "Do not create any other files" in text
+        assert "You can only read, not write files." in text
+        assert ".json" not in text and "```" not in text
+        assert text.index("## Hints") < text.index("## Answer")
+        assert text.endswith(
+            "\n\nRead everything you need first. Then write the whole answer in one piece as "
+            "your last message; only this last message counts.\n"
+        )
 
 
 def test_jobs_let_the_index_only_be_searched():
@@ -136,20 +145,20 @@ def test_dossier_jobs_name_the_number_not_the_dossier_id():
 
 def test_initial_fill_names_exactly_the_ai_parts_with_instruction_and_header():
     text = aj.initial_fill(dossier())
-    assert "`about_what.json`" in text and "`status.json`" in text
-    assert "`appointments.json`" not in text  # source "facts" belongs to the key facts session
+    assert "### `about_what`" in text and "### `status`" in text
+    assert "`appointments`" not in text  # source "facts" belongs to the key facts session
     assert "Beschreibe den Stand." in text and "Worum geht es?" in text
-    assert "`header.json`" in text and "- type (" in text and "- title (" in text
+    assert "### `header`" in text and "- type (" in text and "- title (" in text
     assert "inventory" in text  # only as a task of the script
-    assert "count" not in text
+    assert "count" not in text.split("## Answer")[0]
 
 
-def test_job_names_json_fields_and_value_list():
+def test_job_names_fields_and_value_list():
     text = aj.initial_fill(dossier())
     assert "- state (one term from the list): Wie weit ist der Vorgang?" in text
     assert "allowed terms: open, finished" in text
     assert "- open (list of texts)" in text
-    assert "JSON object" in text and "no Markdown" in text
+    assert "no JSON, no Markdown" in text
     assert "Angebot, Auftrag" in text  # value list of the header
 
 
@@ -177,10 +186,11 @@ def test_skill_name_without_keyword_loses_the_separator():
     assert aj.skill_name("fixed", COMPANY) == "fixed"
 
 
-def test_update_attaches_json_when_asked_extends_and_omits_short_picture():
+def test_update_shows_the_content_of_today_in_lines_and_extends_it():
     text = aj.update(dossier(), parts={"status": STATUS_TODAY}, header=HEADER_TODAY)
     assert "add to it, do not replace it" in text
-    assert "Current content:" in text and '"Zahlung"' in text
+    assert "\n\nCurrent content:\n\nstate: open\nopen: Zahlung\n\n### `header`" in text
+    assert "\n\nCurrent content:\n\ntype: Angebot\ntitle: Anbau\n\n## Answer\n" in text
     assert "Kurzbild" not in text and "Delta" not in text
 
 
@@ -190,27 +200,27 @@ def test_update_names_only_parts_with_update_flag_and_the_header():
         parts={"status": STATUS_TODAY, "about_what": {"short": "Anbau"}},
         header=HEADER_TODAY,
     )
-    assert "`status.json`" in text
-    assert "`about_what.json`" not in text and "Worum geht es?" not in text
-    assert "`header.json`" in text and '"title": "Anbau"' in text
+    assert "### `status`" in text
+    assert "### `about_what`" not in text and "Worum geht es?" not in text
+    assert "### `header`" in text and "title: Anbau" in text
 
 
 def test_update_does_not_name_a_missing_part():
     for parts in ({}, {"status": None}):
         text = aj.update(dossier(), parts=parts, header=HEADER_TODAY)
-        assert "`status.json`" not in text
+        assert "### `status`" not in text
 
 
 def test_update_does_not_name_an_invalid_part_or_the_header():
     invalid = {"state": "unknown"}
     text = aj.update(dossier(), parts={"status": invalid}, header={"type": "Gibtsnicht"})
-    assert "`status.json`" not in text and "`header.json`" not in text
-    assert "`header.json`" not in aj.update(dossier(), parts={}, header=None)
+    assert "### `status`" not in text and "### `header`" not in text
+    assert "### `header`" not in aj.update(dossier(), parts={}, header=None)
 
 
 def test_update_names_an_existing_empty_part_as_still_empty():
     text = aj.update(dossier(), parts={"status": {}}, header=HEADER_TODAY)
-    assert "`status.json`" in text and "Current content: still empty" in text
+    assert "### `status`" in text and "Current content: still empty" in text
     empty = {"state": "", "open": []}
     assert "still empty" in aj.update(dossier(), parts={"status": empty}, header=None)
 
@@ -226,21 +236,114 @@ def test_update_names_new_core_documents_index_and_parts_not_the_stock():
 
 def test_refill_job_names_only_the_missing_parts():
     text = aj.refill(dossier(), missing=["about_what"])
-    assert "`about_what.json`" in text and "Worum geht es?" in text and "- short (" in text
-    assert "`status.json`" not in text and "`header.json`" not in text
+    assert "### `about_what`" in text and "Worum geht es?" in text and "- short (" in text
+    assert "### `status`" not in text and "### `header`" not in text
     assert "add to it" not in text.casefold() and "Current content" not in text
 
 
 def test_refill_job_with_missing_header_names_header_and_value_list():
     text = aj.refill(dossier(), missing=["about_what"], header_missing=True)
-    assert "`header.json`" in text and "allowed terms: Angebot, Auftrag" in text
+    assert "### `header`" in text and "allowed terms: Angebot, Auftrag" in text
     assert "current content" not in text.casefold()
 
 
 def test_refill_job_header_only():
     text = aj.refill(dossier(), missing=[], header_missing=True)
-    assert "`header.json`" in text
-    assert "`about_what.json`" not in text and "`status.json`" not in text
+    assert "### `header`" in text
+    assert "### `about_what`" not in text and "### `status`" not in text
+
+
+# --- Dossier jobs: the form of the answer ------------------------------------------------------
+
+DEFAULT_BLOCKS = """\
+## Answer
+
+Answer in plain text lines, no JSON, no Markdown, no text before or after. Start every block \
+with its line `=== <name>` exactly as below, then one line per fact, each beginning with the name \
+of its field and a colon; a value never continues on a line without it. Leave out lines for facts \
+that are not there. A place between two `|` without a value stays empty, but keep the `|`. Never \
+write `|` inside a value.
+
+=== about_what
+summary: <text>
+misc: <text>
+=== status
+state: <text>
+open_points: <text>
+misc: <text>
+=== links
+links: <case> | <identifier> | <reason>
+misc: <text>
+=== header
+=== end
+
+"""
+DEFAULT_END = """\
+Repeat the lines `misc`, `state`, `open_points` and `links` for every further one. After the last \
+block write the line `=== end`.
+
+Read everything you need first. Then write the whole answer in one piece as your last message; \
+only this last message counts.
+"""
+
+
+@pytest.fixture
+def default_shape(tmp_path):
+    start = settings.start(fresh_locations(tmp_path, config={}, example=False).config)
+    return page_shape.shape(settings.for_round(start))
+
+
+def test_answer_section_of_the_initial_fill_with_the_default_page(default_shape):
+    text = aj.initial_fill(dossier(shape=default_shape))
+    assert text[text.index("## Answer") :] == (
+        DEFAULT_BLOCKS
+        + "Always write the lines `=== about_what`, `=== status`, `=== links` and `=== header`, "
+        "even if nothing follows below them. " + DEFAULT_END
+    )
+
+
+def test_answer_section_of_the_update_with_the_default_page(default_shape):
+    parts = {snippet.part: {} for snippet in default_shape.snippet("ai")}
+    text = aj.update(dossier(shape=default_shape), parts=parts, header={})
+    assert text[text.index("## Answer") :] == (
+        DEFAULT_BLOCKS
+        + "Write only the blocks in which something changes, and leave out the others. In such a "
+        "block write every field you change completely: of a list also all entries that stay, "
+        "unchanged; an entry you leave out is removed from the dossier. A field you leave out "
+        "keeps its content; to empty it, write its line without a value. If nothing changes at "
+        "all, write only the line `=== end`. " + DEFAULT_END
+    )
+
+
+def _names(heads):
+    return [head.name for head in heads]
+
+
+def test_heads_are_the_named_ai_parts_in_page_order_and_the_header():
+    everything = ["status", "about_what", "appointments", "header"]
+    assert _names(aj.dossier_heads(SHAPE, everything, header=True)) == [
+        "about_what",
+        "status",
+        "header",
+    ]
+    assert _names(aj.dossier_heads(SHAPE, ["status"], header=False)) == ["status"]
+
+
+def test_update_and_refill_ask_only_for_their_blocks():
+    update = aj.update(dossier(), parts={"status": STATUS_TODAY}, header=None)
+    refill = aj.refill(dossier(), missing=["about_what"], header_missing=True)
+    assert re.findall("^=== (.*)$", update, re.M) == ["status", "end"]
+    assert re.findall("^=== (.*)$", refill, re.M) == ["about_what", "header", "end"]
+    assert "Always write the lines `=== about_what` and `=== header`" in refill
+
+
+def test_content_of_the_update_is_an_answer_without_a_change():
+    text = aj.update(dossier(), parts={"status": STATUS_TODAY}, header=HEADER_TODAY)
+    status, header = [part.split("\n\n")[0] for part in text.split("Current content:\n\n")[1:]]
+    heads = aj.dossier_heads(SHAPE, ["status"], header=True, update=True)
+    answer = answer_lines.read_blocks(f"=== status\n{status}\n=== header\n{header}\n=== end", heads)
+    assert answer.of("status") == (STATUS_TODAY,) and answer.of("header") == (HEADER_TODAY,)
+    assert answer_lines.read_blocks("=== end", heads).missing == ()
 
 
 # --- Corrections from the notes ----------------------------------------------------------------
@@ -320,14 +423,14 @@ def test_key_facts_job_contains_list_parts_and_rules():
     text = aj.key_facts(folder_name="4711 Anbau", shape=SHAPE, items=_list())
     assert "# Key facts for “4711 Anbau”" in text
     assert "Beginn" in text and "Beispiel AG" in text
-    assert "`appointments.json`" in text and "`about_what.json`" not in text
+    assert "### `appointments` — Termine (Angaben)" in text and "about_what" not in text
     assert "Invent nothing" in text and "calculate nothing" in text
     assert "at most five points" in text and "`uncertain`" in text
     assert "take precedence over facts from documents" in text
     assert "Never enter anything revoked" in text
     assert "not in the allowed list" in text
     assert DOSSIER_ID not in text and "\\" not in text and "dossier ID" not in text
-    assert "without Markdown" in text
+    assert "no JSON, no Markdown" in text
 
 
 def test_key_facts_rules_demand_completeness_versions_and_wording():
@@ -342,15 +445,24 @@ def test_key_facts_rules_demand_completeness_versions_and_wording():
     assert "meaning" in rules and "wording" in rules
 
 
-def test_key_facts_answer_names_the_keys_without_file_extension():
-    # The parts are overwritten as `appointments.json`; without named keys Claude partly
-    # answered with "appointments.json" and the check found no part (parallel run).
+def test_key_facts_parts_are_called_like_their_blocks_in_the_answer():
+    # With `appointments.json` as the heading Claude partly answered with this name and the
+    # check found no part (parallel run).
     text = aj.key_facts(folder_name="4711", shape=SHAPE, items=_list())
+    assert ".json" not in text
     answer = text.split("## Answer", 1)[1]
-    assert "`appointments`" in answer
-    assert "`about_what`" not in answer and "`status`" not in answer
-    assert ".json" in answer  # says explicitly: without `.json`
-    assert '"appointments.json"' not in answer
+    example = "=== appointments\nbegin: <YYYY-MM-DD, YYYY-MM or YYYY>\n=== uncertain\npoint: "
+    assert example in answer and answer.index("=== uncertain") < answer.index("=== end")
+    assert "Always write the lines `=== appointments` and `=== uncertain`, even if" in answer
+    assert "about_what" not in answer and "status" not in answer
+    assert "### `status` — Status" in aj.initial_fill(dossier())
+
+
+def test_key_facts_are_read_with_the_heads_of_the_job():
+    lines = ["=== appointments", "begin: 2026-07-01", "=== uncertain", "point: a", "=== end"]
+    answer = answer_lines.read_blocks("\n".join(lines), aj.key_facts_heads(SHAPE))
+    assert answer.of("appointments") == ({"begin": "2026-07-01"},)
+    assert answer.of(aj.UNCERTAIN) == ({"point": ["a"]},)
 
 
 def test_key_facts_addition_from_hints_case_word_and_company():
@@ -371,8 +483,9 @@ def test_key_facts_addition_from_hints_case_word_and_company():
 
 def test_key_facts_job_without_company_word():
     text = aj.key_facts(folder_name="x", shape=SHAPE, items=facts_list.compose([]))
-    for word in ("Auftraggeber", "Einsatzort", "Mess", "Last", "Berechnung", "Auftraggeber"):
+    for word in ("Auftraggeber", "Einsatzort", "Mess", "Berechnung", "Auftraggeber"):
         assert word.casefold() not in text.casefold()
+    assert "Last" not in text  # the English "last" is allowed
     assert "(no facts)" in text
 
 
@@ -469,6 +582,31 @@ def test_version_covers_the_whole_facts_part():
     assert len(editions) == len(different) and edition not in editions
 
 
+@pytest.mark.parametrize(
+    "value, edition",
+    [
+        (aj.FactsValue(location="location"), "2a4fc977394b"),
+        (aj.FactsValue(location="location_field"), "c3a143207b19"),
+        (FACTS, "2c0a662573a1"),
+        (aj.FactsValue(location="location", reference="Gehört zu einem Nachtrag?"), "1b35083a5990"),
+        (
+            aj.FactsValue(
+                location="site",
+                case="Projekts",
+                reference="Nachtrag?",
+                hints=("Summen netto.", "Second hint."),
+                lists=aj.Lists(roles=(), amount_type=("Summe", "Rate")),
+            ),
+            "c3828d98260c",
+        ),
+    ],
+)
+def test_version_is_the_one_of_the_stored_facts(value, edition):
+    """Computed when the answer was still JSON: another version would have every document of every
+    installation read again."""
+    assert aj.version(value) == edition
+
+
 def test_case_word_stands_in_the_genitive_of_the_job():
     text = aj.document_job([document()], facts=values(case="Projekts")).text
     assert "facts of the Projekts" in text
@@ -504,9 +642,11 @@ def test_each_checksum_only_once_in_the_bundle():
         document(1, "one", rel_path="kopie.pdf"),
         document(2, "two"),
     ]
-    text = aj.document_job(duplicate, keywords=aj.KeywordValue()).text
-    assert text.count(f"Checksum: {1:064x}") == 1 and "Entries (2)" in text
-    assert "kopie.pdf" not in text
+    job = aj.document_job(duplicate, keywords=aj.KeywordValue())
+    assert "Entries (2)" in job.text and "kopie.pdf" not in job.text
+    # The number of an entry belongs to the order without the duplicates
+    assert job.checksums == (f"{1:064x}", f"{2:064x}")
+    assert "### Entry 2\nPath: a.pdf\nType: pdf\nDate: 2026-06-01\n\ntwo" in job.text
 
 
 def test_bundling_splits_by_count_and_characters():
@@ -529,14 +669,80 @@ def test_bundling_drops_duplicate_checksum():
     assert [d.rel_path for b in bundle for d in b] == ["a", "a.pdf"]
 
 
-def test_keyword_job_demands_only_json_and_carries_all_excerpts_in_order():
+def test_keyword_job_demands_lines_and_carries_all_excerpts_in_order():
     entries = [document(n, f"Inhalt {n}", rel_path=f"d{n}.pdf") for n in (3, 1, 2)]
     text = aj.document_job(entries, keywords=aj.KeywordValue()).text
-    assert "Answer only with JSON, without Markdown" in text
+    assert "Answer in plain text lines, no JSON, no Markdown" in text
+    assert "one line per fact" in text and "Always write the line `keywords:`" in text
+    assert "Answer all 3 entries, 1 to 3, in order" in text and "Checksum" not in text
     places = [text.index(f"Inhalt {n}") for n in (3, 1, 2)]
     assert places == sorted(places)
-    assert text.index("Entry 1") < text.index("Entry 2") < text.index("Entry 3")
-    assert '"keywords"' in text
+    assert text.index("### Entry 1") < text.index("### Entry 2") < text.index("### Entry 3")
+    assert _answer_lines(text) == ["keywords: <keyword> | <keyword>"]
+
+
+def _answer_lines(text):
+    """The lines of the first entry in the answer section of a job."""
+    block = text.split("\n=== 1\n", 1)[1].split("\n===", 1)[0]
+    return block.splitlines()
+
+
+def test_answer_names_exactly_the_lines_that_are_asked():
+    base = [
+        "document_type: <type>",
+        "document_date: <YYYY-MM-DD>",
+        "appointment: <type> | <from> | <until> | <change yes/no> | <what>",
+        "party: <role> | <name> | <postal address>",
+        f"{LOCATION}: <street> | <postal code> | <location>",
+        "number: <type> | <value>",
+        "amount: <type> | <value with currency> | <net yes/no>",
+        "criterion: <type> | <value>",
+        "performance: <text>",
+    ]
+    assert _answer_lines(aj.document_job([document()], facts=FACTS).text) == base
+    both = aj.document_job([document()], keywords=aj.KeywordValue(), facts=FACTS)
+    assert _answer_lines(both.text) == ["keywords: <keyword> | <keyword>", *base]
+    notes = aj.document_job([document()], facts=FACTS, notes=True)
+    assert _answer_lines(notes.text) == [*base, "revokes: <group> | <type> | <value>"]
+    reference = aj.document_job([document()], facts=values(reference="Nachtrag?"))
+    assert _answer_lines(reference.text) == [*base[:2], "reference: <text>", *base[2:]]
+
+
+def test_answer_in_the_form_of_the_job_becomes_the_data():
+    job = aj.document_job(
+        [document()], keywords=aj.KeywordValue(), facts=values(reference="N?"), notes=True
+    )
+    lines = _answer_lines(job.text)
+    answer = answer_lines.read("\n".join(["=== 1", *lines, "=== end"]), job.fields, count=1)
+    assert answer.unreadable == 0
+    assert set(answer.entries[1]) == {
+        "keywords",
+        "document_type",
+        "document_date",
+        "reference",
+        "appointments",
+        "parties",
+        LOCATION,
+        "numbers",
+        "amounts",
+        "criteria",
+        "performance",
+        "revokes",
+    }
+
+
+def test_surplus_separator_stays_in_the_free_last_part():
+    job = aj.document_job([document()], facts=FACTS, notes=True)
+    text = (
+        "=== 1\nappointment: Beginn | | | no | a | b\nnumber: N | 1 | 2\ncriterion: C | 3 | 4\n"
+        "revokes: number | N | 5 | 6\namount: Summe | 1 EUR | yes | no\n=== end"
+    )
+    answer = answer_lines.read(text, job.fields, count=1)
+    entry = answer.entries[1]
+    assert entry["appointments"][0]["what"] == "a | b"
+    assert entry["numbers"][0]["value"] == "1 | 2" and entry["criteria"][0]["value"] == "3 | 4"
+    assert entry["revokes"] == [{"group": "number", "type": "N", "value": "5 | 6"}]
+    assert "amounts" not in entry and answer.unreadable == 1
 
 
 def test_keyword_job_industry_words_from_the_config():
@@ -551,16 +757,16 @@ def test_keyword_job_industry_words_from_the_config():
 def test_facts_off_but_keywords_on_is_the_pure_keyword_job():
     text = aj.document_job([document()], keywords=aj.KeywordValue())
     assert text.version == ""
-    assert "fact" not in text.text.casefold()
+    assert "## Facts" not in text.text
     for part in ("appointments", "amounts", "document_type", LOCATION):
         assert part not in text.text
     both = aj.document_job([document()], keywords=aj.KeywordValue(), facts=FACTS).text
-    assert '"keywords"' in both and '"facts"' in both
+    assert "\nkeywords: " in both and "\ndocument_type: " in both
 
 
 def test_facts_only_has_no_keywords():
     text = aj.document_job([document()], facts=FACTS).text
-    assert "keyword" not in text.casefold() and '"keywords"' not in text
+    assert "keyword" not in text.casefold()
 
 
 def test_job_without_keywords_and_facts_is_an_error():
@@ -644,13 +850,33 @@ def test_parties_job_carries_template_excerpt_and_answer_form():
     text = parties(occurrences=[place("plan.pdf", date(2026, 5, 1))])
     assert "## Template of the list" in text and "| Rolle | Firma |" in text
     assert "### Occurrence 1: plan.pdf (2026-05-01)" in text and "12345 Ort" in text
-    assert "Answer only with JSON, without Markdown" in text and '{"parties": [' in text
+    assert "no JSON, no Markdown" in text and '{"parties"' not in text
+    example = "=== party\nrole: <term>\ncompany: <text>\n=== contradictions\npoint: <text>\n"
+    assert f"\n{example}=== end\n" in text.split("## Answer", 1)[1]
+    assert "Write one block `=== party` for each one; if there is none, leave it out." in text
+    assert "Leave out `=== contradictions` if there is nothing for it." in text
     assert "case 4711" in text and "only new" not in text and "not yet on the list" in text
+
+
+def test_parties_are_read_with_the_heads_of_the_job():
+    lines = ["=== party", "role: kunde", "=== party", "company: Muster AG", "=== end"]
+    answer = answer_lines.read_blocks("\n".join(lines), aj.parties_heads(PARTIES_FIELDS, VALUES))
+    assert answer.of(aj.PARTY) == ({"role": "Kunde"}, {"company": "Muster AG"})
+    assert answer.end and not answer.unreadable
 
 
 def test_parties_job_names_roles_from_the_value_list():
     text = parties(value_lists={"roles": ("Gutachter", "Planer")})
     assert "allowed terms: Gutachter, Planer" in text and "Kunde" not in text
+
+
+def test_parties_job_repeats_the_allowed_terms_in_the_line_of_the_answer():
+    fields = (field("role", "values", "roles", "Rolle"), field("company", "text"))
+    answer = parties(fields=fields).split("## Answer", 1)[1]
+    assert "\nrole: <one or more of: Kunde; Lieferant>\ncompany: <text>\n" in answer
+    assert "Separate several terms with `;`." in answer
+    empty = parties(fields=fields, value_lists={"roles": ()}).split("## Answer", 1)[1]
+    assert "\nrole: <term; term>\n" in empty
 
 
 def test_parties_job_case_word_and_hints_from_the_config():
@@ -793,6 +1019,15 @@ def test_calibration_carries_sort_report_and_lists_but_no_file_list():
     assert "suggested terms" in text and "manifest" not in text.casefold()
     empty = cal(series_list=[], reject=[], folder_term=[])
     assert empty.count("- (none)") == 3
+
+
+def test_calibration_answers_in_lines_with_one_term_each():
+    """The lists stand in the job with commas; the answer must not take that over."""
+    text = cal()
+    assert "exactly one term per line" in text and "never several with commas" in text
+    assert "\n=== terms\ncore_documents: <term>\nfolder: <term>\n=== end\n" in text
+    assert "Repeat the lines `core_documents` and `folder` for every further one." in text
+    assert "only with JSON" not in text and "{" not in text
 
 
 # --- Guards ------------------------------------------------------------------------------------

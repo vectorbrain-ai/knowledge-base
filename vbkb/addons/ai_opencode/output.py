@@ -8,9 +8,14 @@ each with `error.type` (`provider.rate-limit`, `provider.transport`, `provider.n
 `provider.free-limit` …), `error.message` and optionally `error.status`. A broken or foreign line
 is skipped; nonsensical values never raise.
 
-The answer is the text of the last step that ended with `stop`; the cost is the sum over all
-steps. While the program runs, `observe` looks at every line: the first `retry` that will not
-get better by waiting ends the run at once (`call`).
+The answer is the text of the last step if it ended with `stop`; the cost is the sum over all
+steps. If the last step ended with another word (e.g. at a length limit), the answer is cut off
+and there is none. The same holds if a step with text was cut off earlier: opencode then lets the
+AI go on by itself, and the last step holds only the rest of the answer. After `tool-calls`
+opencode itself starts the next step: if nothing follows, the output broke off, as in a step
+without `step_finish`, and nothing counts as cut off; `error` and `unknown` are a fault of the
+provider and do not count either. While the program runs, `observe` looks at every line: the
+first `retry` that will not get better by waiting ends the run at once (`call`).
 """
 
 import dataclasses
@@ -19,6 +24,10 @@ import math
 from typing import Any
 
 STOP = "stop"
+# The step ended because tools run; the next step follows
+TOOL_CALLS = "tool-calls"
+# Words of a step that do not mean a cut-off answer: the last two are a fault of the provider
+_NOT_CUT_OFF = frozenset({"", STOP, TOOL_CALLS, "error", "unknown"})
 # Decisions of `observe` (and of a deciding `retry`)
 QUOTA = "quota"
 ENVIRONMENT = "environment"
@@ -31,12 +40,14 @@ _WORK = frozenset({"text", "tool_use", "step_finish", "reasoning"})
 
 @dataclasses.dataclass(frozen=True)
 class Output:
-    """What an output yields: the answer text (empty if no step ended with `stop`), the cost
-    (empty if no step reported one), whether the AI has already worked, the first deciding
-    `retry` and the first `error` (their `error` objects, empty if none came) and the number of
-    events read."""
+    """What an output yields: the answer text (empty if no step ended with `stop` or the answer
+    is cut off), the word of opencode with which a step cut the answer off (empty if none
+    did), the cost (empty if no step reported one), whether the AI has already worked, the
+    first deciding `retry` and the first `error` (their `error` objects, empty if none came) and
+    the number of events read."""
 
     text: str | None
+    cut_off: str | None
     cost: float | None
     work: bool
     retry: dict[str, Any] | None
@@ -59,6 +70,8 @@ def events(text: str) -> list[dict[str, Any]]:
 def read(text: str) -> Output:
     """Reads the whole output."""
     answer: str | None = None
+    cut_off: str | None = None
+    in_pieces: str | None = None
     parts: list[str] = []
     cost: float | None = None
     work = False
@@ -71,21 +84,34 @@ def read(text: str) -> Output:
         if kind in _WORK:
             work = True
         if kind == "step_start":
-            parts = []
+            answer, cut_off, parts = None, None, []
         elif kind == "text" and isinstance(part.get("text"), str):
             parts.append(part["text"])
         elif kind == "step_finish":
             amount = _figure(part.get("cost"))
             if amount is not None:
                 cost = amount if cost is None else cost + amount
-            if part.get("reason") == STOP:
-                answer = "".join(parts)
+            reason = part.get("reason")
+            if reason == STOP:
+                answer, cut_off = "".join(parts), in_pieces
+            elif isinstance(reason, str) and reason not in _NOT_CUT_OFF:
+                cut_off = reason
+                if "".join(parts).strip():
+                    in_pieces = reason
             parts = []
         elif kind == "retry" and retry is None and retry_decision(event.get("error")):
             retry = event["error"]
         elif kind == "error" and error is None:
             error = event.get("error") if isinstance(event.get("error"), dict) else {}
-    return Output(text=answer, cost=cost, work=work, retry=retry, error=error, events=len(found))
+    return Output(
+        text=answer if cut_off is None else None,
+        cut_off=cut_off,
+        cost=cost,
+        work=work,
+        retry=retry,
+        error=error,
+        events=len(found),
+    )
 
 
 def retry_decision(error: Any) -> str | None:

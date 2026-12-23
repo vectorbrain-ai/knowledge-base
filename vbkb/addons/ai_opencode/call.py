@@ -19,8 +19,8 @@ everything"; the last matching rule wins; never `ask` (the run would hang), neve
 `instructions`. Three profiles, as in the Claude connector:
 
 - **Dossier session** (`vbkb-file`, initial fill, update, refill): work directory is the
-  working copy; read/glob/grep/edit allowed, everything outside the work directory refused,
-  except the memory — readable there, never editable.
+  working copy; only read/glob/grep, there and in the memory; everything else outside the work
+  directory refused. The answer of the session is its last message, it writes no file.
 - **Read-only** (`vbkb-inquiry`, task type `inquiry`): work directory is the memory; only
   read/glob/grep, nothing outside.
 - **Without tools** (`vbkb-plain`, everything else): everything refused, work directory is the
@@ -30,10 +30,11 @@ everything"; the last matching rule wins; never `ask` (the run would hang), neve
 `retry` with a rate limit or payment required → stop, `quota`; an `error` of the free limit or
 with status 429 or 402 → `quota`; the first `retry` because the provider is unreachable → stop,
 `environment`; an `error` of the route, transport or login (401/403) → `environment`; another
-`error` after the AI has worked → `job`, before → `environment`; no answer → `environment`;
-deadline → `job`. No model entered → `environment` without starting anything. The reason comes
-from the catalog of the add-on, at most `REASON_LENGTH` characters; the program's message in it
-stays as it came.
+`error` after the AI has worked → `job`, before → `environment`; deadline → `job`; the last step
+ended by itself, but not with `stop` (e.g. a length limit) → `job`; no answer, also because the
+output broke off (`output`) → `environment`. No model entered → `environment` without starting
+anything. The reason comes from the catalog of the add-on, at most `REASON_LENGTH` characters;
+the program's message in it stays as it came.
 """
 
 import json
@@ -134,12 +135,9 @@ def rules(task_type: str, memory: Path) -> list[dict[str, str]]:
     return [
         dict(_DENY_ALL),
         *reading,
-        _rule("edit", "*", "allow"),
         _rule("external_directory", "*", "deny"),
         _rule("external_directory", folder, "allow"),
         _rule("external_directory", below, "allow"),
-        _rule("edit", folder, "deny"),
-        _rule("edit", below, "deny"),
     ]
 
 
@@ -320,6 +318,9 @@ def classify(
         return _error(kind.JOB, reason, model, cost)
     if was_read.text is not None:
         return domain.AiAnswer(text=was_read.text, model=model, cost=cost)
+    if was_read.cut_off is not None:
+        reason = wording.text("ai_opencode.reason.cut_off", word=was_read.cut_off)
+        return _error(kind.JOB, reason, model, cost)
     notice = error_output.strip()
     key = "ai_opencode.reason.no_answer_notice" if notice else "ai_opencode.reason.no_answer"
     reason = wording.text(key, return_value=return_value, notice=notice)

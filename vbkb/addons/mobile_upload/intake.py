@@ -11,9 +11,11 @@ that `accept` returns to the sender. The way:
 3. **Upper limit** `mobile_upload.per_day` per identifier, channel and calendar day, counted from
    the successful storages. If it is already reached, the AI is not asked.
 4. **AI** via `questions.answer.inquiry` (task type `inquiry`, category request): it proposes
-   a target for all files of the message, `{"target": path}` — an existing folder from the
-   folder directory of the memory. Not reachable: `domain.Environment` passes through (the
-   message waits in the watcher); too long: reason, nothing stored.
+   a target for all files of the message, the line `folder:` in the block `=== target` — an
+   existing folder from the folder directory of the memory. It only counts if the answer is
+   complete and names it exactly once; otherwise no target was named, nothing stored. Not
+   reachable: `domain.Environment` passes through (the message waits in the watcher); too long:
+   reason, nothing stored.
 5. **Check the target without AI:** like the paths when sending (`send.rel_path_read`: not
    absolute, no drive, no `..`), then a folder that really exists under a volume of the file
    store (from the volume or from the root of its volume or its share; the first one in
@@ -27,7 +29,6 @@ target that points out of the file store, as a warning.
 """
 
 import dataclasses
-import json
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -38,10 +39,21 @@ from vbkb.addons import questions
 from vbkb.addons.mobile_upload import file_check, key, wording
 from vbkb.addons.questions import answer, latch, send
 from vbkb.base import checksum, clock, log
+from vbkb.rules import answer_lines
 from vbkb.storage import file_store, ledger, web_folder
 from vbkb.tasks import attempt
 
 _log = log.logger(__name__)
+
+_TARGET = answer_lines.Head(
+    name="target",
+    fields=(
+        # All lines are collected, so that a second folder shows
+        answer_lines.Field(
+            name="folder", shape=answer_lines.Shape.LINES, hint=wording.FOLDER_HINT, once=True
+        ),
+    ),
+)
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -194,24 +206,37 @@ def _store(message: _Message, files: Sequence[Path]) -> list[str]:
 
 def _job(message: _Message, files: Sequence[Path]) -> str:
     round_ = message.round
-    return wording.JOB.format(
+    job = wording.JOB.format(
         company=round_.value(answer.COMPANY),
         text=message.text.strip() or wording.WITHOUT_TEXT,
         files=", ".join(file.name for file in files),
         directory=web_folder.FOLDER_DIRECTORY,
         memory=round_.value(answer.MEMORY),
-        language=wording.language_sentence(),
     )
+    section = answer_lines.block_section((_TARGET,), which=wording.ANSWER_RULES)
+    return "\n".join([job, "", *section])
+
+
+def _folder(raw: str) -> str:
+    """The folder from the answer of the AI, empty if it names none unambiguously: exactly one
+    line `folder:` with content, the closing line, an undamaged block, nothing in a wrong place and
+    no unusable head (`=== target 1001/Contracts`)."""
+    try:
+        answer_ = answer_lines.read_blocks(raw, (_TARGET,))
+    except domain.UnitError:  # No format line at all: passed on, the message would be tried again
+        return ""
+    if not answer_.end or answer_.misplaced or any(block.damaged for block in answer_.blocks):
+        return ""
+    if any("==" in line for line in answer_.dropped):
+        return ""
+    folders = [folder for data in answer_.of(_TARGET.name) for folder in data.get("folder", ())]
+    return folders[0] if len(folders) == 1 else ""
 
 
 def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
     """The folder that the AI names, together with its volume — or `None` and the reason."""
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        value = None
-    target = value.get("target") if isinstance(value, dict) else None
-    if not isinstance(target, str) or not target.strip():
+    target = _folder(raw)
+    if not target:
         return None, wording.text("mobile_upload.reason.none_target")
     rel_path, code = send.rel_path_check(target)
     _, reason = send.rel_path_read(target)
@@ -223,13 +248,11 @@ def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
             wording.LOG_TARGET_REFUSE.format(
                 channel=message.channel,
                 identifier=message.identifier,
-                target=target.strip(),
+                target=target,
                 reason=log_reason,
             )
         )
-        return None, wording.text(
-            "mobile_upload.reason.target", target=target.strip(), reason=reason
-        )
+        return None, wording.text("mobile_upload.reason.target", target=target, reason=reason)
     all_ = send.volumes(message.round)
     for volume in all_:
         for base in (volume.path, Path(volume.path.anchor)):

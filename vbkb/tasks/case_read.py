@@ -24,10 +24,11 @@ import os
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from vbkb import domain
 from vbkb.base import checksum, clock, files, log
-from vbkb.config import locations, settings
+from vbkb.config import locations, page_shape, settings
 from vbkb.render import document_index, side_sheets, wording
 from vbkb.rules import change, document_rule, name_rule, series_rule, tally_rule
 from vbkb.storage import (
@@ -536,6 +537,7 @@ class _Read:
                     if line.rel_path in was_read.not_readable
                 },
                 keywords=self.keywords(),
+                facts=self.facts(),
                 phases=self.round.value("read.phases"),
                 group_starting_at=self.round.value("read.index_group_starting_at"),
                 group_names=self.round.value("read.index_group_names"),
@@ -550,6 +552,13 @@ class _Read:
         if not self.round.enabled("deep_scan"):
             return {}
         return {s: list(z.keywords) for s, z in ai_cache.keywords_load(self.book).items()}
+
+    def facts(self) -> dict[str, dict[str, Any]]:
+        """The facts from the store, for the same number in the index as from the documents run;
+        without a section from facts on the project page they are switched off: none."""
+        if not page_shape.shape(self.round).snippet("facts"):
+            return {}
+        return {s: z.facts for s, z in ai_cache.facts_load(self.book).items()}
 
     def sidecar(self, was_read: _ReadResult) -> None:
         values = self.features.sidecar

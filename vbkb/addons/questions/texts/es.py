@@ -76,11 +76,15 @@ TEXTS: dict[str, str] = {
         "{setting}[{place}] no es una expresión regular válida: «{expression}» ({reason}) — "
         "corrígela, por favor"
     ),
+    "questions.job_with_form": (
+        "{setting} todavía indica un formato de respuesta (JSON o «files»). El programa añade el "
+        "formato de respuesta por sí mismo — quítalo del texto, por favor"
+    ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.questions.job": (
         "Encargo para la IA por pregunta; se rellenan {{question}}, {{company}} (company.name), "
         "{{memory}} (machine.memory) y {{language}} (la frase que indica el idioma de la "
-        "respuesta). La respuesta llega como JSON con texto y archivos."
+        "respuesta). No incluyas el formato de respuesta: el programa lo añade por sí mismo."
     ),
     "config.questions.answer_time_s": (
         "Tiempo de cálculo de la IA por pregunta, en segundos; después, el aviso «demasiado "

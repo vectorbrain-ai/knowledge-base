@@ -36,15 +36,6 @@ TEXTS: dict[str, str] = {
     "ai_claude.check.login_expires": (
         "AI login expires on {until} ({days} days left) — log in again before then: {new_login}."
     ),
-    "ai_claude.check.settings_unreadable": (
-        "Claude's settings {file}: cannot be checked ({error}) — it is unknown whether a "
-        "permission rule lifts the write protection of the dossier session."
-    ),
-    "ai_claude.check.rule_allows_write": (
-        "Claude's settings {file}: the permission rule “{rule}” allows writing in the memory "
-        "({memory}) — the write protection of the dossier session is lifted; remove the rule "
-        "there."
-    ),
     # Gründe einer gescheiterten Sitzung (`call`) — Störung „KI angehalten“, Meldungsfenster
     "ai_claude.reason.program_missing": "Program {program} not found",
     "ai_claude.reason.start_failed": "Could not start {program}: {reason}",
@@ -102,8 +93,5 @@ TEXTS: dict[str, str] = {
     ),
     "config.ai_claude.folder": (
         "Folder with the Claude settings and login file of the user the service runs under."
-    ),
-    "config.ai_claude.computer_settings": (
-        "Settings of Claude for all users of this computer; empty = none."
     ),
 }

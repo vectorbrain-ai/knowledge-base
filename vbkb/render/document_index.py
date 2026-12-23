@@ -2,7 +2,7 @@
 as
 one line.
 
-Pure: file lines, series, keywords and the values of the config come as values. Equal
+Pure: file lines, series, keywords, facts and the values of the config come as values. Equal
 inputs give the same text, also in another order.
 """
 
@@ -67,6 +67,7 @@ def create(
     series_list: Iterable[Series],
     with_text: Collection[str],
     keywords: Mapping[str, Sequence[str]],
+    facts: Mapping[str, Mapping[str, Any]],
     phases: Sequence[Mapping[str, Any]],
     group_starting_at: int,
     group_names: int,
@@ -81,11 +82,15 @@ def create(
     checksums of loose files without result in this read; `with_text`: checksums with
     readable
     text; `keywords`: per checksum the keywords, an empty list means "the AI found none",
-    if it is missing, it is still open. `with_dossier`: link to `[[_Project]]` (free folders
+    if it is missing, it is still open; `facts`: per checksum the stored facts, only for the
+    number of documents without any in the header; if they are missing, the document was not
+    asked and does not count. `with_dossier`: link to `[[_Project]]` (free folders
     have no dossier).
     """
     folder: dict[str, _Folder] = {}
-    figure = dict.fromkeys(("files", "with", "ai_without", "open", "without_text"), 0)
+    figure = dict.fromkeys(
+        ("files", "with", "ai_without", "open", "without_facts", "without_text"), 0
+    )
     for file in document_rule.tally(files, loose):
         if file.series is not None:
             continue
@@ -103,6 +108,10 @@ def create(
             figure["with"] += 1
         else:
             figure["ai_without"] += 1
+        was_read = facts.get(file.checksum)
+        # Left out by the AI (`{}`) or answered without a find (every field empty)
+        if was_read is not None and not any(was_read.values()):
+            figure["without_facts"] += 1
         entry.with_text.append((name, _line(name, file, keyword, phases)))
     series_list = list(series_list)
     for series in series_list:
@@ -126,10 +135,10 @@ def create(
     ]
     if figure["ai_without"]:
         figures.append(text("document_index.figure.ai_without", count=figure["ai_without"]))
-    figures += [
-        text("document_index.figure.open", count=figure["open"]),
-        text("document_index.figure.without_text", count=figure["without_text"]),
-    ]
+    figures.append(text("document_index.figure.open", count=figure["open"]))
+    if figure["without_facts"]:
+        figures.append(text("document_index.figure.without_facts", count=figure["without_facts"]))
+    figures.append(text("document_index.figure.without_text", count=figure["without_text"]))
     header += [
         "",
         text("document_index.hint"),

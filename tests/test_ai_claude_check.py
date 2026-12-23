@@ -1,14 +1,10 @@
 """Tests for `addons.ai_claude.check`: the fourth call of the Claude connector.
 
-It reports when the AI will soon stop running (login missing, about to expire, expired) and
-when a permission rule in the Claude settings of the computer lifts the write protection of the
-dossier session over the memory (the settings of the user do not apply in that session). The
-Claude settings and the login lie here in a test folder (`ai_claude.folder`,
-`ai_claude.computer_settings`); each case sets the login environment itself. No `claude` call.
+It reports when the AI will soon stop running (program or login missing, login about to expire,
+expired). The login lies here in a test folder (`ai_claude.folder`); each case sets the login
+environment itself. No `claude` call.
 """
 
-import json
-import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -33,18 +29,13 @@ def _clock_and_login(monkeypatch):
     monkeypatch.setenv(ENVIRONMENT, "geheimes-token")
 
 
-def _round(tmp_path: Path, claude: dict | None = None, *, computer: Path | None = None):
+def _round(tmp_path: Path, claude: dict | None = None):
     folder = tmp_path / "user" / ".claude"
     folder.mkdir(parents=True, exist_ok=True)
     program = tmp_path / "bin" / "claude"
     program.parent.mkdir(parents=True, exist_ok=True)
     program.write_text("", encoding="utf-8")
-    values = {
-        "program": str(program),
-        "folder": str(folder),
-        "computer_settings": str(computer or _computer(tmp_path)),
-        **(claude or {}),
-    }
+    values = {"program": str(program), "folder": str(folder), **(claude or {})}
     locations = test_locations.fresh_locations(
         tmp_path / "world", config={"ai_claude": values}, example=False
     )
@@ -52,52 +43,27 @@ def _round(tmp_path: Path, claude: dict | None = None, *, computer: Path | None 
     return settings.for_round(start, addons=ai_claude.CONNECTOR.settings), folder
 
 
-def _computer(tmp_path: Path) -> Path:
-    """The Claude settings of the computer as `_round` enters them."""
-    return tmp_path / "computer" / "managed-settings.json"
-
-
-def _settings(file: Path, *allowed: str, raw: dict | None = None) -> None:
-    file.parent.mkdir(parents=True, exist_ok=True)
-    content = raw if raw is not None else {"permissions": {"allow": list(allowed)}}
-    file.write_text(json.dumps(content), encoding="utf-8")
-
-
-def _posix(path: Path) -> str:
-    """A path as Claude writes it in a rule: `//c/Users/…`, under Linux `//home/…`."""
-    if not path.drive:
-        return "/" + path.as_posix()
-    return "//" + path.drive[0].lower() + path.as_posix()[2:]
-
-
 # --- Interface -------------------------------------------------------------------------------
 
 
 def test_connector_has_the_fourth_call():
     assert ai_claude.CONNECTOR.check is check.check
-    own = {e.key for e in ai_claude.CONNECTOR.settings}
-    assert {check.FOLDER, check.COMPUTER_SETTINGS} <= own
+    assert check.FOLDER in {e.key for e in ai_claude.CONNECTOR.settings}
 
 
-def test_defaults_of_the_locations():
-    """The locations depend on the system (under Linux `%USERPROFILE%` does not exist and would
+def test_default_of_the_folder():
+    """The location depends on the system (under Linux `%USERPROFILE%` does not exist and would
     stay literal): every system has its row, the own one is the default."""
-    assert check.DEFAULTS_BY_SYSTEM["windows"] == {
-        check.FOLDER: "%USERPROFILE%/.claude",
-        check.COMPUTER_SETTINGS: "%ProgramFiles%/ClaudeCode/managed-settings.json",
-    }
-    assert check.DEFAULTS_BY_SYSTEM["linux"] == {
-        check.FOLDER: "%HOME%/.claude",
-        check.COMPUTER_SETTINGS: "/etc/claude-code/managed-settings.json",
-    }
+    assert check.DEFAULTS_BY_SYSTEM["windows"] == {check.FOLDER: "%USERPROFILE%/.claude"}
+    assert check.DEFAULTS_BY_SYSTEM["linux"] == {check.FOLDER: "%HOME%/.claude"}
     assert set(check.DEFAULTS_BY_SYSTEM) == set(processes.DEFAULTS_BY_SYSTEM)
-    defaults = {e.key: e for e in check.SETTINGS}
-    for key in (check.FOLDER, check.COMPUTER_SETTINGS):
-        assert defaults[key].type == "path"
-        assert defaults[key].default == check.DEFAULTS_BY_SYSTEM[processes.SYSTEM][key]
-        assert dict(defaults[key].by_system) == {
-            system: row[key] for system, row in check.DEFAULTS_BY_SYSTEM.items()
-        }
+    (setting,) = check.SETTINGS
+    assert setting.key == check.FOLDER
+    assert setting.type == "path"
+    assert setting.default == check.DEFAULTS_BY_SYSTEM[processes.SYSTEM][check.FOLDER]
+    assert dict(setting.by_system) == {
+        system: row[check.FOLDER] for system, row in check.DEFAULTS_BY_SYSTEM.items()
+    }
 
 
 def test_default_of_the_program():
@@ -223,175 +189,3 @@ def test_nonsensical_login_day_is_a_warning(tmp_path):
     (finding,) = check.check(round_)
     assert finding.severity is SEVERITY.WARNING
     assert "ai_claude.token_create" in finding.text and "20.07.2025" in finding.text
-
-
-# --- Write protection of the dossier session -------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "rule",
-    [
-        "Edit",
-        "Edit()",
-        "Write",
-        "Edit({memory}/**)",
-        "Edit({memory})",
-        "Edit({memory}/Projekte/**)",
-        "Edit({memory}/*.md)",
-        pytest.param(
-            "Edit({volume}/**)",
-            marks=pytest.mark.skipif(sys.platform != "win32", reason="Laufwerksbuchstabe"),
-        ),
-        "Edit({parent}/*/**)",
-        "Edit({parent})",
-        "Edit({parent}/)",
-        "Edit({parent}/*)",
-        "Edit({parent}/{start}*)",
-        pytest.param(
-            "Edit({volume})",
-            marks=pytest.mark.skipif(sys.platform != "win32", reason="Laufwerksbuchstabe"),
-        ),
-        "MultiEdit({MEMORY}/**)",
-        "Edit(~/memory/**)",
-    ],
-)
-def test_permission_rule_over_memory_is_a_fault_with_occurrence(tmp_path, rule):
-    """A rule on a folder above the memory covers the memory too (`Edit(//c/Daten)` for
-    `C:\\Daten\\…`), with or without a pattern that reaches it."""
-    round_, folder = _round(tmp_path)
-    memory = round_.start.memory
-    rule = rule.format(
-        memory=_posix(memory),
-        MEMORY=_posix(memory).upper(),
-        volume="//" + memory.drive[:1].lower(),
-        parent=_posix(memory.parent),
-        start=memory.name[:2],
-    )
-    if rule.startswith("Edit(~/"):
-        memory_home = folder.parent / "memory"
-        memory_home.mkdir()
-        locations = test_locations.fresh_locations(tmp_path / "secondary", example=False)
-        locations.config_change(
-            {
-                "machine": {"memory": str(memory_home)},
-                "ai_claude": {
-                    "folder": str(folder),
-                    "computer_settings": str(_computer(tmp_path)),
-                    "program": round_.value(defaults.PROGRAM),
-                },
-            }
-        )
-        round_ = settings.for_round(
-            settings.start(locations.config), addons=ai_claude.CONNECTOR.settings
-        )
-    file = _computer(tmp_path)
-    _settings(file, "Read(**)", rule)
-    (finding,) = check.check(round_)
-    assert finding.severity is SEVERITY.FAULT
-    assert str(file) in finding.text and f"„{rule}“" in finding.text
-    assert "Schreibschutz" in finding.text
-
-
-@pytest.mark.parametrize(
-    "rule",
-    [
-        "Read",
-        "Read({memory}/**)",
-        "Edit(./**)",
-        "Edit(**)",
-        "Edit(/src/**)",
-        "Edit({different}/**)",
-        "Edit({memory}x/**)",
-        "Edit({parent}/anderes/*.md)",
-        "Bash(git status)",
-        "mcp__server",
-    ],
-)
-def test_other_rules_do_not_lift_the_write_protection(tmp_path, rule):
-    round_, _ = _round(tmp_path)
-    memory = round_.start.memory
-    rule = rule.format(
-        memory=_posix(memory),
-        different=_posix(tmp_path / "elsewhere"),
-        parent=_posix(memory.parent),
-    )
-    _settings(_computer(tmp_path), rule)
-    assert check.check(round_) == ()
-
-
-def test_rule_at_computer_level_is_found(tmp_path):
-    computer = _computer(tmp_path)
-    round_, _ = _round(tmp_path, computer=computer)
-    rule = f"Write({_posix(round_.start.memory)}/**)"
-    _settings(computer, rule)
-    (finding,) = check.check(round_)
-    assert str(computer) in finding.text and rule in finding.text
-
-
-def test_rule_in_user_settings_does_not_count(tmp_path):
-    """The dossier session starts without the settings files of the user (`--setting-sources ""`),
-    so a rule there lifts nothing — the admin keeps his permissions for his own Claude, and the
-    setup skill, which enters such rules, does not end in a fault."""
-    round_, folder = _round(tmp_path)
-    _settings(folder / "settings.json", "Edit", f"Edit({_posix(round_.start.memory)}/**)")
-    assert check.check(round_) == ()
-
-
-def test_each_rule_once(tmp_path):
-    round_, _ = _round(tmp_path)
-    _settings(_computer(tmp_path), "Edit", "Write")
-    findings = check.check(round_)
-    assert len(findings) == 2
-    assert {b.severity for b in findings} == {SEVERITY.FAULT}
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [{}, {"permissions": {}}, {"permissions": {"allow": "Edit"}}, {"permissions": []}, []],
-)
-def test_settings_without_rules_report_nothing(tmp_path, raw):
-    round_, _ = _round(tmp_path)
-    _settings(_computer(tmp_path), raw=raw)
-    assert check.check(round_) == ()
-
-
-def test_unreadable_settings_are_a_warning(tmp_path):
-    round_, _ = _round(tmp_path)
-    file = _computer(tmp_path)
-    file.parent.mkdir(parents=True)
-    file.write_text("{broken", encoding="utf-8")
-    (finding,) = check.check(round_)
-    assert finding.severity is SEVERITY.WARNING
-    assert str(file) in finding.text and "nicht prüfbar" in finding.text
-
-
-def test_without_complete_memory_no_rule_check(tmp_path):
-    round_, _ = _round(tmp_path)
-    _settings(_computer(tmp_path), "Edit")
-    empty = settings.Settings(
-        start=settings.Start(
-            config=round_.start.config,
-            memory=Path(),
-            work_dir=round_.start.work_dir,
-            log_folder=round_.start.log_folder,
-        ),
-        _values={name: round_.value(name) for name in _key(round_)},
-    )
-    assert check.check(empty) == ()
-
-
-def _key(round_) -> list[str]:
-    return [
-        *settings.LOCATIONS,
-        *(e.key for e in ai_claude.CONNECTOR.settings),
-    ]
-
-
-def test_check_only_reads(tmp_path):
-    round_, _ = _round(tmp_path)
-    file = _computer(tmp_path)
-    _settings(file, "Edit")
-    beforehand = file.read_bytes()
-    check.check(round_)
-    assert file.read_bytes() == beforehand
-    assert sorted(p.name for p in file.parent.iterdir()) == ["managed-settings.json"]

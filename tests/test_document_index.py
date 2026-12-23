@@ -58,7 +58,7 @@ def _series(
     )
 
 
-def _index(files, *, series_list=(), without_text=(), keywords=None, **further):
+def _index(files, *, series_list=(), without_text=(), keywords=None, facts=None, **further):
     """`without_text`: paths of the files without readable text; all others have text."""
     values = {
         "number": "4711",
@@ -76,6 +76,7 @@ def _index(files, *, series_list=(), without_text=(), keywords=None, **further):
         series_list=series_list,
         with_text={d.checksum for d in files if d.rel_path not in without_text},
         keywords=keywords or {},
+        facts=facts or {},
         **values,
     )
 
@@ -280,6 +281,54 @@ def test_a6_a7_keywords_open_and_without_from_the_ai():
         "Dateien: 3 · Serien: 0 · mit Stichwörtern: 1 · von der KI ohne Stichwörter: 1 · "
         "noch ohne Stichwörter: 1 · ohne Text: 0"
     )
+
+
+def test_header_counts_documents_without_facts():
+    """Counted: with text, asked, nothing stored but empty fields. Not asked, without text and
+    series members do not count; the lines of the documents say nothing about it."""
+    nothing_found = {
+        "document_type": "",
+        "document_date": "",
+        "reference": "",
+        "appointments": [],
+        "parties": [],
+        "numbers": [],
+        "amounts": [],
+        "criteria": [],
+        "performance": "",
+    }
+    files = [
+        _file("ausgelassen.pdf"),
+        _file("bild.jpg"),
+        _file("leer.pdf"),
+        _file("mit.pdf"),
+        _file("nur Art.pdf"),
+        _file("offen.pdf"),
+        _file("TB/tb_1.pdf", series="TB"),
+    ]
+    skipped, image, empty, full, only_type, _, member = (d.checksum for d in files)
+    facts = {
+        skipped: {},
+        image: {},
+        empty: nothing_found,
+        full: {**nothing_found, "numbers": [{"type": "", "value": "4711"}]},
+        only_type: {**nothing_found, "document_type": "Vertrag"},
+        member: {},
+        _total("fremde Akte"): {},
+    }
+    text = _index(files, without_text={"bild.jpg"}, facts=facts)
+    assert _figures(text) == (
+        "Dateien: 6 · Serien: 0 · mit Stichwörtern: 0 · noch ohne Stichwörter: 5 · "
+        "von der KI ohne Angaben (z. B. Art, Datum, Beteiligte, Beträge): 2 · ohne Text: 1"
+    )
+    without = _index(files, without_text={"bild.jpg"})
+    assert text.split("\n## ", 1)[1] == without.split("\n## ", 1)[1]
+
+
+def test_header_without_the_number_if_all_have_facts():
+    file = _file("mit.pdf")
+    facts = {file.checksum: {"document_type": "Vertrag", "appointments": []}}
+    assert _index([file], facts=facts) == _index([file])
 
 
 def test_a8_mail_date_from_the_header():
