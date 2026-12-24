@@ -2,15 +2,17 @@
 
 ## Purpose
 
-`vbkb service` is the long-lived process of the scan computer. It holds one lock, keeps the
-machine awake, and runs **round after round** until the process ends: start check, alert, add-on
-daemons, requests, reading (sweep or poll, plus full text), encryption suspicion, heartbeat. Beside
-the rounds a thread renews the notice board ("notices tick"). The service never schedules itself:
-an external task scheduler starts it repeatedly; the lock makes every start after the first a
-no-op, which doubles as "restart after crash".
+`vbkb service` is the long-lived process of the scan computer. It holds one lock and runs **round
+after round** until the process ends: start check, alert, add-on daemons, requests, reading (sweep
+or poll, plus full text), encryption suspicion, heartbeat. Beside the rounds a thread renews the
+notice board ("notices tick"). Whether it keeps the machine awake depends on the mode of operation
+and the system ([Staying awake and waking](#staying-awake-and-waking)). The service never schedules
+itself: an external task scheduler starts it repeatedly; the lock makes every start after the first
+a no-op, which doubles as "restart after crash".
 
 The work done inside a round (ingest, deep scan, requests, alert, notices) is documented elsewhere;
-this file covers the process frame, the tick, the heartbeat files and the add-on daemons.
+this file covers the process frame, the tick, the heartbeat files, the add-on daemons, staying
+awake and waking, the task scheduler and the update by script.
 
 ## Entry points
 
@@ -26,9 +28,12 @@ this file covers the process frame, the tick, the heartbeat files and the add-on
 | `_pulse.json` writer | `vbkb/storage/pulse.py` → `write(inbox, content)` |
 | `_state.js` writer | `vbkb/storage/web_folder.py` → `state_write(web, content)` |
 | Locks | `vbkb/base/locks.py` → `take`, `release`, `holder`, `occupied` |
-| Keep awake, detached start | `vbkb/base/processes.py` → `awake_held`, `detached`, `start_command`, `code_folder` |
+| Awake rule, wake plan | `vbkb/rules/time_rule.py` → `energy_saving`, `stay_awake`, `wake_from`, `wake_times`, `next_wake` |
+| Awake hold and pause of the long-lived loops | `vbkb/flows/ai_round.py` → class `Awake` (`decide`, `wake_passed`, `pause`), used by the service and the AI process; `vbkb/base/clock.py` → `sleep_until` |
+| Wake plan for the setup | `vbkb wake-times [--config PATH]`: `vbkb/cli/__init__.py` → `wake_times_display` |
+| Keep awake, detached start | `vbkb/base/processes.py` → `awake_held`, `wake_set_up`, `held_in_continuous_operation`, `detached`, `start_command`, `code_folder` |
 | Starter scripts | `vbkb.cmd` (Windows), `vbkb.sh` (Linux): both run `python -P -X utf8 -m vbkb.cli <command>` with `PYTHONPATH` = code folder (Windows also `.venv\Lib\site-packages`); the Python is the venv's base Python (Windows, `home` in the venv config file pyvenv.cfg) or `.venv/bin/python` (Linux), else one that `uv python find --no-project` returns; none found → exit 3. Return value passes through. |
-| External scheduler setup | `vbkb_setup.ps1` (Windows task scheduler), `vbkb_setup.sh` (systemd user units) |
+| External scheduler setup, update | `vbkb_setup.ps1` (Windows task scheduler), `vbkb_setup.sh` (systemd user units) |
 
 `service_launch` calls `_start_part()` first (`log.from_environment()` redirects output to the file
 in `VBKB_LOG_FILE` if the starter set one, e.g. `_service_start.log`; then `log.setup()`), resolves
@@ -56,15 +61,15 @@ flowchart TD
     C --> D["locks.take(work_dir/running/service.lock)"]
     D -->|OSError| X1
     D -->|None: held| X2["Outcome.OCCUPIED, exit 0"]
-    D -->|Lock| E["processes.awake_held()"]
-    E --> F["_NotifyTick.launch (feature notices)"]
+    D -->|Lock| F["_NotifyTick.launch (feature notices)"]
     F --> G["tick.Tick(daemons, load)"]
-    G --> H["run_round"]
+    G --> E["Awake.decide (hold the machine awake or not)"]
+    E --> H["run_round"]
     H --> I{"result.pause?"}
-    I -->|yes| J["clock.sleep(times.tick_s)"]
-    I -->|"no (full text hit BUDGET)"| H
-    J --> H
-    H -.->|"rounds limit reached / Ctrl+C / crash"| K["notify_tick.stop, locks.release"]
+    I -->|yes| J["Awake.pause: times.tick_s in steps, each with tick.daemons + Awake.decide"]
+    I -->|"no (full text hit BUDGET)"| E
+    J -->|"tick over, or machine woke"| E
+    H -.->|"rounds limit reached / Ctrl+C / crash"| K["awake hold released, notify_tick.stop, locks.release"]
     K --> L["Outcome.FINISH"]
 ```
 
@@ -80,20 +85,29 @@ flowchart TD
    - `OSError` → IMPOSSIBLE, notice from wording key `service.lock_failed`.
    - `None` → OCCUPIED, notice `service.occupied` with `locks.holder(file)` (`"<pid> <time>"`, `unknown` if none);
      English text: `"[Service] already running ({holder}) — this start ends."` Log level warning.
-4. Under `processes.awake_held()`: log `"Service started (config ...)"`, `_NotifyTick.launch(first)`,
-   build `tick.Tick(daemons=(*daemons, *directory.daemons), load=load)`, `_Loop(...).running(rounds)`.
+4. Log `"Service started (config ...)"`, `_NotifyTick.launch(first)`, build
+   `tick.Tick(daemons=(*daemons, *directory.daemons), load=load)` and `_Afterglow(directory.addon_types)`,
+   `_Loop(...).running(rounds)`.
 5. `finally`: `notify_tick.stop()` (joins at most `NOTIFY_TICK_END_S` = 30 s), `locks.release(lock)`.
-   Wake state is released by the context manager. Result `FINISH`, notice `service.finished`.
+   The awake hold is released by the context manager `ai_round.Awake` in the loop. Result `FINISH`,
+   notice `service.finished`.
 
 `rounds` (int) only for trials/tests; without it the loop never returns. Note: daemons are fixed
 at start (`directory.daemons`); switching an add-on on/off needs a service restart. Same for the
-notices tick: started only if `notices` was enabled at start.
+thread of the notices tick: started only if `notices` was enabled at start. Switched on later, the
+entries are renewed only at the end of each round.
 
 ### Loop (`_Loop.running`)
 
-- Calls `run_round(start, tick)` forever; collects `Round` results only when `rounds` is given.
-- Pause = `times.tick_s` read via `module_directory.for_round(start)`; if the config is unreadable
-  the last good value is used (`_Loop.last`).
+- Calls `awake.decide(...)` and `run_round(start, tick)` forever; collects `Round` results only when
+  `rounds` is given.
+- Pause = `times.tick_s` after the end of the round (`Awake.pause`), by the wall clock in steps of
+  `times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S` (60 s). Every step starts the due add-on
+  daemons (`tick.daemons`) and decides the awake hold anew. If the machine slept meanwhile, the
+  pause ends at once ([Pause and noticing a wake-up](#pause-and-noticing-a-wake-up)).
+- The config is read anew before every round and at every step (`_Loop.read` via
+  `module_directory.for_round(start)`); if it is unreadable the last good one is used (`_Loop.last`).
+  So switching the mode of operation works without a restart of the service.
 - No pause when the full text ended with reason `deep_scan_trace.BUDGET` (work still open).
 
 ### Round (`run_round` → `_Round`)
@@ -163,14 +177,15 @@ Details of steps 8–10: [requests.md](requests.md), [ingest.md](ingest.md),
 
 ## The tick (`vbkb/flows/tick.py`)
 
-A `Tick` lives for the whole process. It has two `_Counter`s (monotonic clock): `_heartbeat` and
-`_daemons`, each due when `times.tick_s` has passed since its last firing (or never fired). The
-interval is re-read from the round settings on each call. `_lock` guards the counters,
-`_write` serializes heartbeat writing.
+A `Tick` lives for the whole process. It has two `_Counter`s (monotonic clock): `_heartbeat`, due
+when `times.tick_s` has passed since its last firing, and `_daemons`, due by its own interval
+`times.daemon_s` (both also if they never fired). The interval is re-read from the round settings
+on each call. `_lock` guards the counters, `_write` serializes heartbeat writing.
 
 `checkmark(round_)` returns `meanwhile()` = `heartbeat(round_)` + `daemons(round_)`. Long runs
 (sweep, poll, deep scan, full text, requests) call it per case, so heartbeat and daemons keep
-their rhythm during hours-long runs.
+their rhythm during hours-long runs. In the pause between rounds only the daemons are asked, once
+per step.
 
 Both parts require `locations.compose(round_).memory.is_dir()`; if memory is missing, the counter is
 **not** advanced, so the tick stays due and fires at the next call.
@@ -191,6 +206,10 @@ sequenceDiagram
         T->>D: daemons if due and lock free
     end
     L->>T: heartbeat(immediately=True)
+    loop per step of the pause
+        L->>T: daemons(round)
+        T->>D: daemons if due and lock free
+    end
     D->>D: daemon_run.execute: take lock, work, write End, release
 ```
 
@@ -235,9 +254,15 @@ cases newest first, then fixed faults/cases newest first within `times.incident_
 `running`. Ledger unreadable → still written, with the "ledger unreadable" incident first, then the
 by-products, and no `running`. Memory missing → `FileNotFoundError` (nothing created).
 
-`alarm_min = ceil(ALARM_TICKS * times.tick_s / 60)`, `ALARM_TICKS = 6`: a consumer (start page,
-workstation skills) treats a heartbeat older than six ticks as "service down". This is the only
-outage detection for the **service itself**; no process watches it.
+`alarm_min` (`heartbeat.alarm_min(round_, now)`): a consumer (start page, workstation skills) treats
+a heartbeat older than this as "service down". This is the only outage detection for the **service
+itself**; no process watches it.
+
+- Normally `ceil(ALARM_TICKS * times.tick_s / 60)`, `ALARM_TICKS = 6`.
+- In energy saving mode, if waking is set up (`processes.wake_set_up`) and the wake plan has a time:
+  the time from now to the next wake time (`time_rule.next_wake`) plus the six ticks, rounded up, so
+  that a sleeping computer does not turn the start page red. It is computed at every write of the
+  two files.
 
 Full field semantics: [data-and-storage.md](data-and-storage.md); AI block:
 [ai-round.md](ai-round.md), [ai-connector-claude.md](ai-connector-claude.md).
@@ -279,14 +304,17 @@ the tick). The daemon does one pass and exits; the next due tick starts it again
 
 Only for daemons with a `lock`. Marks are lines in the current `_<name>.log` matching
 `YYYY-MM-DD HH:MM:SS,mmm INFO vbkb.flows.daemon_run: (Start|End)` (`_MARK`); lines written by the
-daemon's own code do not count. Rotated-away content is not consulted.
+daemon's own code do not count. Rotated-away content is not consulted. "Open Starts" are the
+`Start` marks after the last `End` (`_open_starts`); they are *overdue* once the oldest of them is
+older than `CRASH_GRACE` (300 s), because the tick writes `Start` before the process has started
+and taken the lock.
 
 | Lock | Condition | Result |
 |---|---|---|
 | held | holder time (`"<pid> <time>"` in lock file) older than `times.daemon_stuck_min` | `Type.STUCK`, `since` |
-| held | last two marks `[Start, Start]` (previous run never ended) | `Type.CRASHED` |
+| held | at least two open Starts, overdue (previous run never ended) | `Type.CRASHED` |
 | held | otherwise | `None` (running normally) |
-| free | last mark `Start` | `Type.CRASHED` |
+| free | open Start, overdue | `Type.CRASHED` |
 | free | otherwise | `None` |
 
 The OS releases the lock when the process dies, so a crash shows as "free lock + Start without
@@ -304,11 +332,121 @@ logged (`"Daemon outage not checked (...)"`) and the daemons start anyway.
 - `launch(first)`: only if `first.enabled("notices")`; runs `once()` synchronously, then thread
   `"notify tick"` loops `while not halt.wait(interval): once()`.
 - `once()`: re-reads config (`module_directory.for_round`), updates interval from `times.tick_s`,
-  returns if memory is missing, else `feedback.tick(feedback.target(round_, service=True),
-  inbox_location=location.inbox, now=clock.now(), active={RequestType.DEEP_SCAN: enabled("deep_scan")},
+  returns if memory is missing, else `feedback.tick(feedback.target(round_, service=True, now=now),
+  inbox_location=location.inbox, now=now, active={RequestType.DEEP_SCAN: enabled("deep_scan")},
   retain=timedelta(days=features.notices.retain_days))`. Errors → warning `"Notice tick skipped: ..."`.
-- Independent of the round, so notices stay fresh during a long deep scan.
+- The thread is independent of the round, so notices stay fresh during a long deep scan.
+- `after_round(round_)`: the loop also calls `once()` after every round, before an awake hold ends. After
+  waking, the machine may fall asleep again before the thread gets its turn; the entries are then valid
+  until after the next planned wake time. A lock lets only one tick run at a time.
 - Details of the notice board: [faults-and-alerts.md](faults-and-alerts.md).
+
+## Staying awake and waking
+
+vbkb only ever holds the machine awake; it never sends it to sleep. When an unheld machine sleeps
+is up to the idle setting of the operating system.
+
+### Two modes of operation
+
+- **Energy saving mode**: all seven weekdays are in `times.rest_days` (`time_rule.energy_saving`).
+  The quiet window is then open around the clock: no work waits for the night except legacy cases
+  with hours of their own (`times.legacy_window_*`), the sweep is due 20 h after the last one
+  (`SWEEP_INTERVAL`), the machine may sleep in between, and the wake plan applies.
+- **Continuous operation**: anything else. There is no wake plan.
+
+### Who holds the machine awake
+
+`processes.awake_held()` is the hold: nested-counted per process, only the outermost block takes and
+releases it.
+
+- **Windows**: `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`, on exit
+  `ES_CONTINUOUS`. A failure is an `OSError`.
+- **Linux**: a lock process `systemd-inhibit --what=idle --mode=block … cat` (`IDLE_LOCK_COMMAND`).
+  It ends with the vbkb process, however that ends. If the lock cannot be taken, a warning goes to
+  the log (one until it works again) and the work goes on without.
+
+Two layers use it. First, the long-lived loops of the service and the AI process decide with
+`ai_round.Awake.decide` before every round and at every step of the pause (rule:
+`time_rule.stay_awake`):
+
+| Situation | Held by the loop |
+|---|---|
+| Windows, continuous operation (`processes.held_in_continuous_operation`) | throughout, without a gap |
+| energy saving mode, and Linux in either mode | the first round after the start or after waking; in the service also as long as the afterglow runs; in the AI process the pause and the next round after a round that got work done |
+
+**Afterglow** (`service._Afterglow`): `times.afterglow_min` minutes from the end of the latest
+finished add-on attempt in the ledger (for instance an answered message), so that a follow-up
+question finds the machine awake. Looking for messages without finding any is no attempt and does
+not prolong it.
+
+Second, the places that work hold the machine themselves, only once there is something to do:
+
+| Work | Held from – to | Code |
+|---|---|---|
+| sweep | the whole run | `flows/run.py` `_Cycle.work` |
+| poll | from due cases found to the end of the byproducts | same |
+| read by hand (`vbkb run --case`) | the whole run | `flows/run.py` |
+| deep-scan and dossier requests | while pending requests are served | `flows/requests.py` |
+| full text | from the first case really scanned | `flows/deep_scan_trace.py` `hold` |
+| AI round | from the first item really worked on | `flows/ai_round.py` |
+| messages of a channel | once messages have come in | `addons/questions/watcher.py` `cycle` |
+| night reconcile | the whole run | `flows/reconcile.py` `running` |
+
+### Pause and noticing a wake-up
+
+`Awake.pause` waits with `clock.sleep_until` against the wall clock. A step is `times.daemon_s`, at
+most 60 s: Windows puts a machine woken by a timer back to sleep after about two minutes without
+user input, so the waking has to be noticed before that. Two signs count as "woke"; both end the
+pause, the next round follows at once and is held:
+
+- the gap between two steps is longer than twice the step and than `clock.SLEPT_MIN_S` (120 s);
+- a planned wake time remembered in the process has passed (`Awake.wake_passed`; only in energy
+  saving mode with waking set up). It is also checked before every round, because the machine may
+  have slept in a part of a round that was not held.
+
+### Wake plan
+
+`time_rule.wake_times` is the only calculation of the wake times: full hours per weekday, from three
+distances in hours (`0` = never wake in this range; each range counts from its start, as long as
+before its end):
+
+| Range | Distance | Hours |
+|---|---|---|
+| working days | `times.wake_every_h` (2) | `times.wake_window_start` (8) to `times.wake_window_end` (20); equal = around the clock |
+| free days = `times.legacy_rest_days` (Saturday, Sunday) | `times.wake_free_day_every_h` (2) | the same window |
+| night, every day | `times.wake_night_every_h` (6) | `times.legacy_window_start` to `_end`; if these are equal, `times.quiet_window_start` to `_end` (22 to 6); if those are equal too, no waking at night |
+
+With the defaults every day has 04, 08, 10, 12, 14, 16, 18 and 22 o'clock. A window over midnight
+belongs to the day it starts on. Holidays are not known to the plan.
+
+`vbkb wake-times` prints it, one line per weekday with wake times (`Mon 04:00 08:00 …`, weekdays
+always English because the setup scripts read them). Without a plan (continuous operation, all
+distances 0) standard output stays empty, the reason goes to the error output and the exit code is
+0; 1 = config missing or unreadable, 2 = wrong call.
+
+### The waker
+
+The setup turns the plan into `vbkb-wake`. It keeps the times of the last setup: after a change of a
+setting in `time_rule.WAKE_KEYS` (`times.rest_days`, `times.wake_*`, `times.legacy_*`,
+`times.quiet_window_*`) **run the setup again**; `vbkb set` says so. Without a plan the setup takes
+`vbkb-wake` out; if the plan cannot be read, a present one stays.
+
+- **Linux**: `vbkb-wake.timer` and `vbkb-wake.service` in `~/.config/systemd/user/`, beside the other
+  units. The timer has one `OnCalendar` line per time of day with its weekdays, and
+  `WakeSystem=true`; a missed time is not made up. The service unit is short on purpose
+  (`Type=oneshot`, `systemctl --user start --no-block vbkb-service.service`), because a timer is
+  armed again only once its unit has ended. If systemd refuses the timer (usually the right
+  `CAP_WAKE_ALARM` or a suitable clock is missing), the setup says so, renames both files to
+  `*.refused` and carries on.
+- **Windows**: the scheduled task `vbkb-wake` with one weekly trigger per time of day and
+  `WakeToRun`. It starts the same as `vbkb-service`, with `MultipleInstances Parallel` so that no
+  wake trigger is dropped; the lock keeps a second service out. The setup then reads the power
+  options (`Test-WakeTimer`, `powercfg`, read only) and says whether Windows may wake the computer;
+  it changes none of them.
+
+`processes.wake_set_up()` tells the program whether to count on waking: on Windows always, on Linux
+if `~/.config/systemd/user/vbkb-wake.timer` exists. The waker starts the service only; a running
+service or AI process notices the waking by itself (see above).
 
 ## Locks, files and ledger tables touched
 
@@ -331,18 +469,17 @@ missing folder of the lock file. Lock file content
 `"<pid> <time>"` is diagnostic only; a leftover file means nothing. `take` never waits and returns
 `None` also if this same process already holds it.
 
-Keep-awake (`processes.awake_held`): Windows `SetThreadExecutionState(ES_CONTINUOUS |
-ES_SYSTEM_REQUIRED)`, nested-counted; on exit `ES_CONTINUOUS`. Outside Windows it does nothing
-(the Linux setup deliberately uses no `systemd-inhibit`).
-
 ## Settings that steer it
 
 | Key | Default | Effect |
 |---|---|---|
-| `times.tick_s` | 300 | pause between rounds; heartbeat and daemon interval; notices tick interval; `alarm_min` |
+| `times.tick_s` | 300 | pause between rounds; heartbeat interval; notices tick interval; `alarm_min` |
+| `times.daemon_s` | 60 | interval between two starts of the add-on daemons; step of the pause (at most 60 s) |
 | `times.daemon_stuck_min` | 60 | lock held longer → daemon `STUCK` |
 | `times.incident_days` | 7 | how long fixed incidents stay in `_state.js` |
-| `times.quiet_window_start` / `_end`, `times.rest_days` | — | sweep/full-text window; echoed in `_pulse.json` `window` |
+| `times.quiet_window_start` / `_end`, `times.rest_days` | 22 / 6, `[5, 6]` | sweep/full-text window; echoed in `_pulse.json` `window`; all seven rest days = energy saving mode |
+| `times.afterglow_min` | 15 | how long the service holds the machine after the last add-on attempt; no effect under Windows in continuous operation |
+| `times.wake_*`, `times.legacy_*` | see [Wake plan](#wake-plan) | wake times in energy saving mode |
 | `machine.log_max_mb` | 20 | rotation size of `_service.log` and daemon logs |
 | `machine.log_archive` | `""` (= log folder) | where rotated logs go |
 | `suspicion.last`, `suspicion.share_percent` | 1000, 2.0 | encryption suspicion check per round |
@@ -361,24 +498,57 @@ The Python code knows no scheduler. Setup puts it in place:
 - **Windows** (`vbkb_setup.ps1`, `Register-VbkbTask`): task `"vbkb-service"`,
   triggers at logon of the user **and** every `$TickMinutes` (= 15) minutes; settings
   `-MultipleInstances IgnoreNew`, no execution time limit, runs on battery. Action:
-  `powershell.exe ... vbkb_setup.ps1 -Run Service [-Config ...]`, which writes
-  `"Start by the task: ..."` to `_service_start.log`, waits up to `-WaitSeconds` for
-  `machine.memory`, sets `VBKB_LOG_FILE` and calls `vbkb.cmd service`.
+  `conhost.exe --headless powershell.exe ... vbkb_setup.ps1 -Run Service [-Config ...]` (no
+  window), which writes `"Start by the task: ..."` to `_service_start.log`, waits up to
+  `-WaitSeconds` (default 600) for `machine.memory`, sets `VBKB_LOG_FILE` and calls
+  `vbkb.cmd service`.
 - **Linux** (`vbkb_setup.sh`): user units `vbkb-service.service` (`Type=simple`) +
   `vbkb-service.timer` (`OnBootSec=1min`, `OnUnitActiveSec=15min`); the timer starts no second
   instance while it runs. The unit calls `vbkb_setup.sh --run service [--config ...]`, which logs
   `"Start by the unit: ..."` to `_service_start.log`, waits up to `--wait-seconds` (default 600)
-  for `machine.memory`, sets `VBKB_LOG_FILE` and calls `vbkb.sh service`. No `systemd-inhibit`;
-  without linger the units run only while the user is logged in (setup ends with an error then).
+  for `machine.memory`, sets `VBKB_LOG_FILE` and calls `vbkb.sh service`. The unit itself has no
+  `systemd-inhibit` (the program holds the idle lock while it works); without linger the units run
+  only while the user is logged in (setup ends with an error then).
 - Both setups handle the same three kinds: service, AI (`ai-run`), nightly reconcile (default
-  04:30, not waiting for the memory). If the log folder is missing or the config unreadable, the
-  start log goes to a default folder (`<home>/vbkb-logs`); the log folder itself is never created
-  at a start, only by the setup.
+  04:30, not waiting for the memory; a missed time is made up, it wakes nothing by itself), plus
+  `vbkb-wake` in energy saving mode ([The waker](#the-waker)). If the log folder is missing or the
+  config unreadable, the start log goes to a default folder (`<home>/vbkb-logs`); the log folder
+  itself is never created at a start, only by the setup.
 
 Effect: if the service crashed, the next scheduler trigger (≤ 15 min) starts it again; if it runs,
 the extra start either is suppressed by the scheduler or ends at once with `OCCUPIED` (exit 0).
 The same pattern is used for `vbkb ai-run` ([ai-round.md](ai-round.md)); nightly `reconcile` is a
 separate daily task ([reconcile.md](reconcile.md)).
+
+## Update by script
+
+`vbkb_setup.ps1 -Update [-Commit SHA] [-Extra NAME ...] [-DryRun]` (`Invoke-Update`) and
+`vbkb_setup.sh --update [--commit SHA] [--extra NAME ...] [--dry-run]` (`do_update`) bring the code
+folder to another state and restart what runs. The code folder has to be a git clone of its own.
+
+1. **Checks**, before anything is touched: `git` and `uv` on the PATH, no changes in the clone,
+   `git fetch --tags`, target found, tasks/units belong to this code folder, locations fine (an
+   unreadable config stops nothing), on Linux linger on. If one fails, nothing has changed (exit 1).
+2. **Target**: the newest release tag (no pre-releases) or exactly the named commit.
+   Already there or newer without a named commit: nothing happens. Already on the *named* commit:
+   the code stays and only the setup is renewed between stop and start (for changed add-ons;
+   with `-Extra` / `--extra` also `uv sync`).
+   Extras: the installed ones, unless named; config path and time of the reconcile come from the
+   present tasks/units.
+3. **Stop** the tasks/units and wait until nothing of this installation runs any more, at most
+   `-WaitSeconds` / `--wait-seconds` (600). Windows sends a Ctrl+C and kills no process; on Linux
+   systemd kills what has not ended 90 s after the stop (its default).
+4. `git checkout --detach <target>`, `uv sync --frozen [--extra …]`.
+5. **Setup with the new script** in a process of its own (`VBKB_SETUP_HOLD`: it leaves the starting
+   to the update); it also renews the docs in the memory and `vbkb-wake`.
+6. **Start** as before: what was switched off stays off.
+
+**Way back**: if a step fails or Ctrl+C comes, before step 4 only the tasks/units start again;
+after that the old state returns by itself (code, extras, task definitions or unit files, start),
+exit 1 with the reason. Docs the new setup has already put into the memory stay; `vbkb docs` brings
+back the old ones. If the way back fails too, the script prints the steps by hand. If the update
+itself is killed, the tasks/timers stay off until the setup runs again; a later update points that
+out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 
 ## Failure behavior
 
@@ -396,24 +566,29 @@ separate daily task ([reconcile.md](reconcile.md)).
 | Heartbeat file write fails | warning; listed as by-product incident in next `_state.js` |
 | Daemon start error | only that daemon; tick error → only that tick |
 | Daemon crash / hang | fault `DAEMON` via next due tick |
-| Ctrl+C / process crash | propagates; `finally` stops notices thread and releases lock (OS releases lock on hard crash) |
+| Awake hold not taken or released by the loop | warning, the process goes on; Windows: next try at the next step; Linux: at the next change from "not held" to "held" |
+| Ledger unreadable for the afterglow | warning once per pause, the last known end counts |
+| Ctrl+C / process crash | propagates; awake hold released, `finally` stops notices thread and releases lock (OS releases lock and awake hold on hard crash) |
 
 ## Where to change what
 
 | File | Responsibility |
 |---|---|
-| `vbkb/flows/service.py` | start, lock, loop, pause rule, round step order, fault `PRECHECK`/`ROUND`, notices thread |
+| `vbkb/flows/service.py` | start, lock, loop, when to pause, afterglow, round step order, fault `PRECHECK`/`ROUND`, notices thread |
+| `vbkb/flows/ai_round.py` (`Awake`) | awake hold and pause of the service and the AI process, noticing a wake-up |
+| `vbkb/rules/time_rule.py` | energy saving mode, awake rule, wake plan |
+| `vbkb/base/clock.py` | pause by the wall clock, limits for "slept" and for a step |
 | `vbkb/flows/tick.py` | tick counters, heartbeat orchestration and AI part, daemon launch, fault `DAEMON` |
 | `vbkb/flows/daemon_run.py` | daemon-side helper (`execute`), Start/End marks, outage rules, env variable names |
 | `vbkb/tasks/heartbeat.py` | content of `_pulse.json` / `_state.js`, `alarm_min`, `ai_condition` |
 | `vbkb/storage/pulse.py`, `vbkb/storage/web_folder.py` | file format/writing of `_pulse.json` / `_state.js` |
 | `vbkb/base/locks.py` | lock primitive |
-| `vbkb/base/processes.py` | detached start, start command (`uv`), keep-awake |
+| `vbkb/base/processes.py` | detached start, start command (`uv`), keep-awake per system, whether waking is set up |
 | `vbkb/domain/__init__.py` (`Daemon`) | daemon contract for add-ons |
 | `vbkb/config/module_directory.py` | which add-on daemons exist |
-| `vbkb/cli/__init__.py` (`service_launch`) | CLI wrapper, exit codes |
+| `vbkb/cli/__init__.py` (`service_launch`, `wake_times_display`) | CLI wrapper, exit codes; output of `vbkb wake-times` |
 | `vbkb/render/wording/*.py` | texts `service.*`, `daemon.*`, `heartbeat.*` |
-| `vbkb_setup.ps1`, `vbkb_setup.sh` | scheduler triggers, restart cadence, memory wait |
+| `vbkb_setup.ps1`, `vbkb_setup.sh` | scheduler triggers, restart cadence, memory wait, `vbkb-wake`, update and way back |
 
 ## Related docs
 

@@ -86,7 +86,7 @@ flowchart TD
     F -- yes --> G["run folder running/ai/opencode-XXXX: opencode.json + empty config/"]
     G --> H["processes.run_observed(job on stdin, ai.deadline_s, observer=output.observe)"]
     H -- OSError --> H1["environment, start_failed"]
-    H -- "ended / stopped / timed out" --> I["output.read(stdout): text, cost, work, retry, error"]
+    H -- "ended / stopped / timed out" --> I["output.read(stdout): text, cut_off, cost, work, retry, error"]
     I --> J["classify(): answer or error type"]
     G -.-> R["run folder removed in finally"]
     J --> K["sent_kb added, return AiAnswer(model, cost, sent_kb)"]
@@ -177,14 +177,15 @@ absolute, `*` at the end also covers everything below. Never `ask` (the run woul
 
 | Profile | Agent rules, in order |
 |---|---|
-| dossier (`vbkb-file`) | `* * deny`; `read`, `glob`, `grep` `*` allow; `edit *` allow; `external_directory *` deny; `external_directory <memory>` and `<memory>\*` allow; `edit <memory>` and `<memory>\*` deny |
+| dossier (`vbkb-file`) | `* * deny`; `read`, `glob`, `grep` `*` allow; `external_directory *` deny; `external_directory <memory>` and `<memory>\*` allow |
 | read-only (`vbkb-inquiry`) | `* * deny`; `read`, `glob`, `grep` `*` allow; `external_directory *` deny |
 | no tools (`vbkb-plain`) | `* * deny` |
 
-Effect: a dossier session edits only in its working copy (the work dir), reads the memory but
-never edits it, and reaches nothing else; `inquiry` only reads in the memory; the rest gets no
-tool at all. `* deny` also blocks shell, web fetch/search, `skill`, sub-agents and questions to
-the user. Tools that are refused are not offered to the model.
+Effect: a dossier session only reads, in its working copy (the work dir) and in the memory, and
+reaches nothing else; its answer is the text of the session, it writes no file. `inquiry` only
+reads in the memory; the rest gets no tool at all. `* deny` also blocks editing, shell, web
+fetch/search, `skill`, sub-agents and questions to the user. Tools that are refused are not
+offered to the model.
 
 ## Parsing the output (`vbkb/addons/ai_opencode/output.py`)
 
@@ -196,9 +197,13 @@ possibly after many minutes) and `error` (the run ends), each with `error.type`
 (`provider.rate-limit`, `provider.transport`, `provider.no-route`, `provider.free-limit` …),
 `error.message` and optional `error.status`.
 
-`read(text)` → `Output(text, cost, work, retry, error, events)`:
+`read(text)` → `Output(text, cut_off, cost, work, retry, error, events)`:
 
-- `text`: the joined `text` parts of the last step that ended with `stop`; `None` if none did.
+- `text`: the joined `text` parts of the last step if it ended with `stop`; `None` otherwise, also
+  if the answer is cut off.
+- `cut_off`: the `reason` word of a step that cut the answer off (e.g. a length limit): the last
+  step ended with it, or an earlier step with text did and the AI went on by itself, so the last
+  step holds only the rest. `tool-calls`, `error` and `unknown` never count; `None` otherwise.
 - `cost`: sum of `step_finish.part.cost` over all steps; `None` if no step reported one.
 - `work`: a `text`, `tool_use`, `step_finish` or `reasoning` event was seen.
 - `retry`: the `error` of the first deciding `retry` (`retry_decision` not `None`).
@@ -227,16 +232,18 @@ flowchart TD
     B -- "other, no work yet" --> E5["environment / error"]
     B -- no --> C{"timed out?"}
     C -- yes --> J2["job / deadline"]
-    C -- no --> D{"text of a stop step?"}
+    C -- no --> D{"text?"}
     D -- yes --> OK["AiAnswer(text, model, cost)"]
-    D -- no --> E6["environment / no_answer (exit code, stderr)"]
+    D -- no --> F{"cut_off?"}
+    F -- yes --> J3["job / cut_off"]
+    F -- no --> E6["environment / no_answer (exit code, stderr)"]
 ```
 
 A used-up free model sends no `retry` but at once an `error` `provider.free-limit` with status 429;
 it is `quota` like a rate limit. Every answer, also an error, carries `model` and `cost` (what the
 steps reported up to then). Reasons come from `wording` keys `ai_opencode.reason.*` in the
 configured language (`no_model`, `program_missing`, `start_failed`, `limit`, `unreachable`,
-`no_route`, `login`, `error`, `deadline`, `no_answer`, `no_answer_notice`), cut to
+`no_route`, `login`, `error`, `deadline`, `cut_off`, `no_answer`, `no_answer_notice`), cut to
 `REASON_LENGTH = 300`; the program's message in it stays as it came.
 
 ## Check (`vbkb/addons/ai_opencode/check.py`)
@@ -312,7 +319,7 @@ Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.sta
 - Rate limit, payment required or used-up free model → `quota`, the run is ended at the first
   such `retry` instead of waiting for opencode's own retry.
 - Provider unreachable → `environment`, ended at the first such `retry`.
-- Deadline → `job` (counts as an attempt).
+- Deadline or cut-off answer → `job` (counts as an attempt).
 - Run folder not removable → warning; the next session takes a new one.
 - The calculator raising in `record` → warning in the log; the answer still goes back unchanged.
 - Unknown task type, dossier session without dossier → `ValueError` (programming error).

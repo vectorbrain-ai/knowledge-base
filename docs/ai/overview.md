@@ -17,7 +17,9 @@ calculator**. Shipped: `opencode` (`vbkb/addons/ai_opencode`, any model; default
 `budget`), and Claude Code (`vbkb/addons/ai_claude`, `ai.connector = "claude"`) with the brake
 (`vbkb/addons/quota_brake`, `ai.quota = "brake"`), chosen with `vbkb ai-agent`. Without a
 connector (`"ai": {"connector": ""}`), or with a calculator that is empty or does not load, the AI
-is off and everything except the AI-written dossier parts still runs.
+is off and everything except the AI-written dossier parts still runs. The AI writes no files and no
+JSON: it answers in plain text lines, and the program builds the data from them
+(`vbkb/rules/answer_lines.py`).
 
 Package `vbkb/` (Python 3.14, pinned in `.python-version` and `uv.lock`), entry `vbkb <command>` (`vbkb.cmd` / `vbkb.sh` → `python -m vbkb.cli`).
 Example data: `demo/projects/` — one invented project, case number `P-2026-014`.
@@ -30,12 +32,25 @@ Example data: `demo/projects/` — one invented project, case number `P-2026-014
 | AI process | `vbkb ai-run` → `vbkb/flows/ai_round.py` `launch` | `ai.lock`, per session `ai/<n>.lock` | `_ai.log` | round loop: rebuild task list, run AI sessions on dossiers via the connector | [ai-round.md](ai-round.md) |
 | night reconcile | `vbkb reconcile` → `vbkb/flows/reconcile.py` `running` | none | scheduler start log `_reconcile.log` | overall check, one alert round, volumes vs dossiers (rules NL-01..NL-20), report | [reconcile.md](reconcile.md) |
 | hand run | `vbkb run --case NO` / `--sweep` / `--poll` → `vbkb/flows/run.py` | `ingest.lock` (shared with service ingest and requests) | console | one ingest run | [ingest.md](ingest.md) |
-| add-on daemons | started detached by the service tick (`vbkb/flows/tick.py` `Tick.daemons`) as `python -m <module>` | `<daemon name>.lock` (`channel_mail.lock`, `channel_telegram.lock`) | `_<daemon name>.log` | watch a channel, answer questions via the connector | [service.md](service.md), [questions-on-the-road.md](questions-on-the-road.md) |
-| one-shot CLI | `vbkb check`, `set`, `value`, `config-reference`, `test-mail`, `calibration`, `docs`, `ai-agent`, add-on and quota-calculator commands (e.g. `vbkb admin` of the add-on `questions`, started by `vbkb_admin.cmd` / `vbkb_admin.sh`) | none / add-on lock | console | config, checks, single tasks | [config-and-addons.md](config-and-addons.md) |
-| task scheduler (outside the program) | `vbkb_setup.ps1` (Windows tasks `vbkb-service`, `vbkb-ai` at logon then every 15 min; `vbkb-reconcile` daily, `-ReconcileAt` default 04:30; `-Setup`/`-Remove` also take out the tasks named up to 0.8.0) / `vbkb_setup.sh` (systemd user timers `vbkb-service.timer`, `vbkb-ai.timer`, `vbkb-reconcile.timer`; `--reconcile-at`) | — | scheduler start logs (`_service_start.log`, `_ai_start.log`, `_reconcile.log`) | restarts service and AI process; a second start ends at once with OCCUPIED (exit 0); the setup scripts also link the command `vbkb` (Linux) and put the docs into the memory (`vbkb docs`) | [service.md](service.md) |
+| add-on daemons | started detached by the service (`vbkb/flows/tick.py` `Tick.daemons`, in the round and during the pause, every `times.daemon_s`) as `python -m <module>` | `<daemon name>.lock` (`channel_mail.lock`, `channel_telegram.lock`) | `_<daemon name>.log` | watch a channel, answer questions via the connector | [service.md](service.md), [questions-on-the-road.md](questions-on-the-road.md) |
+| one-shot CLI | `vbkb check`, `set`, `value`, `wake-times`, `config-reference`, `test-mail`, `calibration`, `docs`, `ai-agent`, add-on and quota-calculator commands (e.g. `vbkb admin` of the add-on `questions`, started by `vbkb_admin.cmd` / `vbkb_admin.sh`) | none / add-on lock | console | config, checks, single tasks | [config-and-addons.md](config-and-addons.md) |
+| task scheduler (outside the program) | `vbkb_setup.ps1` (Windows tasks `vbkb-service`, `vbkb-ai` at logon then every 15 min; `vbkb-reconcile` daily, `-ReconcileAt` default 04:30, `vbkb-wake` only with a wake plan; `-Setup`/`-Remove` also take out the tasks named up to 0.8.0) / `vbkb_setup.sh` (systemd user timers `vbkb-service.timer`, `vbkb-ai.timer`, `vbkb-reconcile.timer`, with a wake plan `vbkb-wake.timer`; `--reconcile-at`) | — | scheduler start logs (`_service_start.log`, `_ai_start.log`, `_reconcile.log`) | restarts service and AI process; `vbkb-wake` wakes the computer and starts the service; a second start ends at once with OCCUPIED (exit 0); the setup scripts also link the command `vbkb` (Linux) and put the docs into the memory (`vbkb docs`) | [service.md](service.md) |
 
 No process schedules itself or restarts another. Crash recovery = the next scheduler start.
 The service never starts the AI process; they share only the memory, the work dir and the ledger.
+
+**Continuous operation and energy saving mode.** With all seven days in `times.rest_days` the
+installation is in energy saving mode (default `[5, 6]`: continuous operation). Continuous
+operation under Windows holds the computer awake throughout. In energy saving mode, and on Linux
+always, the program holds it awake only while it works and for short stretches after a start, a
+wake-up or work (`time_rule.stay_awake`, `ai_round.Awake`, `base/processes.py` `awake_held`).
+In energy saving mode the setup creates `vbkb-wake` from the plan that `vbkb wake-times` prints
+(`times.wake_*`); run the setup again after changing it. Details: [service.md](service.md).
+
+**Update by script.** `vbkb_setup.ps1 -Update` / `vbkb_setup.sh --update` bring a git clone to
+the newest release tag (or `-Commit` / `--commit`): stop the tasks or units, `git checkout`,
+`uv sync --frozen`, setup with the new script, start again; if a step fails, the old state comes
+back.
 
 ### Overall flow
 
@@ -44,6 +59,7 @@ flowchart TD
     SCHED["task scheduler (vbkb_setup.ps1 / vbkb_setup.sh)"] -->|"every 15 min"| SVC["service (flows/service.py)"]
     SCHED -->|"every 15 min"| AIP["AI process (flows/ai_round.py)"]
     SCHED -->|"daily 04:30"| REC["reconcile (flows/reconcile.py)"]
+    SCHED -->|"vbkb-wake, energy saving mode"| SVC
     HAND["vbkb run (hand)"] --> ING
     FS[("file server volumes (storage/file_store.py, read-only)")]
     MEM[("memory: dossiers, web folder, inbox")]
@@ -100,7 +116,7 @@ sequenceDiagram
     A->>M: task_list sees ready request
     A->>L: attempt ai (initial_fill/update)
     A->>C: may_launch, launch(job)
-    C-->>A: AiAnswer
+    C-->>A: AiAnswer (text lines)
     A->>M: dossier parts + _Project.md, notice, acknowledge to _done
     S->>M: _state.js, _pulse.json (heartbeat)
 ```
@@ -146,10 +162,15 @@ Each package docstring names its layer; imports only go downwards. Details:
 | sweep / poll | ingest of all due cases (quiet window, ≥ 20 h apart) / only new, changed and active cases (other rounds) | `flows/run.py`, `rules/time_rule.py` |
 | deep scan / full text | read every file of a case at depth `full` → `Analysis_<file>.md`; on request / nightly queue with budget | `flows/deep_scan_trace.py`, `tasks/deep_scan.py` |
 | quiet window | night/rest-day window from `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | `rules/time_rule.py` |
+| active / resting case | active: newest file at most `times.active_days` (7) old; the AI prepares resting cases (category `legacy`, `ai.legacy_prepare`) after new and active ones | `time_rule.is_active`, `tasks/task_list.py` |
+| legacy window | hours for resting cases: `times.legacy_window_start`, `…_end`, `times.legacy_rest_days`; with start equal to end, the quiet window | `time_rule.legacy_rest` |
+| energy saving mode / wake plan | all seven days rest days / the full hours per weekday at which the computer is woken | `time_rule.energy_saving`, `time_rule.wake_times` |
 | request | JSON in the inbox: deep scan `<case>.json`, dossier request `hub/<case>.json`; acknowledged by moving to `_done` | `storage/inbox.py`, `domain.RequestType` |
 | notice | feedback file per workstation `anf-<type>-<case>.json` | `storage/notice_folder.py`, `tasks/feedback.py` |
 | session | one AI job = one attempt of type `ai`; category `request` > `maintenance` > `legacy` | `tasks/ai_session.py`, `domain.AiCategory` |
-| working copy | the dossier copy the AI edits in `<work_dir>/running/session/<dossier ID>/` | `storage/working_copy.py` |
+| working copy | folder `<work_dir>/running/session/<dossier ID>/` of a dossier session, filled with the core document extract; the AI only reads | `storage/working_copy.py`, `tasks/dossier_session.py` |
+| answer lines | the plain-text form of AI answers (blocks `=== <head>` with `<field>: <value>` lines, closed by `=== end`); job section and reader come from one field table | `rules/answer_lines.py` |
+| error line | `_Parts/errors.md`, written by the program while the documents step of a dossier is given up | `tasks/document_errors.py` |
 | publish gate | the only path that writes dossier parts and rebuilds `_Project.md`, under `_Parts/.lock`, with rollback | `tasks/dossier_publish.py` `change` |
 | extension point / module directory | per round: add-ons from `features.addons`, the connector from `ai.connector` and the quota calculator from `ai.quota`, read via fixed module names (`NEED`, `ADDON_TYPES`, `TABLES`, `SETTINGS`, `WORDING`, `SECRETS`, `check`, `daemons`, `COMMANDS`, `ATTACHMENTS`); names starting `ai_`/`quota_` belong only to connectors/calculators | `config/module_directory.py` |
 | connector | `domain.AiConnector` with `launch`, `check` (and the settings/tables/wording it brings); loaded as `vbkb.addons.ai_<name>.CONNECTOR`. `may_launch` and `display` come from the calculator: `module_directory.compose` puts both together and `launch` then calls the calculator's `record` | [ai-connector-claude.md](ai-connector-claude.md), [ai-connector-opencode.md](ai-connector-opencode.md) |
@@ -184,7 +205,8 @@ Each package docstring names its layer; imports only go downwards. Details:
 - **OS only in `base`.** Elsewhere `pathlib`, explicit UTF-8, no drive letters, no case-insensitive
   name assumptions.
 - **AI only via the connector.** Only `tasks/ai_call.py` calls `connector.launch`; nothing in the
-  core knows `claude`, its CLI, output format or quota windows. Jobs and answers are plain text/JSON.
+  core knows `claude`, its CLI, output format or quota windows. Jobs are plain text, answers plain
+  lines (`rules/answer_lines.py`); the AI writes no files.
 - **External data only via the data server.** Only `storage/file_store.py` touches the file store.
   It raises `domain.Environment` for anything unreachable, never returns a shorter list.
 - **File names only in `storage`.** A new file → a `storage` module; a new judgment → a pure
@@ -202,7 +224,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 
 | Question or task | Doc |
 |---|---|
-| What runs every 15 min, round order, heartbeat files, daemon start/outage | [service.md](service.md) |
+| What runs every 15 min, round order, heartbeat files, daemon start/outage, keeping awake and waking | [service.md](service.md) |
 | How folders become cases and dossiers, what a run reads, OCR, archives, mails, manifest | [ingest.md](ingest.md) |
 | Why a case was (not) read, `vbkb run`, `ingest.lock`, clean-up, folder directory | [ingest.md](ingest.md) |
 | What the AI does to a dossier, task list, precedence, circuit breakers, AI jobs, AI cache | [ai-round.md](ai-round.md) |

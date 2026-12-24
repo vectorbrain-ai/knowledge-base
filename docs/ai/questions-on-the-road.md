@@ -17,7 +17,7 @@ What each add-on exports at the extension point (`vbkb/config/module_directory.p
 
 | Add-on | `ADDON_TYPES` | `TABLES` | `daemons` | `COMMANDS` | other |
 |---|---|---|---|---|---|
-| `questions` | – | `questions_dispatch` (`channel`, `identifier`, `path`, `checksum`, `time`) | – | `admin` | `SETTINGS`, `WORDING`, `check` (invalid `questions.citation_pattern`) |
+| `questions` | – | `questions_dispatch` (`channel`, `identifier`, `path`, `checksum`, `time`) | – | `admin` | `SETTINGS`, `WORDING`, `check` (fault: invalid `questions.citation_pattern`; warning: `questions.job` still names `JSON` or `"files"`) |
 | `mail` | `mail_message` (field `mark`) | `mail_read_pointer` (`mark`, `time`) | `channel_mail` | `mail-check`, `mail-read-pointer` | `check`, `SECRETS` |
 | `telegram` | `telegram_message` (field `mark`) | `telegram_read_pointer` (`mark`, `time`) | `channel_telegram` | `telegram-check`, `telegram-read-pointer`, `telegram-look-up`, `release` | `check` (also reports missing speech library), `SECRETS` |
 | `mobile_upload` | `mobile_upload_storage` (fields `identifier`, `channel`, `source`, `target`, `checksum`) | – | – | `storage-take-back` | `ATTACHMENTS` |
@@ -30,7 +30,7 @@ At most one add-on may export `ATTACHMENTS`; `module_directory.Directory.attachm
 |---|---|---|
 | Daemon process | `python -m vbkb.addons.mail.daemon` | `vbkb/addons/mail/daemon.py` `main()` → `watcher.run("mail", channel.access, daemon_run.config())` |
 | Daemon process | `python -m vbkb.addons.telegram.daemon` | `vbkb/addons/telegram/daemon.py` `main()` → same with Telegram |
-| Started by | tick of the service | `vbkb/flows/tick.py` starts each `domain.Daemon` whose lock is free, at most once per `times.tick_s`; see [service.md](service.md) |
+| Started by | tick of the service | `vbkb/flows/tick.py` starts each `domain.Daemon` whose lock is free, at most once per `times.daemon_s`; see [service.md](service.md) |
 | CLI | `vbkb mail-read-pointer [--new] [--config FILE]` | `vbkb/addons/mail/cli.py` `read_pointer` |
 | CLI | `vbkb mail-check [--config FILE]` | `vbkb/addons/mail/cli.py` `channel_check` (IMAP login + folder read-only, SMTP login without sending) |
 | CLI | `vbkb telegram-read-pointer [--new]` | `vbkb/addons/telegram/cli.py` `read_pointer` |
@@ -76,6 +76,8 @@ flowchart TD
     F -->|"all done"| S["log SUMMARY"]
 ```
 
+A fetch that brings messages keeps the computer awake (`processes.awake_held`) until the cycle ends. A sleeping computer fetches nothing; wake times and the afterglow after a message (`times.afterglow_min`) are described in [service.md](service.md).
+
 `_edit(run, open_, incoming)`, in this order:
 
 1. `Type.WITHOUT_TEXT` / `Type.UNREADABLE` only log a line (`NO TEXT`, `UNREADABLE`) and continue (they fail the latch later because text/sender are empty).
@@ -84,10 +86,10 @@ flowchart TD
 4. `Type.FETCH_ERROR` → raise `_NotAnswerable` (waits).
 5. `Type.TOO_LONG` / `NOTHING_UNDERSTOOD` / `NOT_RETRIEVABLE` → fixed text `questions.texts.*`, sent with reason = type value.
 6. **Cut question** `latch.question(text, questions.citation_pattern, secret_code)`: cut from the first line matching a pattern, remove secret code, collapse whitespace.
-7. **Attachments** present and an `ATTACHMENTS` add-on loaded → `_attachments` → `AttachmentJob` to `mobile_upload.accept`; its text is the reply. If `incoming.forwarding`, append `questions.texts.forwarding_not_store`. Attachments without the add-on: ignored, message treated as question.
+7. **Attachments** present and an `ATTACHMENTS` add-on loaded → `_attachments` → `AttachmentJob` to `mobile_upload.accept`; its text is the reply (`domain.UnitError` from its AI call as in step 10). If `incoming.forwarding`, append `questions.texts.forwarding_not_store`. Attachments without the add-on: ignored, message treated as question.
 8. Empty question → `quiet` reason `none_question`.
 9. **Selection** `send.selection(query, question)`: question starts with a number (`(\d{1,3})\.?` followed by whitespace/end) of a remembered list of this identifier, within `questions.send.selection_min` → that file, no AI.
-10. Else **AI** `answer.answer(round, connector, question)`. `domain.Timeout` → `answer.hint_too_complex` sent with reason `timeout` (no retry). `domain.Environment` → `_AiNotReachable` (waits). With files in the answer and sending active → `send.plan(query, files)`; its text is appended after the AI text.
+10. Else **AI** `answer.answer(round, connector, question)`. `domain.Timeout` → `answer.hint_too_complex` sent with reason `timeout` (no retry). `domain.Environment` → `_AiNotReachable` (waits). `domain.UnitError` (the AI failed at this message itself, such as a question that is too long) → `_ai_failed`: `questions.texts.not_answerable` at once with reason `ai_failed`, no second attempt, log `AI FAILED` with the cause. `Answer.unusable` → the same text with reason `unusable`. With files in the answer and sending active → `send.plan(query, files)`; its text is appended after the AI text.
 11. Empty text → `quiet` reason `none_answer`.
 12. `Type.LANGUAGE` (recognized voice) → prefix `questions.texts.understood` with `{text}`.
 13. `_remember_and_send`: `state.answer_remember` (atomic) **before** sending, then `_send`.
@@ -171,7 +173,7 @@ sequenceDiagram
 
 - Job from `questions.job` (default `wording.JOB`), placeholders `{question}`, `{company}` (`company.name`), `{memory}` (`machine.memory`), `{language}` ("Answer in <language>."), replaced in one regex pass. Missing `{question}` → appended `"\n\nQuestion: ..."`. The answer form (`answer_lines.text_section`, `wording.ANSWER_RULES`) is always appended last, not part of the setting; it says that it applies even if the text above asks for another form. `questions.check` warns if `questions.job` still names `JSON` or `"files"`.
 - Call only via `tasks.ai_call.call`, task type `inquiry`, `domain.AiCategory.REQUEST`, no dossier; settings proxy `_WithAnswerTime` overrides `ai.deadline_s` with `questions.answer_time_s`. Connector details: [ai-connector-claude.md](ai-connector-claude.md).
-- Error rule: not an answer / error type `ENVIRONMENT` or `QUOTA` / no connector → `domain.Environment`; error after answer time elapsed → `domain.Timeout`; else `domain.UnitError`.
+- Error rule: not an answer / error type `ENVIRONMENT` or `QUOTA` / no connector → `domain.Environment` (this includes a refusal by `may_launch`, which also hits category `request` when a provider limit rejects or is full, or a budget is used up: the message waits for `questions.deadline_ai_min`, then `not_answerable`); error after answer time elapsed → `domain.Timeout`; else `domain.UnitError`.
 - `read` (`answer_lines.read_text`, rest via `read_blocks`): lines `file: <path>` in the block `=== files`, free text below `=== answer` up to the next known head or `=== end`. No format line at all → whole text, no files. `=== end` missing → text counts as it is. Nothing repaired. JSON object (brace plus quoted key) in text or path, or format lines without readable content → `Answer.unusable`: never sent, `questions.texts.not_answerable` at once.
 
 ## Sending originals
@@ -198,6 +200,7 @@ flowchart TD
     D -->|"no"| E["answer.inquiry with wording.JOB: target folder as line folder:"]
     E -->|"Timeout"| R4["all refused: too_long"]
     E -->|"Environment"| W["passes up: watcher waits (_AiNotReachable)"]
+    E -->|"UnitError"| X["passes up: watcher replies not_answerable (ai_failed)"]
     E --> F["_target: rel_path_check + existing folder under a volume"]
     F -->|"invalid or missing"| R5["all refused, log TARGET REFUSED"]
     F --> G["per file: attempt mobile_upload_storage, file_store.store (never overwrite)"]
@@ -243,6 +246,8 @@ Broken JSON in the state folder counts as missing. Ledger details: [data-and-sto
 | `questions.citation_pattern` | from `texts/<lang>.py` `DEFAULTS` | quote cut regexes, one line each |
 | `questions.send.enabled` / `.per_day` / `.selection_min` | true / 20 / 30 | originals (`per_day` 0 = no file is sent; `selection_min` in minutes) |
 | `questions.admin_idle_min` | 30 | minutes without use after which `vbkb admin` closes |
+| `times.daemon_s` | 60 | interval at which the tick starts the channel daemons |
+| `times.afterglow_min` | 15 | energy saving mode (Linux: always): the computer stays awake this long after an addon attempt ends, see [service.md](service.md) |
 | `mail.whitelist`, `mail.imap.{host,user,port=993,folder=INBOX,deadline_s=30}`, `mail.smtp.{host,user,port=465,sender,deadline_s=30}`, `mail.attachment_mb=20`, `mail.forwarding_prefix=["WG:","Fwd:","FW:","Wtr:","TR:"]` | | mail channel |
 | `telegram.whitelist`, `telegram.deadline_s=30`, `telegram.language.{max_duration_s=40,language=de,model=large-v3-turbo,beam=5,pause_detect=true}`, `telegram.attachment_mb=50` | | Telegram channel |
 | `mobile_upload.file_type` (default pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, gif, tif, tiff, bmp, webp, heic, dwg, dxf, zip, eml, msg), `.max_mb=50`, `.per_day=50` (0 = every file refused), `.locked=[]` | | upload |
@@ -261,11 +266,12 @@ Secrets (secrets file via `secret_store`): `IMAP_PASS`, `SMTP_PASS`, `GEHEIMCODE
 | Permanent recipient reject | `domain.UnitError` in `_send` | – | `skipped` immediately |
 | AI too slow | `domain.Timeout` | – | hint `questions.texts.timeout` (`{minutes}`), no retry |
 | AI answer unusable (JSON, format lines without content) | none (`Answer.unusable`) | – | `not_answerable` at once, reason `unusable`, no retry |
+| AI failed at this message itself (question or upload) | `domain.UnitError` from the AI call | – | `not_answerable` at once, reason `ai_failed`, no retry, log `AI FAILED` |
 | Any other error | passes through | `questions.deadline_blockade_min` | abandoned silently, reason `error` |
 
-Deadline start = first failed attempt of this mark since its last success (`state.deadline_begin` → `rules.tally_rule.first_one_fail`). While waiting, the read pointer stays; this message and all later ones wait (log `WAIT`). An unexpected error inside the deadline aborts the daemon (`Work aborted` + traceback); the tick restarts it next time. Daemon outages are reported by the tick; see [faults-and-alerts.md](faults-and-alerts.md). Nothing in these add-ons writes to the `system` log.
+Deadline start = first failed attempt of this mark since its last success (`state.deadline_begin` → `rules.tally_rule.first_one_fail`). While waiting, the read pointer stays; this message and all later ones wait (log `WAIT`). The deadline of a later message starts only with its own first attempt, after the one before it is settled; with the AI blocked, the messages are given up one after the other, each after its own deadline. An unexpected error inside the deadline aborts the daemon (`Work aborted` + traceback); the tick restarts it next time. Daemon outages are reported by the tick; see [faults-and-alerts.md](faults-and-alerts.md). Nothing in these add-ons writes to the `system` log.
 
-Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SUMMARY`, `QUIET`, `ABANDONED`, `SKIPPED`, `REMEMBERED`, `WAIT`, `SENT`, `PATH REFUSED`, `SELECTION`, `UPPER LIMIT`), `mail/wording.py`, `telegram/wording.py`, `mobile_upload/wording.py` (`STORED`, `NOT STORED`, `LOCKED`, `TARGET REFUSED`).
+Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SUMMARY`, `QUIET`, `ABANDONED`, `SKIPPED`, `AI FAILED`, `REMEMBERED`, `WAIT`, `SENT`, `PATH REFUSED`, `SELECTION`, `UPPER LIMIT`), `mail/wording.py`, `telegram/wording.py`, `mobile_upload/wording.py` (`STORED`, `NOT STORED`, `LOCKED`, `TARGET REFUSED`).
 
 ## Where to change what
 

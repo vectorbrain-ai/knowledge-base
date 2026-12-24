@@ -122,16 +122,18 @@ configuration. It must:
    `AiAnswer.limits` (`AiLimit`: `name`, `used` in percent or `None`, `reset`, `rejected`,
    `length`) and/or the cost in `AiAnswer.cost` (dollars), plus `model` and `sent_kb`. It
    delivers no `may_launch` and no `display`: the quota calculator (`ai.quota`) decides and
-   shows the state. The brake works on limits (a provider without limits: everything runs until
-   the first session); the budget works on cost ([quota-budget.md](quota-budget.md)).
+   shows the state. The brake works on limits (a provider without limits: requests and
+   maintenance run, legacy halts after the first successful session, see "Quota brake"); the
+   budget works on cost ([quota-budget.md](quota-budget.md)).
 3. Optionally `check`, `settings`, `wording` (with `<add-on>.agent_label` for the choice),
    `quota` (the calculator that fits what it reports) and `questions` (its setup questions in
    `vbkb ai-agent`). Settings keys must live in the connector's own section (never a core
    section). The name must not start with `ai_` in `features.addons` (that prefix is reserved
    for connectors; `quota_` is reserved for calculators).
 4. Write protection is the connector's job: a dossier session (`initial_fill`, `update`,
-   `refill`) must only write inside the dossier's working copy; `inquiry` must be read-only;
-   `check` and the core's text steps need no tools.
+   `refill`) reads the dossier's working copy and the memory and writes no file (its answer is
+   the text of the session); `inquiry` must be read-only; `check` and the core's text steps need
+   no tools.
 
 Nothing in the core needs to change; priority, attempts, faults and running-session locks stay
 in the core.
@@ -213,21 +215,20 @@ Command line built by `command()`; common prefix:
 
 | Profile | Task types | Extra arguments | Env |
 |---|---|---|---|
-| dossier | `initial_fill`, `update`, `refill` | `--tools Read,Write,Edit,Glob,Grep --strict-mcp-config --safe-mode --setting-sources "" --add-dir <memory> --permission-mode default --allowedTools Edit(./**)` | unchanged |
+| dossier | `initial_fill`, `update`, `refill` | `--tools Read,Glob,Grep --strict-mcp-config --safe-mode --setting-sources "" --add-dir <memory> --permission-mode default` | unchanged |
 | read-only | `inquiry` | `--tools Read,Glob,Grep --strict-mcp-config --disable-slash-commands --safe-mode --setting-sources "" --no-session-persistence --permission-mode default` | unchanged |
 | no tools | everything else | `--tools "" --strict-mcp-config --disable-slash-commands --safe-mode --no-session-persistence` | `DISABLE_PROMPT_CACHING=1` |
 
 Why `--permission-mode default` is explicit: otherwise a mode from the machine's Claude settings
-(e.g. `auto`) would apply and could allow writes in the memory. Writing is allowed only via
-`Edit(./**)`, i.e. relative to the working copy; `-p` makes `claude` reject everything else
-without asking. Constants: `TOOL_DOSSIER`, `ALLOWED_DOSSIER`, `TOOL_READ`,
-`WITHOUT_USER_SETTINGS`.
+(e.g. `auto`) would apply. No session has a writing tool: a dossier session works in the working
+copy, reads the memory via `--add-dir` and answers with its last message; `-p` makes `claude`
+reject everything else without asking. Constants: `TOOL_READ`, `WITHOUT_USER_SETTINGS`.
 
 Why `--setting-sources ""` next to `--safe-mode` (`WITHOUT_USER_SETTINGS`): `--safe-mode` drops
 CLAUDE.md, hooks and skills of the user profile but keeps the permission rules of
 `~/.claude/settings.json`. If the admin gives his own Claude on the scan machine rules for the
 memory and the folder above the code folder (the setup writes none), with real `claude` they would
-let the dossier session write into the memory and both sessions read `secrets.txt`. With no settings file at all
+open more to the sessions than the command line does, e.g. reading `secrets.txt`. With no settings file at all
 (user, project, local) only the command line and the computer's settings
 (`managed-settings.json`) apply. Settings that only stand in the user's `settings.json`
 (e.g. a proxy under `env`) do not reach these sessions; they belong in the system environment or
@@ -295,24 +296,28 @@ goes back. If the chosen calculator cannot be loaded, is empty or does not fit, 
 (`connector` empty) and `vbkb check` says why. The brake knows no Claude names: it works on
 the `AiLimit`s the connector reports.
 
+Besides these calls the brake brings `check` (see "Check of the brake" below) and the command
+`vbkb ai-quota`.
+
 Three settings, in percent (`quota_brake.*`, `quota_brake/defaults.py`):
 
 | Key | Default | Meaning |
 |---|---|---|
 | `quota_brake.legacy_share_5h` | 50 | legacy starts only while the shortest limit is below this |
-| `quota_brake.legacy_share_day` | 2 | share of the longest limit legacy may use per 24 hours from the start of the time window |
+| `quota_brake.legacy_share_day` | 2 | share of the longest limit legacy may use per 24 hours from the start of the legacy window |
 | `quota_brake.legacy_week_limit` | 80 | from this level of the longest limit legacy stops |
 
 "5-hour window" = the reported limit with the shortest `length`, "week" = the longest; with only
-one limit both are the same. `request` (staff questions, dossier requests) and `maintenance`
-(updates, refill, parties, documents of active cases) always run; `legacy` is every initial fill
-plus the old stock. Only the reported level is compared with the number.
+one limit both are the same. The brake holds back only `legacy`; `request` and `maintenance`
+stop only at a rejecting or full limit. Only the reported level is compared with the number.
 
-> **New data costs quota.** The initial fill of a new case runs as `legacy` (core:
-> `task_list.Level.INITIAL_FILL`), so it goes through the time window and all three limits like
-> the old stock, but the task list puts it first. The heartbeat therefore always asks `legacy`,
-> with or without `ai.legacy_prepare`. The three numbers can be adjusted any day:
-> `vbkb ai-quota`, or `vbkb set quota_brake.<key> <value> --reason "…"` (see below).
+> **What `legacy` is.** The core decides by whether a case is running or resting
+> (`times.active_days`, default 7), not by the kind of work (`vbkb/tasks/task_list.py` `Level`):
+> the steps of a running case, its initial fill included, are `maintenance`; those of a resting
+> case are `legacy`, except what a new note raises. Never prepared resting cases are taken only
+> with `ai.legacy_prepare` (default on), prepared ones also without it, so the heartbeat always
+> asks `legacy`. The three numbers can be adjusted any day: `vbkb ai-quota`, or
+> `vbkb set quota_brake.<key> <value> --reason "…"` (see below).
 
 Release (`brake.decide`), the first matching rule decides:
 
@@ -324,7 +329,9 @@ flowchart TD
     C -- yes --> NO2["no, every category, until its reset"]
     C -- no --> D{"category request or maintenance?"}
     D -- yes --> YES["yes"]
-    D -- no --> E{"inside the time window?"}
+    D -- no --> S{"last successful session without any level?"}
+    S -- yes --> NO8["no, without a time"]
+    S -- no --> E{"inside the legacy window?"}
     E -- no --> NO3["no, until the next window start"]
     E -- yes --> F{"any limit known?"}
     F -- no --> G{"AI session running?"}
@@ -341,18 +348,22 @@ flowchart TD
 
 Details:
 
-- Time window: `times.quiet_window_start` to `times.quiet_window_end`, rest days
-  (`times.rest_days`) and holidays (`times.holiday`) count as whole window (`brake.rest(settings)`
-  with `time_rule.in_quiet_window`). It is "when the heavy work runs"; it may lie in the daytime.
+- Legacy window (`brake.rest(settings)` → `time_rule.legacy_rest`, checked with
+  `time_rule.in_quiet_window`): if `times.legacy_window_start` differs from
+  `times.legacy_window_end` (both default 0), these hours, all day on `times.legacy_rest_days`
+  and on holidays (`times.holiday`); `times.rest_days` then do not count. Otherwise the quiet
+  window: `times.quiet_window_start` to `times.quiet_window_end`, all day on `times.rest_days`
+  and holidays. It may lie in the daytime.
 - A limit whose `reset` is in the past (without `reset`: measured + `length`) counts as empty
   and not rejected.
-- The "day" of the daily share is 24 hours from the start of the time window, not from midnight:
-  its key is the date of (now − `times.quiet_window_start` hours). Window 22–6, 1.5 % used at
+- The "day" of the daily share is 24 hours from the start of the legacy window, not from
+  midnight: its key is the date of (now − its start hour). Window 22–6, 1.5 % used at
   23:30, request at 01:00 with a share of 2 % → same day, 0.5 % left.
 - Search for the next window start: hour by hour, at most 8 days, otherwise no time.
 - Refusal reasons come from the texts of the package (`quota_brake.rejects`, `.full`,
-  `.outside_window`, `.unknown_running`, `.week_limit`, `.share_5h`, `.share_day`), each with
-  level and number.
+  `.silent`, `.outside_window`, `.outside_window_own` for a legacy window with hours of its own,
+  `.unknown_running`, `.week_limit`, `.share_5h`, `.share_day`), with level and number where
+  there is one.
 - Running sessions: `len(ai_ledger.run_end(work_dir))`. The asking session is not yet registered.
 
 ### State file and `record`
@@ -361,7 +372,8 @@ The state is the JSON file `quota_brake.json` in the work folder (`settings.star
 rewritten whole and atomically under a short lock. Content: per limit `used`, `measured`,
 `reset`, `rejected`, `length`; the day key and `legacy_used` (percent of the longest limit used
 by legacy on that day); a short series of marks of the longest limit (name, length, at most 20
-marks of `used`/`measured`/`reset`; a series of another name or length starts anew). Read-modify-write
+marks of `used`/`measured`/`reset`; a series of another name or length starts anew); `silent`
+(the last successful session reported no limit with a level). Read-modify-write
 happens under the short lock `quota_brake.lock` next to it. A missing file means "no known state";
 an unreadable one (also a broken series) is logged as a warning and replaced at the next write.
 
@@ -373,6 +385,15 @@ longest limit since the last mark measured at or before the session's `begin` is
 `legacy_used` (fallen state → the new state; the earlier mark's window expired meanwhile → the new
 state; no mark or no level before → nothing); sessions running at the same time count too. A day
 change resets it to 0. Longest limit not reported → no series/growth update.
+
+Every successful session, of any category, sets `silent` anew: true if it reported no limit with
+a level (a kept level does not count). A failed session leaves it.
+
+### Check of the brake
+
+`check(settings)` (`quota_brake/__init__.py`) returns one fault (`quota_brake.check.silent`) while
+`silent` is set: legacy is halted, requests and maintenance go on. It ends with the next
+successful session that reports a level; if only legacy is left, a dossier request triggers one.
 
 ### Display
 
@@ -387,7 +408,8 @@ for legacy). The core adds its own part above it (see [ai-round.md](ai-round.md)
 First the warning, framed, lines of at most 80 columns, from the core (`ai_quota.warning` in
 the core texts), then the brake's sentence on the three numbers (`quota_brake.command.numbers`),
 then one question per number with the value in force as
-default, then the start and end hour of the time window (`times.quiet_window_*`). Only what
+default, then the start and end hour of the quiet window (`times.quiet_window_*`). A legacy
+window with hours of its own (`times.legacy_window_*`) is listed with the values, not asked. Only what
 changed is written (`config.write.set_values`, reason `vbkb ai-quota`), then a hint line such as
 `vbkb set quota_brake.legacy_week_limit 100`; a change takes effect from the next
 round. `--show` (also without a console on stdin) only shows the warning and the values; `--config FILE`
@@ -430,7 +452,8 @@ Connector keys live under `ai_claude.*` and are registered only when this connec
 | `ai_claude.folder` | `%USERPROFILE%/.claude` / `%HOME%/.claude` | Claude user folder |
 
 Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet_window_start`
-(22), `times.quiet_window_end` (4), `times.rest_days` ([5, 6]), `times.holiday`, and indirectly
+(22), `times.quiet_window_end` (6), `times.rest_days` ([5, 6]), `times.holiday`,
+`times.legacy_window_start`/`_end` (0), `times.legacy_rest_days` ([5, 6]), and indirectly
 `ai.new_check_min` (core retry after refusal without time). Paths from `settings.start`:
 `memory`, `work_dir`, `log_folder`. See [config-and-addons.md](config-and-addons.md).
 
@@ -452,6 +475,8 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
   allowed anyway, maintenance/legacy refused without a time (see [ai-round.md](ai-round.md)).
 - A `quota` answer with a rejected limit makes every later `may_launch` of the brake refuse until
   that limit's reset (rule 1).
+- A successful session without any level halts legacy and is reported as a fault ("Check of the
+  brake").
 - Unknown task type → `ValueError` (programming error).
 
 ## Where to change what
@@ -464,6 +489,7 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 | `vbkb/addons/ai_claude/check.py` | overall-check findings |
 | `vbkb/addons/ai_claude/defaults.py` | task types, models, setting keys, token state |
 | `vbkb/addons/ai_claude/wording.py`, `texts/*.py` | texts per language (`en`, `en_gb`, `de`, `es`) |
+| `vbkb/addons/quota_brake/__init__.py` | `CALCULATOR`, `may_launch`, `record`, `check`, `display` |
 | `vbkb/addons/quota_brake/brake.py` | rules, state file, display of the brake |
 | `vbkb/addons/quota_brake/command.py` | `vbkb ai-quota` |
 | `vbkb/addons/quota_brake/defaults.py` | the three settings `quota_brake.*` |

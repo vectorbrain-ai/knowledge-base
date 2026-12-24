@@ -24,7 +24,7 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 
 | Skill | Used on | Does | Writes |
 |---|---|---|---|
-| `vbkb-setup` | scan machine, workstation | setup, publish, check, questions about a setting | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set` |
+| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, questions about a setting | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), dossier requests in `<inbox>/hub/` for the test case and, if wanted, for recently changed cases (3.2) |
 | `vbkb-navigation` | workstation | find cases, documents, folders | nothing |
 | `vbkb-case-notes` | workstation | team notes and corrections of the case page | `_Notes.md` of a case |
 | `vbkb-deep-scan` | workstation | request a deep scan; on request say how it stands | one request file in the inbox |
@@ -94,11 +94,13 @@ whole, so before each `vbkb set` on a list the skill reads it with `vbkb value` 
 complete) → locks (`exclude`,
 `storage.blocklist` with `type`, `rel_path`, `identifier` = inode via `os.stat`) → programs and
 `read.ocr_language` → features (table in `tinkerers-guide.md`; `features.folder_directory` stays
-on) → **AI agent of the program** (step 8: the skill explains, then the administrator runs `vbkb
-ai-agent` and `vbkb ai-quota` in a terminal; both ask themselves; the skill goes on at "done" and
-shows the values with `--show`; reads first "Installing the AI agent" in `setup-vbkb.md` and "AI budget" /
-"AI quota (the brake)" in `tinkerers-guide.md`; free models only for demo data; without AI
-`ai.connector` is empty and both are skipped). After every block `vbkb check`.
+on) → **AI agent of the program** (step 8: the skill explains, among it that running cases
+(`times.active_days`) come first and the old stock is held back, and that a model that costs nothing
+needs both budget limits `-1` ([quota-budget.md](quota-budget.md)); then the administrator runs
+`vbkb ai-agent` and `vbkb ai-quota` in a terminal; both ask themselves; the skill goes on at "done"
+and shows the values with `--show`; reads first "Installing the AI agent" in `setup-vbkb.md` and
+"AI budget" / "AI quota (the brake)" in `tinkerers-guide.md`; free models only for demo data;
+without AI `ai.connector` is empty and both are skipped). After every block `vbkb check`.
 
 Config rules: only `vbkb set KEY VALUE --reason "…"`; lists and objects as a JSON file written
 with the Write tool and passed as `vbkb set KEY --value-file FILE --reason "…"` (see
@@ -107,9 +109,30 @@ its folder: on a fresh install the skill creates `<parent>/_Config/pipeline` wit
 administrator's yes; `_Config` without `pipeline` is no fresh install, nothing is created. Every
 value is read from `config_reference*.json` before it is explained or proposed.
 
-Then: first run (`vbkb run --sweep`, `vbkb ai-run --once`), continuous operation by the
-administrator in a terminal (`vbkb_setup.ps1 -Setup` / `vbkb_setup.sh --setup`, also runs
-`vbkb docs`), `setup.json` with `machine_type: scan`, `code_dir`, `distributor = <memory>/Skills`,
+Then the first run (step 9; without AI only the first and third point):
+
+1. **Read in:** `vbkb run --sweep`, waited for to its end (the numbers below are wrong before).
+2. **How much the AI starts with:** `vbkb ai-run --quota-report`, line "Running, not yet prepared"
+   (cases and text). The administrator agrees or lowers `times.active_days`; what then falls out
+   counts as old stock. All files dated today (just copied): the rest of step 9 waits for the next
+   day, step 10 goes on.
+3. **Continuous operation** by the administrator in a terminal (`vbkb_setup.ps1 -Setup` /
+   `vbkb_setup.sh --setup`): shows AI agent and quota (`--show`, asks nothing), sets up the tasks,
+   runs `vbkb docs`.
+4. **One case as a test:** a small case that is not prepared yet, requested as
+   `<inbox>/hub/<case>.json` ([requests.md](requests.md); requests run at any hour). Done only when
+   the file is in `hub/_done` **and** the line "Not prepared yet …" is gone from `_Project.md`;
+   else `vbkb ai-run --quota-report` ("Abandoned dossiers"; `--ai-reenable` after a repair) and
+   `vbkb check`.
+5. **`vbkb check`:** if the last AI session reported no quota level or no cost, the old stock does
+   not run by itself; a free model gets both limits `-1`, else the skill offers to request the
+   recently changed cases by hand, one file each.
+
+Then **one question:** does the computer run all the time or sometimes sleep? It runs: nothing
+changes, the skill names "switch to energy saving mode" for later. It sleeps: may vbkb wake it?
+Then steps 2–5 of the switch (3.8), with all three wake intervals `0` on a no.
+
+After that `setup.json` with `machine_type: scan`, `code_dir`, `distributor = <memory>/Skills`,
 and `ai_agent` (the administrator's own agent, the one running the setup; it can differ from the
 agent the program's AI runs use, which `vbkb ai-agent` sets; with opencode also `opencode_config`),
 publish (section 4), rules block `rules-scan-machine.md` in the rules file of that agent (opencode
@@ -152,7 +175,8 @@ Claude Code the `SessionStart` hook in the global `~/.claude/settings.json`; exi
 The AI sessions the scan machine starts itself are protected in the core, not here: Claude
 `--safe-mode --setting-sources ""` ([ai-connector-claude.md](ai-connector-claude.md)), opencode
 with its own `XDG_CONFIG_HOME` and `OPENCODE_CONFIG` per run ([ai-connector-opencode.md](ai-connector-opencode.md));
-both write only in their working copy.
+in both the AI changes no file: it answers in lines and the program writes
+([ai-round.md](ai-round.md)).
 
 ### 3.6 Check
 
@@ -161,7 +185,9 @@ the user (opencode takes up the files while running; measured 2026-12-19 in the 
 Ubuntu LTS). Claude Code: after the restart, user says "continue with the setup"; the rules in the
 session have no "My configuration" → not fully closed, give its part of `assets/restart.md` again.
 Then: the memory, every source and every own folder can be read; scan machine: `vbkb
-check` clean, `_Template/setup.json` and `_stand.txt` exist; workstation with opencode:
+check` clean, `_Template/setup.json` and `_stand.txt` exist, continuous operation set up (Windows
+`Get-ScheduledTask -TaskName vbkb-service`, Linux `systemctl --user status vbkb-service`; if not,
+step 9 of the scan part is still open and `setup_state` stays `written`); workstation with opencode:
 `opencode.json(c)` has the distributor in `skills`, `AGENTS.md` has "My configuration" with the real
 path; then the probe question, and at the user's answer (the next message, where the new rules and
 skills are in the agent's context) `vbkb-navigation` is in the agent's own skill list with a path
@@ -184,17 +210,42 @@ finds the dossiers of the new source but not their originals.
 
 Two modes, one setting: `times.rest_days` `[5, 6]` (default, continuous operation: the heavy AI
 work waits for the quiet window) or all seven days (energy saving mode: a rest day is quiet window
-all day, `rules/time_rule.py`, so everything runs at once and the computer may sleep). No switch of
-its own in the core. The scan part ends step 9 with a two-sentence hint; "switch to energy saving
-mode" (`vbkb-setup`, section "Energy saving mode"): on Windows first name the known gap (service
-and AI process hold `processes.awake_held` for their whole life, see [service.md](service.md), so
-idle sleep never comes; sleep by hand only) and go on only on a yes; then
-`vbkb ai-run --quota-report` must show the legacy stock "nothing open" (else advise to wait, switch
-only on an explicit yes); hint on the shared Claude subscription windows; write the list with
-`--value-file`, `vbkb check`. Back: ask the rest days, proposal `[5, 6]`. Tested on Linux
+all day, `rules/time_rule.py`, so it runs as soon as the computer is awake; budget, subscription and,
+if set, `times.legacy_window_start`/`_end` still hold back). No switch of its own in the core.
+Waking exists only in energy saving mode: `times.wake_every_h` (2),
+`times.wake_free_day_every_h` (2), `times.wake_night_every_h` (6), `0` = never; how waking, staying
+awake and `times.afterglow_min` work: [service.md](service.md).
+
+The scan part asks in step 9 (3.2). "Switch to energy saving mode" (`vbkb-setup`, section "Energy
+saving mode"):
+
+1. ask whether vbkb may wake the computer;
+2. hint on the shared Claude subscription windows and on large stocks with many new files a day;
+3. write all seven days (`--value-file`) and the three wake intervals, `vbkb check`, read out
+   `vbkb wake-times`;
+4. the administrator runs the setup again (with `-Config`/`-ReconcileAt`, Linux
+   `--config`/`--reconcile-at`, if they were set); the operating system learns the wake times only
+   there, so this follows every change of the mode or of a setting behind them;
+5. read its output: Windows "Check of the wake timers" (the administrator enables wake timers in
+   the power options; "Modern Standby (S0)": waking not certain), Linux "This computer cannot be
+   woken by vbkb", "Wake plan unknown" (`vbkb check`, then the setup again).
+
+Back: ask the rest days, proposal `[5, 6]`, write, `vbkb check`, run the setup again (takes the
+waking out); under Linux the administrator then switches off the automatic sleep. Tested on Linux
 (2026-12-20, suspend to RAM and resume): same processes carry on; a source on a CIFS share needs
 1–2 minutes after resume, so the first round may report a failed start check that clears with the
 next round. Human doc: `setup-vbkb.md`, "Continuous operation, energy saving mode".
+
+### 3.9 Update of the code
+
+"Update vbkb" (`vbkb-setup`, section "Update"), on the scan machine only, never unasked. There is no
+`vbkb update`: the setup script brings the git clone to the newest release or to a named commit
+(`vbkb_setup.ps1 -Update [-Commit SHA] [-Extra NAME …] [-DryRun]`, `vbkb_setup.sh --update
+[--commit SHA] [--extra NAME …] [--dry-run]`). The skill runs the dry run first (it only fetches),
+waits for the yes, runs the call without a short time limit, then `vbkb check` and "publish the
+skills" (section 4). The skill's table says what to do per abort message; it never discards local
+changes and never ends processes itself. What the script does and its way back:
+[service.md](service.md).
 
 ## 4 Publish (source → distributor)
 
@@ -220,6 +271,8 @@ On the scan machine, at the end of its setup and after every code update ("publi
    `setup.json` (`type`, `name`, `purpose`, `scan_machine_path`, `path: ""`); `inbox_moved: true`
    if `machine.exchange` is set.
 3. `<memory>/Skills/_stand.txt`: one line, `yyyy-MM-dd HH:mm`, then the git commit if there is one.
+
+`<memory>/_Customization.md` is no step of Publish: the program rewrites it.
 
 Folders starting with `_` or `.` are not skills. opencode skips only `.` folders, which is why the
 backups are in `.backup` (not `_backup`: opencode would load the old versions as skills) and why
@@ -357,10 +410,10 @@ Paths in both blocks are written with `/`; the same block serves Windows and Lin
 
 | Skill | Reads / writes | Core contract |
 |---|---|---|
-| `vbkb-navigation` | reads `<dossier folder>/<case>/_Project.md` (`num:`, `name:`, `folder_path:`), `_Document_Index.md` (one `##` per subfolder), `<sub>/Analysis_<file>.md`, `_Folder_Directory.txt`; the originals via `sources[].path` | case search level by level (dossier folders → case folders with `_Project.md`), never a deep glob; several hits → ask. `folder_path` is the path **on the scan machine**: the skill strips the root of its type (header line `# <type>\t<root on the scan machine>` of `_Folder_Directory.txt`) and puts the rest behind `sources[].path` (SKILL.md, "Find a case"); without the file it names `folder_path` as the scan machine's path. Fallback `_Folder_Directory.txt` (`<type>\t<path>`, written by the sweep with `features.folder_directory.enabled`, default on; [ingest.md](ingest.md)). Locks are decided only on the scan machine (`storage.blocklist`) |
+| `vbkb-navigation` | reads `<dossier folder>/<case>/_Project.md` (`num:`, `name:`, `folder_path:`), `_Document_Index.md` (one `##` per subfolder), `<sub>/Analysis_<file>.md`, `_Folder_Directory.txt`; the originals via `sources[].path` | case search level by level (dossier folders → case folders with `_Project.md`), never a deep glob; several hits → ask. `folder_path` is the path **on the scan machine**: the skill strips the root of its type (header line `# <type>\t<root on the scan machine>` of `_Folder_Directory.txt`) and puts the rest behind `sources[].path` (SKILL.md, "Find a case"); without the file it names `folder_path` as the scan machine's path. Fallback `_Folder_Directory.txt` (`<type>\t<path>`, written by the sweep with `features.folder_directory.enabled`, default on; [ingest.md](ingest.md)). Locks are decided only on the scan machine (`storage.blocklist`). On opening a case also: `_Parts/errors.md`, `_Parts/edit.md` (line "Not possible:", in the installation's language) and the block `### Not readable (n)` ("Nicht lesbar", "No legibles") of `_Parts/inventory.md`, found by search, never the whole sheet. "Not possible" → no new request, to the administrator; else for failed evaluation or unreadable files one question, on yes one deep scan (`vbkb-deep-scan`) |
 | `vbkb-case-notes` | `_Notes.md` of a case (created with head `# Notes – <number> <name>` + `[[_Project]]` if missing) | three modes: note (dated `##` heading), correct the dossier (line `- YYYY-MM-DD HH:MM <login>: <text>` at the top of the open block, time with `InvariantCulture`), read. Block names must match the company language exactly (en `## Changes to the dossier`, `## Changes to the dossier — taken over`, `<!-- End of changes -->`; de and es likewise, from `human_task.block_*`), else ignored. The scan machine reads it and works corrections into the page at night ([data-and-storage.md](data-and-storage.md), `storage/human_task.py`) |
 | `vbkb-deep-scan` | writes `<inbox>/<name>.json` (`case`, `computer`, `identifier` = `<COMPUTER>_<USER>` normalized to `[A-Za-z0-9_.-]`, max 80, `time`), UTF-8 without BOM, atomically (`.<name>.json.tmp`, then rename, `-LiteralPath`); reads `<inbox>/_pulse.json` (`notices.enabled`, `notices.folder`, `alarm_min`), its own notice `<inbox>/<notices.folder>/<identifier>/anf-deep_scan-<name>.json` (`titel`, `text`, `art`), `<inbox>/_done/` and the `Analysis_<file>.md` sheets of the case | only on the user's yes; pending if the file exists; served requests move to `<inbox>/_done/` ([requests.md](requests.md), [deep-scan.md](deep-scan.md)). No notice window ships: nothing reports back by itself, the skill looks when the user asks — notice first, else request still in the inbox (waiting) or in `_done/` plus analysis sheets (done; none = failed, reason only in the notice) |
-| `vbkb-docs` | reads `<memory>/Knowledge-Base-Docs/` (the whole `docs/` folder, put there by `vbkb docs` and by setup/update) and `_pulse.json` | answers from the installed version's docs: `user-guide.<lang>.md`, `memory-interface.md`, `ai/overview.md` → the one page it names, `tinkerers-guide.md`, `setup-*.md`. Running/faults from `_pulse.json` (`faults`, `failed`, `ai_condition`; [service.md](service.md)) |
+| `vbkb-docs` | reads `<memory>/Knowledge-Base-Docs/` (the whole `docs/` folder, put there by `vbkb docs` and by setup/update), `<memory>/_Customization.md` and `_pulse.json` | answers from the installed version's docs: `user-guide.<lang>.md`, `memory-interface.md`, `ai/overview.md` → the one page it names, `tinkerers-guide.md`, `setup-*.md`; add-on modules of `features.addon_paths`: `addons/<module>/` in that folder. How this installation is set: `_Customization.md` first (add-ons on, settings off the default; some values "set, value not shown"). Running/faults from `_pulse.json` (`faults`, `failed`, `ai_condition`; [service.md](service.md)) |
 
 ## 10 Relation to the core
 
@@ -387,7 +440,11 @@ A change here changes what the skills find; check the skill in the same step.
 | `_Notes.md`: head, blocks, line format | `vbkb/storage/human_task.py` (`human_task.NOTES`, `human_task.note_read`, `human_task.template_create`, `human_task.CHANGE`, `human_task.DAY_NOTE`, `human_task.NOTE`) |
 | `_Folder_Directory.txt` | `vbkb/storage/web_folder.py` (`web_folder.FOLDER_DIRECTORY`, `web_folder.folder_directory_write`, `web_folder.folder_directory_remove`), `vbkb/tasks/folder_directory.py` (`folder_directory.maintain`), setting `features.folder_directory.depth` |
 | `<memory>/Web/index.html` | `vbkb/storage/web_folder.py` (`web_folder.web_create`, `web_folder.state_write`) |
-| `Knowledge-Base-Docs/` | `vbkb/tasks/docs.py` (`docs.store`, `docs.FOLDER`, `docs.SOURCE`), command `vbkb docs` (`cli.docs_store`) |
+| `Knowledge-Base-Docs/`, `addons/<module>/` in it | `vbkb/tasks/docs.py` (`docs.store`, `docs.FOLDER`, `docs.SOURCE`, `docs.ADDONS`), `vbkb/config/module_directory.py` (`module_directory.addon_docs`), command `vbkb docs` (`cli.docs_store`) |
+| `_Customization.md` | `vbkb/storage/web_folder.py` (`web_folder.CUSTOMIZATION`, `web_folder.customization_write`), `vbkb/tasks/web_output.py` (`web_output.customization`), `vbkb/config/config_reference.py` (`config_reference.customization`) |
+| `_Parts/errors.md`, `edit.md`, block "Not readable" of `inventory.md` | `vbkb/tasks/document_errors.py` (`document_errors.align`), `vbkb/render/side_sheets.py` (`side_sheets.errors`, `side_sheets.not_possible`, `side_sheets.edit`, `side_sheets.inventory`), texts `side_sheets.*` in every language file, `vbkb/storage/dossier_parts.py` |
+| test case and report of the first run | `<inbox>/hub/` ([requests.md](requests.md)), texts `case_page.skeleton`, `ai_report.*`; `vbkb ai-run --quota-report`, `--ai-reenable` |
+| update and continuous operation | `vbkb_setup.ps1`, `vbkb_setup.sh` (their switches and messages), `vbkb wake-times` (`cli.wake_times_display`) |
 | `vbkb set --value-file`, `vbkb ai-agent`, `vbkb ai-quota` (setup on the scan machine) | `vbkb/cli/__init__.py` (`cli.value_set`) and the commands of the same module |
 | AI sessions without the user's skills | `vbkb/addons/ai_claude/call.py` (`call.WITHOUT_USER_SETTINGS`, `call.command`), `vbkb/addons/ai_opencode/call.py` |
 | company skill name in the dossier job | `vbkb/render/ai_jobs.py` (`ai_jobs.skill_name`), `vbkb/config/self_check.py` (`company.tag` check) |

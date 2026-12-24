@@ -54,7 +54,7 @@ flowchart TD
     C --> D
     B -- "service (start check already done)" --> D["locks.take(work_dir/running/ingest.lock)"]
     D -- "held by other" --> X2["Outcome.OCCUPIED (nothing done)"]
-    D --> E["processes.awake_held; ledger RUN_BEGIN"]
+    D --> E["ledger RUN_BEGIN"]
     E --> F{"run type"}
     F -- sweep --> G["clean_up.in_sweep (by-product)"]
     G --> H
@@ -77,16 +77,17 @@ flowchart TD
 
 1. `traverse` checks that the run type is `sweep` or `poll`. Any other value raises `ValueError`.
 2. It takes `lock_file(work_dir)` = `<work_dir>/running/ingest.lock` with `locks.take`, which does not wait. If another holder has it, the result is `Iteration(outcome=OCCUPIED)` with notice `run.skipped`, and nothing is written to the ledger.
-3. Under `processes.awake_held()` (the machine stays awake on Windows):
+3. `_Cycle.locked`:
    1. Open the ledger and create the identifier `run_identifier(run_type)` = `<run type>-<YYYYMMDD>T<HHMMSS>-<6 hex>`.
    2. Write the event `RUN_BEGIN` with process and run type.
+   - Keeping the machine awake (`processes.awake_held`, in `_Cycle.work`): a sweep holds it throughout; a poll only once due cases are found (reading and by-products), so a poll without work does not hold it.
 4. **Sweep only:** `clean_up.in_sweep(round_)` runs inside `log.by_product` (log name `"clean-up"`), so a failure here does not end the run. If the result is not empty, `cleaned_up` is set.
 5. `manifest.stock(work_dir)` loads all manifests, cached per file id/mtime/size.
 6. `_Cycle.selection` (candidates are described below):
    - A candidate under a collection folder is dropped when `from_itself` is false (its year is before `starting_at_year`).
    - It is also dropped under `only_known` when `_Known` says unknown. Known means a manifest or a dossier key (`dossier_key.read_all`, read at most once per run) names the same type plus folder name or number.
    - For a source with no dossier folder (units/free folders), a second folder with the same case-folded name is skipped with the log line `"FREE FOLDER DUPLICATE: … — skipped."`.
-   - The poll keeps only what `_in_poll` accepts: no manifest, a manifest `folder_time` different from the folder time, or `time_rule.is_active(entry.newest, now, times.active_days)`.
+   - The poll keeps only what `_in_poll` accepts: no manifest, a manifest `folder_time` different from the folder time, or `time_rule.is_active(entry.newest, now, times.active_days)`. The folder time is that of the case folder itself, so a change that only touches a subfolder of a dormant case is picked up by the next sweep.
    - The order comes from `_order`: `name_rule.sort` by source rank, highest number first, with collection-folder cases last.
 7. `_Cycle.due_items`:
    1. `dossier_assignment.assign` runs once for all candidates.
@@ -102,7 +103,7 @@ flowchart TD
    - Otherwise the case goes to `was_read`.
 9. `_Cycle.afterwards` (by-products, each in `log.by_product`):
    - If anything was read: `quote_search.search(round_, [WasRead(dossier_id, new)])`.
-   - Web output: `web_output.maintain(round_, book=…, process=dossier_ids)` if any dossier was read. If nothing was read but the clean-up changed something, `web_output.overview_write` runs instead. See [rendering.md](rendering.md).
+   - Web output: `web_output.maintain(round_, book=…, process=dossier_ids)` if any dossier was read. If nothing was read but the clean-up changed something, `web_output.overview_write` runs instead; without any work only `web_output.customization_write` runs (`_Customization.md`, written if it changed). See [rendering.md](rendering.md).
    - Sweep only: `folder_directory.maintain(round_)`.
 10. Write `RUN_FINISH`. The text is `None` when the outcome is `FINISHED`. Otherwise it is the notice. Inside the lock, `RunImpossible` becomes `IMPOSSIBLE` and any other exception becomes `FAILED` (`run.failed`, traceback in `error`).
 11. The lock is released in `finally`. A run writes no heartbeat and starts no daemons (that is the tick's job, see [service.md](service.md)).
@@ -119,7 +120,7 @@ flowchart TD
    - No hit gives `UNKNOWN`. More than one hit gives `AMBIGUOUS` (`Result.hit` = folder names).
 5. `dossier_assignment.assign([folder])`. With no dossier the result is `OVERLOOKED`.
 6. `case_read.list_files`. An `Environment` gives `FAILED` (`run.case.read_error`).
-7. `ledger.once_more_enter(book, dossier_id, who="von Hand")` (`FROM_HAND`). This resets the two-attempt tally for the dossier.
+7. `ledger.once_more_enter(book, dossier_id, who="von Hand")` (`FROM_HAND`). This resets the two-attempt tally for the dossier. `errors_clear` then removes `_Parts/errors.md` (documents count anew; a failure only logs a warning).
 8. `case_read.read`, always, even if the case is unchanged.
    - An exception gives `FAILED` with traceback.
    - `was_read=False` gives `FAILED` (`run.case.twice_failed`).
@@ -206,7 +207,7 @@ Example from the demo data: `demo/projects/P-2026-014 …` is a case of the proj
    5. `_classify` builds the manifest lines, `without_result`, `not_readable` and texts.
 4. Extras, each in `log.by_product`, so they never cost the case:
    - `occurrences` (parties, `parties_occurrences.find`, stored in the manifest; see [data-and-storage.md](data-and-storage.md))
-   - `document_index`, which writes `_Document_Index.md`. Keywords come from the AI cache only if `deep_scan` is enabled.
+   - `document_index`, which writes `_Document_Index.md`. Keywords come from the AI cache only if `deep_scan` is enabled; facts come from the AI cache only if the page shape has a facts section.
    - for dossiers, `sidecar` (list of logs and images, file `features.sidecar.file_name`).
 5. Dossiers only: `publish`, through the gate `dossier_publish.change` (below). It sets state `type`, `num`, `name`, `folder_path`, `count_documents`, `still_not_incorporated` and the text block `inventory`. A failure here fails the case.
 6. `manifest_build`, then `manifest.write(work_dir, new)`. This is **last and atomic**. If the run aborts before it, there is no new manifest and the next run reads the case again.
@@ -317,6 +318,7 @@ flowchart TD
   - The page is rebuilt from the parts plus the page shape (`dossier.page`, `page_shape.shape`) and written only if its text changed.
   - If the page shape is invalid, the parts are written, the old page stays, and a warning is logged.
   - All writes are all-or-nothing.
+- The page section on the processing shows the line of `_Parts/edit.md` and below it that of `_Parts/errors.md` (documents the AI has given up; written by `tasks/document_errors.py` in the AI round, see [ai-round.md](ai-round.md)). The web page shows the `errors.md` line above the files.
 - Page references are listed only for sheets that exist: `_Notes.md`, `_Document_Index.md`, `_Parties.md`, then the caller's lists (sidecar file), then `refs`.
 - `values(round_, lists=…)` reads `dossier.field_type`, `dossier.web_folder`, `dossier.list_columns` and the locations.
 - `web_page(...)` writes `_Project.html` from the manifest, page, parties and AI-cache keywords. Ingest does not call it directly, because the manifest is written after publishing. `web_output.maintain` calls it after the run. There is no web page without a manifest, and none for an `excluded` dossier. See [rendering.md](rendering.md).
@@ -333,7 +335,7 @@ flowchart TD
 | Text cache | `<work_dir>/texts/beginning/<sha256>.json` (`full/` for the deep scan) | text only, never errors. Atomic write. A failed store only logs a warning. No reader version: improving a reader means deleting entries by hand. |
 | Scratch | `<work_dir>/running/reader/`, `<work_dir>/running/archives/` | removed after use; everything under `running/` may go when no process runs |
 | Ledger | `<machine.log_folder>/ledger.sqlite` | events `RUN_BEGIN`/`RUN_FINISH` (process, run, run_type, text), attempts `case` and `read`, `once_more` lines. See [data-and-storage.md](data-and-storage.md). |
-| Dossier files | `_Parts/` (`key.json`, `state.json`, `inventory.md`), `_Notes.md`, `_Document_Index.md`, `_Project.md` | |
+| Dossier files | `_Parts/` (`key.json`, `state.json`, `inventory.md`, `edit.md`, `errors.md`), `_Notes.md`, `_Document_Index.md`, `_Project.md` | `edit.md` and `errors.md` come from the AI round and exist only when there is something to say; a "once more" removes `errors.md` |
 
 Attempt semantics (`vbkb/rules/tally_rule.py`):
 - `ERROR`, `TIMEOUT` and an attempt left open by another run (crash) count as unsuccessful. A crash does not count if a fault was detected after it and before the unit was tried again. A crash at a unit also sets `suspicion` (read one by one). `ENVIRONMENT` never counts.
@@ -346,7 +348,7 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
   - `storage.sources[]`: `type`, `dossier_folder`, `number_pattern`, `order`, `without_number` (`omit`/`as_case`/`general`), `only_text`, `exclude`, `collection_folder[]` (`pattern`, `depth`, `only_known`, `starting_at_year`)
   - `storage.blocklist[]` (`type`, `rel_path`, `identifier`)
   - volumes via locations (see [config-and-addons.md](config-and-addons.md))
-- `times.active_days` (default 75): the poll's active window. Quiet window `times.quiet_window_start`/`_end` (22/4), `rest_days` (5, 6 = Sat, Sun) and `holiday` decide when the sweep runs.
+- `times.active_days` (default 7): the poll's active window. Quiet window `times.quiet_window_start`/`_end` (22/6), `rest_days` (5, 6 = Sat, Sun) and `holiday` decide when the sweep runs.
 - Machine: `machine.worker` (0 = all cores; `machine.worker_depth` 0 = same as worker), `machine.tessdata`, `machine.pdftotext`, `machine.tesseract`, `machine.soffice`, `machine.tar`, `machine.work_dir`, `machine.memory`, `machine.log_folder`.
 - `read.*` lists:
   - `ignore_file_names` (default `thumbs.db`), `mail_extensions` (default `msg`, `eml`)

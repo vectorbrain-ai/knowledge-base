@@ -78,7 +78,7 @@ Data types, grouped:
 - Attempt units: `AttemptFile(rel_path, checksum)` for `read`/`depth`; `AttemptCase(folder_name, state)` for `case`/`depth_case`; `AttemptAi(step, inputs)` for `ai`; `AttemptAddon(values)` for add-on types.
 - Ledger lines: `Attempt(id, type, dossier_id, run, beginning, unit, end, result, reason)`, `OnceMore(id, dossier_id, time, who, request)`, `SystemEvent(id, time, process, event, trigger, run, run_type, text)`, `Fault(trigger, since, text)` (computed, not stored), `Finding(identifier, weight, type, topic, extra, since)` (`NL-xx` messages of the night reconcile, see [reconcile.md](reconcile.md)).
 - Requests: `Request(file, type, case, computer, time, workplace, previous_receipt)`; see [requests.md](requests.md).
-- Extension point: `AddonType`, `AddonTable`, `AddonLine`, `AddonSettings` (also `by_system`, `language_defaults`, `hidden`), `Daemon`; see [config-and-addons.md](config-and-addons.md).
+- Extension point: `AddonType`, `AddonTable`, `AddonLine`, `AddonSettings` (also `also_allowed`, `by_system`, `language_defaults`, `hidden`, `private`), `Daemon`; see [config-and-addons.md](config-and-addons.md).
 - AI contract: `AiConnector` (`launch`, optional `check`; its `may_launch`/`display` are filled only by the module directory from the quota calculator), `QuotaCalculator` (`may_launch`, `record`, `display`, optional `check`, `commands`; chosen via `ai.quota`), `AiRelease`, `AiJob`, `AiAnswer` (besides `text` or `error_type`/`reason`: `limits`, `model`, `sent_kb`, `cost`), `AiLimit` (limit as reported by the connector: `name`, `used`, `reset`, `rejected`, `length`), `CheckFinding`; see [ai-round.md](ai-round.md) and [ai-connector-claude.md](ai-connector-claude.md).
 
 ## 4. Where data lives
@@ -95,14 +95,15 @@ Three locations come from the config at start (`config/settings.py`, `LOCATIONS 
 | `<work_dir>/running/ai/<n>.lock` | running AI sessions | `storage/ai_ledger.py` |
 | `<work_dir>/running/session/<dossier ID>/` | AI working copy incl. `core_documents.md` | `storage/working_copy.py` |
 | `<work_dir>/running/notices.lock` | short lock of the notice folder | `storage/notice_folder.py` |
-| `<memory>/<dossier folder>/<dossier>/_Parts/` | `key.json`, `state.json`, header, parties, text blocks, `.lock` | `storage/dossier_key.py`, `storage/dossier_parts.py` |
+| `<memory>/<dossier folder>/<dossier>/_Parts/` | `key.json`, `state.json`, header, parties, text blocks (`inventory.md`, `edit.md`, `errors.md`), `.lock` | `storage/dossier_key.py`, `storage/dossier_parts.py` |
 | `<memory>/.../<dossier>/_Project.md`, `_Project.html`, `_Document_Index.md`, `_Parties.md` | generated sheets | `storage/dossier_sheets.py` (content: [rendering.md](rendering.md)) |
 | `<memory>/.../<dossier>/<sub>/Analysis_<file>.md` | deep-scan analyses | `storage/analyses.py` |
 | `<memory>/.../<dossier>/_Notes.md`, `_Parts/further.md`, `_Folder.md` | human-written; read only, templates created exclusively; a correction line is `- YYYY-MM-DD HH:MM <login>: <text>`, the time also with a dot as in 14.05 (Finnish Windows), read as a colon | `storage/human_task.py` |
 | inbox (`machine.exchange` or `<memory>/<INBOX>`) | requests `<case>.json`, `hub/<case>.json`, `_done/`, `_pulse.json` | `storage/inbox.py`, `storage/pulse.py` |
 | notice folder `<inbox>/_notices/<MACHINE>_<USER>/anf-<type>-<case>.json` (`notice_folder.default(inbox)`; type = `deep_scan`/`hub`) | notices per workstation; add-ons write only `<prefix>-<rest>.json` there (`addon_*` functions), foreign files are never touched | `storage/notice_folder.py` |
 | web folder (`dossier.web_folder`, default `Web`) | `index.html`, lists, `Allgemein.html`, `Activity.html`, `AI-Quota.html`, `_state.js` (variable `VBKB_STATE`), `_reconcile.js`, `Reconcile/Reconcile_<YYYY-MM-DD>.md` | `storage/web_folder.py` |
-| memory top | `_Dossier_Structure.json`, `_Folder_Directory.txt` | `storage/web_folder.py` |
+| memory top | `_Dossier_Structure.json`, `_Customization.md` (content: `tasks/web_output.customization`), `_Folder_Directory.txt` | `storage/web_folder.py` |
+| `<memory>/Knowledge-Base-Docs/` | copy of `docs/`, add-on module docs under `addons/<package>/`, written by `vbkb docs` | `tasks/docs.py` |
 
 Outside the table: `storage/mail_dispatch.py` sends SMTP mail (encryption `ssl` or `starttls`, always a verified certificate; password only via `config/secret_store`; failure = `NotSend`; also `answer_send` for replies, `login_check`); `storage/ai_cache.py` owns the ledger tables `keyword`/`fact`.
 
@@ -187,12 +188,12 @@ Rule: unreachable/unreadable raises `domain.Environment` — never a shorter or 
 | `files.py` | Three-valued reading: value / `None` (missing, only if the nearest existing ancestor is a folder) / `OSError` (`Unreadable`). `read_bytes`, `read_text` (UTF-8, BOM allowed), `read_human_text` (UTF-8, UTF-16 BOM, else cp1252; normalizes line endings), `read_json` (broken JSON or bare `null` = unreadable). Atomic writing `write_bytes`/`write_text`/`write_json` via `<name>.<pid>.tmp` + `fsync` + replace, retried `REPLACE_ATTEMPTS = 10` × `REPLACE_PAUSE_S = 0.2` on `PermissionError`. JSON: 2-space indent, `ensure_ascii=False`, trailing newline. `create` (exclusive), `folder_create` (whole folder or nothing). Never creates parent folders. |
 | `locks.py` | OS file locks. Long: `take`, `release`, `held`, `occupied`, `holder` (no waiting). Short: `short(path, deadline_s=SHORT_DEADLINE_S=10.0)`, re-entrant per thread, then `Occupied`. Content `<pid> <time>` is diagnosis only; a leftover file means nothing. |
 | `log.py` | Text logs and rotation (section 8); `by_product` context manager. |
-| `clock.py` | `now()` (local, no zone), `monotonic()` (= `perf_counter`, because Windows `monotonic` ticks in 15.6 ms), `sleep`, `time_fact`/`time_fact_read` (format `%Y-%m-%dT%H:%M:%S`, strict). All callers go through the module so tests can set the clock. |
+| `clock.py` | `now()` (local, no zone), `monotonic()` (= `perf_counter`, because Windows `monotonic` ticks in 15.6 ms), `sleep`, `sleep_until` (pause to a wall-clock deadline in short steps, so a sleep of the machine does not stretch it), `time_fact`/`time_fact_read` (format `%Y-%m-%dT%H:%M:%S`, strict). All callers go through the module so tests can set the clock. |
 | `checksum.py` | SHA-256, 64 lowercase hex; `from_bytes`, `from_stream`, `from_file`. Content identity everywhere (text cache, AI cache, attempts, duplicates). |
 | `long_rel_path.py` | Windows long-path prefix `\\?\` / `\\?\UNC\`; `long()`, `long_if_necessary()` (only from `LIMIT = 240` chars). Separate small module so `storage/file_store.py` can use it without importing `base/files.py`. |
 | `rel_path_text.py` | Pure recognition of Windows/POSIX paths in foreign text (`volume`, `network_path`, `absolute`, `with_slash`), same on every OS. |
 | `variables.py` | `%NAME%` expansion in config texts (`$NAME` never). |
-| `processes.py` | Foreign programs with deadline over the whole process tree, detached start, keep-awake; see [service.md](service.md). |
+| `processes.py` | Foreign programs with deadline over the whole process tree, detached start, keep-awake (`awake_held`), whether waking is set up (`wake_set_up`) and whether the machine is also held in the pauses of continuous operation (`held_in_continuous_operation`); see [service.md](service.md). |
 | `catalog.py` | Display-text catalogs: one language file `<code>.py` with `TEXTS` per language in a package; installation languages = core language files in `vbkb.render.wording` (`CORE`: `de`, `en`, `en_gb`, `es`; code = `xx` or `xx_yy`); `use(language)` is the only state, default `en`; `Catalog` (`of_package`, `text`, `keys`, `has`) per part (core, each add-on, connector, calculator); missing key = `KeyError`, no fallback. |
 
 ### OS-specific parts behind `WINDOWS`
@@ -206,7 +207,7 @@ Rule: unreachable/unreadable raises `domain.Environment` — never a shorter or 
 | `files._replace(permission_keep=True)` | `ReplaceFileW` via `ctypes` (keeps ACL) | copy mode bits (`_mode_take_over`), then `os.replace` |
 | `files.create` | `os.rename` (fails if target exists) | `os.link` |
 | `locks` byte lock | `msvcrt.locking` of one byte at `LOCK_PLACE = 2**30`; probe by reading that byte | `fcntl.flock`; probe by lock+unlock on a fresh handle |
-| `processes` | job object (`KILL_ON_JOB_CLOSE`), `CREATE_NEW_PROCESS_GROUP`, `CREATE_NO_WINDOW`, `SetThreadExecutionState` for awake | own session, signals |
+| `processes` | job object (`KILL_ON_JOB_CLOSE`), `CREATE_NEW_PROCESS_GROUP`, `CREATE_NO_WINDOW`, `SetThreadExecutionState` for awake; `wake_set_up` always true | own session, signals, idle lock by `systemd-inhibit` for awake (failure = one warning, work goes on); `wake_set_up` = `~/.config/systemd/user/vbkb-wake.timer` exists |
 | `processes.DEFAULTS_BY_SYSTEM` | `tar` = `%SYSTEMROOT%\System32\tar.exe`, `soffice` = `""` | `bsdtar`, `soffice` |
 | `file_store._name_invalid` | `winerror` 59, 64, 121 under `EINVAL` = network = `Environment` | — |
 
@@ -275,9 +276,12 @@ Two steps around I/O: `proposal(files, SeriesRule)` groups files by `collection_
 
 ### `time_rule.py` — when
 
-`Rest(start, end, rest_days, holiday)` from `times.quiet_window_start` (22), `times.quiet_window_end` (4), `times.rest_days` ([5, 6]), `times.holiday`. `in_quiet_window` (whole day on rest days/holidays; start > end wraps midnight; equal = no window), `is_active(newest_file, now, times.active_days=75)`, `sweep_due` (in quiet window and last complete sweep ≥ `SWEEP_INTERVAL = 20 h` ago), `last_sweep` (last `run_finish` with `run_type == "sweep"` and empty text).
+`Rest(start, end, rest_days, holiday)` from `times.quiet_window_start` (22), `times.quiet_window_end` (6), `times.rest_days` ([5, 6]), `times.holiday` (`quiet_rest`). `in_quiet_window` (whole day on rest days/holidays; start > end wraps midnight; equal = no window), `is_active(newest_file, now, times.active_days=7)`, `sweep_due` (in quiet window and last complete sweep ≥ `SWEEP_INTERVAL = 20 h` ago), `last_sweep` (last `run_finish` with `run_type == "sweep"` and empty text).
 
-Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (unsuccessful counts, `LIMIT = 2`), `fault_state.py` (open faults from `system` events), `facts_list.py` (facts of a dossier merged from sources, parties, revokes), `reconcile_rule.py` (`NL-xx` catalog and checks, see [reconcile.md](reconcile.md)).
+- Legacy window: `legacy_rest` builds a second `Rest` from `times.legacy_window_start`/`_end` (0/0) and `times.legacy_rest_days` ([5, 6]); start equal to end = the quiet window itself. It says when legacy cases may be prepared ([ai-round.md](ai-round.md)).
+- Energy saving mode: all seven weekdays in `times.rest_days` (`energy_saving`). The wake plan (`wake_from`, `wake_times`, `next_wake`) uses `times.wake_every_h`, `wake_free_day_every_h`, `wake_night_every_h`, `wake_window_start`/`_end`; `stay_awake` decides whether the machine is held (flow: [service.md](service.md)). After a change of a key in `WAKE_KEYS` the setup has to run again (`vbkb set` says so; `vbkb wake-times` prints the plan).
+
+Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (unsuccessful counts, `LIMIT = 2`), `fault_state.py` (open faults from `system` events), `facts_list.py` (facts of a dossier merged from sources, parties, revokes), `reconcile_rule.py` (`NL-xx` catalog and checks, see [reconcile.md](reconcile.md)), `answer_lines.py` (the AI answers in plain lines: one field table gives both the answer section of the job and the reader, see [ai-round.md](ai-round.md)).
 
 ## 10. Failure behavior summary
 
@@ -307,7 +311,8 @@ Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (un
 | due/re-read logic | `vbkb/rules/change.py` |
 | series detection | `vbkb/rules/series_rule.py` |
 | core documents, phases, own work | `vbkb/rules/document_rule.py` |
-| quiet window, sweep interval | `vbkb/rules/time_rule.py` |
+| quiet window, legacy window, wake plan, sweep interval | `vbkb/rules/time_rule.py` |
+| form of the AI answer lines | `vbkb/rules/answer_lines.py` |
 | retry limit | `LIMIT` in `vbkb/rules/tally_rule.py` |
 | new file family | new module in `vbkb/storage/` (the only layer with file names) |
 

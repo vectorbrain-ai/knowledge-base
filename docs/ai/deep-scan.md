@@ -10,8 +10,8 @@ header `type: deep_scan`). Two triggers feed it, both under one lock, the **deep
 - **Deep scan request**: a workstation drops `<inbox>\<case>.json`; the service re-ingests the
   case and deep-scans it at once (feature `deep_scan`).
 - **Full text**: at night (quiet window), with a minute budget per service round, the service works
-  through a queue of active cases and folders without a case (feature `full_text`, requires
-  `deep_scan`).
+  through a queue of all ingested cases, dormant ones too, and folders without a case (feature
+  `full_text`, requires `deep_scan`).
 
 Code:
 
@@ -73,6 +73,7 @@ flowchart TD
     E -- held --> X3["reason locked"]
     E -- taken --> F["run full_text-...: build queue (_FullText.row)"]
     F --> G["serve pending deep scan requests"]
+    G -- "item just scanned on request: next item" --> G
     G --> H{"Halt(): budget or window?"}
     H -- reason --> Y1["return reason, remainder"]
     H -- none --> I["meanwhile (tick checkmark)"]
@@ -97,7 +98,8 @@ flowchart TD
 3. `ingest(..., once_more=True)`: take the **ingest lock** `running\ingest.lock` without waiting.
    Held → `_Occupied` → this and all further deep scan requests stay pending, reason `occupied`,
    nothing written. Otherwise write a `once_more` line in the ledger (who = `request.computer` or
-   `"unknown"`, request = file name), then `case_read.read` the case. Run identifier = the trace's.
+   `"unknown"`, request = file name), remove `_Parts/errors.md` (`run.errors_clear`), then
+   `case_read.read` the case. Run identifier = the trace's.
    Failure or nothing read → `Outcome.ERROR` with the technical detail.
 4. Notice `feedback.State.RUNNING` ("running · since …"), `meanwhile`.
 5. `deep_scan.scan(assignment, ..., run=...)` **without halt** — a request is never interrupted by
@@ -197,19 +199,22 @@ is skipped:
 
 1. **front**: cases whose last `depth_case` attempt this night was `environment` (halted) and that
    are not done — they come first.
-2. **active**: sources with a dossier folder; case active (`time_rule.is_active(newest,
-   now, times.active_days)`), not `already_current`; sorted newest file first (tie: dossier ID).
+2. **cases**: sources with a dossier folder; every case that is not `already_current`, active or
+   dormant; per source sorted newest file first (tie: dossier ID).
 3. **folders without a case** (source whose `dossier_folder is None`, i.e. an `only_text` source):
    first those in `features.full_text.precedence` (case-insensitive, list order), then newest
    changed first.
 
 Excluded: dossier IDs with a `depth_case` attempt since the start of tonight's quiet window
-(`_night_begin`, back in full hours, at most 24×31) whose result is `ok`, `error` or `timeout`
-(`_DONE`). There is no in-process marker; the ledger is the memory.
+(`_night_begin`, back in full hours, at most 24×31; in energy saving mode, where the window never
+ends, the current day from `times.quiet_window_start`, `time_rule.day_begin`) whose result is
+`ok`, `error` or `timeout` (`_DONE`). There is no in-process marker; the ledger is the memory.
 `already_current`: `deep_scan_state` in the dossier state is ≥ the manifest header `was_read`.
 
+Before each item pending requests are served; an item scanned that way is skipped.
 Per item (`_FullText.scan`): re-assign via `dossier_assignment.assign`; ID mismatch or no dossier
-→ warning, left out. `domain.Environment` (e.g. folder gone) → left out. Other exception → item
+→ warning, left out. `domain.Environment` (e.g. folder gone) → left out, collected for the closing
+log line. Other exception → item
 added to `failed`, next item continues. `scanned=True` → added to `scanned`.
 
 ### Stop check `Halt`
@@ -223,10 +228,11 @@ and leads the next round's queue.
 ## Quiet window
 
 `deep_scan_trace.rest(round_)` builds `time_rule.Rest` from `times.quiet_window_start` (default
-22), `times.quiet_window_end` (default 4), `times.rest_days` (default `[5, 6]`, 0 = Monday) and
+22), `times.quiet_window_end` (default 6), `times.rest_days` (default `[5, 6]`, 0 = Monday) and
 `times.holiday` (ISO dates). `time_rule.in_quiet_window`: whole day on rest days/holidays;
-otherwise hour in `[start, end)`, wrapping midnight if `start > end`. The same `rest` is used by
-the service for `sweep_due` (sweep interval 20 h) and by the AI round to detect night.
+otherwise hour in `[start, end)`, wrapping midnight if `start > end`. With all seven days in
+`rest_days` (energy saving mode) the window never ends. The same `rest` is used by the service for
+`sweep_due` (sweep interval 20 h) and by the AI round to detect energy saving mode.
 
 Consequence in the service: in the quiet window the first round finds the sweep due and runs only
 the sweep; later rounds (sweep done) run full text then poll. When `full_text.reason == "budget"`
@@ -248,7 +254,10 @@ the service skips the pause (`Round.pause=False`) so the next round continues at
 
 Ingest (sweep/poll/hand runs) and the deep scan trace do **not** lock each other; while the trace
 holds its lock, a running ingest makes requests wait (`occupied`) but the full text goes on.
-`processes.awake_held()` keeps the machine awake during a trace run. The trace writes no heartbeat;
+The machine is kept awake (`processes.awake_held`) only for work: requests are served under a hold
+only if some are pending; the full-text queue holds it from the first case really scanned
+(`_FullText.halt_holding`/`hold`) to the end of the queue, so a queue that is only halted, left out
+or given up does not hold it (a refused hold is a warning). The trace writes no heartbeat;
 the tick does (`meanwhile` = tick checkmark). See [data-and-storage.md](data-and-storage.md).
 
 ## Settings that steer it
@@ -260,8 +269,7 @@ the tick does (`meanwhile` = tick checkmark). See [data-and-storage.md](data-and
 | `features.full_text.enabled` | `true` | Nightly queue; needs `deep_scan` (self-check warns: "the full text never runs") |
 | `features.full_text.budget_min` | `60` | Minutes per service round; `0` = only on request (`disabled`) |
 | `features.full_text.precedence` | `[]` | Folder names without a case read first |
-| `times.quiet_window_start` / `_end` / `rest_days` / `holiday` | 22 / 4 / [5,6] / – | Quiet window |
-| `times.active_days` | `75` | Which cases count as active for the queue |
+| `times.quiet_window_start` / `_end` / `rest_days` / `holiday` | 22 / 6 / [5,6] / – | Quiet window |
 | `machine.worker_depth` | `0` | Parallel readers and piece size; ≤0 → `machine.worker` |
 | `features.sidecar.file_name` | – | List passed to `dossier_publish` when setting `deep_scan_state` |
 
@@ -279,7 +287,8 @@ Full settings model: [config-and-addons.md](config-and-addons.md).
 - Per file: errors and timeouts become placeholders (see pass step 8), never abort the pass.
 - `FullText` result fields: `reason` (`disabled`, `locked`, `window`, `budget`, `None` = queue
   done), `run`, `scanned`, `failed`, `halted`, `remainder`, `served`. Log line
-  `"Full text <run>: <n> scanned, <n> failed, end: <reason or all done>, open: <n>."`.
+  `"Full text <run>: <n> scanned, <n> failed, end: <reason or all done>, open: <n>."`, with
+  `, <n> left out (first: <case>: <reason>)` after the failed count if items were left out.
 - If folders without a case got analyses, or a case was halted, `web_output.overview_write` runs
   as by-product (failures logged as `run.WEB_OUTPUT`). See [rendering.md](rendering.md) and
   [faults-and-alerts.md](faults-and-alerts.md).

@@ -29,7 +29,7 @@ Callers of the start check: `overall_check._locations` (lines become `Severity.F
 - Windows (`vbkb_setup.ps1`): scheduled task `vbkb-reconcile`, daily at `-ReconcileAt` (default `04:30`), `MultipleInstances IgnoreNew`, no time limit, runs `vbkb.cmd reconcile`. Start log `_reconcile.log` in the log directory (passed as env `VBKB_LOG_FILE`). Unlike service and AI process it does **not** wait for the memory (`Wait-ForMemory` is skipped for `Reconcile`).
 - Linux (`vbkb_setup.sh`): `vbkb-reconcile.service` + `vbkb-reconcile.timer`, `OnCalendar=*-*-* <RECONCILE_AT>` (default `04:30`), `Persistent=true`; log `_reconcile.log`.
 
-The reconciliation takes **no lock**; the scheduler's "no second instance" is the only guard (module docstring of `flows/reconcile.py`).
+The reconciliation takes **no lock**; the scheduler's "no second instance" is the only guard (module docstring of `flows/reconcile.py`). Once the settings are loaded it keeps the computer awake until it ends (`processes.awake_held`); if that fails, it logs a warning and runs without. An update run of the setup keeps the time of the present task unless a time is given.
 
 ## Main flow: night reconciliation
 

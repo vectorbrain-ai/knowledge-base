@@ -40,7 +40,7 @@ The basic rules:
 | `precheck` | start check failed (config, location) | `notify`/`close` (`TRIGGERS`) | `flows/service.py` `_Round.steps` / `_fault` |
 | `round` | sweep/poll failed or program error in round | `notify`/`close` | `_Round.read`: open on `Outcome.FAILED`/`IMPOSSIBLE`, close on `Outcome.FINISHED` |
 | `encryption` | suspicion of encryption | `notify`/`close` | `faults.suspicion_check` |
-| `daemon` | an add-on daemon crashed or is stuck (one fault for all) | `notify`/`close` | `flows/tick.py` `_outage_notify` |
+| `daemon` | an add-on daemon crashed or is stuck (one fault for all; when that counts: [service.md](service.md#outage-detection-like-systemd-daemon_runoutage)) | `notify`/`close` | `flows/tick.py` `_outage_notify`, checked every `times.daemon_s` |
 | `logout` | AI logged out | `ai_notify`/`ai_close` (`AI_TRIGGERS`) | closed by `circuit_breakers.ai_answer`; **nothing opens it yet** (the connector cannot tell a login problem from other reasons), only read by `situation`, heartbeat, alert |
 | `halted` | AI halted (circuit breaker 1) | `ai_notify`/`ai_close` | opened by `circuit_breakers.halted` (from `ai_session`, text names the dossier), closed by `ai_answer` |
 | `ai_from` | AI switched off (circuit breaker 2) | `ai_notify`/`ai_close` | opened by `circuit_breakers.sequence_check` (3 different dossiers failed in a row at dossier steps), closed only by `again_enabled` (`Process.HAND`) |
@@ -194,7 +194,7 @@ Feedback works only if the building block `notices` is enabled (`features.notice
 
 - `Target(folder, lock, sender, valid, wait)`:
   - `sender` = `features.notices.sender`, or else `wording.text("feedback.sender")`.
-  - `valid` = 3 × `times.tick_s`.
+  - `valid` = 3 × `times.tick_s`, in energy saving mode plus the time to the next planned wake time (`rules/time_rule.py` `until_wake`, also used by `heartbeat.alarm_min`), if waking is set up. It counts from the `now` passed to `target()`, so a target is formed anew for each write.
   - `wait` = `service`: waiting entries are written only from long-running processes.
 - The entry schema is fixed German, because a notice window reads it (none ships with vbkb; the skill `vbkb-deep-scan` reads deep-scan entries on request): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. Kinds are `meldung` (waiting), `hinweis` (result) and `stoerung` (waiting on AI `logout`/`ai_from`). Waiting entries carry `gueltig_bis`; results do not.
 - `State`:
@@ -202,7 +202,7 @@ Feedback works only if the building block `notices` is enabled (`features.notice
   - result states: `finished`, `empty` (dossier only), `not_find`, `error`, `disabled`, `several`.
   - Requesting an AI wait state for a `deep_scan` request raises `ValueError`.
 - `notify(target, request, state, now=, count=, folder=, reason=, since=, until=, account=)` writes to `request.workplace` and to every workstation that has a *waiting* entry for the same type and case. It returns the number written. For a dossier, `error` with a reason starting with `side_sheets.not_possible()` is rewritten to `dossier.twice_failed` + `dossier.line_of_dossier`.
-- `tick(target, inbox_location, now, active, retain)` runs from the service's notices thread every `times.tick_s`:
+- `tick(target, inbox_location, now, active, retain)` runs from the service's notices thread every `times.tick_s` and once after every round of the service:
   1. Per request in the inbox:
      - building block off (`active[type]` false): write `disabled` (skipped if an identical `art/titel/text` entry already stands);
      - otherwise, if `wait` and a workplace is set: backfill a missing `wait` entry.
@@ -285,6 +285,7 @@ Where tallies decide:
 - `tasks/case_read.py`: a case given up at its state is logged `"given up at this state — not touched."` and is not read.
 - `tasks/deep_scan.py`: same rule for `depth`/`depth_case`.
 - `tasks/ai_session.py`: a tally that excludes failures `circuit_breakers.excused` marks. The three failures that tripped circuit breaker 2 do not count against those dossiers.
+- `tasks/task_list.py` `documents_given_up`: whether the documents step of a dossier is given up. `tasks/document_errors.py` then writes the line `_Parts/errors.md` in the dossier and removes it once that no longer holds; a `once_more` by hand or by request removes it at once (`run.errors_clear`).
 
 ### File read failure path (rule 2 in practice)
 
@@ -310,8 +311,8 @@ Where tallies decide:
 | `company.name` | mail subject |
 | `suspicion.last` (default 1000), `suspicion.share_percent` (default 2.0) | `faults.suspicion_check` |
 | `features.notices.enabled`, `.folder`, `.sender`, `.retain_days` (default 7) | `feedback.target`, `feedback.tick` |
-| `times.tick_s` | notices tick interval; validity = 3 ticks |
-| `times.daemon_stuck_min` (default 60) | `daemon` fault (`flows/tick.py`) |
+| `times.tick_s` | notices tick interval; validity = 3 ticks, in energy saving mode after the next planned wake time |
+| `times.daemon_stuck_min` (default 60), `times.daemon_s` (default 60, interval of the check) | `daemon` fault (`flows/tick.py`) |
 | `times.incident_days` (default 7) | how long fixed faults show in `_state.js` |
 
 Defaults and descriptions: `vbkb/config/config_reference.json`. See [config-and-addons.md](config-and-addons.md).

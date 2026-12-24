@@ -9,7 +9,7 @@ A workstation (outside this package) drops a JSON file into the inbox to ask the
 | Deep scan request | `DEEP_SCAN` (`"deep_scan"`) | `<inbox>\<case>.json` | "once more, read everything": re-ingest the case, then deep-read all documents |
 | Dossier request | `HUB` (`"hub"`) | `<inbox>\hub\<case>.json` | "bring the dossier up to date": re-ingest the case, then leave it pending for the AI round |
 
-Every request is treated as "once more" for its case: it writes a `once_more` line into the ledger (every unit of the dossier gets two new attempts) before ingesting. The scan machine only reads and moves request files; it never writes them. Progress and results go back to the workstation as entries in the notice folder (the "notice board", module `vbkb/tasks/feedback.py`).
+Every request is treated as "once more" for its case: it writes a `once_more` line into the ledger (every unit of the dossier gets two new attempts) before ingesting, and removes the dossier's `_Parts\errors.md` (given-up documents). The scan machine only reads and moves request files; it never writes them. Progress and results go back to the workstation as entries in the notice folder (the "notice board", module `vbkb/tasks/feedback.py`).
 
 Main code:
 
@@ -31,6 +31,8 @@ There is no CLI command for requests; they are served only by the service (`vbkb
 | notices tick thread of the service | `feedback.tick(...)` | both: backfill / renew / clean entries |
 
 An exception in either service call is caught in `service.requests` and logged ("Deep-scan requests skipped: …" / "Dossier requests skipped: …"); it costs only that step of the round.
+
+While requests of a kind are pending, serving them (including the web pages afterwards) keeps the computer awake (`processes.awake_held`). A request that arrives while the computer sleeps is served after it wakes, see [service.md](service.md).
 
 Readers of the inbox that do not serve: `tasks/task_list.build` (AI work list), `flows/ai_round._requests` (AI report), `tasks/web_output._ai_requests` (pending requests on the web page `AI-Quota.html`), `feedback.tick`.
 
@@ -157,6 +159,7 @@ sequenceDiagram
     else got
         S->>S: processes.awake_held()
         S->>B: once_more_enter(dossier_id, who=computer or "unknown", request=file)
+        S->>S: run.errors_clear (remove errors.md, only with a new once_more line)
         S->>S: meanwhile()
         S->>V: case_read.list_files + case_read.read(run=identifier)
         S->>L: locks.release
@@ -166,6 +169,7 @@ sequenceDiagram
 
 - Lock: `run.lock_file(work_dir)` = `<work_dir>\running\ingest.lock`, taken without waiting. For deep scan requests it is taken while already holding `deep_scan.lock`.
 - `_Occupied` is caught in `_Tasks.all`: loop stops, `Result.reason = "occupied"`, log warning "Ingest is busy — requests wait until the next round.". This and all later requests of the kind stay pending without a notice and without a `once_more` line.
+- If `errors.md` cannot be removed, a warning is logged and the reading goes on.
 - Exception in reading → error text returned. `was_read.was_read` false → `request.not_ingest` ("{folder} konnte nicht eingelesen werden (Laufwerk oder Dateien gerade nicht lesbar)").
 - Success appends the dossier ID to `was_read`; after the loop `_Tasks.afterwards` runs `web_output.maintain(round_, book, process=was_read)` as a by-product (`log.by_product`, `log_as=run.WEB_OUTPUT`), see [rendering.md](rendering.md).
 
@@ -176,6 +180,8 @@ The AI round (separate process, [ai-round.md](ai-round.md)) picks a request up v
 - `dossier_running(round_, request, since)` → "running · since …", when its sequence starts (`ai_round` item).
 - `dossier_wait(round_, request, state, until=None)`, allowed states `_AI_WAIT`: `WAIT` (round stopped before the end of the sequence), `QUOTA` (optional `until`), `NOT_REACHABLE`, `LOGOUT`, `AI_FROM`. Called from `ai_round.end` for unfinished running requests and, if the round waits for the AI, for every pending `hub` request.
 - `dossier_finish(round_, request, state, reason="")`, allowed `_AI_ENDS`: `FINISHED` ("ist aufbereitet"), `EMPTY` ("ist noch leer"), `ERROR` ("nicht möglich"); writes the entry, then `inbox.acknowledge`. Wrong state → `ValueError`.
+
+How a request ends (`ai_round` `sequence_end`, `task_list.given_up`): documents the AI has given up do not stop `FINISHED` (`errors.md` in the dossier names how many were not evaluated), nor does a given-up parties step. Any other given-up step ends it as `ERROR` ("nicht möglich"), with the reason in words: the dossier line "Nicht möglich: …", or the same line rebuilt from the failure.
 
 `_ai_notify` uses `feedback.target(round_, service=True)`, so the AI process may write waiting entries; the service tick renews their validity.
 
@@ -210,10 +216,10 @@ Notice board (`vbkb/tasks/feedback.py`, storage `vbkb/storage/notice_folder.py`)
 - Folder: `<inbox>\<features.notices.folder>` or default `<inbox>\_notices`; one subfolder per workstation (`Request.workplace`, must match `[A-Za-z0-9_.-]{1,80}`, else `ValueError`); file `anf-<type>-<case>.json` (`<type>` = `deep_scan` or `hub`; a case with `\ / : * ? " < > |` or control characters cannot be a file name → no entry, silently); changes under the short lock `<work_dir>\running\notices.lock` (`locks.Occupied` propagates). Writing is atomic and replaces any file of that name; the notice folder and the workstation folder are created, not their parents. An `OSError` on write/delete logs a warning and returns `False` (the run goes on).
 - `notice_folder` touches only `anf-*.json`. Add-ons use the separate `addon_entries` / `addon_write` / `addon_delete` with their own prefix (`<prefix>-<rest>.json`, prefix `[a-z0-9]+-`, never `anf-`), same lock, but errors surface as `OSError`; files with another prefix are never listed, written or deleted by the request functions.
 - Written to the requesting workstation and to every workstation that has a waiting entry for the same type and case.
-- Entry schema (German keys, fixed interface for a notice window; vbkb ships none — at the workstation the skill `vbkb-deep-scan` reads the entry when the user asks, see [skills.md](skills.md) section 9): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. `art`: `meldung` for waiting states (`WAIT`, `RUNNING`, `QUOTA`, `NOT_REACHABLE`), `stoerung` for `LOGOUT`, `AI_FROM`, `hinweis` for results. Waiting entries carry `gueltig_bis` = now + 3 × `times.tick_s`; they are only written if `Target.wait` (service or AI process).
+- Entry schema (German keys, fixed interface for a notice window; vbkb ships none — at the workstation the skill `vbkb-deep-scan` reads the entry when the user asks, see [skills.md](skills.md) section 9): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. `art`: `meldung` for waiting states (`WAIT`, `RUNNING`, `QUOTA`, `NOT_REACHABLE`), `stoerung` for `LOGOUT`, `AI_FROM`, `hinweis` for results. Waiting entries carry `gueltig_bis` = now + 3 × `times.tick_s`, in energy saving mode plus the time to the next planned wake time; they are only written if `Target.wait` (service or AI process).
 - `absender`: `features.notices.sender`, empty → wording `feedback.sender`.
 - Titles/texts come from `vbkb/render/wording` (`deep_scan.*`, `dossier.*`, `request.*`), e.g. German "Tiefenscan {number} angefordert · wartet", "Akte {number} wird aufbereitet · wartet", "Den Vorgang {number} gibt es nicht.", "Mehrere Ordner". The `{number}` is `request.case` as written by the workstation.
-- `feedback.tick` (service notices thread, started only with feature `notices`, once at start then every `times.tick_s`; `service._NotifyTick.once`, passes `active={DEEP_SCAN: deep_scan enabled}`, dossier requests always count as active): backfills a missing "wartet" for each pending request with a workplace, writes the `deep_scan.disabled` hint (`State.DISABLED`, text `deep_scan.disabled`; an identical entry is left alone) for deep scan requests while `deep_scan` is off, renews `gueltig_bis`, deletes waiting entries whose request is gone, deletes results older than `features.notices.retain_days`. Details in [faults-and-alerts.md](faults-and-alerts.md).
+- `feedback.tick` (service notices thread, started only with feature `notices`, once at start, then every `times.tick_s` and after every round; `service._NotifyTick.once`, passes `active={DEEP_SCAN: deep_scan enabled}`, dossier requests always count as active): backfills a missing "wartet" for each pending request with a workplace, writes the `deep_scan.disabled` hint (`State.DISABLED`, text `deep_scan.disabled`; an identical entry is left alone) for deep scan requests while `deep_scan` is off, renews `gueltig_bis`, deletes waiting entries whose request is gone, deletes results older than `features.notices.retain_days`. Details in [faults-and-alerts.md](faults-and-alerts.md).
 
 ## Locks, files and ledger tables touched
 
@@ -240,7 +246,7 @@ Ledger schema: [data-and-storage.md](data-and-storage.md).
 | `features.deep_scan.enabled` (default `true`) | deep scan requests served or left pending (`deep_scan.disabled`) |
 | `features.notices.enabled` (default `false`) | report back at all |
 | `features.notices.folder`, `features.notices.sender`, `features.notices.retain_days` (7) | notice folder, sender, result retention |
-| `times.tick_s` (300) | validity of waiting entries (3 ticks), tick interval |
+| `times.tick_s` (300) | validity of waiting entries (3 ticks, in energy saving mode after the next planned wake time), tick interval |
 
 ## Failure behavior
 

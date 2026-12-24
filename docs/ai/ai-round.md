@@ -6,7 +6,9 @@ The AI process is a long-running process of its own that does all pending AI wor
 
 AI work types (`domain.AiStep`): `initial_fill`, `update`, `refill` (dossier session), `key_facts`, `documents` (keywords + facts per document), `parties`, `calibration` (manual only). Categories (`domain.AiCategory`, precedence order): `request` > `maintenance` > `legacy`.
 
-> **New data costs quota.** Every `initial_fill` runs in category `legacy`, so the quota calculator holds it back like the old stock (time window plus its legacy limits: with the brake all three limits, with the budget the legacy shares of day and month), but it comes first (level 4 before level 5). Staff questions (`request`) and updates (`maintenance`) run unless a limit or budget is used up. The numbers can be adjusted any day: `vbkb ai-quota` or `vbkb set quota_<name>.<key> <value> --reason "…"` (see [quota-budget.md](quota-budget.md) and [ai-connector-claude.md](ai-connector-claude.md), "Quota brake").
+What decides the category of work without a request is whether the case is **running** (changed within `times.active_days`, default 7) or **resting**, not the kind of work: running → `maintenance`, resting → `legacy` (exceptions under "Task list" below).
+
+> **New data costs quota.** The `initial_fill` of a running case is `maintenance`: it runs in the quiet window unless a limit or budget is used up, like updates. The legacy limits of the quota calculator (with the brake all three limits, with the budget the legacy shares of day and month) hold back only resting cases. They also stop, without a time, when the last successful session reported no usage (no limit with a level to the brake, no cost above 0 to the budget unless both budgets are -1), because then nothing would hold them back; requests and running cases go on. The numbers can be adjusted any day: `vbkb ai-quota` or `vbkb set quota_<name>.<key> <value> --reason "…"` (see [quota-budget.md](quota-budget.md) and [ai-connector-claude.md](ai-connector-claude.md), "Quota brake").
 
 ## Entry points
 
@@ -23,15 +25,23 @@ AI work types (`domain.AiStep`): `initial_fill`, `update`, `refill` (dossier ses
 
 `load` (type `ai_round.Load = Callable[[str], AiConnector | None]`) is `cli.ai_connector` → `module_directory.connector(name)` for the name in `ai.connector`. `None` = AI switched off. See [config-and-addons.md](config-and-addons.md).
 
-Other processes that touch this flow only read: the service tick reads `running/ai.lock` and builds the AI quota page (`flows/tick.py` `_ai_part`, `_ai_page_write`; `tasks/heartbeat.py` `ai_decline` asks `may_launch` for each category with `QUERY_KB`, always including `legacy`; `tasks/web_output.py` asks `request` per pending dossier request with its core-document size and uses `task_list.initial_fills` to decide whether to show the initial-fill wait line), and the alert round calls `connector.check` / `connector.display` (`tasks/alert.py` `connector_check`, `_display`). See [service.md](service.md), [faults-and-alerts.md](faults-and-alerts.md).
+Other processes that touch this flow only read: the service tick reads `running/ai.lock` and builds the AI quota page (`flows/tick.py` `_ai_part`, `_ai_page_write`; `tasks/heartbeat.py` `ai_decline` asks `may_launch` for each category with `QUERY_KB`, always including `legacy`; `tasks/web_output.py` asks `request` per pending dossier request with its core-document size and uses `task_list.initial_fills` (initial fills of resting cases, level 6) to decide whether to show the initial-fill wait line), and the alert round calls `connector.check` / `connector.display` (`tasks/alert.py` `connector_check`, `_display`). See [service.md](service.md), [faults-and-alerts.md](faults-and-alerts.md).
 
 ## Process start (`launch`)
 
 1. `settings.start(config)` + `module_directory.for_round(start, ai_load=load)`; `domain.RunImpossible` → `Outcome.IMPOSSIBLE`.
 2. `_log_setup`: log file `_ai.log` in the log folder, rotation `machine.log_max_mb`, archive `machine.log_archive` (empty = log folder).
 3. Lock `<work_dir>/running/ai.lock` (`lock_file`, `locks.take`, non-blocking). Held by another → `Outcome.OCCUPIED`, notice from `ai_process.occupied` (holder text). `OSError` → `IMPOSSIBLE`.
-4. Inside `processes.awake_held()` (keeps the machine awake): `_Loop.running` calls `run_round` repeatedly; between rounds `clock.sleep(times.tick_s)` (config re-read each tick; on failure the last value counts). Without a round limit, finished rounds are not kept in memory.
+4. `_Loop.running` calls `run_round` repeatedly; between rounds `Awake.pause` waits one tick (`times.tick_s`) in steps of `times.daemon_s` (at most `clock.PAUSE_STEP_MAX_S` = 60 s). The config is re-read at each step; on failure the last one counts. Without a round limit, finished rounds are not kept in memory.
 5. `_Loop.lock_time` (`LockTime = dict[AiCategory, datetime]`) lives only in the process: refusal lock times survive across rounds, not across restarts.
+
+### Keeping the machine awake (`Awake`, `_Round.hold`)
+
+`Awake` (shared with the service) decides before every round and at every step of the pause whether the machine is held awake; modes, wake-ups and the wake plan are described in [service.md](service.md#staying-awake-and-waking). In continuous operation under Windows it is always held. For the AI process, in energy saving mode and under Linux in either mode:
+
+- Held are the first round after the start or after waking and, after a round that got work done (`Round.worked`), the pause and the next round. `worked` means: at least one item succeeded and got something done, and the round ended `End.FINISHED`. Failed work alone, a refusal or a fault does not count.
+- `_Round.hold` also holds the machine from the first item really worked on to the end of the items. A round that only finds items locked or done does not take it.
+- There is no afterglow; that belongs to the service.
 
 ## Main flow of one round
 
@@ -49,14 +59,19 @@ flowchart TD
     H -->|answered: faults closed| WK
     D -->|FREE| WK["work(): locked(REQUEST)?"]
     WK -->|locked| W2["End.WAIT (request)"]
-    WK --> N{"quiet window and no dossier request in inbox?"}
-    N -->|yes| M["maintenance_wait: may_launch(MAINTENANCE, 1 KB)"]
-    M -->|no| W3["End.WAIT (maintenance), no night list"]
+    WK --> N{"task_list.open_categories"}
+    N -->|"quiet window, no dossier request in inbox"| M["maintenance_wait: may_launch(MAINTENANCE, 1 KB)"]
+    M -->|no| W3["End.WAIT (maintenance), no list"]
     M -->|yes| TL
-    N -->|no| TL["task_list.build"]
+    N -->|"only legacy window, no dossier request in inbox"| ML["maintenance_wait: may_launch(LEGACY, 1 KB)"]
+    ML -->|yes| TL
+    ML -->|no| TLO["task_list.build without legacy"]
+    TLO --> L
+    N -->|otherwise| TL["task_list.build"]
     TL --> L{"next item"}
-    L -->|none left| F["End.FINISHED"]
-    L -->|"non-request item while a request waits"| F
+    L -->|none left| F["End.FINISHED, or End.WAIT (legacy) if legacy was refused before the list"]
+    L -->|"non-request item: list older than 1 h, or a request waits"| F
+    L -->|"time of the category is over: skip"| L
     L -->|"category locked"| W4["End.WAIT (category)"]
     L --> I["item(): still_open, execute step"]
     I -->|"outcome.end"| E["end_to: WAIT (refusal) or CIRCUIT_BREAKER"]
@@ -70,29 +85,51 @@ Steps (`_Round.expire` → `_Round.work` → `_Round.item`):
 3. **Ledger** `ledger.open_ledger(log_folder, tables=connector.tables)`.
 4. **Circuit breakers** `circuit_breakers.situation(round, book, observe)` (see below). DISABLED, LOGOUT/WAIT without hello, or unanswered hello end the round.
 5. **Work.** `run = run.run_identifier("ai_round")`; `features(round)` builds `Features` (switches and values for all steps, once per round). If `REQUEST` is locked → `End.WAIT`.
-6. **Night gate.** If `time_rule.in_quiet_window(now, deep_scan_trace.rest(round))` and no `RequestType.HUB` request lies in the inbox: `maintenance_wait` first honours a running `maintenance` lock time (`End.WAIT`), then asks `may_launch(round, MAINTENANCE, PRELIMINARY_QUESTION_KB=1)` through `circuit_breakers.protected`. A "no" ends the round before `task_list.build` (which would read all dossiers).
-7. **Task list** `task_list.build(round, book, now=, switch=, run=)`; levels: 1 requests + fresh requested deep scans (`FRESH` = 3 days) → `request`; at night 2 maintenance (documents/key facts of active or raised cases, update, parties), 3 refill → `maintenance`; 4 every initial fill (`Level.INITIAL_FILL`, also of active or raised cases) and 5 documents/key facts of resting cases → `legacy`. Level 5, and the initial fill of a resting, not raised case, only if `ai.legacy_prepare`. Within a level: documents, key facts, update, initial fill, refill, parties; most recently changed case first. Details of due rules: `tasks/task_list.py` docstring.
+6. **Time gate.** `task_list.open_categories(round, now)` says whose time it is: `request` always, `maintenance` in the quiet window, `legacy` in the quiet window or in the legacy window (see "Hours" below). If no `RequestType.HUB` request lies in the inbox, `maintenance_wait` asks before any dossier is read: for `maintenance` in the quiet window, for `legacy` if only the legacy window is open. It first honours a running lock time, then asks `may_launch(round, category, PRELIMINARY_QUESTION_KB=1)` through `circuit_breakers.protected`. A "no" for `maintenance` ends the round (`End.WAIT`) before `task_list.build`; a "no" for `legacy` builds the list without legacy, and the round ends as `End.WAIT` (legacy) after its items. With a pending request nothing is asked, but in the legacy window a known `legacy` lock also leaves legacy out.
+7. **Task list** `task_list.build(round, book, now=, switch=, run=, legacy=)`, see "Task list" below. Dossiers in `List.errors` get their `errors.md` aligned (see "Given-up documents").
 8. **Per item:**
-   - Before a non-request item, the inbox is checked again: a waiting dossier request stops maintenance/legacy (`End.FINISHED`, log `A request is waiting`).
+   - Before a non-request item: if the list is older than `LIST_AGE` = 1 hour, the round ends and the next one builds it anew; if the time of the category is over (`has_time`), the item is skipped, because items behind it may still have time; if a dossier request waits in the inbox, the round ends (`End.FINISHED`, log `A request is waiting`).
    - `locked(item.category)` → `End.WAIT`.
-   - `task_list.still_open(...)` re-checks the dossier fresh (state may have changed since the list was built); an initial fill may become an update and vice versa. Level of the re-checked item (`_level_again`): a request stays `request`, the same step keeps its level, a changed step takes the level of the new step (initial fill → `legacy` through the brake, update → `maintenance`). `None` → skip. With `end` set (request without session: `End.PREPARE`/`EMPTY`/`NOT_POSSIBLE`) → `request_finish`, no AI.
+   - `task_list.still_open(...)` re-checks the dossier fresh (state may have changed since the list was built); an initial fill may become an update and vice versa. Level of the re-checked item (`_level_again`): a request stays `request`, the same step keeps its level, a changed step takes the level of the new step; whether the case is running is read from the category of the item. `None` → skip. With `end` set (request without session: `End.PREPARE`/`EMPTY`/`NOT_POSSIBLE`) → `request_finish`, no AI.
    - First item of a request → `requests.dossier_running` ("running").
    - `protected_execute(item, execute)`: dispatch by step (table below). Program error → `Result.ERROR` for this item only; `ledger.NotReadable` propagates and fails the round.
    - If `fresh.last` and the item belongs to a request → `sequence_end`.
-   - After `OK` of `initial_fill`/`update`: `parties_afterwards` → `parties_ai.after_dossier_session` (same dossier, same category, own attempt, if parties are due).
+   - After `OK` of `initial_fill`/`update`: `parties_afterwards` → `parties_ai.after_dossier_session` (same dossier, same category, own attempt, if parties are due and the category still has time).
    - `outcome.end` → `end_to`.
-9. **End** `_Round.end(kind, …)`: every request touched but not finished is set back to "wartet"; if the end is AI-related (`_ai_wait`), *every* dossier request in the inbox gets the reason. Returns `Round(end, edit, category, until, reason)`.
+9. **End** `_Round.end(kind, …)`: every request touched but not finished is set back to "wartet"; if the end is AI-related (`_ai_wait`), *every* dossier request in the inbox gets the reason. Returns `Round(end, edit, category, until, reason, worked)`.
 
 `run_round` never raises: any exception outside an item → `End.FAILED` (log `[AI] Round failed`), then `end(FAILED)` resets requests.
+
+### Task list (`vbkb/tasks/task_list.py`)
+
+| Level | What | Category | Open |
+|---|---|---|---|
+| 1 | dossier requests; documents of cases whose deep scan a staff member requested and which finished at most `FRESH` = 3 days ago | `request` | always |
+| 2 | running: documents, key facts, update, parties; of a resting case only what is raised | `maintenance` | quiet window |
+| 3 | running: refill | `maintenance` | quiet window |
+| 4 | running: initial fill | `maintenance` | quiet window |
+| 5 | resting, already prepared (had its initial fill): all steps | `legacy` | quiet or legacy window |
+| 6 | resting, never prepared: initial fill | `legacy` | same, only with `ai.legacy_prepare` |
+| 7 | resting, never prepared: documents, key facts | `legacy` | same, only with `ai.legacy_prepare` |
+
+Raised to level 2 are documents and key facts as long as a note is not yet read or not yet incorporated into the key facts, and the update as long as a correction is open. Within a level: documents, key facts, update, initial fill, refill, parties; most recently changed case first. Details of due rules: `tasks/task_list.py` docstring.
+
+### Hours
+
+- **Quiet window**: `times.quiet_window_start` to `times.quiet_window_end`, all day on `times.rest_days` and `times.holiday`.
+- **Legacy window** (`time_rule.legacy_rest`): `times.legacy_window_start` to `times.legacy_window_end`, all day on `times.legacy_rest_days` and `times.holiday`. Start equal to end (default) = no hours of its own, the quiet window applies with its rest days. Running cases always keep to the quiet window; resting ones may start in either. The task list only opens the levels; the calculator also refuses `legacy` outside the legacy window.
+- The time also counts before every session (`_Round._may_launch`): if it is over, no further session begins. A running session is finished, what it stored stays, the rest waits for the next window. No failure, no fault, no lock, and the round goes on with the next item.
 
 ### Step dispatch (`_Round.execute`)
 
 | Step | Function | Session shape |
 |---|---|---|
-| `documents` | `tasks/document_ai.py` `execute` → `edit` | several sessions (one per bundle); `halt` ends the round |
-| `key_facts` | `tasks/key_facts.py` `execute` | one session, JSON answer, no tools |
-| `parties` | `tasks/parties_ai.py` `execute` | one session, JSON answer, no tools |
-| `initial_fill` / `update` / `refill` | `tasks/dossier_session.py` `execute` | one session; AI writes parts into a working copy |
+| `documents` | `tasks/document_ai.py` `execute` → `edit`, then `document_errors.align` | several sessions (one per bundle); `halt` ends the round, unless only the time was over |
+| `key_facts` | `tasks/key_facts.py` `execute` | one session, no tools |
+| `parties` | `tasks/parties_ai.py` `execute` | one session, no tools |
+| `initial_fill` / `update` / `refill` | `tasks/dossier_session.py` `execute` | one session; AI only reads, the program builds the parts |
+
+All answers come in lines, see "Answers in lines".
 
 `_from_session` maps `ai_session.Session` to `_Outcome`: `end = session.round_end` (circuit breaker opened, refusal, or no connector), `circuit_breaker = session.circuit_breaker is not None`.
 
@@ -103,7 +140,7 @@ The core uses exactly four calls on the composed connector (`domain.AiConnector`
 Wrapping layers around `may_launch`, outermost first as seen by a step:
 
 1. `circuit_breakers.protected(book, c)` (applied in `ai_session.execute`, `hello`, `maintenance_wait`): if `may_launch` raises → fault `QUOTA` ("quota calculator faulty") opened; `request` is allowed anyway, `maintenance`/`legacy` get `allowed=False` with reason `ai.quota_faulty`. A successful non-request call closes `QUOTA`.
-2. `_Round.observe` = connector with `may_launch` replaced by `_Round._may_launch`: every refusal (or exception for non-request) calls `decline` → `lock_time[category] = until` or `now + ai.new_check_min` minutes, and records `self.refusal`.
+2. `_Round.observe` = connector with `may_launch` replaced by `_Round._may_launch`: if the time of the category is over, it says no without asking and without a lock (`time_over`); every refusal (or exception for non-request) calls `decline` → `lock_time[category] = until` or `now + ai.new_check_min` minutes, and records `self.refusal`.
 3. The real connector.
 
 `locked(category)` returns the max lock of the category and all higher-ranked ones (`_RANK`): a waiting request blocks everything below it. Expired locks are dropped.
@@ -149,7 +186,11 @@ sequenceDiagram
 | refusal (`wait`) or no connector (`disabled`) | `environment` | no fault; `round_end` |
 | other exception | `error` (attempt context) and re-raised | circuit breaker 2 check |
 
-`ai_session.tally` counts a unit's attempts minus those excused by circuit breaker 2. A step given up after two failures at the same `inputs` writes the dossier line "Nicht möglich: …" (`dossier_session._abandon`, `key_facts._abandon`); parties never.
+`ai_session.tally` counts a unit's attempts minus those excused by circuit breaker 2. A step given up after two failures at the same `inputs` writes the dossier line "Nicht möglich: …" (`dossier_session._abandon`, `key_facts._abandon`); parties never, documents write `errors.md` instead.
+
+### Given-up documents (`vbkb/tasks/document_errors.py`)
+
+`_Parts\errors.md` holds one line (`side_sheets.errors`: number of documents and notes, day and reason of the last failure) exactly as long as the documents step of the dossier is given up (`task_list.documents_given_up`; the look-up of totals does not count). The program writes it, never the AI. `align` brings it in line after every documents step, and at the start of a round for the dossiers in `List.errors`. `clear` removes it when someone asks anew: a read by hand, a deep-scan request and a dossier request, after their `once_more` line (`flows/run.py` `errors_clear`). Every change rebuilds the case page and web page.
 
 ## Circuit breakers (`vbkb/tasks/circuit_breakers.py`)
 
@@ -164,11 +205,11 @@ State lives only in the ledger's system events (`fault_state.open_ones(ledger.fa
 
 ## Jobs sent to the AI (`vbkb/render/ai_jobs.py`)
 
-Pure renderer: everything passed in, nothing read or written, nothing provider-specific. Jobs are plain text (Markdown-like); answers are lines, read by `rules.answer_lines`, and the program builds the data from them; only in the jobs that fill the working copy of a dossier does the AI write JSON files. Jobs name a case by number or folder name, never by dossier ID; domain words come only from config (lists, hints, `features.facts.case`, `features.parties.case_genitive`). Every job ends with `language_line()` ("Write all text values in <language>.").
+Pure renderer: everything passed in, nothing read or written, nothing provider-specific. Jobs are plain text (Markdown-like); answers are lines, read by `rules.answer_lines`, and the program builds the data from them; the AI never writes files. Jobs name a case by number or folder name, never by dossier ID; domain words come only from config (lists, hints, `features.facts.case`, `features.parties.case_genitive`). Every job contains `language_line()` ("Write all text values in <language>.").
 
 | Job function | Used by | Answer shape |
 |---|---|---|
-| `initial_fill`, `update`, `refill` | `dossier_session._prepare` | AI writes part files into the working copy; checked by `dossier_session._check` |
+| `initial_fill`, `update`, `refill` | `dossier_session._prepare` | a block `=== <part>` per AI part and `=== header`, then `=== end`; the update only the blocks that change |
 | `key_facts` | `key_facts.execute` | a block `=== <part>` per part and `=== uncertain`, then `=== end` |
 | `document_job` | `document_ai._questions` | a block `=== <entry number>` per document, then `=== end` |
 | `parties` | `parties_ai.execute` | a block `=== party` per party and `=== contradictions`, then `=== end` |
@@ -178,21 +219,41 @@ Pure renderer: everything passed in, nothing read or written, nothing provider-s
 
 `ai_jobs.bundle(documents, max_documents, max_char)`: bundles by count and characters, one document per checksum, an oversized document alone.
 
+### Answers in lines (`vbkb/rules/answer_lines.py`)
+
+An answer consists of blocks: a head `=== <entry number>` or `=== <name>`, below it one line `<field>: <part> | <part>` per fact; `=== end` closes the answer. One field table (`Field`, `Head`) yields both the answer section of the job and the reader, so they cannot drift apart: `section` / `read` for numbered entries, `block_section` / `read_blocks` for named blocks (`page_head` makes a head from page-shape fields, `page_lines` shows today's content in the same form). The module knows no field by name.
+
+- An unreadable line, or a term not in its value list, drops out alone. The log names only the number, because the lines hold document content.
+- Neither a known head nor `=== end` → `UnitError`. Only `=== end` is a valid answer without content.
+- `=== end` missing means the answer broke off (`end` false, `cut_off` = last block); the very last line then counts as unreadable. `Blocks` also reports `missing`, `lost` (nothing readable in it), `mixed` (several entries in one block) and `misplaced` lines.
+- What an incomplete answer means is decided by each step, below.
+
 ### Documents (`vbkb/tasks/document_ai.py`)
 
-Per case (`edit`): reads manifest, dossier state, notes, AI cache. An entry is open for **keywords** if keywords are on, the dossier has `deep_scan_state`, the text is non-empty and the checksum has no keyword line; open for **facts** if facts are on and there is no line, or the line was based on the truncated beginning and full text now exists, or the line's `job` version differs. Notes are open for facts only. Empty-text documents are stored as facts `{}` without AI. Text = deep-scan full text if non-empty, else ingest beginning (see [deep-scan.md](deep-scan.md)). Groups `both`, `keywords`, `facts`, `notes` are bundled (`Values.bundle_max_documents` = 30, `bundle_max_char` = 80 000); one `ai_session` per bundle (step `documents`, task type `documents`). Missing entries are asked once more, then saved as "without". A failed bundle stays open; a halt ends the run. Afterwards the quote-total look-up (`_look_up`, types from `features.facts.total_from`), then document index and dossier web page are rewritten. Date and term validation: `facts_check` (dates must appear in the document text; template date fields near the read day are marked `[K<n>: not a real date]` and discarded).
+Per case (`edit`): reads manifest, dossier state, notes, AI cache. An entry is open for **keywords** if keywords are on, the dossier has `deep_scan_state`, the text is non-empty and the checksum has no keyword line; open for **facts** if facts are on and there is no line, or the line was based on the truncated beginning and full text now exists, or the line's `job` version differs. Notes are open for facts only. Empty-text documents are stored as facts `{}` without AI. Text = deep-scan full text if non-empty, else ingest beginning (see [deep-scan.md](deep-scan.md)). Groups `both`, `keywords`, `facts`, `notes` are bundled (`Values.bundle_max_documents` = 30, `bundle_max_char` = 80 000); one `ai_session` per bundle (step `documents`, task type `documents`). Missing entries, and the one in which the answer broke off, are asked once more, then saved as "without"; if the second answer breaks off before the last document too, what is readable is stored, but the attempt failed and the rest stays open. A failed bundle stays open; a halt ends the run. After a failed attempt at the same `inputs` the bundles run in reverse order, so that a bad first bundle does not hold up the others.
+
+Afterwards the quote-total look-up (`_look_up`): documents of a type from `features.facts.total_from` without an amount are asked once about amounts with a shortened full text, by the same rules for missing entries. `task_list.look_up_due` decides which ones, for the step and for the task list: a look-up left open makes the documents step due again on its own (item without `documents`), also if the open documents are given up. Then document index and dossier web page are rewritten. Date and term validation: `facts_check` (dates must appear in the document text; template date fields near the read day are marked `[K<n>: not a real date]` and discarded).
+
+### Dossier session (`vbkb/tasks/dossier_session.py`)
+
+The AI only reads: the working copy holds nothing but the core-document extract (up to `ai.core_document_max_kb`; for the update only the core documents not yet in the base). For the update the job shows today's content of the parts it may change, in answer lines. If the AI wrote into the real dossier, the snapshot restores it and the session is an error. Otherwise `_check` builds the parts from the answer:
+
+- **Initial fill, refill** (`_delivered`): every part that came completely is adopted; what is missing, or where the answer broke off, is left to the refill. No part at all → `UnitError`.
+- **Update** (`_changed`, `_supplement`): all or nothing. No closing line, misplaced lines or a block without anything readable → `UnitError`. A block not named stays; in a named block a field not named keeps its content, one named without a value is emptied, a list is replaced (removed entries go to the log). In a block with unreadable lines nothing is emptied, lists only grow, and a changed text is a `UnitError`. A part never becomes empty.
+
+Adoption via `dossier_publish` under the dossier lock, then the web page.
 
 ### Key facts (`vbkb/tasks/key_facts.py`)
 
-Builds the facts list from all documents' and notes' cached facts (`facts_list_of_dossier`), asks one JSON session, validates every part with `page_shape.value_check` (one bad place → `UnitError`, nothing adopted), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position), then web page. `only_advance` items advance the correction read position without AI.
+Builds the facts list from all documents' and notes' cached facts (`facts_list_of_dossier`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position), then web page. `only_advance` items advance the correction read position without AI.
 
 ### Parties (`vbkb/tasks/parties_ai.py`)
 
-Requires `features.parties.enabled` and an occurrence search in the manifest. Occurrences (postal codes with place, mail addresses, mail headers) are found at ingest time by `tasks/parties_occurrences.py` `find` (called from `tasks/case_read.py`; see [ingest.md](ingest.md)). Without occurrences: empty list created, no AI. Otherwise one session with template (`features.parties.template`), fields (`features.parties.fields`), known parties; answer validated strictly; new entries/contradictions appended, `_Parties.md` generated, base `parties_base` set, web page. A broken list is never overwritten. Parties never trigger circuit breaker 2 and never write "Nicht möglich".
+Requires `features.parties.enabled` and an occurrence search in the manifest. Occurrences (postal codes with place, mail addresses, mail headers) are found at ingest time by `tasks/parties_occurrences.py` `find` (called from `tasks/case_read.py`; see [ingest.md](ingest.md)). Without occurrences: empty list created, no AI. Otherwise one session with template (`features.parties.template`), fields (`features.parties.fields`), known parties. An unreadable line or unknown role drops out alone; no closing line, nothing readable of the parties although something was there, several parties in one block, or unreadable contradictions → `UnitError`, nothing written, base stays. Only `=== end` = nothing new. New entries/contradictions appended, `_Parties.md` generated, base `parties_base` set, web page. A broken list is never overwritten. Parties never trigger circuit breaker 2 and never write "Nicht möglich".
 
 ### Calibration (`vbkb/tasks/calibration.py`)
 
-Manual, via CLI. Job carries series, rejected series, folder terms, thresholds (`read.threshold_series`, `read.threshold_series_folder`, `read.series_similar`), term lists with examples (`ai.calibration.example.<list>`, empty = first three). Proposals are checked (`proposal_check`: only `LISTS`, length ≥ `MINIMUM` = 3, case-insensitive duplicates); the CLI writes valid terms to `supplement.read.<list>` via `config.write.term_add` unless `--dry`. Category `maintenance`; uses the connector without the round's observer.
+Manual, via CLI. Job carries series, rejected series, folder terms, thresholds (`read.threshold_series`, `read.threshold_series_folder`, `read.series_similar`), term lists with examples (`ai.calibration.example.<list>`, empty = first three). Proposals are checked (`proposal_check`): only `LISTS`, one term per line (a comma or semicolon in it → rejected), length ≥ `MINIMUM` = 3, no placeholder for "nothing" (`PLACEHOLDERS`), case-insensitive duplicates; quotation marks and the like around a whole term are taken off first. Rejected terms and unreadable lines are shown to the operator with the reason. No closing line or no `terms` block → `UnitError`. The CLI writes valid terms to `supplement.read.<list>` via `config.write.term_add` unless `--dry`. Category `maintenance`; uses the connector without the round's observer.
 
 ### Quote search (not AI)
 
@@ -200,7 +261,7 @@ Manual, via CLI. Job carries series, rejected series, folder terms, thresholds (
 
 ## Cache (`vbkb/storage/ai_cache.py`)
 
-Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-only, last line per checksum wins. `keywords_load` / `facts_load` load everything once per run. `Keywords(checksum, keywords, without, model, date)`; `Facts(checksum, facts, job, full, total_look_up, model, date)`. `model` = connector name. Unparsable JSON in a line → `ValueError`, never skipped. Because the key is the content checksum, identical files across cases share keywords/facts. Schema: [data-and-storage.md](data-and-storage.md).
+Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-only, last line per checksum wins. `keywords_load` / `facts_load` load everything on each call. `Keywords(checksum, keywords, without, model, date)`; `Facts(checksum, facts, job, full, total_look_up, model, date)`. `model` = connector name. Unparsable JSON in a line → `ValueError`, never skipped. Because the key is the content checksum, identical files across cases share keywords/facts. Schema: [data-and-storage.md](data-and-storage.md).
 
 ## Locks, files and ledger tables touched
 
@@ -213,13 +274,14 @@ Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-onl
 | faults | system events `halted`, `logout`, `ai_from`, `quota` | `circuit_breakers` |
 | cache | ledger tables `keyword`, `fact` | `document_ai` |
 | connector tables | `connector.tables` | connector |
-| working copy | `working_copy` per dossier, always discarded | `dossier_session` |
+| working copy | `<work_dir>/running/session/<dossier ID>/`: only `core_documents.md` for the AI to read, always discarded | `dossier_session` |
+| given-up documents | `_Parts\errors.md` in the dossier | `document_errors` |
 | dossier, web page, `_Parties.md` | dossier folder | via `dossier_publish` (see [rendering.md](rendering.md)) |
 | request feedback | inbox request files | `flows/requests.py` (see [requests.md](requests.md)) |
 
 ## Dossier requests during a round
 
-States written via `flows/requests.py`: first item → "running" (`dossier_running`); last item (`last=True`): `OK` and not given up → "ist aufbereitet" (`State.FINISHED`); given up → "nicht möglich" (`State.ERROR`, reason = dossier line "Nicht möglich: …" or rebuilt via `side_sheets.edit`); item with `End.EMPTY` → "ist noch leer". Otherwise the request stays and is set back to "wartet" at round end. AI-related round ends (`_ai_wait`): `WAIT` on category `request` → `State.QUOTA` ("wartet auf KI-Kontingent [bis …]"), `NOT_REACHABLE` → "KI gerade nicht erreichbar", `LOGOUT` → "KI abgemeldet", `DISABLED` → "KI abgeschaltet".
+States written via `flows/requests.py`: first item → "running" (`dossier_running`); last item (`last=True`): `OK` → "ist aufbereitet" (`State.FINISHED`), or "nicht möglich" (`State.ERROR`) if a step other than documents and parties is given up (`task_list.given_up`); last step itself given up now → "nicht möglich"; item with `End.EMPTY` → "ist noch leer". A step given up before is skipped and does not hold up the rest; if nothing is left to do, the same rule decides between the two ends. Given-up documents alone therefore end as "ist aufbereitet"; `errors.md` names them. The reason of "nicht möglich" is the dossier line "Nicht möglich: …", or rebuilt from the failure via `side_sheets.edit`. Otherwise the request stays and is set back to "wartet" at round end. AI-related round ends (`_ai_wait`): `WAIT` on category `request` → `State.QUOTA` ("wartet auf KI-Kontingent [bis …]"), `NOT_REACHABLE` → "KI gerade nicht erreichbar", `LOGOUT` → "KI abgemeldet", `DISABLED` → "KI abgeschaltet".
 
 ## Settings that steer it
 
@@ -229,13 +291,15 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 | `ai.quota` | quota calculator name (default `budget`; `brake` with `claude`); empty/unloadable/not fitting = AI off with a check message |
 | `ai.new_check_min` | lock duration after a refusal without time (default 30) |
 | `ai.deadline_s` | `job` error after this many seconds counts as `timeout` (default 7200) |
-| `ai.legacy_prepare` | enables level 5 (resting cases), the initial fill of resting cases and the forecast |
+| `ai.legacy_prepare` | enables levels 6 and 7 (resting cases never prepared) and the forecast (default on); prepared resting cases (level 5) run without it |
 | `ai.core_document_max_kb` | core-document extract size for dossier sessions |
 | `ai.skill_initial_fill`, `ai.skill_refresh` | method skill named in dossier jobs |
 | `ai.calibration.example.<list>` | calibration examples |
-| `times.tick_s` | pause between rounds |
-| `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | night window (`deep_scan_trace.rest`) |
-| `times.active_days` | active vs. resting case (level 2 vs. 4) |
+| `times.tick_s` | pause between rounds (default 300) |
+| `times.daemon_s` | step width of the pause (default 60) |
+| `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | quiet window (`deep_scan_trace.rest`); all seven rest days = energy saving mode |
+| `times.legacy_window_start`, `times.legacy_window_end`, `times.legacy_rest_days` | legacy window (defaults 0, 0, Saturday and Sunday: no hours of its own) |
+| `times.active_days` | running vs. resting case (levels 2–4 vs. 5–7, default 7) |
 | `features.deep_scan.enabled` | keywords switch (`Switch.keywords`) |
 | page shape section with source `facts` | facts / key facts switch |
 | `features.parties.*` | parties switch, template, fields, case word |
@@ -245,14 +309,17 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 
 ## Quota report (`quota_report`)
 
-Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions (`ai_ledger.run_end`), pending dossier requests, resting cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
+Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (both without cases that have no documents), resting cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
 
 ## Failure behavior
 
 - Config/locations missing at round start → `End.QUIET`; start check findings → `End.QUIET`.
 - Program error in an item → that item `Result.ERROR` (logged with traceback); the round continues.
 - `ledger.NotReadable` or any error outside an item → `End.FAILED`; requests reset to "wartet". The process continues with the next tick.
-- Refusal → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`.
+- Refusal → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`. A refusal of `legacy` before the list only leaves legacy out.
+- Time of the category over → no refusal: nothing locked or counted, remaining work waits for the next window.
+- `errors.md` cannot be written → warning; the next list names the dossier again.
+- Keeping the machine awake fails → in the loop (`Awake`) and on Linux a warning, the work goes on; on Windows in `_Round.hold` an `OSError` that ends the round as `End.FAILED`.
 - Circuit breaker opened in a session → `End.CIRCUIT_BREAKER`.
 - Process killed mid-session: the `<n>.lock` is released by the OS, the attempt stays open in the ledger; working copy is discarded on the next session of that dossier.
 
@@ -260,8 +327,11 @@ Reads config, ledger, inbox and all dossiers; prints: connector name, open AI fa
 
 | File | Responsibility |
 |---|---|
-| `vbkb/flows/ai_round.py` | process loop, round control, category locks, request feedback, quota report, re-enable |
-| `vbkb/tasks/task_list.py` | what is due, levels, ordering, `still_open`, `given_up`, `initial_fills` (count for the AI page) |
+| `vbkb/flows/ai_round.py` | process loop, awake hold (`Awake`), round control, category locks, request feedback, quota report, re-enable |
+| `vbkb/tasks/task_list.py` | what is due, levels, ordering, `open_categories`, `still_open`, `given_up`, `documents_given_up`, `look_up_due`, `initial_fills` (count for the AI page) |
+| `vbkb/rules/time_rule.py` | quiet window, legacy window, energy saving mode, `stay_awake` |
+| `vbkb/rules/answer_lines.py` | form of the answers: section of the job and reader |
+| `vbkb/tasks/document_errors.py` | `errors.md` for given-up documents |
 | `vbkb/config/module_directory.py` | loads connector (`ai_<name>`) and calculator (`quota_<name>`), `compose` |
 | `vbkb/tasks/ai_session.py` | attempt wrapper, result classification, hello, tally |
 | `vbkb/tasks/ai_call.py` | the only gate to the connector |
@@ -276,7 +346,7 @@ Reads config, ledger, inbox and all dossiers; prints: connector name, open AI fa
 | `vbkb/storage/ai_ledger.py` | running-session locks |
 | `vbkb/domain` | `AiConnector`, `AiRelease`, `AiJob`, `AiAnswer`, `AiStep`, `AiCategory`, `AiErrorType` |
 
-Adding a new AI step: add to `domain.AiStep`, due rule + rank in `task_list`, a task module calling `ai_session.execute`, a job in `ai_jobs`, dispatch in `_Round.execute`; decide whether it joins `circuit_breakers.DOSSIER_STEPS`.
+Adding a new AI step: add to `domain.AiStep`, due rule + rank in `task_list`, a task module calling `ai_session.execute`, a job in `ai_jobs` with its heads or fields for `answer_lines`, dispatch in `_Round.execute`; decide whether it joins `circuit_breakers.DOSSIER_STEPS`.
 
 ## Related docs
 

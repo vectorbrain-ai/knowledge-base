@@ -19,13 +19,13 @@ Package layout involved:
 | `vbkb/config/module_directory.py` | extension point: sets the search path of `vbkb.addons` (`features.addon_paths`), loads add-ons (`features.addons`), AI connector (`ai.connector`) and quota calculator (`ai.quota`), validates, builds `Directory`; lists all shipped connectors for `vbkb ai-agent` (`connectors`) |
 | `vbkb/config/secret_store.py` | secrets file (`machine.secrets_file`): read, check, set; never prints a value |
 | `vbkb/config/write.py` | the only writer of the config: `set_values`, `term_add` (backup, change log) |
-| `vbkb/config/config_reference.py` | generates `config_reference.json` (core, per system) and per add-on, and the overview page `docs/configuration.md` (`overview`, `OVERVIEW`) from the same slips |
+| `vbkb/config/config_reference.py` | generates `config_reference.json` (core, per system) and per add-on, and the overview page `docs/configuration.md` (`overview`, `OVERVIEW`) from the same slips; builds the page of the customization (`customization`) |
 | `vbkb/config/self_check.py` | contextual config checks (warnings) for `vbkb check` |
 | `vbkb/config/page_shape.py` | shape of the project page from `dossier.*` (see [rendering.md](rendering.md)) |
 | `vbkb/base/catalog.py` | language files, `Catalog`, the one process-wide language state |
 | `vbkb/render/wording/<code>.py` | core language files: `NAME`, `TEXTS`, `DEFAULTS` |
 | `vbkb/cli/__init__.py` | command table `COMMANDS`, dispatch to add-on commands |
-| `vbkb/tasks/docs.py` | `vbkb docs`: copy `docs/` into the memory |
+| `vbkb/tasks/docs.py` | `vbkb docs`: copy `docs/` and the docs of hung-in modules into the memory |
 | `vbkb/tasks/overall_check.py` | `vbkb check`: config + programs + locations + connector + add-on checks |
 
 Layering: `config` (layer below render) never imports `vbkb.render`; it reads the core catalog by
@@ -119,7 +119,8 @@ Steps:
   objects, fields per part; missing fields take field defaults; unknown fields warn),
   `figure_list`, `data_list` (`YYYY-MM-DD`, valid dates), `date_patterns` (regexes; `{month_name}`
   placeholder; must have groups `day`, `year` and exactly one of `month`/`month_name`).
-  Limits `smallest`/`largest` are inclusive.
+  Limits `smallest`/`largest` are inclusive; the single values in `also_allowed` are valid
+  outside them (`load._limits`).
 - Missing keys take their default (`registry.default_value`). Language-dependent defaults come
   from `DEFAULTS` of the configured language's file; missing there → error (no fallback language).
 - Any error → one `RunImpossible("Invalid values in config <origin>: <e1>; <e2> — correct them and verify with `vbkb check`.")`
@@ -146,7 +147,10 @@ Sections of the core (prefixes): `language`, `company.*`, `machine.*`, `storage.
 quote_search, notices, alert, addons), `supplement.read.<list>`.
 
 Helpers: `_text`, `_path`, `_figure(default, smallest=, largest=)`, `_comma` (decimal), `_figures`,
-`_data`, `_switch`, `_list`, `_pattern`, `_objects(part, default)`, `_by_language(kind, ...)`.
+`_data`, `_switch`, `_list`, `_pattern`, `_objects(part, default)`, `_by_language(kind, ...)`,
+`_e(...)` for anything else. `Entry.private=True` keeps a value off the page of the
+customization (blocklist, recipients, login names, secrets file; see "Page of the
+customization").
 Object-list parts live in `registry._PARTS` (`volume`, `source`, `collection_folder`, `lock`,
 `phase`, `section`, `snippet`, `field`, `value_list`, `required_facts`, `list_column`).
 
@@ -269,7 +273,11 @@ nested fields); only object lists have fields. `language_defaults="<package>"` (
 package's language file. `by_system={"windows": ..., "linux": ...}` only affects the config
 reference. An add-on with a catalog must have `config.<key>` (and `config.<key>.<field>`) in it;
 an add-on without a catalog must fill `AddonSettings.explanation`. `AddonSettings.hidden=True`
-keeps a setting fully valid (check, `vbkb set`, `vbkb value`) but out of the config reference.
+keeps a setting fully valid (check, `vbkb set`, `vbkb value`) but out of the config reference
+and the page of the customization. `also_allowed` names single values valid outside
+`smallest`/`largest` (e.g. -1 = no limit). `private=True` (setting or object-list field) keeps the
+value off the page of the customization: set it for blocklists, lists of who may ask, login
+names and addresses.
 
 `Directory` properties consumed by flows: `connector` (already composed with the calculator,
 see below), `calculator`, `addons`, `findings`, `addon_types`, `tables` (connector, calculator,
@@ -306,6 +314,8 @@ Add-on packages from another repository hang in without being copied into `vbkb/
 - **Config reference:** `vbkb config-reference` writes the reference of an add-on into the
   folder the add-on lies in (`config_reference._homes`). The command reads no config: further
   folders reach it only through `VBKB_ADDON_PATHS` set in the calling shell.
+- **Docs of a module:** a package puts its docs into `<name>/docs/`; `vbkb docs` stores them in
+  the memory under `Knowledge-Base-Docs/addons/<name>/` (see "`vbkb docs`").
 - **Tests of another repository:** run the core suite with `VBKB_ADDON_PATHS` (its add-on
   folder) and `VBKB_EXTRA_ADDON_RULES` (a Python file with additional rules for the core's
   import and naming checks, read by the test environment).
@@ -422,6 +432,20 @@ add-ons load together, each connector/calculator alone (`module_directory.alone`
 `hidden=True` are left out. A reference of an add-on that does not load is missing and reported. With a target folder: `config_reference.json`
 plus `config_reference.<addon>.json`, own system only.
 
+### Page of the customization (`_Customization.md`)
+
+`config_reference.customization(value, texts, running=...)` renders, in the configured language,
+how this installation is set: the running connector, quota calculator and add-ons by package
+name, then every setting whose value differs from its default (both compared as the loader
+normalizes them), with value and explanation. A private setting is named without its value, a
+private field of an object list is hidden in every entry, hidden add-on settings stay out. No
+date, so the page changes only with the customization.
+
+`tasks.web_output.customization_write` writes it to `<memory>\_Customization.md`
+(`storage.web_folder.CUSTOMIZATION`) only if the text changed: with the web output
+(`web_output.maintain`) and after a run without work (`flows/run.py`); a failure is a
+by-product and does not stop the run.
+
 ## CLI command table
 
 Core table `COMMANDS` in `vbkb/cli/__init__.py`; names mirrored in
@@ -438,14 +462,15 @@ catalog. Every command accepts `--config FILE` except `check` (positional) and
 | `ai-run [--once \| --quota-report \| --ai-reenable]` | `ai_run` | AI process ([ai-round.md](ai-round.md)) | 0 / 1 |
 | `reconcile` | `reconcile_launch` | nightly reconcile + check ([reconcile.md](reconcile.md)) | 0 report written, 1 |
 | `check [FILE]` | `config_check` → `_check` | `overall_check.check`; prints `cli.check.ok` or one line per finding + `cli.check.count` | 0 clean, 1 findings/impossible |
-| `set KEY (VALUE \| --value-file FILE) --reason "…"` | `value_set` → `_set` | VALUE parsed as JSON else text; `--value-file` instead of VALUE (exactly one of the two): the UTF-8 file (BOM allowed, trailing line breaks dropped) is read the same way, so lists and objects pass no shell; unreadable → `cli.set.value_file_unreadable`, return 2; `write.set_values` with keys of switched-on add-ons (none if file missing); prints `cli.set.done`/`cli.set.unchanged`; then `_check` | 2 nothing written, else as `check` |
+| `set KEY (VALUE \| --value-file FILE) --reason "…"` | `value_set` → `_set` | VALUE parsed as JSON else text; `--value-file` instead of VALUE (exactly one of the two): the UTF-8 file (BOM allowed, trailing line breaks dropped) is read the same way, so lists and objects pass no shell; unreadable → `cli.set.value_file_unreadable`, return 2; `write.set_values` with keys of switched-on add-ons (none if file missing); prints `cli.set.done`/`cli.set.unchanged`, after a change to a key of `time_rule.WAKE_KEYS` also `cli.set.setup_again` (run the setup again); then `_check` | 2 nothing written, else as `check` |
 | `value KEY` | `value_display` | prints exactly one line on stdout (text raw, else JSON); all logging redirected to stderr (start scripts read it) | 0, 1 config unreadable, 2 unknown key |
+| `wake-times` | `wake_times_display` | the wake plan for the setup (`time_rule.wake_times`), one line per weekday with wake times (`Mon 04:00 08:00`, weekdays always English); in continuous operation or without any wake time stdout stays empty and the reason goes to stderr (see [service.md](service.md)) | 0 (also without a plan), 1 config unreadable, 2 call |
 | `config-reference [TARGET]` | `config_reference_create` | regenerate core (all systems) + every add-on reference + `configuration.md` | 0, 1 not writable or add-on not loadable |
 | `test-mail` | `test_mail_send` | `alert.test_mail(round)` even if alert off ([faults-and-alerts.md](faults-and-alerts.md)) | 0 sent, 1 |
 | `calibration --case NO [--dry]` | `calibration_launch` | AI proposes terms; valid ones → `write.term_add` under `supplement.read.<list>` | 0, 1 |
-| `ai-agent [--show] [--config FILE]` | `ai_agent` | lists the connectors (`module_directory.connectors`), asks "Which AI agent fills the dossiers?" (Enter keeps `ai.connector`; name or number), on a change writes `ai.connector` and the recommended `ai.quota` (reason `vbkb ai-agent`), then the connector's `questions`; `--show` or no console: list and set agent only. The setup scripts call it before `ai-quota` | 0 done (or the return of `questions`), 1 nothing written, 2 call |
+| `ai-agent [--show] [--config FILE]` | `ai_agent` | lists the connectors (`module_directory.connectors`), asks "Which AI agent fills the dossiers?" (Enter keeps `ai.connector`; name or number), on a change writes `ai.connector` and the recommended `ai.quota` (reason `vbkb ai-agent`), then the connector's `questions`; `--show` or no console: list and set agent only. The setup scripts call it with `--show`, before `ai-quota --show` | 0 done (or the return of `questions`), 1 nothing written, 2 call |
 | `ai-quota [--show] [--config FILE]` | `command.run` of the chosen calculator (`quota_budget`, `quota_brake`) | warning, then asks and sets the calculator's numbers and the time window (`--show` or no console: only shows); see [quota-budget.md](quota-budget.md), [ai-connector-claude.md](ai-connector-claude.md) | 0 done, 1 nothing written, 2 call |
-| `docs` | `docs_store` | `tasks.docs.store(memory)` | 0, 1 |
+| `docs` | `docs_store` | `tasks.docs.store(memory, mount_folders=…)` with the valid folders of `features.addon_paths` | 0, 1 |
 
 `vbkb` / `vbkb -h`: `command_list` prints core commands, then a heading (`cli.list.addons`) with
 commands of switched-on add-ons (config at the default location; unreadable → core only). An
@@ -465,6 +490,12 @@ on rename failure the old state is restored. Missing source → `docs.missing`, 
 `docs.memory_missing` (both `RunImpossible`). Only on command (setup, package update), never at
 start.
 
+The docs of hung-in modules go along: every package (folder with `__init__.py`) in the further
+add-on folders that has a subfolder `docs` is copied to `addons/<name>/` (`ADDONS`) inside the
+new copy, before the rename, so the exchange happens wholly or not at all
+(`module_directory.addon_docs`). This does not depend on `features.addons`, no module is loaded,
+and with the same name in two folders the first of `features.addon_paths` wins.
+
 ## Files touched
 
 | File | Written by |
@@ -475,6 +506,7 @@ start.
 | secrets file (`machine.secrets_file`) | `secret_store.set_value` only |
 | `config_reference*.json`, `docs/configuration.md` | `vbkb config-reference` |
 | `<memory>\Knowledge-Base-Docs\` | `vbkb docs` |
+| `<memory>\_Customization.md` | `tasks.web_output.customization_write` |
 
 ## Failure behavior
 

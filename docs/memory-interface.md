@@ -30,8 +30,9 @@ inside the files follow the language file. Paths below are relative to the memor
 | `<dossier folder>/<case>/` | scan machine and people | everyone | [Case folders](#case-folders) |
 | `_Dossier_Structure.json` | scan machine | the AI at the workstation | [Dossier structure](#dossier-structure) |
 | `_Folder_Directory.txt` | scan machine, after each sweep | search at the workstation | [Folder directory](#folder-directory) |
+| `_Customization.md` | scan machine | people and the AI at the workstation | [Customization](#customization) |
 | `Web/` | scan machine | browsers | [Web folder](#web-folder) |
-| `Knowledge-Base-Docs/` | `vbkb docs` | people and AIs | copy of `docs/` from the code |
+| `Knowledge-Base-Docs/` | `vbkb docs` | people and AIs | copy of `docs/` from the code; the docs of an add-on module under `addons/<module>/` |
 | `Skills/` | your skills distributor | workstations | [Skills distributor](#skills-distributor); not touched by the scan machine |
 
 `machine.exchange` moves the inbox (with pulse and notice board) to another full path.
@@ -41,7 +42,7 @@ inside the files follow the language file. Paths below are relative to the memor
 Not in the memory, and not part of the interface: the config folder, the work folder
 (`machine.work_dir`), the ledger and logs (`machine.log_folder`), and everything the scan machine
 needs only for itself, such as its delivered config and its own skills. Those stay local on the
-scan machine.
+scan machine. What the memory shows of the config is [`_Customization.md`](#customization).
 
 There are no fault files. Faults show up in `_pulse.json` (`faults`, `failed`), in
 `Web/_state.js` (`incident`), in the reconcile reports and as notice-board entries of kind
@@ -88,7 +89,7 @@ notice-board entry.
 |---|---|
 | `base_scan`, `deep_scan` | `{time, process}`: end of the last error-free run of that kind and the number of cases it processed. Absent if there was none |
 | `window` | `{start: "HH:00", end: "HH:00", rest_days: ["saturday", …]}`: quiet window and rest days. The weekday names are English |
-| `alarm_min` | minutes after which a missing pulse means an outage (six ticks) |
+| `alarm_min` | minutes after which a missing pulse means an outage: six ticks. In energy saving mode (all seven weekdays are rest days) with waking set up, the scan machine may sleep, and it is the time to the next planned wake time plus six ticks |
 | `notices` | `{enabled: false}` or `{enabled: true, sender, valid_min, folder}`, where `folder` is relative to the inbox |
 | `faults` | open faults: `{<trigger>: {since, text}}`. `text` follows the language. Triggers: `precheck`, `logout`, `halted`, `ai_from`, `quota`, `connector`, `round`, `encryption`, `daemon` |
 | `failed` | `[{folder, since, reason}]`: cases the scan machine gave up on |
@@ -184,11 +185,11 @@ The file is read as UTF-8 or UTF-16, with or without BOM.
 | `.lock` | lock of the case while it is being changed; wait or read tolerantly |
 | `key.json` | links the case to its server folder (`dossier_id`, `number`, `type`, `path`, …). Do not touch |
 | `state.json` | state of the case for the scan machine. Do not touch |
-| `header.json` | header fields of the page, written by the AI |
-| `<part>.json` | one building block of the page per part named in `dossier.page`, written by the AI |
+| `header.json` | header fields of the page, filled from the AI's answer or by an AI at the workstation |
+| `<part>.json` | one building block of the page per part named in `dossier.page`, filled from the AI's answer or by an AI at the workstation |
 | `parties_list.json` | only with the parties feature |
 | `inventory.md`, `edit.md` | text blocks of the scan machine |
-| `errors.md` | one line of the scan machine in the language of the installation: how many documents the AI failed to evaluate twice, when, why and what to do. **Only there while that is so**; it goes when the documents succeed, are gone or someone requests anew |
+| `errors.md` | one line of the scan machine in the language of the installation: how many documents or notes are not evaluated because the AI evaluation of the case failed twice, when, why and what to do. **Only there while that is so**; it goes when the documents succeed, change, are gone or someone requests anew |
 | `further.md` | free text by **people**, shown on the page |
 
 An AI at the workstation may fill `header.json` and the `<part>.json` files. The fields are
@@ -221,6 +222,14 @@ project<TAB>2026/P-2026-014 Kitchen Riverside
 
 The listing reaches down to the recognised case, or to `features.folder_directory.depth` levels
 for unrecognised folders. Paths use `/`.
+
+## Customization
+
+`_Customization.md` says how this installation is set, in the language of the installation: the
+running add-ons, AI connector and quota calculator by name, and every setting that differs from
+its default, with value and explanation. A private setting, such as a blocklist, is named as set
+without its value. The file is brought up to date by ingest runs and written only if its content
+changes.
 
 ## Web folder
 
