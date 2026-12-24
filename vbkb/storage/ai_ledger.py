@@ -1,10 +1,8 @@
 """The AI ledger: the running AI sessions under `<work_dir>\\running\\ai\\<number>.lock`.
 
-Every session holds a long lock `<number>.lock` (smallest free number from 1) and
-writes into
-the file who runs since when with which dossier and category. Only a **held** lock
-counts:
-the entry of a crashed process does not count, leftover files mean
+Every session holds a long lock `<number>.lock` (smallest free number from 1) and writes into
+the file who runs since when with which dossier, category, task type and amount of text. Only a
+**held** lock counts: the entry of a crashed process does not count, leftover files mean
 nothing and are not cleaned up; the next session takes the number again.
 
 Consumption, fill level and "refused until" are kept not by this module but by the AI
@@ -37,13 +35,16 @@ _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 @_fixed
 class Session:
     """A running session. What the lock file does not (yet) say is `None`: a session that
-    is just logging in already counts."""
+    is just logging in already counts. `task_type` and `size_kb` (amount of text in KB) are also
+    missing in the entry of an older version."""
 
     num: int
     process: int | None
     since: datetime | None
     dossier_id: str | None
     category: domain.AiCategory | None
+    task_type: str | None = None
+    size_kb: int | None = None
 
 
 class Login:
@@ -57,11 +58,18 @@ class Login:
 # --- Log in and log out ----------------------------------------------------------------------
 
 
-def login(work_dir: Path, *, dossier_id: str | None, category: domain.AiCategory | str) -> Login:
-    """Logs a session in at the start: takes the smallest free number and enters dossier and
-    category. `dossier_id` is empty for work without a dossier. If all numbers are taken,
-    that is
-    `OSError`; a dossier ID that is not one, or a foreign category, is `ValueError`."""
+def login(
+    work_dir: Path,
+    *,
+    dossier_id: str | None,
+    category: domain.AiCategory | str,
+    task_type: str | None = None,
+    size_kb: int | None = None,
+) -> Login:
+    """Logs a session in at the start: takes the smallest free number and enters dossier,
+    category, task type and amount of text. `dossier_id` is empty for work without a dossier. If
+    all numbers are taken, that is `OSError`; a dossier ID that is not one, or a foreign
+    category, is `ValueError`."""
     category = domain.AiCategory(category)
     if dossier_id is not None and dossier_key.DOSSIER_ID.fullmatch(dossier_id) is None:
         raise ValueError(f"not a dossier ID: {dossier_id!r}"[:200])
@@ -71,7 +79,15 @@ def login(work_dir: Path, *, dossier_id: str | None, category: domain.AiCategory
             continue
         enter = False
         try:
-            _enter(lock, dossier_id, category)
+            _enter(
+                lock,
+                {
+                    "dossier_id": dossier_id,
+                    "category": category.value,
+                    "task_type": task_type,
+                    "size_kb": size_kb,
+                },
+            )
             enter = True
         finally:
             if not enter:
@@ -86,10 +102,10 @@ def logout(login: Login) -> None:
     locks.release(lock)
 
 
-def _enter(lock: locks.Lock, dossier_id: str | None, category: domain.AiCategory) -> None:
-    """Appends dossier and category behind the diagnostic text of the lock (process number and
-    time)."""
-    extra = json.dumps({"dossier_id": dossier_id, "category": category.value}, ensure_ascii=False)
+def _enter(lock: locks.Lock, details: dict[str, str | int | None]) -> None:
+    """Appends the details of the session behind the diagnostic text of the lock (process number
+    and time)."""
+    extra = json.dumps(details, ensure_ascii=False)
     handle = os.open(files.long(lock.path), os.O_WRONLY | os.O_APPEND | getattr(os, "O_BINARY", 0))
     try:
         os.write(handle, ("\n" + extra).encode("utf-8"))
@@ -135,6 +151,8 @@ def _session(num: int, path: Path) -> Session:
     since: datetime | None = None
     dossier_id: str | None = None
     category: domain.AiCategory | None = None
+    task_type: str | None = None
+    size_kb: int | None = None
     try:
         text = locks.holder(path)
     except OSError as error:
@@ -154,4 +172,16 @@ def _session(num: int, path: Path) -> Session:
             dossier_id = extra.get("dossier_id")
             if not (dossier_id is None or isinstance(dossier_id, str)):
                 dossier_id = None
-    return Session(num=num, process=process, since=since, dossier_id=dossier_id, category=category)
+            if isinstance(extra.get("task_type"), str):
+                task_type = extra["task_type"]
+            if type(extra.get("size_kb")) is int:  # a `bool` is none
+                size_kb = extra["size_kb"]
+    return Session(
+        num=num,
+        process=process,
+        since=since,
+        dossier_id=dossier_id,
+        category=category,
+        task_type=task_type,
+        size_kb=size_kb,
+    )

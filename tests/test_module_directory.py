@@ -485,14 +485,26 @@ def test_put_together_takes_may_launch_and_display_from_the_calculator(tmp_path)
     """The connector says no and shows its own display; the composed one asks the calculator."""
     no = connector_example.connector(no=True)
     directory = _directory(tmp_path, [], "example", ai_load=lambda name: no)
-    assert directory.connector.may_launch(None, domain.AiCategory.LEGACY, 1).allowed is True
+    assert directory.connector.may_launch(None, domain.AiCategory.LEGACY, 1, None).allowed is True
     assert directory.connector.display(None) == quota_example.DISPLAY
     refusing = quota_example.calculator(no=True)
     directory = _directory(
         tmp_path, [], "example", ai_load=lambda name: no, quota_load=lambda name: refusing
     )
-    release = directory.connector.may_launch(None, domain.AiCategory.REQUEST, 1)
+    release = directory.connector.may_launch(None, domain.AiCategory.REQUEST, 1, None)
     assert release.allowed is False and release.reason == quota_example.REASON_NO
+
+
+def test_compose_hands_on_the_number_of_agents():
+    """`agents` comes from the calculator, never from the connector; without it `None`."""
+
+    def agents(settings) -> int:
+        return 3
+
+    connector = dataclasses.replace(connector_example.CONNECTOR, agents=lambda settings: 9)
+    with_number = dataclasses.replace(quota_example.CALCULATOR, agents=agents)
+    assert module_directory.compose(connector, with_number).agents is agents
+    assert module_directory.compose(connector, quota_example.CALCULATOR).agents is None
 
 
 def _plain(answer: domain.AiAnswer) -> domain.AiConnector:
@@ -732,7 +744,7 @@ def test_compose_keeps_cost_quota_and_questions():
     )
     calculator = domain.QuotaCalculator(
         name="brake",
-        may_launch=lambda s, c, n: domain.AiRelease(allowed=True),
+        may_launch=lambda s, c, n, t: domain.AiRelease(allowed=True),
         record=lambda s, j, a, b: recorded.append(a),
         display=lambda s: "",
     )

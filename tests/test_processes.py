@@ -572,3 +572,151 @@ def test_missing_program_in_observed_run_is_an_environment_error(tmp_path):
         processes.run_observed(
             [str(tmp_path / "does-not-exist")], deadline_s=5, observer=lambda line: None
         )
+
+
+# --- The process ends while a daemon thread still waits for its program -----------------------
+
+PROGRAM_WITH_GRANDCHILD = """
+import subprocess, sys, time
+grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+print("pid", grandchild.pid, flush=True)
+time.sleep(120)
+"""
+
+# `atexit` runs the last registered first: the wait stands before the import, so it comes after the
+# end of the trees and gives the thread the time to go on, if it can.
+AGENT_THEN_SIGNAL = """
+import atexit, os, signal, sys, threading
+went_on = threading.Event()
+atexit.register(went_on.wait, 1)
+from vbkb.base import processes
+
+# A suite started in the background of a script passes on an ignored SIGINT
+signal.signal(signal.SIGINT, signal.default_int_handler)
+started = threading.Event()
+
+def observer(line):
+    print(os.getpid(), line, flush=True)
+    started.set()
+
+def agent():
+    try:
+        program = [sys.executable, "-c", sys.argv[1]]
+        processes.run_observed(program, deadline_s=100, observer=observer)
+    finally:
+        print("went on", flush=True)
+        went_on.set()
+
+threading.Thread(target=agent, daemon=True).start()
+if not started.wait(40):
+    sys.exit("the program did not start")
+if sys.argv[2] == "signal":
+    signal.raise_signal(signal.SIGINT)
+"""
+
+
+@pytest.mark.parametrize("end", ["signal", "normal"])
+def test_end_of_the_process_ends_the_trees_of_its_daemon_threads(end):
+    """No `finally` of a daemon thread runs then. The thread does not go on either: what it was
+    working on stays open, as after a crash."""
+    result = subprocess.run(
+        [PY, "-c", AGENT_THEN_SIGNAL, PROGRAM_WITH_GRANDCHILD, end],
+        capture_output=True,
+        cwd=processes.code_folder(),
+        timeout=60,
+    )
+    lines = result.stdout.decode().splitlines()
+    assert len(lines) == 1, (lines, result.stderr)
+    assert (b"KeyboardInterrupt" in result.stderr) == (end == "signal")
+    assert _end_soon(int(lines[0].split()[-1]))
+
+
+# One start is held back in `Popen`, as by a work folder on a share that does not answer. Under
+# Windows, where the system ends the trees, the branch of the other systems is switched on.
+HELD_START = """
+import atexit, os, signal, subprocess, sys, threading
+went_on = threading.Event()
+mode = sys.argv[1]
+if mode != "succeeds":  # There nothing else may give the start the time to end its tree.
+    atexit.register(went_on.wait, 1)
+from vbkb.base import processes
+
+if processes.WINDOWS:
+    processes.WINDOWS = False
+    processes._trees_lock = threading.RLock()
+    os.killpg, signal.SIGKILL = os.kill, signal.SIGTERM
+    atexit.register(processes._end_running)
+
+PROGRAM = "import time; print('up', flush=True); time.sleep(120)"
+real_popen = subprocess.Popen
+starting, go = threading.Event(), threading.Event()
+
+def popen(command, **rest):
+    if command[-1] != "held":
+        return real_popen(command, **rest)
+    starting.set()
+    if not go.wait(10):
+        print("gave up", flush=True)
+    if mode == "fails":
+        raise FileNotFoundError(command[0])
+    process = real_popen(command, **rest)
+    print("late", process.pid, flush=True)
+    return process
+
+subprocess.Popen = popen
+
+def agent():
+    try:
+        # Without output: it would end by itself at the closed pipe.
+        program = [sys.executable, "-c", "import time; time.sleep(120)", "held"]
+        processes.run_with_deadline(program, deadline_s=100)
+    finally:
+        print("went on", flush=True)
+        went_on.set()
+
+def start_held(line=None):
+    threading.Thread(target=agent, daemon=True).start()
+    if not starting.wait(10):
+        sys.exit("the held start did not begin")
+
+def answer_at_the_end():
+    if processes._ending.wait(10):
+        go.set()
+
+if mode == "hangs":
+    program = [sys.executable, "-c", PROGRAM]
+    result = processes.run_observed(program, deadline_s=3, observer=start_held)
+    if not starting.is_set():
+        sys.exit("the program timed out before the held start began")
+    print("timed out", result.timed_out, flush=True)
+else:
+    if mode == "succeeds":  # A slow computer must not turn this start into one that hangs.
+        processes.START_AT_END_S = 20
+    threading.Thread(target=answer_at_the_end, daemon=True).start()
+    start_held()
+"""
+
+
+def _held_start(mode: str) -> list[str]:
+    result = subprocess.run(
+        [PY, "-c", HELD_START, mode],
+        capture_output=True,
+        cwd=processes.code_folder(),
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.decode().splitlines()
+
+
+def test_hanging_start_holds_up_neither_another_deadline_nor_the_end_of_the_process():
+    assert _held_start("hangs") == ["timed out True"]
+
+
+def test_start_that_succeeds_while_the_process_ends_leaves_no_tree():
+    lines = _held_start("succeeds")
+    assert [line.split()[0] for line in lines] == ["late"], lines
+    assert _end_soon(int(lines[0].split()[1]))
+
+
+def test_start_that_fails_while_the_process_ends_does_not_let_its_thread_go_on():
+    assert _held_start("fails") == []

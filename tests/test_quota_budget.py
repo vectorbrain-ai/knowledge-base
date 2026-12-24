@@ -79,7 +79,7 @@ def _spend(world, cost, *, failed=False):
 
 
 def _may(world, category):
-    return quota_budget.may_launch(world.settings, category, 10)
+    return quota_budget.may_launch(world.settings, category, 10, None)
 
 
 # --- Budget 2 $: legacy, requests, the next day ---------------------------------------------

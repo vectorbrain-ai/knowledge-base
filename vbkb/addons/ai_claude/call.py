@@ -82,13 +82,15 @@ class ResultType(enum.StrEnum):
 
 @dataclasses.dataclass(frozen=True)
 class Run:
-    """A run of `claude`: the answer for the core, the type in the consumption, the model and the
-    measured windows (empty if no measurement came)."""
+    """A run of `claude`: the answer for the core, the type in the consumption, the model, the
+    measured windows (empty if no measurement came) and the cost in dollars as `claude` calculated
+    it (empty if no result line named it)."""
 
     answer: domain.AiAnswer
     result_type: ResultType
     model_choice: defaults.ModelChoice
     window: dict[str, output.Window]
+    cost: float | None = None
 
 
 def with_tool(task_type: str) -> bool:
@@ -215,7 +217,13 @@ def launch(settings, job: domain.AiJob, *, dossier_id: str | None) -> Run:
         error_output=error_output,
         account=settings.value(defaults.LOGIN_ACCOUNT),
     )
-    return Run(answer=answer, result_type=kind, model_choice=model_choice, window=was_read.window)
+    return Run(
+        answer=answer,
+        result_type=kind,
+        model_choice=model_choice,
+        window=was_read.window,
+        cost=None if was_read.result is None else was_read.result.cost,
+    )
 
 
 def classify(

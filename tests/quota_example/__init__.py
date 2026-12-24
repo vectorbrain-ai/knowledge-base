@@ -53,18 +53,22 @@ def calculator(
     record_raises: Exception | None = None,
     notice: domain.Severity | None = None,
     command: str = COMMAND,
-    release: Callable[[Any, domain.AiCategory, int], domain.AiRelease] | None = None,
+    release: Callable[[Any, domain.AiCategory, int, str | None], domain.AiRelease] | None = None,
+    agents: int | Callable[[Any], int] | None = None,
 ) -> domain.QuotaCalculator:
     """The calculator as specified: `no` (optionally `until`) for a refusal; `recorded` is the
     list `record` appends to (default `RECORDED`); `record_raises` makes `record` raise it;
     `notice`: `check` reports exactly one message of this severity, otherwise none; `command`:
     the name of its one command; `release`: a test's own `may_launch` (settings, category,
-    size) that decides instead of `no`."""
+    size, task_type) that decides instead of `no`; `agents`: how many sessions may run side by
+    side, a number or a function of the settings (default: names none)."""
     into = RECORDED if recorded is None else recorded
 
-    def may_launch(settings, category: domain.AiCategory, size: int) -> domain.AiRelease:
+    def may_launch(
+        settings, category: domain.AiCategory, size: int, task_type: str | None
+    ) -> domain.AiRelease:
         if release is not None:
-            return release(settings, category, size)
+            return release(settings, category, size, task_type)
         if no:
             return domain.AiRelease(allowed=False, until=until, reason=reason)
         return domain.AiRelease(allowed=True)
@@ -84,6 +88,7 @@ def calculator(
 
     return domain.QuotaCalculator(
         name=NAME,
+        agents=(lambda settings: agents) if isinstance(agents, int) else agents,
         may_launch=may_launch,
         record=record,
         display=display,

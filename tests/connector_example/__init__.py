@@ -62,7 +62,9 @@ def connector(
     the value from the config; `error_type` makes every launch fail with that type;
     `notice`: `check` reports exactly one check notice of this severity, otherwise none."""
 
-    def may_launch(settings, category: domain.AiCategory, size: int) -> domain.AiRelease:
+    def may_launch(
+        settings, category: domain.AiCategory, size: int, task_type: str | None
+    ) -> domain.AiRelease:
         if no:
             return domain.AiRelease(allowed=False, until=until, reason=reason)
         return domain.AiRelease(allowed=True)

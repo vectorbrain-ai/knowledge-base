@@ -8,9 +8,8 @@ fills the display. The connector itself knows two calls and its setup questions:
 - `launch`: starts `opencode` (`call`) and translates the answer into text or error type.
   Besides, the answer reports what the session taught: the model of the task type, the size sent
   in KB (`text_quantity_kb`) and the cost in dollars (sum over the steps; empty if opencode
-  reported none). It reports no limits. Dossier of the session it takes from the running
-  session of this process, which the core entered before the start (if it is not unambiguous,
-  it stays empty). It keeps no state of its own.
+  reported none). It reports no limits. The dossier of the session stands in the job
+  (`AiJob.dossier_id`). It keeps no state of its own.
 - `check`: notices for the overall check — program or model missing, a free model, and what can
   lift the write boundary of the sessions from outside (`check`).
 - `questions`: the model, asked by `vbkb ai-agent` after the choice (`questions`).
@@ -22,12 +21,11 @@ per language, which it hands over at the extension point (`wording=`).
 """
 
 import dataclasses
-import os
 
 from vbkb import domain
 from vbkb.addons.ai_opencode import call, check, defaults, questions, wording
 from vbkb.base import log
-from vbkb.storage import ai_ledger, working_copy
+from vbkb.storage import working_copy
 
 KB = 1024
 _log = log.logger(__name__)
@@ -35,12 +33,9 @@ _log = log.logger(__name__)
 
 def launch(settings, job: domain.AiJob) -> domain.AiAnswer:
     """Starts a session; the answer carries the model, the size sent and the cost."""
-    run_end = ai_ledger.run_end(settings.start.work_dir)
-    own = [session for session in run_end if session.process == os.getpid()]
-    dossier_id = own[0].dossier_id if len(own) == 1 else None
-    answer = call.launch(settings, job, dossier_id=dossier_id)
+    answer = call.launch(settings, job, dossier_id=job.dossier_id)
     try:
-        sent_kb = text_quantity_kb(settings, job, dossier_id)
+        sent_kb = text_quantity_kb(settings, job, job.dossier_id)
     except OSError as error:
         # The session is done: its answer counts more than the measured size.
         _log.warning("Size of the job not measured: %s", error)

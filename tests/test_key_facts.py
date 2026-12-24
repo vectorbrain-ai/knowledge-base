@@ -395,6 +395,30 @@ def test_change_without_fact_only_advances(world):
     assert STEP.KEY_FACTS not in world.steps()
 
 
+def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
+    """Only the facts of the documents and notes of the own case are loaded."""
+    world.dossier()
+    own = world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
+    world.notes(
+        BLOCK.format(lines="- 2026-12-01 14:30 Müller: Bitte freundlich bleiben"),
+        {"Bitte freundlich bleiben": {}},
+    )
+    [note] = human_task.note_read(world.folder, task_list.notes_blocks())
+    world.was_read(_total("foreign"), {"document_type": "Vertrag"})
+    item = world.item()
+    loaded: list[set[str]] = []
+    load = ai_cache.facts_load
+
+    def recorded(*args, **more):
+        result = load(*args, **more)
+        loaded.append(set(result))
+        return result
+
+    monkeypatch.setattr(key_facts.ai_cache, "facts_load", recorded)
+    assert world.session(item=item).result is RESULT.OK
+    assert loaded == [{own, note.checksum}]
+
+
 def _corrections(world: World, text: str) -> tuple[human_task.Entry, ...]:
     (world.folder / human_task.NOTES).write_text(text, encoding="utf-8")
     return human_task.note_read(world.folder, task_list.notes_blocks())

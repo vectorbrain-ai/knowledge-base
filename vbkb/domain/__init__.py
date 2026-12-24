@@ -18,6 +18,9 @@ from vbkb.base import catalog
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
+# How many AI sessions run side by side at most, whatever the quota calculator says.
+AGENTS_AT_MOST = 20
+
 # --- Error classes ----------------------------------------------------------------------------
 
 
@@ -362,10 +365,15 @@ class AiRelease:
 @_fixed
 class AiJob:
     """A job for the AI: plain text (or JSON as text) and the task type by which a connector
-    picks its model, for instance."""
+    picks its model, for instance.
+
+    `dossier_id` (empty for work without a dossier) and `category` are filled in by the gate
+    (`tasks.ai_call`); connector and quota calculator read them here."""
 
     task_type: str
     text: str
+    dossier_id: str | None = None
+    category: AiCategory | None = None
 
 
 @_fixed
@@ -391,8 +399,10 @@ class AiAnswer:
     exactly one of the two.
 
     Besides, what the connector learnt about the session, for the quota calculator: the
-    `limits` it reported, the `model` that answered, the size sent (`sent_kb`) and the `cost`
-    of the session in dollars; each empty if unknown. The core passes them on unread.
+    `limits` it reported, the `model` that answered, the size sent (`sent_kb`), the `cost` of the
+    session in dollars and the `calculated_cost`; each empty if unknown. `calculated_cost` is an
+    amount in dollars that the provider only calculates and nobody pays, such as that of a
+    session covered by a subscription; then `cost` stays empty. The core passes them on unread.
     """
 
     text: str | None = None
@@ -402,6 +412,7 @@ class AiAnswer:
     model: str | None = None
     sent_kb: int | None = None
     cost: float | None = None
+    calculated_cost: float | None = None
 
 
 @_fixed
@@ -430,10 +441,11 @@ class AiConnector:
     `launch(settings, job)` → `AiAnswer`, with the limits the provider reported;
     `check(settings)` → check messages for the overall check (for instance: the AI will soon
     stop running). Without `check` the connector has nothing to report, like an empty list.
-    `may_launch(settings, category, size)` → `AiRelease` (size in KB text) and
-    `display(settings)` → text (filled freely, the core passes it on unread) come from the
-    quota calculator: a connector brings none of them itself. The module directory puts the
-    two together and hands the rest of the core only connectors with both set.
+    `may_launch(settings, category, size, task_type)` → `AiRelease` (size in KB text),
+    `display(settings)` → text (filled freely, the core passes it on unread) and
+    `agents(settings)` → number (see `QuotaCalculator`) come from the quota calculator: a
+    connector brings none of them itself. The module directory puts the two together and hands
+    the rest of the core only connectors with `may_launch` and `display` set.
     `tables` and `settings`: what it brings to the extension point, `wording` the catalog of
     its display texts (keys begin with its add-on name) or none; its label in the choice of
     `vbkb ai-agent` is the key `<add-on name>.agent_label` there (without it: the name).
@@ -446,7 +458,7 @@ class AiConnector:
 
     name: str
     launch: Callable[[Any, AiJob], AiAnswer]
-    may_launch: Callable[[Any, AiCategory, int], AiRelease] | None = None
+    may_launch: Callable[[Any, AiCategory, int, str | None], AiRelease] | None = None
     display: Callable[[Any], str] | None = None
     check: Callable[[Any], Sequence[CheckFinding]] | None = None
     tables: tuple[AddonTable, ...] = ()
@@ -454,6 +466,7 @@ class AiConnector:
     wording: catalog.Catalog | None = None
     quota: str = ""
     questions: Callable[[Path, Console], int] | None = None
+    agents: Callable[[Any], int] | None = None
 
 
 @_fixed
@@ -463,7 +476,8 @@ class QuotaCalculator:
     quota.
 
     `name`: the value of `ai.quota`. The calls first get the settings of the round:
-    `may_launch(settings, category, size)` → `AiRelease` (size in KB text);
+    `may_launch(settings, category, size, task_type)` → `AiRelease` (size in KB text;
+    `task_type` is that of the job, `None` if the question is for no particular session);
     `record(settings, job, answer, begin)` → nothing, after every session with the answer of the
     connector and the time the session began (the calculator remembers what it needs);
     `display(settings)` → text, filled freely, which the core passes on unread;
@@ -473,10 +487,12 @@ class QuotaCalculator:
     commands `vbkb <name>` it brings, of the same type as those of an add-on
     (`config.module_directory.AddonCommand`, which lies above this layer, hence `Any` here);
     the module directory lists them before those of the add-ons and checks their names alike.
+    `agents(settings)` → how many sessions may run side by side now, optional; without it one.
+    The core holds the number between 1 and `AGENTS_AT_MOST`.
     """
 
     name: str
-    may_launch: Callable[[Any, AiCategory, int], AiRelease]
+    may_launch: Callable[[Any, AiCategory, int, str | None], AiRelease]
     record: Callable[[Any, AiJob, AiAnswer, datetime], None]
     display: Callable[[Any], str]
     check: Callable[[Any], Sequence[CheckFinding]] | None = None
@@ -484,6 +500,7 @@ class QuotaCalculator:
     settings: tuple[AddonSettings, ...] = ()
     wording: catalog.Catalog | None = None
     commands: tuple[Any, ...] = ()
+    agents: Callable[[Any], int] | None = None
 
 
 @_fixed

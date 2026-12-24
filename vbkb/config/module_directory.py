@@ -22,7 +22,7 @@ accepted. At most one add-on accepts attachments; the directory hands out its fu
 
 **Connector and calculator put together:** the connector starts sessions, the calculator
 decides whether one may start and keeps the quota. The directory hands the rest of the core
-only the composed connector (`compose`): `may_launch` and `display` of the calculator,
+only the composed connector (`compose`): `may_launch`, `display` and `agents` of the calculator,
 `launch` of the connector followed by `record` of the calculator, `check` of both. Without a
 connector the calculator is not loaded. If there is a connector but the calculator is empty,
 not loadable or does not fit, the AI is switched off, with a message.
@@ -516,7 +516,7 @@ def alone(package: str) -> tuple[domain.AiConnector | domain.QuotaCalculator | N
 def compose(
     connector_: domain.AiConnector, calculator_: domain.QuotaCalculator
 ) -> domain.AiConnector:
-    """The connector as the rest of the core gets it: `may_launch` and `display` of the
+    """The connector as the rest of the core gets it: `may_launch`, `display` and `agents` of the
     calculator; `launch` notes the time, starts the session at the connector and then hands the
     answer to `record` of the calculator — if `record` raises, a warning goes to the log and the
     answer still comes back; `check` brings the messages of both."""
@@ -541,6 +541,7 @@ def compose(
         connector_,
         may_launch=calculator_.may_launch,
         display=calculator_.display,
+        agents=calculator_.agents,
         launch=launch,
         check=check,
     )

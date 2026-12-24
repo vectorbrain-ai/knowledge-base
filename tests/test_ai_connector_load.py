@@ -101,17 +101,21 @@ JOB = domain.AiJob(task_type="key_facts", text="Lies die Unterlagen.")
 
 
 def test_says_yes(round_):
-    release = connector_example.CONNECTOR.may_launch(round_, domain.AiCategory.MAINTENANCE, 120)
+    release = connector_example.CONNECTOR.may_launch(
+        round_, domain.AiCategory.MAINTENANCE, 120, None
+    )
     assert release == domain.AiRelease(allowed=True)
 
 
 def test_says_no_as_configured_until_time_of_day_or_without(round_):
     until = datetime(2026, 12, 10, 19, 0)
     no = connector_example.connector(no=True, until=until, reason="full")
-    assert no.may_launch(round_, domain.AiCategory.REQUEST, 1) == domain.AiRelease(
+    assert no.may_launch(round_, domain.AiCategory.REQUEST, 1, None) == domain.AiRelease(
         allowed=False, until=until, reason="full"
     )
-    without = connector_example.connector(no=True).may_launch(round_, domain.AiCategory.LEGACY, 1)
+    without = connector_example.connector(no=True).may_launch(
+        round_, domain.AiCategory.LEGACY, 1, None
+    )
     assert without.allowed is False and without.until is None and without.reason
 
 
@@ -165,7 +169,7 @@ def test_connector_without_check_is_complete():
     """`check` is optional: a connector without the fourth call has nothing to report."""
     without = domain.AiConnector(
         name="without",
-        may_launch=lambda e, k, g: domain.AiRelease(allowed=True),
+        may_launch=lambda e, k, g, t: domain.AiRelease(allowed=True),
         launch=lambda e, a: domain.AiAnswer(text="ok"),
         display=lambda e: "",
     )
@@ -183,9 +187,10 @@ def test_connector_brings_neither_commands_nor_may_launch_nor_display():
 
 
 def test_new_fields_are_optional_and_empty():
-    """`cost` of the answer is unknown, a connector recommends no calculator and asks nothing
-    unless it says so — the test connector brings none of them."""
-    assert domain.AiAnswer(text="x").cost is None
+    """`cost` and `calculated_cost` of the answer are unknown, a connector recommends no
+    calculator and asks nothing unless it says so — the test connector brings none of them."""
+    answer = domain.AiAnswer(text="x")
+    assert answer.cost is None and answer.calculated_cost is None
     assert connector_example.CONNECTOR.quota == ""
     assert connector_example.CONNECTOR.questions is None
 

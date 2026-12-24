@@ -147,22 +147,22 @@ def test_halted_with_known_wait_time_waits_without_hallo(round_, book):
 
 
 def test_situation_asks_the_connector_like_a_hallo(round_, book):
-    """It asks for the category request with the size of the "Hallo"; nothing is started."""
+    """It asks for the category request with size and task type of the "Hallo"; nothing starts."""
     faults.ai_notify(book, process=AI, trigger=TRIGGER.HALTED, text="x")
     question = []
 
-    def may_launch(state, category, size):
-        question.append((category, size))
+    def may_launch(state, category, size, task_type):
+        question.append((category, size, task_type))
         return domain.AiRelease(allowed=True)
 
     connector = dataclasses.replace(connector_example.CONNECTOR, may_launch=may_launch)
     circuit_breakers.situation(round_, book, connector)
-    assert question == [(CATEGORY.REQUEST, circuit_breakers.HELLO_KB)]
+    assert question == [(CATEGORY.REQUEST, circuit_breakers.HELLO_KB, "hello")]
     assert circuit_breakers.HELLO == domain.AiJob(task_type="hello", text="Hallo")
 
 
 def test_without_fault_the_connector_is_not_asked(round_, book):
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         raise AssertionError("nicht fragen")
 
     connector = dataclasses.replace(connector_example.CONNECTOR, may_launch=may_launch)
@@ -201,6 +201,16 @@ def test_halted_opens_only_once(book, fake_clock):
     fake_clock.before_places(timedelta(minutes=5))
     assert circuit_breakers.halted(book, dossier="3301 Erste Akte", reason="keine Antwort") is None
     assert _open(book)[TRIGGER.HALTED].since == START
+
+
+def test_halted_keeps_its_first_text(book, fake_clock):
+    """Several sessions that fail at the same time report one fault, with the first text."""
+    circuit_breakers.halted(book, dossier="3301 Erste Akte", reason="keine Antwort")
+    fake_clock.before_places(timedelta(minutes=5))
+    assert circuit_breakers.halted(book, dossier="3302 Zweite Akte", reason="Limit") is None
+    fault = _open(book)[TRIGGER.HALTED]
+    assert (fault.since, fault.text) == (START, "3301 Erste Akte: keine Antwort")
+    assert len(ledger.fault_event(book)) == 1
 
 
 def test_ai_answers_closes_halted_and_logged_out_not_ai_off(book):
@@ -335,6 +345,70 @@ def test_open_circuit_breaker_is_not_reported_anew(book):
     assert len(detect) == 1
 
 
+# --- Several sessions at the same time ---------------------------------------------------------
+
+
+def _finish(book, fake_clock, attempt_id, result=RESULT.ERROR):
+    """Ends an open attempt one minute later."""
+    fake_clock.before_places(timedelta(minutes=1))
+    ledger.attempt_finish(book, attempt_id, result, f"{result}: vorgegeben")
+
+
+def _begin(book, *dossiers):
+    return [_attempt(book, dossier, STEP.INITIAL_FILL, None) for dossier in dossiers]
+
+
+@pytest.mark.parametrize("with_ok", [True, False])
+def test_in_a_row_goes_by_the_end(book, fake_clock, with_ok):
+    """The end of the attempts decides: D begins last, but its `ok` lies between the failures of
+    A and B and that of C."""
+    a, b, c, d = _begin(book, "id-3301", "id-3302", "id-3303", "id-3304")
+    _finish(book, fake_clock, b)
+    _finish(book, fake_clock, a)
+    if with_ok:
+        _finish(book, fake_clock, d, RESULT.OK)
+    _finish(book, fake_clock, c)
+    assert _sequence(book) == (None if with_ok else ("id-3302", "id-3301", "id-3303"))
+
+
+def test_ok_that_began_first_and_ends_last_ends_the_sequence(book, fake_clock):
+    [ok] = _begin(book, "id-3304")
+    for dossier in ("id-3301", "id-3302", "id-3303"):
+        _failed(book, dossier)
+    _finish(book, fake_clock, ok, RESULT.OK)
+    assert _sequence(book) is None
+
+
+def test_attempt_still_running_at_the_switch_off_counts_for_the_next_sequence(book, fake_clock):
+    running, *three = _begin(book, "id-3304", "id-3301", "id-3302", "id-3303")
+    for attempt_id in three:
+        _finish(book, fake_clock, attempt_id)
+    assert _sequence(book) == ("id-3301", "id-3302", "id-3303")
+    _finish(book, fake_clock, running)
+    assert _sequence(book) is None
+    circuit_breakers.again_enabled(book)
+    _failed(book, "id-3301")
+    assert _sequence(book) is None
+    _failed(book, "id-3302")
+    assert _sequence(book) == ("id-3304", "id-3301", "id-3302")
+
+
+def test_excused_are_exactly_those_that_triggered(book, fake_clock):
+    """Neither the failure before the last `ok` nor the one that ended after the switch-off is
+    excused, whatever the order in which they began."""
+    late, a, b, c, beforehand, ok = _begin(
+        book, "id-3304", "id-3301", "id-3302", "id-3303", "id-3304", "id-3304"
+    )
+    _finish(book, fake_clock, beforehand)
+    _finish(book, fake_clock, ok, RESULT.OK)
+    for attempt_id in (c, a, b):
+        _finish(book, fake_clock, attempt_id)
+    assert _sequence(book) == ("id-3303", "id-3301", "id-3302")
+    assert _excused(book) == {a, b, c}
+    _finish(book, fake_clock, late)
+    assert _excused(book) == {a, b, c}
+
+
 # --- The three do not count; switched on again by hand -----------------------------------------
 
 
@@ -393,7 +467,7 @@ def test_after_switching_on_again_the_sequence_starts_anew(book):
 
 
 def _quota_broken(connector=connector_example.CONNECTOR):
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         raise ZeroDivisionError("division by zero")
 
     return dataclasses.replace(connector, may_launch=may_launch)
@@ -403,7 +477,7 @@ def test_quota_error_request_starts(round_, book):
     """An error in the quota calculator does not hold up a request; the fault "quota" is open
     with text `<type>: <text>`."""
     awake = circuit_breakers.protected(book, _quota_broken())
-    release = awake.may_launch(round_, CATEGORY.REQUEST, 10)
+    release = awake.may_launch(round_, CATEGORY.REQUEST, 10, None)
     assert release == domain.AiRelease(allowed=True)
     assert _open(book)[TRIGGER.QUOTA].text == "ZeroDivisionError: division by zero"
 
@@ -413,7 +487,7 @@ def test_quota_error_upkeep_and_backlog_wait(round_, book, category):
     """On a quota calculator error upkeep and backlog wait with reason "quota calculator faulty
     (…)", without a time (the round asks again after the recheck deadline)."""
     awake = circuit_breakers.protected(book, _quota_broken())
-    release = awake.may_launch(round_, category, 10)
+    release = awake.may_launch(round_, category, 10, None)
     assert release == domain.AiRelease(
         allowed=False, reason="Kontingentrechner gestört (ZeroDivisionError: division by zero)"
     )
@@ -423,7 +497,7 @@ def test_quota_error_upkeep_and_backlog_wait(round_, book, category):
 def test_quota_error_opens_only_once(round_, book, fake_clock):
     awake = circuit_breakers.protected(book, _quota_broken())
     for category in (CATEGORY.MAINTENANCE, CATEGORY.REQUEST, CATEGORY.LEGACY):
-        awake.may_launch(round_, category, 10)
+        awake.may_launch(round_, category, 10, None)
         fake_clock.before_places(timedelta(minutes=30))
     detect = [e for e in ledger.fault_event(book) if e.trigger is TRIGGER.QUOTA]
     assert [e.event for e in detect] == [domain.Event.FAULT_DETECT]
@@ -432,18 +506,20 @@ def test_quota_error_opens_only_once(round_, book, fake_clock):
 def test_quota_ok_again_closes_only_for_upkeep_or_backlog(round_, book):
     """If the quota calculator calculates again for upkeep or backlog, the fault closes; a
     calculation for a request does not close it."""
-    circuit_breakers.protected(book, _quota_broken()).may_launch(round_, CATEGORY.MAINTENANCE, 10)
+    circuit_breakers.protected(book, _quota_broken()).may_launch(
+        round_, CATEGORY.MAINTENANCE, 10, None
+    )
     awake = circuit_breakers.protected(book, connector_example.CONNECTOR)
-    assert awake.may_launch(round_, CATEGORY.REQUEST, 10).allowed
+    assert awake.may_launch(round_, CATEGORY.REQUEST, 10, None).allowed
     assert TRIGGER.QUOTA in _open(book)
-    assert awake.may_launch(round_, CATEGORY.LEGACY, 10).allowed
+    assert awake.may_launch(round_, CATEGORY.LEGACY, 10, None).allowed
     assert _open(book) == {}
 
 
 def test_quota_refusal_stays_unchanged(round_, book):
     connector = connector_example.connector(no=True, until=UNTIL, reason="full")
     awake = circuit_breakers.protected(book, connector)
-    assert awake.may_launch(round_, CATEGORY.MAINTENANCE, 10) == domain.AiRelease(
+    assert awake.may_launch(round_, CATEGORY.MAINTENANCE, 10, None) == domain.AiRelease(
         allowed=False, until=UNTIL, reason="full"
     )
     assert awake.name == connector.name and awake.launch is connector.launch
@@ -454,10 +530,12 @@ def test_guard_without_connector_is_no_connector(book):
 
 
 def test_base_exception_in_the_quota_calculator_passes_through(round_, book):
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         raise KeyboardInterrupt
 
     connector = dataclasses.replace(connector_example.CONNECTOR, may_launch=may_launch)
     with pytest.raises(KeyboardInterrupt):
-        circuit_breakers.protected(book, connector).may_launch(round_, CATEGORY.MAINTENANCE, 10)
+        circuit_breakers.protected(book, connector).may_launch(
+            round_, CATEGORY.MAINTENANCE, 10, None
+        )
     assert _open(book) == {}

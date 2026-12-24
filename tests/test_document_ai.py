@@ -1340,6 +1340,42 @@ def test_documents_read_the_notes_of_the_dossier(world):
     assert len(world.jobs) == 2
 
 
+def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
+    """Only the documents and notes of the own case are loaded: before the bundles, for the
+    look-up (documents only) and after the bundles; the stored ones are still found."""
+    world.dossier(4711)
+    world.dossier(4712)
+    foreign = world.file("X/b.txt", "foreign", number=4712)
+    world.run(number=4712)
+    own = world.file("D/a.txt", "own")
+    world.notes(NOTES)
+    [note] = human_task.note_read(world.folder(), task_list.notes_blocks())
+    assert foreign in world.facts() and foreign in world.keywords()
+
+    loaded: dict[str, list[set[str]]] = {"facts_load": [], "keywords_load": []}
+
+    def record(name: str) -> None:
+        load = getattr(ai_cache, name)
+
+        def recorded(*args, **more):
+            result = load(*args, **more)
+            loaded[name].append(set(result))
+            return result
+
+        monkeypatch.setattr(document_ai.ai_cache, name, recorded)
+
+    # The page is not part of the step's own loading
+    monkeypatch.setattr(document_ai.dossier_publish, "web_page", lambda *_args, **_more: True)
+    for name in loaded:
+        record(name)
+    world.run()
+    assert loaded["facts_load"] == [set(), {own}, {own, note.checksum}]
+    assert loaded["keywords_load"] == [set(), {own}]
+    asked = len(world.jobs)
+    result = world.run(run=RUN_2)
+    assert len(world.jobs) == asked and result.already == 2 and result.open == 0
+
+
 def test_note_of_another_version_is_read_again(world):
     world.dossier(deep_scan=False)
     world.notes(NOTES)

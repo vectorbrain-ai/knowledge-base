@@ -2,9 +2,10 @@
 
 One run on a case:
 
-1. Read manifest, state of the dossier, notes and AI store. Without manifest, dossier or state
-   there is a result with an error and nothing else (no index, no page). A notes file that is
-   not readable aborts the run before anything is stored.
+1. Read manifest, state of the dossier, notes and, for the documents and notes of this case only,
+   the AI store. Without manifest, dossier or state there is a result with an error and nothing
+   else (no index, no page). A notes file that is not readable aborts the run before anything is
+   stored.
 2. A document (counted, without series members, the first per content) is open for keywords if
    the feature is on, the dossier has a deep scan, the text contains something and its checksum
    has no keywords; for facts if the feature is on and there is no line — or the line knew
@@ -738,8 +739,10 @@ def edit(
     if state is None:
         return Result(error=WITHOUT_STATE)
     notes = human_task.note_read(folder, task_list.notes_blocks()) if facts else ()
-    cache_keywords = ai_cache.keywords_load(book) if keywords else {}
-    cache_facts = ai_cache.facts_load(book) if facts else {}
+    # Only the own case: the store of the whole company is large
+    own = {line.checksum for line in case.files} | {note.checksum for note in notes}
+    cache_keywords = ai_cache.keywords_load(book, own) if keywords else {}
+    cache_facts = ai_cache.facts_load(book, own) if facts else {}
     version = ai_jobs.version(values.facts_value())
     keyword_part = keywords and with_keyword and state.get("deep_scan_state") is not None
     work_dir = round_.start.work_dir
@@ -800,8 +803,8 @@ def edit(
     if facts and not condition.halt:
         _look_up(condition, case)
 
-    keyword_now = ai_cache.keywords_load(book) if keywords else {}
-    facts_now = ai_cache.facts_load(book) if facts else {}
+    keyword_now = ai_cache.keywords_load(book, own) if keywords else {}
+    facts_now = ai_cache.facts_load(book, own) if facts else {}
     index = _index_write(round_, folder, case, keyword_now, facts_now)
     value_page = _page_value(round_)
     page = dossier_publish.web_page(folder, dossier_id=dossier_id, values=value_page)
@@ -1203,7 +1206,7 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
     """The due look-ups of the case, bundled; failed twice at the same state:
     none."""
     values = condition.values
-    cache = ai_cache.facts_load(condition.book)
+    cache = ai_cache.facts_load(condition.book, {line.checksum for line in case.files})
     work_dir = condition.round.start.work_dir
     due = task_list.look_up_due(work_dir, case, cache, values.total_from)
     if not due:

@@ -366,6 +366,7 @@ def test_ai_connector_with_four_calls_tables_and_settings():
         "wording",
         "quota",
         "questions",
+        "agents",
     }
     connector = connector_example.CONNECTOR
     assert all(
@@ -378,7 +379,7 @@ def test_ai_connector_with_four_calls_tables_and_settings():
 def test_without_extras_a_connector_is_complete():
     empty = domain.AiConnector(
         name="empty",
-        may_launch=lambda e, k, g: domain.AiRelease(allowed=True),
+        may_launch=lambda e, k, g, t: domain.AiRelease(allowed=True),
         launch=lambda e, a: domain.AiAnswer(text="ok"),
         display=lambda e: "",
     )

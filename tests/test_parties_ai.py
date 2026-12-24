@@ -189,7 +189,7 @@ class World:
     def connector(self, *answers: str, error_type=None) -> domain.AiConnector:
         remainder = list(answers)
 
-        def may_launch(_state, category, _size) -> domain.AiRelease:
+        def may_launch(_state, category, _size, task_type) -> domain.AiRelease:
             self.categories.append(category)
             return domain.AiRelease(allowed=True)
 

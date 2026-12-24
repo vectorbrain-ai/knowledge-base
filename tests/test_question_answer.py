@@ -60,9 +60,9 @@ def _observe(
     seen: dict[str, object] = {"starts": []}
     reason_connector = connector_example.CONNECTOR
 
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         seen["question"] = (category, size)
-        return reason_connector.may_launch(state, category, size)
+        return reason_connector.may_launch(state, category, size, task_type)
 
     def launch(state, job):
         seen["starts"].append(job)
@@ -206,7 +206,8 @@ def test_task_type_inquiry_category_request_without_dossier(world):
     category, size = seen["question"]
     assert category is CATEGORY.REQUEST and size >= 1
     [job] = seen["starts"]
-    assert job == domain.AiJob(task_type="inquiry", text=answer.job(round_, QUESTION))
+    text = answer.job(round_, QUESTION)
+    assert job == domain.AiJob(task_type="inquiry", text=text, category=CATEGORY.REQUEST)
     [session] = seen["running"]
     assert (session.category, session.dossier_id) == (CATEGORY.REQUEST, None)
     assert ai_ledger.run_end(round_.start.work_dir) == []
@@ -477,6 +478,8 @@ def test_inquiry_returns_the_raw_text_for_other_jobs(world):
     round_ = _round(world)
     connector, seen = _observe(text=' {"target": "Projekte/1001/Verträge"} ')
     assert answer.inquiry(round_, connector, "Wohin?") == '{"target": "Projekte/1001/Verträge"}'
-    assert seen["starts"] == [domain.AiJob(task_type="inquiry", text="Wohin?")]
+    assert seen["starts"] == [
+        domain.AiJob(task_type="inquiry", text="Wohin?", category=CATEGORY.REQUEST)
+    ]
     with pytest.raises(domain.Environment):
         answer.inquiry(round_, None, "Wohin?")

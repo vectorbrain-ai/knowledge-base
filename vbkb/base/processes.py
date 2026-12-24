@@ -4,9 +4,13 @@ the computer awake.
 A run with deadline puts the program with all children and grandchildren into a process tree
 (under Windows a job object, otherwise a session of its own). When the program ends or the
 deadline runs out, the whole tree ends; so no grandchild keeps the output open, and the caller
-never waits forever. A timeout is no `OSError`: it counts as an attempt, whereas a missing
-program (`FileNotFoundError`) counts as environment. `machine_registry` reads a value of the
-Windows registry for programs that keep their settings there (none elsewhere).
+never waits forever. If this process ends while a daemon thread still waits for its program, that
+tree ends too: Windows closes the job object, elsewhere `_end_running` does it at exit (not after a
+signal that ends Python at once, such as SIGTERM or SIGKILL, and not for a program whose start still
+hangs then). A timeout is no `OSError`: it counts as an attempt, whereas a missing program
+(`FileNotFoundError`) counts as environment.
+`machine_registry` reads a value of the Windows registry for programs that keep their settings
+there (none elsewhere).
 
 Keeping awake (`awake_held`): Windows notes it for the running thread, Linux by a lock process
 (`systemd-inhibit`) that ends with this one, however this one ends. `wake_set_up` tells whether
@@ -14,6 +18,7 @@ something wakes the machine again, `held_in_continuous_operation` whether it is 
 the pauses of continuous operation too.
 """
 
+import atexit
 import contextlib
 import ctypes
 import importlib
@@ -53,6 +58,9 @@ _winreg = importlib.import_module("winreg") if WINDOWS else None
 IT_SYSTEM_REQUIRED = 0x00000001
 # For this long after the end of the tree the rest of the output is still waited for.
 FOLLOW_UP_S = 5.0
+# For this long the end of the process waits for starts that are under way. An ordinary one takes
+# milliseconds; one that hangs is left behind.
+START_AT_END_S = 2.0
 # Linux: keeps the machine from going idle as long as `cat` runs, and that is as long as its input
 # is open. `idle` needs no rights, unlike `sleep`.
 IDLE_LOCK_COMMAND: Sequence[str] = (
@@ -111,16 +119,7 @@ def run_with_deadline(
     """
     command_text = [os.fspath(part) for part in command]
     data = input_.encode("utf-8") if isinstance(input_, str) else input_
-    process = subprocess.Popen(
-        command_text,
-        stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=work_dir,
-        env=_environment(environment),
-        **_start_type(detached=False),
-    )
-    tree = _Tree(process)
+    process, tree = _start_tree(command_text, data, work_dir, environment)
     output: list[bytes] = []
     error_output: list[bytes] = []
     try:
@@ -176,16 +175,7 @@ def run_observed(
     """
     command_text = [os.fspath(part) for part in command]
     data = input_.encode("utf-8") if isinstance(input_, str) else input_
-    process = subprocess.Popen(
-        command_text,
-        stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=work_dir,
-        env=_environment(environment),
-        **_start_type(detached=False),
-    )
-    tree = _Tree(process)
+    process, tree = _start_tree(command_text, data, work_dir, environment)
     output: list[bytes] = []
     error_output: list[bytes] = []
     lines: queue.Queue[bytes | None] = queue.Queue()
@@ -273,6 +263,46 @@ def _start_type(*, detached: bool) -> dict:
     return {"start_new_session": True}
 
 
+def _start_tree(
+    command: list[str],
+    data: bytes | None,
+    work_dir: PathLike | None,
+    environment: Mapping[str, str | None] | None,
+) -> "tuple[subprocess.Popen, _Tree]":
+    """Starts the program and notes its tree in `_running` until `_Tree.close`.
+
+    `_trees_lock` is free while the program starts: a start can hang (work folder on a share that
+    does not answer) and must not keep others from ending their trees. If the process ends
+    meanwhile, the tree ends right after its start (if that comes in time, see `_end_running`),
+    and the thread stops at the lock.
+    """
+    start = object()
+    with _trees_lock:
+        _starting.add(start)
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=work_dir,
+            env=_environment(environment),
+            **_start_type(detached=False),
+        )
+        tree = _Tree(process)
+        if not WINDOWS:
+            # First noted, then asked: `_end_running` does it the other way round, so one of the
+            # two always ends the tree.
+            _running.add(tree)
+            if _ending.is_set():
+                tree.kill_group()
+    finally:
+        _starting.discard(start)
+        with _trees_lock:
+            pass  # Also after a failed start no thread goes on once the process ends.
+    return process, tree
+
+
 class _Tree:
     """The program with all descendants: job object (Windows) or process group."""
 
@@ -296,16 +326,55 @@ class _Tree:
             if self._job is not None and not _k32.TerminateJobObject(self._job, 1):
                 raise ctypes.WinError(ctypes.get_last_error())
             return
+        with _trees_lock:
+            self.kill_group()
+
+    def kill_group(self) -> None:
+        """Not under Windows; without the lock, which `_end_running` keeps."""
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(self._process.pid, signal.SIGKILL)
 
     def close(self) -> None:
         if not WINDOWS:
-            self.finish()
+            with _trees_lock:
+                self.finish()
+                _running.discard(self)
             return
         job, self._job = self._job, None
         if job is not None:
             _k32.CloseHandle(job)
+
+
+# The trees that still run, not under Windows: there the system ends them with this process.
+_running: set[_Tree] = set()
+# The starts under way, one entry each; `_ending` is set as soon as the process ends.
+_starting: set[object] = set()
+_ending = threading.Event()
+_trees_lock = contextlib.nullcontext() if WINDOWS else threading.RLock()
+
+
+def _end_running() -> None:
+    """At the end of the process: ends the trees whose daemon threads no longer get to their
+    `finally`.
+
+    The lock is never released: a daemon thread that sees its program end, or wants to start the
+    next one, stops at it. So it records no result, and its attempt stays open as after a crash.
+
+    A start under way ends its tree itself; it gets `START_AT_END_S` for that. What remains: if a
+    start hangs for longer, its program is not known yet and runs on by itself, should the start
+    still succeed after the end of this process.
+    """
+    _trees_lock.acquire()
+    _ending.set()
+    for tree in list(_running):
+        tree.finish()
+    end = time.monotonic() + START_AT_END_S
+    while _starting and time.monotonic() < end:
+        time.sleep(0.01)
+
+
+if not WINDOWS:
+    atexit.register(_end_running)
 
 
 class _ReasonLimits(ctypes.Structure):

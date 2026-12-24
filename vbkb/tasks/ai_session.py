@@ -11,20 +11,23 @@ through `ai_call` and has the answer evaluated by the task. It is classified lik
   (`halted`); if the same unit already ended at the environment and the AI has answered a
   "hello" since, the dossier is the cause → `error`, without a new fault — for `quota` too,
   so a limit that hits the same unit again after the "hello" ends in a failed dossier
-  instead of a paid restart every round;
+  instead of a paid restart every round. If another session ran at the same time, the
+  outage does not lie with the dossier and is treated like the first one;
 - refusal by the connector (`wait`) or no connector → `environment`, without a fault; the
   round ends;
 - any other exception (program error, also a read error at the state of the dossier) →
   `error` and on to the caller; base exceptions leave the attempt open.
 
 After every failure of a dossier step `circuit_breakers` checks the sequence (circuit breaker
-2). The connector is asked through the guard for the quota calculator
-(`circuit_breakers.protected`). `hello` sends the "hello" of circuit breaker 1, `tally` counts
-the attempts of a unit without the excused ones.
+2). Assessing and reporting happen under one lock (`_report`), so that sessions failing at the
+same time report a fault only once; under it the AI is never called. The connector is asked
+through the guard for the quota calculator (`circuit_breakers.protected`). `hello` sends the
+"hello" of circuit breaker 1, `tally` counts the attempts of a unit without the excused ones.
 """
 
 import dataclasses
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
 
@@ -36,6 +39,9 @@ from vbkb.tasks import ai_call, attempt, circuit_breakers
 
 _END = frozenset({ai_call.Outcome.WAIT, ai_call.Outcome.DISABLED})
 _FROM_AI = frozenset({domain.AiErrorType.ENVIRONMENT, domain.AiErrorType.QUOTA})
+
+# Held while a failure is assessed and reported; never call the AI under it.
+_report = threading.Lock()
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -111,6 +117,7 @@ def execute(
                     circuit_breakers.protected(book, connector),
                     history,
                     dossier_id=dossier_id,
+                    run=run,
                     unit=unit,
                     category=category,
                     job=job,
@@ -118,10 +125,12 @@ def execute(
                     size_kb=size_kb,
                 )
         except (domain.Environment, domain.UnitError) as error:
-            return _failed(book, history, error, dossier_id=dossier_id, step=step, names=names)
+            with _report:
+                return _failed(book, history, error, dossier_id=dossier_id, step=step, names=names)
     except Exception:
         if step in circuit_breakers.DOSSIER_STEPS:
-            circuit_breakers.sequence_check(book, names=names)
+            with _report:
+                circuit_breakers.sequence_check(book, names=names)
         raise
     return Session(
         result=domain.Result.OK,
@@ -138,6 +147,7 @@ def _work(
     history: _History,
     *,
     dossier_id: str,
+    run: str,
     unit: domain.AttemptAi,
     category: domain.AiCategory,
     job: Callable[[], domain.AiJob],
@@ -161,7 +171,9 @@ def _work(
         if clock.monotonic() - begin >= settings.value("ai.deadline_s"):
             raise domain.Timeout(reason)
         raise domain.UnitError(reason)
-    if answer.error_type in _FROM_AI and _retry(book, dossier_id, unit):
+    if answer.error_type in _FROM_AI and _retry(
+        book, dossier_id, unit, run=run, attempt_id=history.attempt_id
+    ):
         raise domain.UnitError(reason)
     history.from_ai = answer.error_type in _FROM_AI
     raise domain.Environment(reason)
@@ -176,7 +188,7 @@ def _failed(
     step: domain.AiStep,
     names: Callable[[str], str],
 ) -> Session:
-    """The session after a classified failure, including circuit breaker."""
+    """The session after a classified failure, including circuit breaker; runs under `_report`."""
     reason = str(error) or None
     circuit_breaker = None
     if isinstance(error, domain.Environment):
@@ -200,17 +212,41 @@ def _failed(
     )
 
 
-def _retry(book: ledger.Ledger, dossier_id: str, unit: domain.AttemptAi) -> bool:
-    """Did the unit already end at the environment, and has the AI answered a "hello" since
-    (circuit breaker 1 over)? Then the dossier is the cause."""
+def _retry(
+    book: ledger.Ledger, dossier_id: str, unit: domain.AttemptAi, *, run: str, attempt_id: int
+) -> bool:
+    """Did the unit already end at the environment, has the AI answered a "hello" since (circuit
+    breaker 1 over), and did no other session run beside the own attempt `attempt_id`? Then the
+    dossier is the cause."""
+    attempts = ledger.attempts(book, types=[domain.AttemptType.AI])
+    if _beside(attempts, run=run, attempt_id=attempt_id):
+        return False
     events = [e for e in ledger.fault_event(book) if e.trigger in fault_state.HELLO_TRIGGERS]
     return tally_rule.environment_retry(
         kind=domain.AttemptType.AI,
         dossier_id=dossier_id,
         unit=unit,
-        attempts=ledger.attempts(book, dossier_id=dossier_id, types=[domain.AttemptType.AI]),
+        attempts=[v for v in attempts if v.dossier_id == dossier_id],
         once_more=ledger.once_more_lines(book, dossier_id=dossier_id),
         events=events,
+    )
+
+
+def _beside(attempts: Iterable[domain.Attempt], *, run: str, attempt_id: int) -> bool:
+    """Did another AI attempt run during the own one? One that ended after the own beginning, or an
+    open one of the same run; open ones of other runs were left behind by a crash.
+
+    Unlike the rule of `ledger` ("after" means higher `id`), this goes by the clock: a session that
+    began earlier has the lower `id` and may still have run beside the own one; only its end tells.
+    If the clock jumps back (end of daylight saving time), sessions from before the jump count as
+    beside the own one until the old time is reached again: an outage then does not count against
+    the dossier and opens "AI halted" once more."""
+    attempts = list(attempts)
+    [own] = [v for v in attempts if v.id == attempt_id]
+    return any(
+        v.run == run if v.end is None else v.end > own.beginning
+        for v in attempts
+        if v.id != attempt_id
     )
 
 

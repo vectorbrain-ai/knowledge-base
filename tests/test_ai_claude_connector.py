@@ -2,17 +2,20 @@
 
 Against the stand-in program (never a real `claude`). The connector only starts the session and
 reports what it learnt in the answer — the limits of the subscription (`AiLimit`, `5h` with 5
-hours, `week` with 7 days), the model and the size sent; deciding, recording and displaying is
-the business of the quota calculator (such as `quota_brake`). Here it is composed with a
-calculator that only notes what it gets, as the module directory composes it in operation.
+hours, `week` with 7 days), the model, the size sent and the calculated cost; deciding,
+recording and displaying is the business of the quota calculator (such as `quota_brake`). Here it
+is composed with a calculator that only notes what it gets, as the module directory composes it
+in operation.
 
 Cases: both ways of calling read the windows, a timeout writes no windows, the text amount of
 the dossier session comes from the core documents and the index, and the model of the "Hallo"
-in the log.
+in the log. With `quota_budget` nothing of the subscription is counted.
 """
 
 import sqlite3
+import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -20,13 +23,17 @@ from tests import ai_claude_tests as tests
 from tests.environment import locations as test_locations
 from tests.environment import replace_program
 from vbkb import cli, domain
-from vbkb.addons import ai_claude
-from vbkb.base import clock
+from vbkb.addons import ai_claude, quota_budget
+from vbkb.addons.ai_claude import call
+from vbkb.addons.quota_budget import budget
+from vbkb.addons.quota_budget import wording as budget_wording
+from vbkb.base import clock, processes
 from vbkb.config import module_directory, settings
 from vbkb.storage import ai_ledger, ledger, working_copy
 from vbkb.tasks import ai_call
 
 DOSSIER = "a1b2c3d4e5f6"
+OTHER_DOSSIER = "b1b2c3d4e5f6"
 CATEGORY = domain.AiCategory
 NOW = datetime(2026, 12, 10, 9, 0)
 RESET_5H = NOW + timedelta(hours=2)
@@ -67,7 +74,7 @@ class Noted:
         self.answers: list[domain.AiAnswer] = []
         self.calculator = domain.QuotaCalculator(
             name="noted",
-            may_launch=lambda settings_, category, size: domain.AiRelease(allowed=True),
+            may_launch=lambda settings_, category, size, task_type: domain.AiRelease(allowed=True),
             record=lambda settings_, job, answer, begin: self.answers.append(answer),
             display=lambda settings_: "",
         )
@@ -169,6 +176,89 @@ def test_dossier_session_counts_the_excerpt(round_, replace, noted):
     [answer] = noted.answers
     assert (answer.model, answer.sent_kb) == ("sonnet", 6)
     assert answer.limits[0] == _limit_of("5h", 50.0, RESET_5H, False, FIVE_HOURS)
+
+
+def test_two_sessions_of_one_process_keep_their_dossiers(round_, replace, noted, monkeypatch):
+    """Two dossier sessions of one process at the same time: each runs in the working copy of its
+    own dossier."""
+    folders = {}
+    for dossier in (DOSSIER, OTHER_DOSSIER):
+        folders[dossier] = working_copy.folder(round_.start.work_dir, dossier)
+        folders[dossier].mkdir(parents=True)
+    both = threading.Barrier(2)
+    seen: dict[str, Path] = {}
+
+    def run(command, *, input_, work_dir, **further):
+        seen[input_] = Path(work_dir)
+        both.wait(10)
+        return processes.Result(0, _measure().encode("utf-8"), b"")
+
+    monkeypatch.setattr(call.processes, "run_with_deadline", run)
+    results: list[ai_call.Result] = []
+
+    def session(dossier):
+        job = domain.AiJob(task_type="initial_fill", text=dossier)
+        connector = module_directory.compose(ai_claude.CONNECTOR, noted.calculator)
+        results.append(
+            ai_call.call(round_, connector, job, category=CATEGORY.MAINTENANCE, dossier_id=dossier)
+        )
+
+    threads = [threading.Thread(target=session, args=(d,), daemon=True) for d in folders]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+        assert not thread.is_alive()
+    assert [r.outcome for r in results] == [ai_call.Outcome.ANSWER] * 2
+    assert seen == folders
+
+
+@pytest.mark.parametrize(
+    ("result", "cost"),
+    [
+        (tests.result("ok", cost=0.25), 0.25),
+        (tests.result("API Error: 400", error=True, status=400, cost=0.5), 0.5),
+        ("", None),
+    ],
+    ids=["answer", "error", "no result line"],
+)
+def test_the_answer_carries_the_calculated_cost(round_, replace, noted, result, cost):
+    """The amount `claude` calculates in its result line, also of a session that failed; without a
+    result line it is unknown. Nobody pays it, so `cost` stays empty."""
+    _preset(replace, tests.init() + tests.window() + result)
+    _call(round_, noted)
+    [answer] = noted.answers
+    assert answer.calculated_cost == cost
+    assert answer.cost is None
+
+
+def test_the_budget_counts_nothing_of_the_subscription(locations, replace):
+    """With `quota_budget` a session of `claude` is one without cost, whatever amount its result
+    line names: a failed one leaves no trace, after a successful one nothing is spent, legacy is
+    halted and the check reports it."""
+    start = settings.start(locations.config)
+    calculator = quota_budget.CALCULATOR
+    round_ = settings.for_round(start, addons=(*ai_claude.CONNECTOR.settings, *calculator.settings))
+    connector = module_directory.compose(ai_claude.CONNECTOR, calculator)
+    job = domain.AiJob(task_type="documents", text="Lies.")
+    failed = tests.result("API Error: 400", error=True, status=400, cost=0.5)
+    _preset(replace, tests.init() + failed, tests.init() + tests.result("ok", cost=0.25))
+
+    result = ai_call.call(round_, connector, job, category=CATEGORY.MAINTENANCE)
+    assert result.outcome is ai_call.Outcome.ERROR
+    assert not budget.path(start.work_dir).exists()
+
+    result = ai_call.call(round_, connector, job, category=CATEGORY.MAINTENANCE)
+    assert result.outcome is ai_call.Outcome.ANSWER
+    state = budget.read(start.work_dir)
+    assert (state.day_usd, state.month_usd, state.silent) == (0.0, 0.0, True)
+    assert connector.may_launch(round_, CATEGORY.LEGACY, 1, None) == domain.AiRelease(
+        allowed=False, reason=budget_wording.text("quota_budget.silent")
+    )
+    assert connector.may_launch(round_, CATEGORY.REQUEST, 1, None).allowed
+    [finding] = calculator.check(round_)
+    assert finding.text == budget_wording.text("quota_budget.check.silent")
+    assert finding.severity is domain.Severity.FAULT
 
 
 def test_excerpt_only_counts_for_a_session_with_tools(round_, replace, noted):

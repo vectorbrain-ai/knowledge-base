@@ -338,7 +338,7 @@ def _ai_requests(
         wait = None
         if ai.connector is not None:
             release = ai.connector.may_launch(
-                round_, domain.AiCategory.REQUEST, size or heartbeat.QUERY_KB
+                round_, domain.AiCategory.REQUEST, size or heartbeat.QUERY_KB, None
             )
             if not release.allowed:
                 wait = web_pages.AiWait(

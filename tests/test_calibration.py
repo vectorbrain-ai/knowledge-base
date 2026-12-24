@@ -123,7 +123,7 @@ class World:
         self.config_beforehand = self.locations.config.read_bytes()
 
     def connector(self, text: str | None = None, *, error_type=None) -> domain.AiConnector:
-        def may_launch(_state, category, _size) -> domain.AiRelease:
+        def may_launch(_state, category, _size, task_type) -> domain.AiRelease:
             self.categories.append(category)
             return domain.AiRelease(allowed=True)
 

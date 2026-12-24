@@ -22,6 +22,7 @@ reading.
 """
 
 import functools
+import json
 import os
 import re
 import sqlite3
@@ -839,12 +840,23 @@ def keyword_enter(
     )
 
 
-def keyword_lines(book: Ledger) -> list[KeywordLine]:
-    """Per checksum the last line of `keyword`, in the order of the sequence."""
+def _named(checksums: Iterable[str] | None) -> tuple[str, tuple[str, ...]]:
+    """The condition on `checksum` and its value; `None` is no condition. The checksums go in as
+    one JSON value, so that their number has no limit."""
+    if checksums is None:
+        return "", ()
+    return "WHERE checksum IN (SELECT value FROM json_each(?)) ", (json.dumps(list(checksums)),)
+
+
+def keyword_lines(book: Ledger, checksums: Iterable[str] | None = None) -> list[KeywordLine]:
+    """Per checksum the last line of `keyword`, in the order of the sequence; `checksums`: only
+    these (`None` = all)."""
+    named, values = _named(checksums)
     lines = _read(
         book,
         "SELECT id, checksum, keywords, without, model, date FROM keyword "
-        "WHERE id IN (SELECT max(id) FROM keyword GROUP BY checksum) ORDER BY id",
+        f"WHERE id IN (SELECT max(id) FROM keyword {named}GROUP BY checksum) ORDER BY id",
+        values,
     )
     return [
         KeywordLine(
@@ -907,12 +919,15 @@ def fact_enter(
     )
 
 
-def fact_lines(book: Ledger) -> list[FactLine]:
-    """Per checksum the last line of `fact`, in the order of the sequence."""
+def fact_lines(book: Ledger, checksums: Iterable[str] | None = None) -> list[FactLine]:
+    """Per checksum the last line of `fact`, in the order of the sequence; `checksums`: only
+    these (`None` = all)."""
+    named, values = _named(checksums)
     lines = _read(
         book,
-        "SELECT id, checksum, facts, job, full, total_look_up, model, date "
-        "FROM fact WHERE id IN (SELECT max(id) FROM fact GROUP BY checksum) ORDER BY id",
+        "SELECT id, checksum, facts, job, full, total_look_up, model, date FROM fact "
+        f"WHERE id IN (SELECT max(id) FROM fact {named}GROUP BY checksum) ORDER BY id",
+        values,
     )
     return [
         FactLine(

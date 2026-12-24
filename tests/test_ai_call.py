@@ -8,6 +8,7 @@ itself.
 
 import dataclasses
 import logging
+import threading
 from datetime import datetime
 
 import pytest
@@ -47,9 +48,9 @@ def _observe(round_, connector=connector_example.CONNECTOR, *, launch=None):
     seen: dict[str, object] = {}
     folder = round_.start.work_dir
 
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         seen["question"] = (state, category, size, ai_ledger.run_end(folder))
-        return connector.may_launch(state, category, size)
+        return connector.may_launch(state, category, size, task_type)
 
     def start(state, job):
         seen["start"] = (state, job, ai_ledger.run_end(folder))
@@ -74,13 +75,31 @@ def test_answer_is_passed_on(round_):
     assert [z["task_type"] for z in _calls(round_)] == ["key_facts"]
 
 
-def test_connector_gets_settings_category_size_and_job_unchanged(round_):
+def test_connector_gets_settings_category_size_and_the_job_with_dossier_and_category(round_):
+    """The job reaches the connector with the dossier and category of the call, the rest as it
+    came."""
     connector, seen = _observe(round_)
     ai_call.call(round_, connector, JOB, category=CATEGORY.REQUEST, dossier_id=DOSSIER)
     state, category, size, _ = seen["question"]
     assert state is round_ and category is CATEGORY.REQUEST and size == 1
     state, job, _ = seen["start"]
-    assert state is round_ and job is JOB
+    assert state is round_
+    assert job == dataclasses.replace(JOB, dossier_id=DOSSIER, category=CATEGORY.REQUEST)
+    assert JOB.dossier_id is None and JOB.category is None
+
+
+def test_the_question_names_the_task_type(round_):
+    """The quota calculator is asked with category, size and task type of the job."""
+    asked = []
+
+    def may_launch(state, category, size, task_type):
+        asked.append((category, size, task_type))
+        return domain.AiRelease(allowed=True)
+
+    connector = dataclasses.replace(connector_example.CONNECTOR, may_launch=may_launch)
+    job = domain.AiJob(task_type="documents", text="Lies die Unterlagen.")
+    ai_call.call(round_, connector, job, category=CATEGORY.LEGACY, size_kb=80)
+    assert asked == [("legacy", 80, "documents")]
 
 
 def test_running_session_only_during_the_start(round_):
@@ -92,7 +111,99 @@ def test_running_session_only_during_the_start(round_):
     [session] = seen["start"][2]
     assert (session.dossier_id, session.category) == (DOSSIER, CATEGORY.LEGACY)
     assert session.since is not None and session.process is not None
+    assert (session.task_type, session.size_kb) == ("key_facts", 1)
     assert ai_ledger.run_end(round_.start.work_dir) == []
+
+
+class _Gate:
+    """The lock of `ai_call`, which reports in `both` that two threads have arrived at it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.both = threading.Event()
+        self.arrived: list[int] = []
+
+    def __enter__(self):
+        self.arrived.append(threading.get_ident())
+        if len(self.arrived) == 2:
+            self.both.set()
+        self.lock.acquire()
+
+    def __exit__(self, *_):
+        self.lock.release()
+
+
+def test_two_questions_at_once_see_each_other(round_, monkeypatch):
+    """Question and entry are one step: of two threads that ask at once, the second already sees
+    the session of the first as running. The start itself is outside of it."""
+    folder = round_.start.work_dir
+    gate = _Gate()
+    monkeypatch.setattr(ai_call, "_gate", gate)
+    declined = threading.Event()
+    results: list[ai_call.Result] = []
+    errors: list[BaseException] = []
+
+    def may_launch(state, category, size, task_type):
+        free = not ai_ledger.run_end(folder)
+        if free:
+            # Answers only once both threads want to ask.
+            assert gate.both.wait(10), "the second thread did not arrive"
+        return domain.AiRelease(allowed=free)
+
+    def launch(state, job):
+        assert declined.wait(10), "the other question was not answered during the session"
+        return domain.AiAnswer(text="ok")
+
+    connector = dataclasses.replace(
+        connector_example.CONNECTOR, may_launch=may_launch, launch=launch
+    )
+
+    def run():
+        try:
+            result = ai_call.call(round_, connector, JOB, category=CATEGORY.MAINTENANCE)
+            results.append(result)
+            if result.outcome is OUTCOME.WAIT:
+                declined.set()
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, daemon=True) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+        assert not thread.is_alive()
+    assert errors == []
+    assert sorted(r.outcome for r in results) == [OUTCOME.ANSWER, OUTCOME.WAIT]
+
+
+@pytest.mark.parametrize("place", ["may_launch", "login"])
+def test_an_error_before_the_start_blocks_no_further_call(round_, monkeypatch, place):
+    """An exception of the question or of the entry goes to the caller; the next call runs."""
+
+    def broken(*values, **further):
+        raise OSError("broken")
+
+    connector = connector_example.CONNECTOR
+    with monkeypatch.context() as patch:
+        if place == "login":
+            patch.setattr(ai_ledger, "login", broken)
+            faulty = connector
+        else:
+            faulty = dataclasses.replace(connector, may_launch=broken)
+        with pytest.raises(OSError, match="broken"):
+            ai_call.call(round_, faulty, JOB, category=CATEGORY.MAINTENANCE)
+    results: list[ai_call.Result] = []
+    thread = threading.Thread(
+        target=lambda: results.append(
+            ai_call.call(round_, connector, JOB, category=CATEGORY.MAINTENANCE)
+        ),
+        daemon=True,
+    )
+    thread.start()
+    thread.join(10)
+    assert not thread.is_alive()
+    assert [r.outcome for r in results] == [OUTCOME.ANSWER]
 
 
 def test_work_without_dossier(round_):

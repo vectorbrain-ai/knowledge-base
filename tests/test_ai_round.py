@@ -115,12 +115,14 @@ class Ai:
     work_dir: Path
     jobs: list[domain.AiJob] = dataclasses.field(default_factory=list)
     question: list[domain.AiCategory] = dataclasses.field(default_factory=list)
+    task_types: list[str | None] = dataclasses.field(default_factory=list)  # asked with
     release: Callable[[domain.AiCategory], domain.AiRelease] | None = None
     behavior: Callable[[domain.AiJob], domain.AiAnswer | None] | None = None
     on_start: Callable[[], None] | None = None
 
-    def may_launch(self, _state, category, _size) -> domain.AiRelease:
+    def may_launch(self, _state, category, _size, task_type) -> domain.AiRelease:
         self.question.append(category)
+        self.task_types.append(task_type)
         if self.release is not None:
             return self.release(category)
         return domain.AiRelease(allowed=True)
@@ -336,6 +338,7 @@ def test_daytime_request_is_handled_at_once_before_anything_else(world):
     assert dossier_id != "3301"
     assert _short(round_) == [(dossier_id, STEP.INITIAL_FILL, RESULT.OK)]
     assert during and "läuft" in during[0]
+    assert world.ai.task_types == [STEP.INITIAL_FILL]
     assert world.title(3301) == "Akte 3301 ist aufbereitet"
     assert world.located() == []
     [core] = [d.checksum for d in manifest.read(world.start.work_dir, dossier_id).files]
@@ -491,6 +494,37 @@ def test_quota_no_stops_cleanly(world):
     assert world.title(3301) == "Akte 3301 ist aufbereitet"
 
 
+def _raise_runtime_error(_settings):
+    raise RuntimeError("preset")
+
+
+@pytest.mark.parametrize(
+    ("agents", "number", "usable"),
+    [
+        (None, 1, True),
+        (lambda _: 5, 5, True),
+        (lambda _: 70, domain.AGENTS_AT_MOST, True),
+        (lambda _: 0, 1, True),
+        (lambda _: -3, 1, True),
+        (lambda _: "5", 1, False),
+        (lambda _: True, 1, False),
+        (_raise_runtime_error, 1, False),
+    ],
+)
+def test_agents_allowed(world, caplog, agents, number, usable):
+    """The number the quota calculator names, held between 1 and 20; without one, or with one
+    that is not usable (line in the log), one agent."""
+    assert domain.AGENTS_AT_MOST == 20
+    connector = dataclasses.replace(connector_example.CONNECTOR, agents=agents)
+    with caplog.at_level(logging.INFO, logger="vbkb"):
+        assert ai_round.agents_allowed(world.setting, connector) == number
+    lines = [r.getMessage() for r in caplog.records if "number of agents" in r.getMessage()]
+    assert len(lines) == (0 if usable else 1)
+    for line in lines:
+        assert line.startswith("AI quota calculator: number of agents not usable (")
+        assert line.endswith("); one agent.")
+
+
 def test_upkeep_waits_then_no_night_list(world, monkeypatch):
     """If the upkeep waits according to
     the connector, the night list is not even built. A refusal without a time counts
@@ -506,6 +540,7 @@ def test_upkeep_waits_then_no_night_list(world, monkeypatch):
     )
     assert built.calls == []
     assert world.ai.question == [CATEGORY.MAINTENANCE]
+    assert world.ai.task_types == [None]  # no particular session yet
 
     world.ai.question.clear()
     world.round(NIGHT + timedelta(minutes=29))
@@ -1946,7 +1981,7 @@ def test_documents_without_a_stored_answer_are_no_work(tmp_path, monkeypatch):
         (document_ai.Result(documents=2, open=1, facts=1), False),
     ):
         monkeypatch.setattr(document_ai, "execute", lambda *a, _r=result, **m: _r)
-        assert round_.execute(item).idle is idle
+        assert round_.agent.execute(item).idle is idle
 
 
 def test_ai_process_waking_ends_the_pause(world, monkeypatch, caplog):
@@ -2209,6 +2244,26 @@ def test_quota_report_names_given_up_dossiers(world):
     assert "Aufgegebene Akten: keine" not in text
     assert f"- {name}: {line}" in text
     assert world.entry(3302).header.dossier not in text
+
+
+def test_quota_report_names_the_task_of_a_running_session(world):
+    """Known steps by their name, another task type as it is; an entry without one (an older
+    version) shows only the category."""
+    world.case(3301)
+    logins = [
+        ai_ledger.login(
+            world.location.work_dir, dossier_id=None, category="legacy", task_type=task_type
+        )
+        for task_type in ("key_facts", "other_task", None)
+    ]
+    try:
+        text = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    finally:
+        for login in logins:
+            ai_ledger.logout(login)
+    assert "(legacy, Grundangaben)" in text
+    assert "(legacy, other_task)" in text
+    assert "(legacy)" in text
 
 
 def test_quota_report_backlog_and_forecast(tmp_path, monkeypatch):

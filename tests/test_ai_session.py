@@ -6,6 +6,7 @@ delivers given answers in order (test connector `example`).
 """
 
 import dataclasses
+import threading
 from datetime import datetime, timedelta
 
 import pytest
@@ -33,6 +34,7 @@ NAMES = {
     "a00000003301": "3301 Erste Akte",
     "a00000003302": "3302 Zweite Akte",
     "a00000003303": "3303 Dritte Akte",
+    "a00000003304": "3304 Vierte Akte",
 }
 
 
@@ -98,6 +100,7 @@ def _session(
     run=FIRST_RUN,
     job=None,
     evaluate=None,
+    names=NAMES.__getitem__,
 ):
     return ai_session.execute(
         round_,
@@ -110,7 +113,7 @@ def _session(
         run=run,
         job=job or (lambda: JOB),
         evaluate=evaluate or (lambda text: f"was_read: {text}"),
-        names=NAMES.__getitem__,
+        names=names,
     )
 
 
@@ -146,7 +149,9 @@ def test_success_records_ok_and_returns_the_value(round_, book):
         OUTCOME.ANSWER,
     )
     assert session.circuit_breaker is None and not session.round_end
-    assert started == [JOB]
+    assert started == [
+        dataclasses.replace(JOB, dossier_id="a00000003301", category=CATEGORY.REQUEST)
+    ]
     [attempt] = _attempts(book)
     assert attempt.id == session.attempt_id
     assert (attempt.dossier_id, attempt.run, attempt.result) == (
@@ -352,7 +357,7 @@ def test_hallo_has_category_request_own_kind_and_no_dossier(round_, book):
     without dossier."""
     seen = {}
 
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         seen["question"] = (category, size)
         return domain.AiRelease(allowed=True)
 
@@ -364,7 +369,7 @@ def test_hallo_has_category_request_own_kind_and_no_dossier(round_, book):
     connector, started = _connector(answer)
     connector = dataclasses.replace(connector, may_launch=may_launch)
     ai_session.hello(round_, book, connector)
-    assert started == [circuit_breakers.HELLO]
+    assert started == [dataclasses.replace(circuit_breakers.HELLO, category=CATEGORY.REQUEST)]
     assert seen == {
         "question": (CATEGORY.REQUEST, circuit_breakers.HELLO_KB),
         "running": (None, CATEGORY.REQUEST),
@@ -448,6 +453,178 @@ def test_environment_without_answer_to_hallo_does_not_count(round_, book):
     assert TRIGGER.HALTED in _open(book)
 
 
+# --- Several sessions at the same time ---------------------------------------------------------
+
+
+def _other(book, *, run, dossier="a00000003302"):
+    """The open attempt of another session."""
+    return ledger.attempt_begin(
+        book,
+        kind=domain.AttemptType.AI,
+        dossier_id=dossier,
+        run=run,
+        unit=domain.AttemptAi(step=STEP.INITIAL_FILL, inputs="e1"),
+    ).id
+
+
+def _second_outage(round_, book, fake_clock, error_type, *, during=lambda: None):
+    """The second outage at the same dossier after an answered "Hallo"; `during` runs while the
+    session is at the AI."""
+
+    def outage(_job):
+        during()
+        fake_clock.before_places(timedelta(minutes=1))
+        return _error(error_type, "Überlast")
+
+    connector, _ = _connector(_error(error_type, "Überlast"), _text("Hallo"), outage)
+    _session(round_, book, connector, run=_run(0))
+    fake_clock.before_places(timedelta(minutes=1))
+    assert ai_session.hello(round_, book, connector).answered
+    fake_clock.before_places(timedelta(minutes=1))
+    return _session(round_, book, connector, run=_run(5))
+
+
+@pytest.mark.parametrize("error_type", [ERROR_TYPE.ENVIRONMENT, ERROR_TYPE.QUOTA])
+@pytest.mark.parametrize("ended", [True, False])
+def test_second_outage_beside_another_session_does_not_count(
+    round_, book, fake_clock, error_type, ended
+):
+    """Another session ran at the same time (still open or ended meanwhile): the outage is not
+    the fault of the dossier, "KI angehalten" opens as the first time."""
+
+    def during():
+        other = _other(book, run=_run(5))
+        if ended:
+            fake_clock.before_places(timedelta(minutes=1))
+            ledger.attempt_finish(book, other, RESULT.OK)
+
+    session = _second_outage(round_, book, fake_clock, error_type, during=during)
+    assert (session.result, session.circuit_breaker) == (RESULT.ENVIRONMENT, TRIGGER.HALTED)
+    assert _tally(book).unsuccessful == 0
+    assert _open(book)[TRIGGER.HALTED].text == "3301 Erste Akte: Überlast"
+    assert len(_detect(book, TRIGGER.HALTED)) == 2
+
+
+def test_second_outage_alone_still_counts(round_, book, fake_clock):
+    """A session that ended before the own one began does not matter."""
+    before = _other(book, run=_run(0))
+    ledger.attempt_finish(book, before, RESULT.OK)
+    session = _second_outage(round_, book, fake_clock, ERROR_TYPE.ENVIRONMENT)
+    assert (session.result, session.circuit_breaker) == (RESULT.ERROR, None)
+    assert _tally(book).unsuccessful == 1
+    assert _open(book) == {}
+
+
+def test_open_attempt_of_a_crashed_run_is_no_other_session(round_, book, fake_clock):
+    """An attempt that a crash left open would otherwise count as a running session forever."""
+    _other(book, run=_run(1))
+    session = _second_outage(round_, book, fake_clock, ERROR_TYPE.ENVIRONMENT)
+    assert (session.result, session.circuit_breaker) == (RESULT.ERROR, None)
+    assert _tally(book).unsuccessful == 1
+
+
+@pytest.mark.parametrize("way", ["halted", "failed", "program_error"])
+def test_only_one_session_at_a_time_reports(round_, book, way):
+    """Assessing and reporting happen under one lock, and it is free again afterwards. The name of
+    the dossier is asked for exactly there."""
+    locked = []
+
+    def names(dossier_id):
+        locked.append(ai_session._report.locked())
+        return NAMES[dossier_id]
+
+    def evaluate(text):
+        raise ValueError("Programmfehler")
+
+    answer = {
+        "halted": _error(ERROR_TYPE.ENVIRONMENT),
+        "failed": _error(ERROR_TYPE.JOB),
+        "program_error": _text(),
+    }[way]
+    for dossier in ("a00000003302", "a00000003303"):
+        ledger.attempt_finish(book, _other(book, run=_run(0), dossier=dossier), RESULT.ERROR)
+    connector, _ = _connector(answer)
+    try:
+        _session(round_, book, connector, evaluate=evaluate, names=names)
+    except ValueError:
+        assert way == "program_error"
+    assert locked and all(locked)
+    assert not ai_session._report.locked()
+
+
+class _Meeting:
+    """Brings the sessions together at the switch-off: whoever is about to write it waits until
+    every other session is about to write it too or stands at the occupied lock. Without the lock
+    all of them therefore write."""
+
+    def __init__(self, lock, sessions: int) -> None:
+        self._lock = lock
+        self._sessions = sessions
+        self._there: set[int] = set()
+        self._counting = threading.Lock()
+        self._complete = threading.Event()
+
+    def arrive(self) -> None:
+        with self._counting:
+            self._there.add(threading.get_ident())
+            if len(self._there) == self._sessions:
+                self._complete.set()
+
+    def wait(self) -> None:
+        self.arrive()
+        assert self._complete.wait(10), "not all sessions came to the switch-off"
+
+    def __enter__(self) -> None:
+        if not self._lock.acquire(blocking=False):
+            self.arrive()
+            assert self._lock.acquire(timeout=10), "the lock never became free"
+
+    def __exit__(self, *_error) -> None:
+        self._lock.release()
+
+
+def test_four_sessions_failing_at_once_switch_off_once(round_, book, monkeypatch):
+    """Four threads have all ended their attempt before the first one checks the sequence: "KI
+    abgeschaltet" is in the ledger exactly once, and one session reports it."""
+    meeting = _Meeting(ai_session._report, len(NAMES))
+    ended = threading.Barrier(len(NAMES))
+    finish, enter = ledger.attempt_finish, ledger.event_enter
+
+    def attempt_finish(*args, **kwargs):
+        value = finish(*args, **kwargs)
+        ended.wait(10)
+        return value
+
+    def event_enter(*args, **kwargs):
+        if kwargs["trigger"] is TRIGGER.AI_FROM:
+            meeting.wait()
+        return enter(*args, **kwargs)
+
+    monkeypatch.setattr(ai_session, "_report", meeting)
+    monkeypatch.setattr(ledger, "attempt_finish", attempt_finish)
+    monkeypatch.setattr(ledger, "event_enter", event_enter)
+    connector, _ = _connector(*[_error(ERROR_TYPE.JOB, "500")] * len(NAMES))
+    sessions, errors = [], []
+
+    def run(dossier):
+        try:
+            sessions.append(_session(round_, book, connector, dossier=dossier))
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=run, args=(d,), daemon=True) for d in NAMES]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+    assert not any(thread.is_alive() for thread in threads)
+    assert errors == []
+    assert [e.trigger for e in ledger.fault_event(book)] == [TRIGGER.AI_FROM]
+    breakers = [s.circuit_breaker for s in sessions]
+    assert (breakers.count(TRIGGER.AI_FROM), breakers.count(None)) == (1, 3)
+    assert all(_tally(book, dossier).unsuccessful == 0 for dossier in NAMES)
+
+
 # --- Circuit breaker 2 -------------------------------------------------------------------------
 
 
@@ -516,7 +693,7 @@ def test_quota_error_does_not_hold_up_the_request(round_, book):
     """The session asks through the guard: a quota calculator error does not hold up a request,
     the upkeep waits with "quota calculator faulty (…)" without a time."""
 
-    def may_launch(state, category, size):
+    def may_launch(state, category, size, task_type):
         raise ZeroDivisionError("division by zero")
 
     connector, started = _connector(_text())

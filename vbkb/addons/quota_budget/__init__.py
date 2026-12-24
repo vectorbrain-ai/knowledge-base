@@ -22,7 +22,9 @@ from vbkb.base import clock
 from vbkb.config import module_directory
 
 
-def may_launch(settings, category: domain.AiCategory, size: int) -> domain.AiRelease:
+def may_launch(
+    settings, category: domain.AiCategory, size: int, task_type: str | None
+) -> domain.AiRelease:
     """Yes, or no with time and reason — after the rules of the budget."""
     return budget.decide(
         category,

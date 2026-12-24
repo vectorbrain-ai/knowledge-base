@@ -192,7 +192,7 @@ def ai_decline(
     )
     decline = []
     for category in categories:
-        release = connector.may_launch(round_, category, size_kb)
+        release = connector.may_launch(round_, category, size_kb, None)
         if not release.allowed:
             decline.append(
                 web_pages.AiWait(category=category, until=release.until, reason=release.reason)

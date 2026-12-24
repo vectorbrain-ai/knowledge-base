@@ -3,8 +3,8 @@ documents and notes of a case, with the boxes.
 
 Sequence per item of the task list:
 
-1. Read state, manifest, notes and stored facts; build the facts list from them like the task
-   list (documents with text, one per content, without series members; notes).
+1. Read state, manifest, notes and the stored facts of this case; build the facts list from them
+   like the task list (documents with text, one per content, without series members; notes).
 2. If a correction that was read brings no fact (`only_advance`), no AI runs: only the read
    position of the corrections (`change_until`) advances.
 3. Otherwise a session without tools via `ai_session` (type `key_facts`). The answer comes in
@@ -159,12 +159,14 @@ def execute(
 
 
 def _read(round_: settings.Settings, book: ledger.Ledger, item: task_list.Item) -> _WasRead:
-    return _WasRead(
-        state=dossier_parts.state_read(item.dossier),
-        case=manifest.read(round_.start.work_dir, item.dossier_id),
-        notes=human_task.note_read(item.dossier, task_list.notes_blocks()),
-        facts=ai_cache.facts_load(book),
-    )
+    """What the step needs, the facts only for the documents and notes of the own case."""
+    state = dossier_parts.state_read(item.dossier)
+    case = manifest.read(round_.start.work_dir, item.dossier_id)
+    notes = human_task.note_read(item.dossier, task_list.notes_blocks())
+    own = {note.checksum for note in notes}
+    if case is not None:
+        own.update(line.checksum for line in case.files)
+    return _WasRead(state=state, case=case, notes=notes, facts=ai_cache.facts_load(book, own))
 
 
 # --- Facts list --------------------------------------------------------------------------------

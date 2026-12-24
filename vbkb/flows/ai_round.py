@@ -52,6 +52,29 @@ a known wait time after circuit breaker 1), "KI gerade nicht erreichbar", "KI ab
 this item; an unreadable ledger ends the round (line in the log). A round never ends on an
 error, only on an abort; the process never ends on a round.
 
+**Shared and per agent:** `_Agent` works on one item after the other and keeps what concerns only
+that item (refusal, "time over"); `_Round` keeps what its agents share, changed only under
+`_Round.guard`. If the quota calculator names no number of agents (`agents`), exactly one agent
+works, item by item, in the thread of the round.
+
+**Side by side** (`_SideBySide`, only if the calculator names a number): The thread of the round
+keeps the list and starts the agents, each in a thread of its own with one group (`_groups`: the
+items of one dossier in one category); never two on one dossier. As soon as one is done the next
+group begins; if the number falls, nobody is stopped. Lower categories begin only once no dossier
+request lies in the inbox. The awake hold is taken and released by the thread of the round.
+- *Closing* (`_Closing`): list older than `LIST_AGE` (here for requests too), a request waits
+  while something else runs or would be next, circuit breaker (own or found open in the ledger),
+  refusal without others beside, error. No further session begins then, those running finish and
+  count; no failure, no lock. A waiting request does not stop the work on requests.
+- *Refusal beside other agents:* nothing is locked, but this agent stops and its dossier is
+  through for this round, with all its groups: the refused question left an attempt of this round,
+  so a second try would take the item for done. The next round takes it up; a request stays in the
+  inbox and shows "wartet" again. The next agent begins once another one is through with its
+  dossier or nobody works any more, not after each session: a dossier with many bundles would
+  otherwise cost the round one more dossier with each of them. *Refusal without others:* as above
+  under 5, the round ends.
+- *End:* error before circuit breaker before refusal before "finished".
+
 **Quota report** (`quota_report`): core part (connector, AI faults, running sessions,
 requests, running cases not prepared yet with the text of their core documents, dossiers to be
 refilled, state and forecast of the dormant cases, given-up dossiers) and below it the display
@@ -62,7 +85,8 @@ import contextlib
 import dataclasses
 import enum
 import math
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -70,7 +94,7 @@ from typing import Any
 from vbkb import domain
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, module_directory, page_shape, settings
-from vbkb.flows import deep_scan_trace, requests, run
+from vbkb.flows import ai_agents, deep_scan_trace, requests, run
 from vbkb.render import ai_jobs, side_sheets, wording
 from vbkb.rules import document_rule, facts_list, fault_state, tally_rule, time_rule
 from vbkb.storage import ai_ledger, dossier_parts, inbox, ledger, manifest
@@ -95,8 +119,10 @@ RUN_TYPE = "ai_round"
 MB = 1024 * 1024
 # Size of the preliminary question "may maintenance start at all?" in KB.
 PRELIMINARY_QUESTION_KB = 1
-# How old the list may get before the next round builds it anew (not for requests).
+# How old the list may get before the next round builds it anew (with one agent not for requests).
 LIST_AGE = timedelta(hours=1)
+# How long the round waits for its agents at most before it looks again (real time).
+STEP_S = 2
 # Period of the successful initial fills from which the report computes the forecast.
 REPORT_DAYS = 7
 
@@ -109,6 +135,8 @@ _RANK = {
 }
 _TEXT_SESSION = frozenset({domain.AiStep.INITIAL_FILL, domain.AiStep.UPDATE})
 _FAILED = frozenset({domain.Result.ERROR, domain.Result.TIMEOUT})
+# Open faults with which no session may begin.
+_BREAKERS = fault_state.HELLO_TRIGGERS | {domain.FaultTrigger.AI_FROM}
 _END_STATE = {
     task_list.End.PREPARE: feedback.State.FINISHED,
     task_list.End.EMPTY: feedback.State.EMPTY,
@@ -567,6 +595,35 @@ def run_round(start: settings.Start, load: Load, lock_time: LockTime | None = No
         return Round(end=End.FAILED, reason=reason)
 
 
+def agents_allowed(round_: settings.Settings, connector: domain.AiConnector) -> int:
+    """How many sessions may run side by side now: the number of the quota calculator, held
+    between 1 and `domain.AGENTS_AT_MOST`. If it names none, or none that is usable (line in the
+    log), one."""
+    number, unusable = _agents_number(round_, connector)
+    if unusable is not None:
+        _agents_unusable(unusable)
+    return number
+
+
+def _agents_number(
+    round_: settings.Settings, connector: domain.AiConnector
+) -> tuple[int, str | None]:
+    """The number as in `agents_allowed`, and what was not usable about that of the calculator."""
+    if connector.agents is None:
+        return 1, None
+    try:
+        number = connector.agents(round_)
+    except Exception as error:
+        return 1, _error_type(error)
+    if isinstance(number, int) and not isinstance(number, bool):
+        return min(max(number, 1), domain.AGENTS_AT_MOST), None
+    return 1, repr(number)
+
+
+def _agents_unusable(unusable: str) -> None:
+    _log.warning("AI quota calculator: number of agents not usable (%s); one agent.", unusable)
+
+
 @_fixed
 class _Outcome:
     """How an item turned out; `end`: the round takes no more items."""
@@ -585,7 +642,23 @@ class _Refusal:
     reason: str | None
 
 
+class _Closing(enum.StrEnum):
+    """Why the agents of a round begin no further session."""
+
+    LIST_OLD = "list too old"
+    REQUEST = "a request is waiting"  # does not hold for requests
+    CIRCUIT_BREAKER = "circuit breaker"
+    WAIT = "the connector says no"
+    FAILED = "error"
+
+
 class _Round:
+    """The round and what its agents share: `lock_time`, `running`, `finish`, `edit`, `worked`,
+    `stock`, `holding`, `hold_wanted`, `closing`, `working`, `refused`, `refusal` and `skipped`,
+    read and changed only under `guard`. The guard is the innermost lock and held only for a
+    moment: under it nobody starts a session, asks the connector, runs a step, reads or writes
+    files or waits for another lock."""
+
     def __init__(
         self,
         round_: settings.Settings,
@@ -597,25 +670,33 @@ class _Round:
         self.location = location
         self.connector = connector
         self.lock_time = lock_time
-        # The connector with an observer around `may_launch`: every refusal is noted.
-        self.observe = (
-            None
-            if connector is None
-            else dataclasses.replace(connector, may_launch=self._may_launch)
-        )
+        self.guard = threading.RLock()
+        # Held by the threads of the round while they read or write requests and their notices:
+        # Windows refuses to open a file that another thread is just replacing or taking away.
+        # Outside `guard` and outside the lock of the notice board.
+        self.post = threading.Lock()
         self.book: ledger.Ledger | None = None
         self.run = ""
         self.features: Features | None = None
         self.stock: dict[str, manifest.StockEntry] | None = None
-        self.refusal: _Refusal | None = None
-        self.time_over = False  # the running step was stopped before a session, by the time
         self.edit: list[Edit] = []
         self.worked = False
         self.running: dict[str, domain.Request] = {}
         self.finish: set[str] = set()
         # The awake hold of the items (`hold`): taken at the first item really worked on
         self.awake: contextlib.ExitStack | None = None
+        self.hold_wanted = False
         self.holding = False
+        # Only with several agents (`_SideBySide`); set before the first one starts
+        self.pool: ai_agents.Pool[bool] | None = None
+        self.closing: set[_Closing] = set()
+        self.working: set[_Agent] = set()  # started, not done and not refused
+        self.refused = False  # a refusal beside others; nobody is through since
+        self.refusal: _Refusal | None = None  # the one that ends the round
+        self.skipped = 0  # items whose time is over
+        # Works on the items if there is only one agent; "Hallo" and the preliminary question
+        # always go through it.
+        self.agent = _Agent(self)
 
     # --- Flow ---
 
@@ -627,7 +708,7 @@ class _Round:
             return self.end(End.QUIET, reason=reason)
         tables = self.connector.tables if self.connector is not None else ()
         self.book = ledger.open_ledger(self.round.start.log_folder, tables=tables)
-        situation = circuit_breakers.situation(self.round, self.book, self.observe)
+        situation = circuit_breakers.situation(self.round, self.book, self.agent.observe)
         condition = circuit_breakers.Condition
         if situation.condition is condition.DISABLED:
             return self.end(End.DISABLED, reason=situation.reason)
@@ -642,7 +723,7 @@ class _Round:
                 reason=situation.reason,
             )
         if situation.hello:
-            hello = ai_session.hello(self.round, self.book, self.observe)
+            hello = ai_session.hello(self.round, self.book, self.agent.observe)
             if not hello.answered:
                 _log.info("[AI] No answer to 'hello' — round ends.")
                 if logout:
@@ -685,6 +766,8 @@ class _Round:
         skipped = 0
         with contextlib.ExitStack() as awake:
             self.awake = awake
+            if self.connector.agents is not None:
+                return _SideBySide(self, items.item, built).run(wait)
             for item in items.item:
                 if item.category is not domain.AiCategory.REQUEST:
                     if clock.now() - built > LIST_AGE:
@@ -701,9 +784,9 @@ class _Round:
                 locked = self.locked(item.category, clock.now())
                 if locked is not None:
                     return self.end(End.WAIT, category=item.category, until=locked)
-                outcome = self.item(item)
+                outcome = self.agent.item(item)
                 if outcome.end:
-                    return self.end_to(outcome)
+                    return self.end_to(outcome, self.agent.refusal)
             if skipped:
                 _log.info("[AI] %d items skipped, their time is over.", skipped)
             return self.end(End.FINISHED) if wait is None else self.end_wait(wait)
@@ -711,9 +794,26 @@ class _Round:
     def hold(self) -> None:
         """Keeps the machine awake from the first item really worked on to the end of the items;
         not before, so that a round that only finds its items locked or done does not reset the
-        idle timer of the system (it would never sleep in energy saving mode)."""
-        if self.awake is not None and not self.holding:
-            self.awake.enter_context(processes.awake_held())
+        idle timer of the system (it would never sleep in energy saving mode). Windows notes the
+        hold for the thread that takes it: an agent in a thread of its own only reports the work,
+        the thread of the round takes the hold (`hold_take`)."""
+        with self.guard:
+            if self.holding:
+                return
+            self.hold_wanted = True
+        if self.pool is None:
+            self.hold_take()
+        else:
+            self.pool.wake()
+
+    def hold_take(self) -> None:
+        """Takes the reported hold, if it is not taken yet; only in the thread of the round."""
+        with self.guard:
+            if self.awake is None or self.holding or not self.hold_wanted:
+                return
+        # Outside the guard: taking it waits for a lock of its own
+        self.awake.enter_context(processes.awake_held())
+        with self.guard:
             self.holding = True
 
     def has_time(self, category: domain.AiCategory) -> bool:
@@ -726,12 +826,438 @@ class _Round:
         locked = self.locked(category, now)
         if locked is not None:
             return _Refusal(category=category, until=locked, reason=None)
-        guarded = circuit_breakers.protected(self.book, self.observe)
-        release = guarded.may_launch(self.round, category, PRELIMINARY_QUESTION_KB)
+        guarded = circuit_breakers.protected(self.book, self.agent.observe)
+        release = guarded.may_launch(self.round, category, PRELIMINARY_QUESTION_KB, None)
         if release.allowed:
             return None
         _log.info("[AI] The AI may not start %s now — its dossiers are not read.", category)
         return _Refusal(category=category, until=release.until, reason=release.reason)
+
+    # --- Shared by the agents ---
+
+    def close(self, reason: _Closing) -> bool:
+        """No further session begins, for this reason; whether the reason is new."""
+        with self.guard:
+            new = reason not in self.closing
+            self.closing.add(reason)
+        if new:
+            _log.info("[AI] No further session begins (%s); those running finish.", reason)
+        return new
+
+    def closed(self, category: domain.AiCategory) -> bool:
+        """Whether no session of the category may begin any more in this round."""
+        with self.guard:
+            return self._closed(category)
+
+    def _closed(self, category: domain.AiCategory) -> bool:
+        """`closed`, for whoever holds the guard."""
+        if category is domain.AiCategory.REQUEST:
+            return bool(self.closing - {_Closing.REQUEST})
+        return bool(self.closing)
+
+    def begin(self, agent: "_Agent", category: domain.AiCategory) -> bool:
+        """Counts the agent as working, unless the round is closing. In one step: a refusal that
+        another agent gets at the same time either sees this one or stops it."""
+        with self.guard:
+            if self._closed(category):
+                return False
+            self.working.add(agent)
+            return True
+
+    def leave(self, agent: "_Agent") -> None:
+        """The agent is through with its dossier: after a refusal beside others the next one may
+        begin. The refused agent itself does not count, `decline` has already taken it out."""
+        with self.guard:
+            if agent in self.working:
+                self.working.remove(agent)
+                self.refused = False
+
+    def skip(self, count: int) -> None:
+        """Counts items whose time is over."""
+        with self.guard:
+            self.skipped += count
+
+    def closing_now(self) -> frozenset[_Closing]:
+        with self.guard:
+            return frozenset(self.closing)
+
+    def refused_now(self) -> bool:
+        with self.guard:
+            return self.refused
+
+    def noted(self, edit: Edit, *, worked: bool = False) -> None:
+        """Adds an item to the result of the round; `worked`: it got something done."""
+        with self.guard:
+            self.edit.append(edit)
+            self.worked = self.worked or worked
+
+    def errors_align(self, item: task_list.Item | task_list.DossierRef) -> None:
+        """Brings `errors.md` of the dossier in line with the ledger, before the end of a request is
+        reported; if that fails, the next list names the dossier again."""
+        try:
+            document_errors.align(
+                self.round, self.book, item, switch=self.features.switch, run=self.run
+            )
+        except ledger.NotReadable:
+            raise
+        except (OSError, domain.Environment, domain.UnitError) as error:
+            _log.warning("[AI] %s: errors.md not updated (%s)", item.name, _error_type(error))
+
+    # --- Request ---
+
+    def request_begin(self, request: domain.Request) -> None:
+        """Reports "läuft" at the first item of the request. Written outside the guard, under
+        `post` (the notice board has a lock of its own); all items of a request belong to one
+        dossier and thus to one agent, so nobody comes in between."""
+        with self.guard:
+            if request.file in self.running:
+                return
+        with self.post:
+            requests.dossier_running(self.round, request, since=clock.now())
+        with self.guard:
+            self.running[request.file] = request
+
+    def request_end(
+        self, request: domain.Request, state: feedback.State, *, reason: str = ""
+    ) -> None:
+        """Reports the end of the request and acknowledges it; only then does it count as ended.
+        Written outside the guard, as in `request_begin`."""
+        with self.post:
+            requests.dossier_finish(self.round, request, state, reason=reason)
+        with self.guard:
+            self.finish.add(request.file)
+
+    def request_located(self) -> bool:
+        with self.post:
+            return bool(inbox.requests(self.location.inbox, domain.RequestType.HUB))
+
+    # --- Refusals and lock times ---
+
+    def decline(
+        self,
+        agent: "_Agent",
+        category: domain.AiCategory,
+        until: datetime | None,
+        reason: str | None,
+    ) -> _Refusal | None:
+        """The connector said no to the agent. Without others working: locks the category until the
+        time or for the recheck deadline and returns the refusal, with which the round ends. While
+        others work: locks nothing, `None`. The agent then no longer counts as working, so of
+        several refused at the same time the last one has nobody beside it."""
+        deadline = timedelta(minutes=self.round.value("ai.new_check_min"))
+        locked = until if until is not None else clock.now() + deadline
+        refusal = _Refusal(category=category, until=until, reason=reason)
+        with self.guard:
+            self.working.discard(agent)
+            if self.working:
+                self.refused = True
+                return None
+            self.lock_time[category] = locked
+            if self.pool is not None:
+                self.refusal = refusal
+                self.closing.add(_Closing.WAIT)
+        return refusal
+
+    def locked(self, category: domain.AiCategory, now: datetime) -> datetime | None:
+        """Until when the category is not asked: its own lock or that of a category with
+        precedence (if a request waits, everything behind it waits too)."""
+        with self.guard:
+            for other, until in list(self.lock_time.items()):
+                if until <= now:
+                    del self.lock_time[other]
+            locks_ = [
+                until for other, until in self.lock_time.items() if _RANK[other] <= _RANK[category]
+            ]
+        return max(locks_, default=None)
+
+    # --- End ---
+
+    def end_to(self, outcome: _Outcome, refusal: _Refusal | None) -> Round:
+        """The end of the round after an item that ended it, with the refusal of its agent."""
+        if refusal is not None:
+            return self.end_wait(refusal)
+        return self.end(End.CIRCUIT_BREAKER if outcome.circuit_breaker else End.WAIT)
+
+    def end_wait(self, refusal: _Refusal) -> Round:
+        """The end of the round because the connector says no."""
+        return self.end(
+            End.WAIT, category=refusal.category, until=refusal.until, reason=refusal.reason
+        )
+
+    def end(
+        self,
+        kind: End,
+        *,
+        category: domain.AiCategory | None = None,
+        until: datetime | None = None,
+        reason: str | None = None,
+    ) -> Round:
+        """The end of the round: requests whose sequence was not finished are "wartet" again. If the
+        round waits for the AI (quota of the request, not reachable, logged out, switched off),
+        every pending dossier request reports what for."""
+        state = _ai_wait(kind, category)
+        with self.guard:
+            wait = dict(self.running)
+            finish = set(self.finish)
+        if state is not None:
+            for request in inbox.requests(self.location.inbox, domain.RequestType.HUB):
+                wait.setdefault(request.file, request)
+        for file, request in wait.items():
+            if file not in finish:
+                requests.dossier_wait(
+                    self.round,
+                    request,
+                    state or feedback.State.WAIT,
+                    until=until if state is feedback.State.QUOTA else None,
+                )
+        with self.guard:
+            self.running.clear()
+            edit = tuple(self.edit)
+            worked = self.worked
+        _log.info("[AI] Round over: %s (%d items).", kind, len(edit))
+        return Round(
+            end=kind,
+            edit=edit,
+            category=category,
+            until=until,
+            reason=reason,
+            worked=worked and kind is End.FINISHED,
+        )
+
+    def name(self, dossier_id: str) -> str:
+        """The name of the dossier for the text of a fault (never the ID if a name exists). The
+        stock is read outside the guard; if two read it at once, the first one counts."""
+        with self.guard:
+            stock = self.stock
+        if stock is None:
+            was_read = manifest.stock(self.round.start.work_dir)
+            with self.guard:
+                if self.stock is None:
+                    self.stock = was_read
+                stock = self.stock
+        entry = stock.get(dossier_id)
+        if entry is None or entry.header.dossier is None:
+            return dossier_id
+        return entry.header.dossier
+
+
+def _groups(items: Iterable[task_list.Item]) -> list[tuple[task_list.Item, ...]]:
+    """The items of one dossier in one category together, in the order of their first item."""
+    groups: dict[tuple[str, domain.AiCategory], list[task_list.Item]] = {}
+    for item in items:
+        groups.setdefault((item.dossier_id, item.category), []).append(item)
+    return [tuple(group) for group in groups.values()]
+
+
+class _SideBySide:
+    """The items of a round with several agents. Used only by the thread of the round: it keeps
+    the list, starts the agents and collects them; what the agents need lies in `common`.
+
+    An error never ends the round while agents still work: the next round would put a second one
+    on their dossiers. Only an abort (Ctrl+C) goes up at once, it ends the process."""
+
+    def __init__(self, common: _Round, items: tuple[task_list.Item, ...], built: datetime) -> None:
+        self.common = common
+        self.built = built
+        self.pool: ai_agents.Pool[bool] = ai_agents.Pool()
+        common.pool = self.pool
+        self.open = _groups(items)  # not begun
+        self.running: dict[str, domain.AiCategory] = {}  # dossier ID → category of its group
+        self.locked: _Refusal | None = None  # the next group waits for this lock
+        self.error: BaseException | None = None
+        self.number_reported = False
+
+    def run(self, wait: _Refusal | None) -> Round:
+        """Until nobody works and nothing may begin any more; `wait` as in `_Round.work`."""
+        try:
+            while True:
+                if self.error is None:
+                    try:
+                        self.common.hold_take()
+                        self.closing_check()
+                        self.move_up()
+                    except (Exception, domain.RunImpossible) as error:
+                        self.failed(error)
+                if not self.pool.count():
+                    break
+                done = self.pool.next(STEP_S)
+                if done is not None:
+                    self.collect(done)
+        except BaseException:
+            self.common.close(_Closing.FAILED)  # whoever still works begins nothing more
+            raise
+        return self.end(wait)
+
+    def failed(self, error: BaseException) -> None:
+        """Notes the first error; the round ends with it once nobody works any more."""
+        self.common.close(_Closing.FAILED)
+        if self.error is None:
+            self.error = error
+        else:
+            _log.error("[AI] Another error while closing: %s", _error_type(error))
+
+    def collect(self, done: ai_agents.Done[bool]) -> None:
+        """Takes back a finished agent. If it was refused beside others, its dossier is through for
+        this round: its groups of other categories do not begin either."""
+        self.running.pop(done.dossier_id)
+        if done.error is not None:
+            if not isinstance(done.error, (Exception, domain.RunImpossible)):
+                raise done.error
+            self.failed(done.error)
+        elif done.value:
+            self.open = [group for group in self.open if group[0].dossier_id != done.dossier_id]
+
+    def closing_check(self) -> None:
+        """Reasons to close that no agent reports."""
+        common = self.common
+        reasons = common.closing_now()
+        if _Closing.LIST_OLD not in reasons and clock.now() - self.built > LIST_AGE:
+            if (self.open or self.running) and common.close(_Closing.LIST_OLD):
+                _log.info("[AI] The task list is too old — the next round builds it anew.")
+        if (
+            _Closing.REQUEST not in reasons
+            and any(c is not domain.AiCategory.REQUEST for c in self.running.values())
+            and common.request_located()
+        ):
+            self.close_for_request()
+        # Of several sessions failing together only one reports the circuit breaker
+        if _Closing.CIRCUIT_BREAKER not in reasons and not _BREAKERS.isdisjoint(
+            fault_state.open_ones(ledger.fault_event(common.book))
+        ):
+            common.close(_Closing.CIRCUIT_BREAKER)
+
+    def close_for_request(self) -> None:
+        if self.common.close(_Closing.REQUEST):
+            _log.info("[AI] A request is waiting — maintenance and dormant cases follow.")
+
+    def move_up(self) -> None:
+        """Starts agents as long as the number allows it. After a refusal beside others nobody
+        begins until another agent is through with its dossier or nobody works any more; in that
+        case the next one asks alone."""
+        self.locked = None
+        number = None
+        while self.open:
+            count = self.pool.count()
+            if count:
+                if self.common.refused_now():
+                    return
+                number = self.number() if number is None else number
+                if count >= number:
+                    return
+            group = self.next_group()
+            if group is None or not self.start(group):
+                return
+
+    def number(self) -> int:
+        """How many agents may work now; an unusable number is reported once per round."""
+        number, unusable = _agents_number(self.common.round, self.common.connector)
+        if unusable is not None and not self.number_reported:
+            self.number_reported = True
+            _agents_unusable(unusable)
+        return number
+
+    def next_group(self) -> tuple[task_list.Item, ...] | None:
+        """The first open group that may begin. A group whose time is over is dropped, one whose
+        dossier is taken is passed over; a lock or a waiting request holds up all behind it."""
+        common = self.common
+        for group in list(self.open):
+            category = group[0].category
+            if common.closed(category):
+                return None
+            if not common.has_time(category):
+                self.open.remove(group)
+                common.skip(len(group))
+                continue
+            if category is not domain.AiCategory.REQUEST and common.request_located():
+                # Requests of this round may still be at work: then their end decides
+                if domain.AiCategory.REQUEST not in self.running.values():
+                    self.close_for_request()
+                return None
+            until = common.locked(category, clock.now())
+            if until is not None:
+                self.locked = _Refusal(category=category, until=until, reason=None)
+                return None
+            if not self.pool.busy(group[0].dossier_id):
+                return group
+        return None
+
+    def start(self, group: tuple[task_list.Item, ...]) -> bool:
+        """Starts an agent on the group; false if the round is closing."""
+        agent = _Agent(self.common)
+        if not self.common.begin(agent, group[0].category):
+            return False
+        try:
+            self.pool.start(group[0].dossier_id, lambda: agent.group(group))
+        except Exception:
+            self.common.leave(agent)
+            raise
+        self.open.remove(group)
+        self.running[group[0].dossier_id] = group[0].category
+        return True
+
+    def end(self, wait: _Refusal | None) -> Round:
+        common = self.common
+        if self.error is not None:
+            raise self.error
+        reasons = common.closing_now()
+        if _Closing.CIRCUIT_BREAKER in reasons:
+            return common.end(End.CIRCUIT_BREAKER)
+        if _Closing.WAIT in reasons:
+            return (
+                common.end(End.WAIT) if common.refusal is None else common.end_wait(common.refusal)
+            )
+        if self.locked is not None:
+            return common.end_wait(self.locked)
+        if common.skipped:
+            _log.info("[AI] %d items skipped, their time is over.", common.skipped)
+        return common.end(End.FINISHED) if wait is None else common.end_wait(wait)
+
+
+class _Agent:
+    """Works on one item after the other, in the thread that calls it: with several agents on one
+    group each (`group`), otherwise on all items of the round. Here lies what concerns only the
+    item at hand: the refusal, "time over" and "set aside" of its sessions. The preliminary
+    question and "Hallo" go through the agent of the round (`_Round.agent`) too, before the first
+    item. What the agents of a round share lies in `common` and is changed only through its methods
+    (`_Round.guard`)."""
+
+    def __init__(self, common: _Round) -> None:
+        self.common = common
+        self.round = common.round
+        self.connector = common.connector
+        # The connector with an observer around `may_launch`: every refusal is noted.
+        self.observe = (
+            None
+            if self.connector is None
+            else dataclasses.replace(self.connector, may_launch=self._may_launch)
+        )
+        self.refusal: _Refusal | None = None
+        # The running step was stopped before a session: by the time, or the round is closing
+        self.time_over = False
+        self.set_aside = False  # refused beside other agents: this one begins nothing more
+
+    # --- A group ---
+
+    def group(self, items: tuple[task_list.Item, ...]) -> bool:
+        """Works on the items of one dossier; whether a refusal beside other agents stopped it."""
+        try:
+            for item in items:
+                if self.common.closed(item.category):
+                    break
+                if not self.common.has_time(item.category):
+                    self.common.skip(1)
+                    continue
+                outcome = self.item(item)
+                if self.set_aside:
+                    break
+                if outcome.end:
+                    # A refusal has closed the round already
+                    breaker = outcome.circuit_breaker and self.refusal is None
+                    self.common.close(_Closing.CIRCUIT_BREAKER if breaker else _Closing.WAIT)
+                    break
+            return self.set_aside
+        finally:
+            self.common.leave(self)
 
     # --- One item ---
 
@@ -740,7 +1266,11 @@ class _Round:
         self.refusal = None
         try:
             fresh = task_list.still_open(
-                self.round, self.book, item, switch=self.features.switch, run=self.run
+                self.round,
+                self.common.book,
+                item,
+                switch=self.common.features.switch,
+                run=self.common.run,
             )
         except ledger.NotReadable:
             raise
@@ -753,26 +1283,27 @@ class _Round:
             return _Outcome(result=None)
         if fresh.end is not None:
             self.request_finish(fresh)
-            self.edit.append(Edit(dossier_id=fresh.dossier_id, step=None, end=fresh.end))
+            self.common.noted(Edit(dossier_id=fresh.dossier_id, step=None, end=fresh.end))
             return _Outcome(result=None)
-        if not self.has_time(fresh.category):
+        if not self.common.has_time(fresh.category):
             return _Outcome(result=None)  # the fresh check can change the category
-        self.hold()
+        self.common.hold()
         request = fresh.request
-        if request is not None and request.file not in self.running:
-            requests.dossier_running(self.round, request, since=clock.now())
-            self.running[request.file] = request
+        if request is not None:
+            self.common.request_begin(request)
         outcome = self.protected_execute(fresh, self.execute)
-        self.edit.append(Edit(dossier_id=fresh.dossier_id, step=fresh.step, result=outcome.result))
-        if outcome.result is domain.Result.OK and not outcome.idle:
-            self.worked = True
+        self.common.noted(
+            Edit(dossier_id=fresh.dossier_id, step=fresh.step, result=outcome.result),
+            worked=outcome.result is domain.Result.OK and not outcome.idle,
+        )
         if request is not None and fresh.last:
             self.sequence_end(fresh, outcome)
         if (
             not outcome.end
             and outcome.result is domain.Result.OK
             and fresh.step in _TEXT_SESSION
-            and self.has_time(fresh.category)
+            and self.common.has_time(fresh.category)
+            and not self.common.closed(fresh.category)
         ):
             parties = self.protected_execute(fresh, self.parties_afterwards)
             if parties.end:
@@ -784,11 +1315,13 @@ class _Round:
     ) -> _Outcome:
         """A program error costs only this item: the session counted it as a failure, here it is in
         the log with traceback. An unreadable ledger carries on. A step stopped only because its
-        time is over does not end the round: items behind it may still have time."""
+        time is over does not end the round: items behind it may still have time. Neither does one
+        stopped because the round is closing or because of a refusal beside other agents."""
         self.time_over = False
         try:
             outcome = tasks(item)
-            return dataclasses.replace(outcome, end=False) if self.time_over else outcome
+            stopped = self.time_over or self.set_aside
+            return dataclasses.replace(outcome, end=False) if stopped else outcome
         except ledger.NotReadable:
             raise
         except Exception as error:
@@ -804,13 +1337,13 @@ class _Round:
     def execute(self, item: task_list.Item) -> _Outcome:
         """The step of the item."""
         step = item.step
-        values = self.features
-        shared = {"run": self.run, "names": self.name}
+        values = self.common.features
+        shared = {"run": self.common.run, "names": self.common.name}
         if step is domain.AiStep.DOCUMENTS:
             try:
                 was_read = document_ai.execute(
                     self.round,
-                    self.book,
+                    self.common.book,
                     self.observe,
                     item,
                     values=values.value_documents,
@@ -818,8 +1351,11 @@ class _Round:
                     **shared,
                 )
             finally:
-                self.errors_align(item)
-            if was_read.halt and not self.time_over:
+                self.common.errors_align(item)
+            stopped = self.time_over or self.set_aside
+            if was_read.halt and stopped and item.category is domain.AiCategory.REQUEST:
+                return _Outcome(result=None)  # not through: the request must not count as done
+            if was_read.halt and not stopped:
                 return _Outcome(result=None, end=True, circuit_breaker=self.refusal is None)
             result = domain.Result.ERROR if was_read.error else domain.Result.OK
             # Bundles that failed stay open without an error of the step
@@ -828,7 +1364,7 @@ class _Round:
         if step is domain.AiStep.KEY_FACTS:
             end = key_facts.execute(
                 self.round,
-                self.book,
+                self.common.book,
                 self.observe,
                 item,
                 values=values.value_key_facts,
@@ -838,46 +1374,34 @@ class _Round:
         if step is domain.AiStep.PARTIES:
             end = parties_ai.execute(
                 self.round,
-                self.book,
+                self.common.book,
                 self.observe,
                 item,
                 values=values.value_parties,
                 **shared,
             )
             return _from_session(end.result, end.session)
-        end = dossier_session.execute(self.round, self.book, self.observe, item, **shared)
+        end = dossier_session.execute(self.round, self.common.book, self.observe, item, **shared)
         return _from_session(end.result, end.session, abandon=end.abandon)
-
-    def errors_align(self, item: task_list.Item | task_list.DossierRef) -> None:
-        """Brings `errors.md` of the dossier in line with the ledger, before the end of a request is
-        reported; if that fails, the next list names the dossier again."""
-        try:
-            document_errors.align(
-                self.round, self.book, item, switch=self.features.switch, run=self.run
-            )
-        except ledger.NotReadable:
-            raise
-        except (OSError, domain.Environment, domain.UnitError) as error:
-            _log.warning("[AI] %s: errors.md not updated (%s)", item.name, _error_type(error))
 
     def parties_afterwards(self, item: task_list.Item) -> _Outcome:
         """Right after a successful initial fill or update, the parties of the same dossier,
         if due — in the same category, as an attempt of its own."""
         end = parties_ai.after_dossier_session(
             self.round,
-            self.book,
+            self.common.book,
             self.observe,
             item,
             domain.Result.OK,
-            switch=self.features.switch,
-            run=self.run,
-            names=self.name,
-            values=self.features.value_parties,
+            switch=self.common.features.switch,
+            run=self.common.run,
+            names=self.common.name,
+            values=self.common.features.value_parties,
         )
         if end is None:
             return _Outcome(result=None)
         if end.result is not None:
-            self.edit.append(
+            self.common.noted(
                 Edit(
                     dossier_id=item.dossier_id,
                     step=domain.AiStep.PARTIES,
@@ -895,20 +1419,22 @@ class _Round:
         request = item.request
         if outcome.result is domain.Result.OK:
             failure = task_list.given_up(
-                self.round, self.book, item, switch=self.features.switch, run=self.run
+                self.round,
+                self.common.book,
+                item,
+                switch=self.common.features.switch,
+                run=self.common.run,
             )
             if failure is None:
-                requests.dossier_finish(self.round, request, feedback.State.FINISHED)
+                self.common.request_end(request, feedback.State.FINISHED)
             else:
                 reason = self.cause(item, failure)
-                requests.dossier_finish(self.round, request, feedback.State.ERROR, reason=reason)
-            self.finish.add(request.file)
+                self.common.request_end(request, feedback.State.ERROR, reason=reason)
             return
         failure = self.abandon(item, outcome)
         if failure is not None:
             reason = self.cause(item, failure)
-            requests.dossier_finish(self.round, request, feedback.State.ERROR, reason=reason)
-            self.finish.add(request.file)
+            self.common.request_end(request, feedback.State.ERROR, reason=reason)
 
     def abandon(self, item: task_list.Item, outcome: _Outcome) -> tally_rule.Failure | None:
         """The last failure, if the step (any but parties) is now given up — also
@@ -916,10 +1442,10 @@ class _Round:
         if item.step is domain.AiStep.PARTIES or (outcome.result not in _FAILED):
             return None
         tally = ai_session.tally(
-            self.book,
+            self.common.book,
             dossier_id=item.dossier_id,
             unit=domain.AttemptAi(step=item.step, inputs=item.inputs),
-            run=self.run,
+            run=self.common.run,
         )
         if not (outcome.abandon or tally.abandon) or not tally.failures:
             return None
@@ -946,108 +1472,40 @@ class _Round:
         """An item without a session: report the end of the request and acknowledge it."""
         state = _END_STATE[item.end]
         reason = self.cause(item, item.failure) if item.end is task_list.End.NOT_POSSIBLE else ""
-        requests.dossier_finish(self.round, item.request, state, reason=reason)
-        self.finish.add(item.request.file)
+        self.common.request_end(item.request, state, reason=reason)
 
-    def request_located(self) -> bool:
-        return bool(inbox.requests(self.location.inbox, domain.RequestType.HUB))
+    # --- Refusals ---
 
-    # --- Refusals and lock times ---
-
-    def _may_launch(self, settings_, category: domain.AiCategory, size: int) -> domain.AiRelease:
+    def _may_launch(
+        self, settings_, category: domain.AiCategory, size: int, task_type: str | None
+    ) -> domain.AiRelease:
         """`may_launch` of the connector; a refusal (or a faulty quota calculator for maintenance
-        and dormant cases) locks the category until the time or for the recheck deadline. Once the
-        time of the category is over, no session begins; that is no refusal and locks nothing."""
+        and dormant cases) locks the category until the time or for the recheck deadline, but only
+        if no other agent works; otherwise this one is set aside. Once the time of the category is
+        over or the round is closing, no session begins; that is no refusal and locks nothing."""
         category = domain.AiCategory(category)
-        if not self.has_time(category):
+        if self.common.closed(category):
+            self.time_over = True
+            return domain.AiRelease(allowed=False)
+        if not self.common.has_time(category):
             _log.info("[AI] The time for %s is over — no further session begins.", category)
             self.time_over = True
             return domain.AiRelease(allowed=False)
         try:
-            release = self.connector.may_launch(settings_, category, size)
+            release = self.connector.may_launch(settings_, category, size, task_type)
         except Exception:
-            if category is not domain.AiCategory.REQUEST:
-                self.decline(category, None, None)
+            if category is not domain.AiCategory.REQUEST:  # a request begins anyway
+                self._declined(category, None, None)
             raise
         if not release.allowed:
-            self.decline(category, release.until, release.reason)
+            self._declined(category, release.until, release.reason)
         return release
 
-    def decline(
+    def _declined(
         self, category: domain.AiCategory, until: datetime | None, reason: str | None
     ) -> None:
-        self.refusal = _Refusal(category=category, until=until, reason=reason)
-        deadline = timedelta(minutes=self.round.value("ai.new_check_min"))
-        self.lock_time[category] = until if until is not None else clock.now() + deadline
-
-    def locked(self, category: domain.AiCategory, now: datetime) -> datetime | None:
-        """Until when the category is not asked: its own lock or that of a category with
-        precedence (if a request waits, everything behind it waits too)."""
-        for other, until in list(self.lock_time.items()):
-            if until <= now:
-                del self.lock_time[other]
-        locks_ = [
-            until for other, until in self.lock_time.items() if _RANK[other] <= _RANK[category]
-        ]
-        return max(locks_, default=None)
-
-    # --- End ---
-
-    def end_to(self, outcome: _Outcome) -> Round:
-        """The end of the round after an item that ended it."""
-        if self.refusal is not None:
-            return self.end_wait(self.refusal)
-        return self.end(End.CIRCUIT_BREAKER if outcome.circuit_breaker else End.WAIT)
-
-    def end_wait(self, refusal: _Refusal) -> Round:
-        """The end of the round because the connector says no."""
-        return self.end(
-            End.WAIT, category=refusal.category, until=refusal.until, reason=refusal.reason
-        )
-
-    def end(
-        self,
-        kind: End,
-        *,
-        category: domain.AiCategory | None = None,
-        until: datetime | None = None,
-        reason: str | None = None,
-    ) -> Round:
-        """The end of the round: requests whose sequence was not finished are "wartet" again. If the
-        round waits for the AI (quota of the request, not reachable, logged out, switched off),
-        every pending dossier request reports what for."""
-        state = _ai_wait(kind, category)
-        wait = dict(self.running)
-        if state is not None:
-            for request in inbox.requests(self.location.inbox, domain.RequestType.HUB):
-                wait.setdefault(request.file, request)
-        for file, request in wait.items():
-            if file not in self.finish:
-                requests.dossier_wait(
-                    self.round,
-                    request,
-                    state or feedback.State.WAIT,
-                    until=until if state is feedback.State.QUOTA else None,
-                )
-        self.running.clear()
-        _log.info("[AI] Round over: %s (%d items).", kind, len(self.edit))
-        return Round(
-            end=kind,
-            edit=tuple(self.edit),
-            category=category,
-            until=until,
-            reason=reason,
-            worked=self.worked and kind is End.FINISHED,
-        )
-
-    def name(self, dossier_id: str) -> str:
-        """The name of the dossier for the text of a fault (never the ID if a name exists)."""
-        if self.stock is None:
-            self.stock = manifest.stock(self.round.start.work_dir)
-        entry = self.stock.get(dossier_id)
-        if entry is None or entry.header.dossier is None:
-            return dossier_id
-        return entry.header.dossier
+        self.refusal = self.common.decline(self, category, until, reason)
+        self.set_aside = self.refusal is None
 
 
 _AI_WAIT = {
@@ -1134,6 +1592,7 @@ def quota_report(config: Path, *, load: Load) -> Output:
 
 
 def _run_end(work_dir: Path) -> list[str]:
+    """The running sessions with dossier, category, task (if the entry names it) and start."""
     sessions = ai_ledger.run_end(work_dir)
     if not sessions:
         return [wording.text("ai_report.sessions_none")]
@@ -1145,8 +1604,16 @@ def _run_end(work_dir: Path) -> list[str]:
             else ""
         )
         dossier = session.dossier_id or wording.text("ai_report.without_dossier")
-        lines.append(f"- {dossier} ({session.category or '?'}){since}")
+        kind = ", ".join(filter(None, (session.category or "?", _task(session.task_type))))
+        lines.append(f"- {dossier} ({kind}){since}")
     return lines
+
+
+def _task(task_type: str | None) -> str:
+    """The name of the AI step, or the task type itself if it is none of the steps."""
+    if task_type in list(domain.AiStep):
+        return wording.text(f"ai.step.{task_type}")
+    return task_type or ""
 
 
 def _requests(inbox_location: Path) -> list[str]:

@@ -177,6 +177,27 @@ def test_invalid_facts_write_nothing(book, wrong):
     assert ai_cache.facts_load(book) == {}
 
 
+def test_load_only_the_named_checksums(book):
+    """Named checksums: only these, each with its last row; any number of them is fine."""
+    other = "c" * 64
+    for word in ("old", "new"):
+        for total in (TOTAL_A, TOTAL_B, other):
+            ai_cache.keywords_save(book, checksum=total, keywords=[word], model="m")
+            _facts(book, total, facts={"word": word})
+    for load in (ai_cache.keywords_load, ai_cache.facts_load):
+        everything = load(book)
+        assert list(everything) == [TOTAL_A, TOTAL_B, other]
+        assert load(book, None) == everything
+        named = load(book, iter([other, TOTAL_A, TOTAL_A, "d" * 64]))
+        assert list(named) == [TOTAL_A, other]
+        assert named == {total: everything[total] for total in (TOTAL_A, other)}
+        many = [f"{number:064x}" for number in range(40_000)]
+        assert load(book, [*many, TOTAL_B]) == {TOTAL_B: everything[TOTAL_B]}
+        assert load(book, []) == {}
+    assert ai_cache.keywords_load(book, [TOTAL_A])[TOTAL_A].keywords == ("new",)
+    assert ai_cache.facts_load(book, [TOTAL_A])[TOTAL_A].facts == {"word": "new"}
+
+
 def test_damaged_row_is_not_skipped(book):
     """No silent repair: a row destroyed by hand is an error that names the checksum."""
     ledger.keyword_enter(book, checksum=TOTAL_A, keywords="kein json", without=False, model="m")

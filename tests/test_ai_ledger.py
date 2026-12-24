@@ -78,6 +78,33 @@ def test_session_without_dossier(work_dir):
     assert session.category is domain.AiCategory.LEGACY
 
 
+def test_task_type_and_size_are_entered(work_dir):
+    ai_ledger.login(
+        work_dir, dossier_id=DOSSIER_1, category="maintenance", task_type="documents", size_kb=80
+    )
+    ai_ledger.login(work_dir, dossier_id=DOSSIER_2, category="request")
+    first, second = ai_ledger.run_end(work_dir)
+    assert (first.task_type, first.size_kb) == ("documents", 80)
+    assert (second.task_type, second.size_kb) == (None, None)
+
+
+@pytest.mark.parametrize("further", ["", ', "task_type": 7, "size_kb": "much"'])
+def test_a_file_without_them_is_still_read(work_dir, further):
+    """An entry of an older version names neither task type nor size; both stay empty, also if
+    something else stands there."""
+    login = ai_ledger.login(work_dir, dossier_id=None, category="legacy")
+    _lock(work_dir, login.num).write_text(
+        '4711 2026-12-10T01:00:00\n{"dossier_id": "0123456789ab", "category": "maintenance"'
+        + further
+        + "}",
+        encoding="utf-8",
+    )
+    [session] = ai_ledger.run_end(work_dir)
+    assert (session.process, session.dossier_id) == (4711, DOSSIER_1)
+    assert session.category is domain.AiCategory.MAINTENANCE
+    assert (session.task_type, session.size_kb) == (None, None)
+
+
 def test_several_sessions_by_number_and_free_number_is_reused(work_dir):
     first = ai_ledger.login(work_dir, dossier_id=DOSSIER_1, category="maintenance")
     secondary = ai_ledger.login(work_dir, dossier_id=DOSSIER_2, category="request")

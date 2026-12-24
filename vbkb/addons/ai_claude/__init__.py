@@ -8,9 +8,10 @@ fills the display. The connector itself knows only two calls:
 - `launch`: starts `claude` (`call`) and translates the answer into text or error type. Besides,
   the answer reports what the session taught: the windows of the subscription as limits
   (`5h` with 5 hours, `week` with 7 days; state, reset and rejection as `claude` reported them),
-  the model of the task type and the size sent in KB (`text_quantity_kb`). Dossier of the
-  session it takes from the running session of this process, which the core entered before the
-  start (if it is not unambiguous, it stays empty). It keeps no state of its own.
+  the model of the task type, the size sent in KB (`text_quantity_kb`) and the amount in dollars
+  that `claude` calculated (`AiAnswer.calculated_cost`; also of a failed session, empty if none
+  was reported). The subscription covers the session, so `AiAnswer.cost` stays empty. The
+  dossier of the session stands in the job (`AiJob.dossier_id`). It keeps no state of its own.
 - `check`: notices for the overall check — program or login missing, login about to expire or
   expired (`check`).
 
@@ -21,13 +22,12 @@ catalog `wording.CATALOG` per language, which it hands over at the extension poi
 """
 
 import dataclasses
-import os
 from datetime import timedelta
 
 from vbkb import domain
 from vbkb.addons.ai_claude import call, check, defaults, output, wording
 from vbkb.base import log
-from vbkb.storage import ai_ledger, working_copy
+from vbkb.storage import working_copy
 
 KB = 1024
 _log = log.logger(__name__)
@@ -36,13 +36,11 @@ LENGTH = {output.FIVE_HOURS: timedelta(hours=5), output.WEEK: timedelta(days=7)}
 
 
 def launch(settings, job: domain.AiJob) -> domain.AiAnswer:
-    """Starts a session; the answer carries the limits, the model and the size sent."""
-    run_end = ai_ledger.run_end(settings.start.work_dir)
-    own = [session for session in run_end if session.process == os.getpid()]
-    dossier_id = own[0].dossier_id if len(own) == 1 else None
-    run = call.launch(settings, job, dossier_id=dossier_id)
+    """Starts a session; the answer carries the limits, the model, the size sent and the
+    calculated cost."""
+    run = call.launch(settings, job, dossier_id=job.dossier_id)
     try:
-        sent_kb = text_quantity_kb(settings, job, dossier_id)
+        sent_kb = text_quantity_kb(settings, job, job.dossier_id)
     except OSError as error:
         # The session is done: its answer counts more than the measured size.
         _log.warning("Size of the job not measured: %s", error)
@@ -52,6 +50,7 @@ def launch(settings, job: domain.AiJob) -> domain.AiAnswer:
         limits=limits(run.window),
         model=run.model_choice.model,
         sent_kb=sent_kb,
+        calculated_cost=run.cost,
     )
 
 

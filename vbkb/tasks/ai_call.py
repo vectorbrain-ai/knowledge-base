@@ -4,17 +4,21 @@ The connector is passed in (without a connector the AI counts as switched off). 
 start the gate asks it whether the session may run now; if it says no, nothing starts, there is
 no running session, and the reason reads "wartet …". If it says yes, the session is entered
 as running in `ai_ledger`, the connector starts it, and afterwards — also after an error — it
-is entered out again. The answer or error type goes unchanged to the caller; what they mean
-for the attempt, circuit breaker and fault is decided by the caller. The connector itself
-remembers the consumption.
+is entered out again. The job reaches the connector with the dossier and category of the call,
+so several sessions can run in one process. The answer or error type goes unchanged to the
+caller; what they mean for the attempt, circuit breaker and fault is decided by the caller. The
+connector itself remembers the consumption.
 
 The question is asked before the entry, so that the own session does not count as running at
-the connector. An error of the connector (exception or an answer without exactly text or error
-type) goes to the caller; it is caught only in the flow.
+the connector. Question and entry happen in one step under the lock of this module (`_gate`):
+whoever asks next, from another thread, already sees this session as running. The session itself
+runs outside the lock. An error of the connector (exception or an answer without exactly text or
+error type) goes to the caller; it is caught only in the flow.
 """
 
 import dataclasses
 import enum
+import threading
 from datetime import datetime
 
 from vbkb import domain
@@ -26,6 +30,8 @@ from vbkb.storage import ai_ledger
 KB = 1024
 
 _log = log.logger(__name__)
+# Held from the question to the connector until the session is entered, never during a session.
+_gate = threading.Lock()
 
 
 class Outcome(enum.StrEnum):
@@ -71,8 +77,20 @@ def call(
         return Result(outcome=Outcome.DISABLED, reason=wording.text("fault.ai_from"))
     size = _size(job) if size_kb is None else size_kb
 
-    release = connector.may_launch(settings, category, size)
-    if not release.allowed:
+    job = dataclasses.replace(job, dossier_id=dossier_id, category=category)
+
+    login: ai_ledger.Login | None = None
+    with _gate:
+        release = connector.may_launch(settings, category, size, job.task_type)
+        if release.allowed:
+            login = ai_ledger.login(
+                settings.start.work_dir,
+                dossier_id=dossier_id,
+                category=category,
+                task_type=job.task_type,
+                size_kb=size,
+            )
+    if login is None:
         reason = wording.ai_wait(release.reason, release.until)
         _log.info(
             "AI session %s (%s): declined, until %s.",
@@ -82,8 +100,6 @@ def call(
         )
         return Result(outcome=Outcome.WAIT, reason=reason, until=release.until)
 
-    folder = settings.start.work_dir
-    login = ai_ledger.login(folder, dossier_id=dossier_id, category=category)
     try:
         answer = connector.launch(settings, job)
     finally:

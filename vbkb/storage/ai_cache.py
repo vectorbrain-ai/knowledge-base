@@ -2,8 +2,8 @@
 
 Owner of the tables `keyword` and `fact` (`docs/ai/data-and-storage.md`); written and read
 via `ledger`. Per checksum the last appended line applies; old lines stay.
-The cache is loaded as a whole (`keywords_load`, `facts_load`) so that a night reads it
-once and not per dossier. An empty ledger is an empty cache.
+The task list loads the cache as a whole (`keywords_load`, `facts_load`); the steps on the
+documents and key facts of a dossier name its checksums. An empty ledger is an empty cache.
 
 The content of the columns `keywords` and `facts` is JSON; a line that cannot be read like
 that is never skipped or corrected but is a `ValueError` with the checksum.
@@ -12,7 +12,7 @@ that is never skipped or corrected but is a `ValueError` with the checksum.
 import dataclasses
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -52,8 +52,11 @@ class Facts:
 # --- Keywords --------------------------------------------------------------------------------
 
 
-def keywords_load(book: ledger.Ledger) -> dict[str, Keywords]:
-    """Per checksum the last line, in the order in which it was written."""
+def keywords_load(
+    book: ledger.Ledger, checksums: Iterable[str] | None = None
+) -> dict[str, Keywords]:
+    """Per checksum the last line, in the order in which it was written; `checksums`: only
+    these (`None` = all)."""
     return {
         line.checksum: Keywords(
             checksum=line.checksum,
@@ -62,7 +65,7 @@ def keywords_load(book: ledger.Ledger) -> dict[str, Keywords]:
             model=line.model,
             date=line.date,
         )
-        for line in ledger.keyword_lines(book)
+        for line in ledger.keyword_lines(book, checksums)
     }
 
 
@@ -111,8 +114,9 @@ def _list(line: ledger.KeywordLine) -> tuple[str, ...]:
 # --- Facts -----------------------------------------------------------------------------------
 
 
-def facts_load(book: ledger.Ledger) -> dict[str, Facts]:
-    """Per checksum the last line, in the order in which it was written."""
+def facts_load(book: ledger.Ledger, checksums: Iterable[str] | None = None) -> dict[str, Facts]:
+    """Per checksum the last line, in the order in which it was written; `checksums`: only
+    these (`None` = all)."""
     return {
         line.checksum: Facts(
             checksum=line.checksum,
@@ -123,7 +127,7 @@ def facts_load(book: ledger.Ledger) -> dict[str, Facts]:
             model=line.model,
             date=line.date,
         )
-        for line in ledger.fact_lines(book)
+        for line in ledger.fact_lines(book, checksums)
     }
 
 

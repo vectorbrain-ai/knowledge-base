@@ -6,7 +6,9 @@ in dollars, no limits; deciding and recording is the business of the quota calcu
 that only notes what it gets, composed as the module directory does in operation).
 """
 
+import threading
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -15,13 +17,14 @@ from tests.environment import locations as test_locations
 from vbkb import cli, domain
 from vbkb.addons import ai_opencode
 from vbkb.addons.ai_claude import defaults as claude_defaults
-from vbkb.addons.ai_opencode import defaults
-from vbkb.base import clock
+from vbkb.addons.ai_opencode import call, defaults
+from vbkb.base import clock, processes
 from vbkb.config import module_directory, settings
 from vbkb.storage import ai_ledger, ledger, working_copy
 from vbkb.tasks import ai_call
 
 DOSSIER = "a1b2c3d4e5f6"
+OTHER_DOSSIER = "b1b2c3d4e5f6"
 MODEL = "provider-x/model-a"
 CATEGORY = domain.AiCategory
 NOW = datetime(2026, 12, 19, 9, 0)
@@ -59,7 +62,7 @@ class Noted:
         self.answers: list[domain.AiAnswer] = []
         self.calculator = domain.QuotaCalculator(
             name="noted",
-            may_launch=lambda settings_, category, size: domain.AiRelease(allowed=True),
+            may_launch=lambda settings_, category, size, task_type: domain.AiRelease(allowed=True),
             record=lambda settings_, job, answer, begin: self.answers.append(answer),
             display=lambda settings_: "",
         )
@@ -139,6 +142,41 @@ def test_dossier_session_size(round_, stand_in):
     stand_in.preset(rec.ANSWER)
     _, [answer] = _call(round_, "initial_fill", "a" * 100, category=CATEGORY.REQUEST)
     assert answer.sent_kb == 6
+
+
+def test_two_sessions_of_one_process_keep_their_dossiers(round_, stand_in, monkeypatch):
+    """Two dossier sessions of one process at the same time: each runs in the working copy of its
+    own dossier."""
+    folders = {}
+    for dossier in (DOSSIER, OTHER_DOSSIER):
+        folders[dossier] = working_copy.folder(round_.start.work_dir, dossier)
+        folders[dossier].mkdir(parents=True)
+    both = threading.Barrier(2)
+    seen: dict[str, Path] = {}
+
+    def run(command, *, input_, work_dir, **further):
+        seen[input_] = Path(work_dir)
+        both.wait(10)
+        return processes.ObservedResult(0, False, None, rec.ANSWER.encode("utf-8"), b"")
+
+    monkeypatch.setattr(call.processes, "run_observed", run)
+    results: list[ai_call.Result] = []
+
+    def session(dossier):
+        job = domain.AiJob(task_type="initial_fill", text=dossier)
+        connector = module_directory.compose(ai_opencode.CONNECTOR, Noted().calculator)
+        results.append(
+            ai_call.call(round_, connector, job, category=CATEGORY.MAINTENANCE, dossier_id=dossier)
+        )
+
+    threads = [threading.Thread(target=session, args=(d,), daemon=True) for d in folders]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+        assert not thread.is_alive()
+    assert [r.outcome for r in results] == [ai_call.Outcome.ANSWER] * 2
+    assert seen == folders
 
 
 def test_quota_error_reaches_the_core(round_, stand_in):
