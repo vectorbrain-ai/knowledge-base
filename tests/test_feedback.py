@@ -12,6 +12,7 @@ import pytest
 
 from tests.environment import locations as test_locations
 from vbkb import domain
+from vbkb.base import processes
 from vbkb.config import locations, settings
 from vbkb.storage import inbox, notice_folder
 from vbkb.tasks import feedback as fb
@@ -108,6 +109,69 @@ def test_target_by_the_config(round_, target):
     assert target.valid == timedelta(minutes=15)  # three ticks
     assert target.wait is True
     assert fb.target(round_, service=False).wait is False
+
+
+_SAVING = {"rest_days": [0, 1, 2, 3, 4, 5, 6], "tick_s": 300, "wake_every_h": 2}
+_NEVER = {"wake_every_h": 0, "wake_free_day_every_h": 0, "wake_night_every_h": 0}
+
+
+def _round_with_times(tmp_path: Path, times: dict) -> settings.Settings:
+    location = test_locations.fresh_locations(
+        tmp_path / "locations",
+        config={"features": {"notices": {"enabled": True}}, "times": times},
+        example=False,
+    )
+    return settings.for_round(settings.start(location.config))
+
+
+@pytest.mark.parametrize(
+    ("times", "wake_set_up", "minutes"),
+    [
+        (_SAVING, True, 90 + 15),  # 08:30 to the wake time 10:00, plus three ticks
+        (_SAVING, False, 15),  # nothing wakes the machine
+        ({**_SAVING, **_NEVER}, True, 15),  # no wake time planned
+        ({"rest_days": [5, 6], "tick_s": 300}, True, 15),  # continuous operation
+    ],
+)
+def test_validity_reaches_over_the_planned_sleep(
+    tmp_path, monkeypatch, times, wake_set_up, minutes
+):
+    monkeypatch.setattr(processes, "wake_set_up", lambda: wake_set_up)
+    round_ = _round_with_times(tmp_path, times)
+    target = fb.target(round_, service=True, now=datetime(2030, 6, 3, 8, 30))
+    assert target.valid == timedelta(minutes=minutes)
+
+
+def test_last_tick_before_the_sleep_is_valid_at_the_next_wake(tmp_path, monkeypatch):
+    """The last entry before the machine falls asleep (12:03) is still valid when it is woken at
+    14:00, and for three ticks after that, in which the service renews it."""
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    round_ = _round_with_times(tmp_path, _SAVING)
+    _request(round_)
+    asleep = datetime(2030, 6, 3, 12, 3)
+    target = fb.target(round_, service=True, now=asleep)
+    assert _tick(target, round_, asleep).backfill == 1
+    assert _location(_entry(target)["gueltig_bis"]) == datetime(2030, 6, 3, 14, 15)
+
+
+@pytest.mark.parametrize(
+    ("asleep", "wake"),
+    [
+        (datetime(2027, 3, 27, 22, 5), datetime(2027, 3, 28, 4, 0)),  # an hour less
+        (datetime(2026, 10, 24, 22, 5), datetime(2026, 10, 25, 4, 0)),  # an hour more
+    ],
+)
+def test_validity_over_the_change_of_summer_time(tmp_path, monkeypatch, asleep, wake):
+    """The entry expires exactly three ticks after the wake time, also in the nights of the
+    change."""
+    if wake.timestamp() - asleep.timestamp() == (wake - asleep).total_seconds():
+        pytest.skip("the local zone has no change of summer time")
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    round_ = _round_with_times(tmp_path, _SAVING)
+    request = _request(round_)
+    target = fb.target(round_, service=True, now=asleep)
+    fb.notify(target, request, fb.State.WAIT, now=asleep)
+    assert _location(_entry(target)["gueltig_bis"]) == wake + timedelta(minutes=15)
 
 
 def test_sender_from_catalog(tmp_path):

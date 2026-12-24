@@ -947,3 +947,12 @@ def test_writing_state_after_the_pulse_leaves_the_pulse_alone(env):
     env.state_write()
     assert (env.inbox / "_pulse.json").read_bytes() == beforehand
     assert web_folder.STATE == "_state.js"
+
+
+def test_notices_validity_in_energy_saving_reaches_to_next_wake(build, monkeypatch, fake_clock):
+    """08:30 to the wake time 10:00 plus three ticks, as the entries of the service itself."""
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    env = build({"times": _SAVING, "features": {"notices": {"enabled": True}}})
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 10, 5, 8, 30))
+    env.pulse_write()
+    assert env.pulse()["notices"]["valid_min"] == 105

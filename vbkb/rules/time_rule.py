@@ -19,7 +19,8 @@ Energy saving mode: all seven weekdays are rest days (`energy_saving`); otherwis
 operation. In energy saving mode the machine may sleep whenever nothing is to be done and is woken
 at the planned wake times. `wake_times` gives them per weekday from three distances: working day
 and free day in the wake window by day, and night in the hours of the legacy window; `next_wake`
-gives the next one. Whether the machine stays awake now (`stay_awake`): always in continuous
+gives the next one, `until_wake` the time until then, by which everything that waits for a sign of
+life is extended. Whether the machine stays awake now (`stay_awake`): always in continuous
 operation; in energy saving mode only in the first round after waking or while the afterglow after
 an addon attempt runs. Where continuous operation does not hold the machine (Linux), the caller
 asks with the rule of the energy saving mode. Work found is not part of the rule; the places that
@@ -274,6 +275,22 @@ def next_wake(now: datetime, wake: Wake) -> datetime | None:
             if moment > now:
                 return moment
     return None
+
+
+def until_wake(now: datetime, value: Callable[[str], Any], *, wake_set_up: bool) -> timedelta:
+    """How long the machine may sleep from `now` (local time) as planned: in energy saving mode the
+    time to the next wake time; zero in continuous operation, without a planned wake time and
+    where nothing wakes the machine (`wake_set_up`, from `processes.wake_set_up`). `value` as in
+    `quiet_rest`.
+
+    It is the real time: a change of summer time in between counts. Whoever adds it to a time of
+    day must do that with a zone."""
+    if not wake_set_up or not energy_saving(quiet_rest(value)):
+        return timedelta(0)
+    following = next_wake(now, wake_from(value))
+    if following is None:
+        return timedelta(0)
+    return timedelta(seconds=following.timestamp() - now.timestamp())
 
 
 def stay_awake(

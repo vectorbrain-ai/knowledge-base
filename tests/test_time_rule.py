@@ -421,6 +421,47 @@ def test_next_wake_reaches_the_night():
     assert time_rule.next_wake(around(8, 22, 0), plan()) == around(9, 4, 0)
 
 
+def settings_of_the_plan(**changed):
+    """The function that gives the value of a setting: energy saving mode, every 2 hours from 8 to
+    20 and every 6 hours from 22; `changed` replaces single values."""
+    values = {
+        "rest_days": list(range(7)),
+        "holiday": [],
+        "quiet_window_start": 22,
+        "quiet_window_end": 6,
+        "legacy_window_start": 0,
+        "legacy_window_end": 0,
+        "legacy_rest_days": [5, 6],
+        "wake_every_h": 2,
+        "wake_free_day_every_h": 2,
+        "wake_night_every_h": 6,
+        "wake_window_start": 8,
+        "wake_window_end": 20,
+    } | changed
+    return lambda key: values[key.removeprefix("times.")]
+
+
+def test_until_wake_in_energy_saving_mode_is_the_time_to_the_next_wake():
+    value = settings_of_the_plan()
+    for now, minutes in ((around(8, 8, 30), 90), (around(8, 10, 0), 120), (around(8, 22, 30), 330)):
+        until = time_rule.until_wake(now, value, wake_set_up=True)
+        assert until == timedelta(minutes=minutes)
+
+
+@pytest.mark.parametrize(
+    ("changed", "wake_set_up"),
+    [
+        ({"rest_days": [5, 6]}, True),  # continuous operation
+        ({}, False),  # nothing wakes the machine
+        ({"wake_every_h": 0, "wake_free_day_every_h": 0, "wake_night_every_h": 0}, True),
+    ],
+)
+def test_until_wake_is_zero_without_a_planned_sleep(changed, wake_set_up):
+    value = settings_of_the_plan(**changed)
+    until = time_rule.until_wake(around(8, 8, 30), value, wake_set_up=wake_set_up)
+    assert until == timedelta(0)
+
+
 AFTERGLOW = timedelta(minutes=15)
 
 

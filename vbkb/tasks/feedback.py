@@ -4,8 +4,9 @@ Only with the building block `notices` (off means off: without `Target` neither 
 folder is created). It is written into every workstation that waits for the same case, plus the
 workstation of the request. Entries have the schema of the notice window (`art`, `titel`,
 `text`, `absender`, `zeit`, `gueltig_bis`, see `KIND` and following). Waiting entries (kind
-`meldung`) carry a validity of three ticks and arise only in the service; results (kind
-`hinweis`) carry none and always arise. A dossier request also waits for the AI: for the quota
+`meldung`) carry a validity of three ticks (in energy saving mode after the next planned wake time,
+the computer sleeps until then) and arise only in the service; results (kind `hinweis`) carry none
+and always arise. A dossier request also waits for the AI: for the quota
 (optionally until a time of day), because the AI is currently not reachable (kind `meldung`), or
 because it is logged out or switched off (kind `stoerung`); these too carry a validity. The tick
 renews the validity, fills in missing entries, replaces entries of switched-off building blocks,
@@ -23,8 +24,10 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
+from vbkb.base import clock, processes
 from vbkb.config import locations, settings
 from vbkb.render import side_sheets, wording
+from vbkb.rules import time_rule
 from vbkb.storage import inbox, notice_folder
 
 # The schema of an entry is the one the notice window reads (mod `meldungen`, `format.ts`): its
@@ -70,7 +73,8 @@ _CAUSE_SEPARATOR = " — "
 @_FIXED
 class Target:
     """Where and how it is written. `wait`: whether waiting entries may arise (only in the
-    service). `valid`: validity of a waiting entry."""
+    service). `valid`: validity of a waiting entry, from the moment for which the target was
+    formed; in energy saving mode it depends on that moment, so do not keep a target."""
 
     folder: Path
     lock: Path
@@ -92,10 +96,16 @@ class Tick:
 # --- Target -----------------------------------------------------------------------------------
 
 
-def target(round_: settings.Settings, *, service: bool) -> Target | None:
-    """The target after the config; without the building block `notices` none."""
+def target(
+    round_: settings.Settings, *, service: bool, now: datetime | None = None
+) -> Target | None:
+    """The target after the config, for entries written at `now` (default: `clock.now()`); without
+    the building block `notices` none. A waiting entry is valid for three ticks, plus the time to
+    the next planned wake time (`time_rule.until_wake`)."""
     if not round_.enabled("notices"):
         return None
+    moment = clock.now() if now is None else now
+    asleep = time_rule.until_wake(moment, round_.value, wake_set_up=processes.wake_set_up())
     inbox_location = locations.compose(round_).inbox
     choose = round_.value("features.notices.folder")
     folder = Path(inbox_location) / choose if choose else notice_folder.default(inbox_location)
@@ -103,7 +113,7 @@ def target(round_: settings.Settings, *, service: bool) -> Target | None:
         folder=folder,
         lock=notice_folder.lock_file(round_.start.work_dir),
         sender=round_.value("features.notices.sender") or wording.text("feedback.sender"),
-        valid=timedelta(seconds=3 * round_.value("times.tick_s")),
+        valid=timedelta(seconds=3 * round_.value("times.tick_s")) + asleep,
         wait=service,
     )
 
@@ -236,7 +246,7 @@ def _content(
         TIME: _with_zone(now),
     }
     if wait:
-        content[VALID_UNTIL] = _with_zone(now + target.valid)
+        content[VALID_UNTIL] = _valid_until(target, now)
     return content
 
 
@@ -341,6 +351,11 @@ def _with_zone(moment: datetime) -> str:
     return moment.astimezone().isoformat(timespec="seconds")
 
 
+def _valid_until(target: Target, now: datetime) -> str:
+    """Added with zone, so that a change of summer time in between counts."""
+    return _with_zone(now.astimezone() + target.valid)
+
+
 def _local_time(text: object) -> datetime | None:
     if not isinstance(text, str):
         return None
@@ -430,7 +445,7 @@ def _disabled(target: Target, request: domain.Request, now: datetime) -> int:
 
 def _renew(target: Target, entry: notice_folder.Entry, now: datetime) -> int:
     content = dict(entry.content or {})
-    content[VALID_UNTIL] = _with_zone(now + target.valid)
+    content[VALID_UNTIL] = _valid_until(target, now)
     return _write(target, entry.identifier, entry.type, entry.case, content)
 
 

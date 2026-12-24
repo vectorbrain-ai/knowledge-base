@@ -223,8 +223,9 @@ def _ai_notify(
     """The entry in the notice board. The AI round runs like the service as a process of its own,
     round after round, so it may write waiting entries ("läuft"); the validity is renewed by
     the tick of the service."""
-    target = feedback.target(round_, service=True)
-    feedback.notify(target, request, state, now=clock.now(), **more)
+    now = clock.now()
+    target = feedback.target(round_, service=True, now=now)
+    feedback.notify(target, request, state, now=now, **more)
 
 
 # --- The work on a request ----------------------------------------------------------------------
@@ -251,7 +252,7 @@ class _Tasks:
         self.process = process  # only if the run begins here
         self.own_run = False
         self.location = locations.compose(round_)
-        self.target = feedback.target(round_, service=service)
+        self.service = service
         self.was_read: list[str] = []
 
     def all(
@@ -458,7 +459,10 @@ class _Tasks:
         )
 
     def notify(self, request: domain.Request, state: feedback.State, **more: object) -> None:
-        feedback.notify(self.target, request, state, now=clock.now(), **more)
+        # Formed anew per entry: in energy saving mode the validity depends on the time of writing
+        now = clock.now()
+        target = feedback.target(self.round, service=self.service, now=now)
+        feedback.notify(target, request, state, now=now, **more)
 
     def checkmark(self) -> None:
         if self.meanwhile is not None:

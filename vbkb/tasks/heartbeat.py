@@ -88,14 +88,9 @@ def alarm_min(round_: settings.Settings, now: datetime | None = None) -> int:
     system (`processes.wake_set_up`), it is the time from `now` (default: `clock.now()`) to the
     next wake time plus six ticks, rounded up; the computer sleeps in between."""
     ticks = ALARM_TICKS * round_.value("times.tick_s")
-    saving = time_rule.energy_saving(time_rule.quiet_rest(round_.value))
-    if saving and processes.wake_set_up():
-        moment = clock.now() if now is None else now
-        following = time_rule.next_wake(moment, time_rule.wake_from(round_.value))
-        if following is not None:
-            # By `timestamp` (local time): a change of summer time in between counts
-            ticks += following.timestamp() - moment.timestamp()
-    return math.ceil(ticks / 60)
+    moment = clock.now() if now is None else now
+    asleep = time_rule.until_wake(moment, round_.value, wake_set_up=processes.wake_set_up())
+    return math.ceil((ticks + asleep.total_seconds()) / 60)
 
 
 # --- _pulse.json ------------------------------------------------------------------------------

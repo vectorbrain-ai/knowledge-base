@@ -1377,6 +1377,113 @@ def test_wake_time_passed_during_a_round_holds_the_next(world, holds, monkeypatc
     assert "Planned wake time 2030-06-04T12:00:00 passed" in caplog.text
 
 
+def _notices_without_thread(world: World, monkeypatch) -> None:
+    """Notices on, waking set up; the thread of the notices tick never gets its turn."""
+    world.location.config_change({"features": {"notices": {"enabled": True}}})
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    monkeypatch.setattr(service._NotifyTick, "_running", lambda self: None)
+
+
+def _valid_until(world: World, case: str) -> datetime:
+    text = _notice(world, case)["gueltig_bis"]
+    return datetime.fromisoformat(text).astimezone().replace(tzinfo=None)
+
+
+def test_round_after_waking_renews_the_notices(world, holds, monkeypatch):
+    """The machine sleeps from 12:03 to 14:00 and may fall asleep again right after the round: the
+    round itself renews the waiting entry, still held, so that it is valid beyond 16:00."""
+    _notices_without_thread(world, monkeypatch)
+    _energy_saving(world)
+    world.case("1001_Halle")
+    world.request("1001", "hub", identifier="PC-01_nutzer")
+    world.fake_clock.places(TUESDAY_10.replace(hour=12, minute=3))
+    before_waking: list[datetime] = []
+
+    def asleep(number: int) -> None:
+        if number == 1:
+            before_waking.append(_valid_until(world, "1001"))
+            world.fake_clock.places(TUESDAY_10.replace(hour=14))
+
+    _sleep_hook(world, monkeypatch, holds, asleep)
+    tick_, at_tick = feedback.tick, []
+
+    def recorded(*arguments, **more):
+        at_tick.append(holds.depth)
+        return tick_(*arguments, **more)
+
+    monkeypatch.setattr(feedback, "tick", recorded)
+
+    world.launch(rounds=2)
+
+    assert before_waking == [TUESDAY_10.replace(hour=14, minute=15)]
+    assert _valid_until(world, "1001") == TUESDAY_10.replace(hour=16, minute=15)
+    assert at_tick == [0, 1, 1]  # at the start of the service, then at the end of each round
+
+
+def test_notice_from_just_before_the_wake_time_is_renewed_after_it(world, holds, monkeypatch):
+    """Written at 11:58 it is valid until 12:15; the wake time 12:00 passes awake, and the round
+    that follows extends it beyond the next one (14:00)."""
+    _notices_without_thread(world, monkeypatch)
+    _energy_saving(world)
+    world.case("1001_Halle")
+    world.request("1001", "hub", identifier="PC-01_nutzer")
+    world.fake_clock.places(TUESDAY_10.replace(hour=11, minute=58))
+
+    world.launch(rounds=2)
+
+    assert world.fake_clock.now() == TUESDAY_10.replace(hour=12)
+    assert _valid_until(world, "1001") == TUESDAY_10.replace(hour=14, minute=15)
+
+
+def test_error_in_the_notices_tick_does_not_cost_the_round(world, monkeypatch, caplog):
+    _notices_without_thread(world, monkeypatch)
+    world.case("1001_Halle")
+    calls = []
+
+    def broken(*arguments, **more):
+        calls.append(1)
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(feedback, "tick", broken)
+
+    result = world.launch(rounds=2)
+
+    assert result.outcome is service.Outcome.FINISH
+    assert [round_.failed for round_ in result.rounds] == [None, None]
+    assert len(calls) == 3  # start and both rounds
+    assert caplog.text.count("Notice tick skipped: ") == 3
+
+
+def test_no_notices_tick_at_the_end_of_the_round_without_the_feature(world, monkeypatch):
+    world.case("1001_Halle")
+    trap = places.trap(monkeypatch, "vbkb.flows.service._NotifyTick.once")
+    world.launch(rounds=2)
+    assert trap.calls == []
+
+
+def test_two_notices_ticks_never_run_at_the_same_time(world, monkeypatch):
+    """The thread and the end of the round: an older tick must not overwrite the validity of a
+    newer one, so the second waits for the first."""
+    world.location.config_change({"features": {"notices": {"enabled": True}}})
+    inside, second, overlap = threading.Event(), threading.Event(), []
+
+    def slow(*arguments, **more):
+        if inside.is_set():
+            second.set()
+            return
+        inside.set()
+        overlap.append(second.wait(0.5))
+
+    monkeypatch.setattr(feedback, "tick", slow)
+    notify_tick = service._NotifyTick(settings.start(world.location.config))
+    thread = threading.Thread(target=notify_tick.once)
+    thread.start()
+    assert inside.wait(10)
+    notify_tick.once()
+    thread.join(10)
+    assert overlap == [False] and second.is_set()
+
+
 def test_no_wake_time_where_waking_is_not_set_up(world, holds, monkeypatch, caplog):
     """Where nothing wakes the machine, no wake time is remembered: it passes unnoticed."""
     monkeypatch.setattr(processes, "wake_set_up", lambda: False)

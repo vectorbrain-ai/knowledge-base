@@ -23,6 +23,9 @@ task scheduler: it is started and ends.
    way to the AI connector (`load`, from the caller) including `ai_condition` and the page
    "KI-Kontingent" (see `tick`).
 
+After every round, before an awake hold ends, the notice board entries are renewed once (feature
+`notices`, `_NotifyTick`), so that they outlast the next planned sleep.
+
 The long steps get the checkmark of the tick (`meanwhile`). An error in the requests or in the
 full text costs only this step (line in the log). If the sweep or the poll fails or a program
 error goes through the round, the fault "round" is open ("<error type>: <text>"); it is over
@@ -154,7 +157,7 @@ def launch(
         notify_tick.launch(first)
         tick_ = tick.Tick(daemons=(*daemons, *directory.daemons), load=load)
         afterglow = _Afterglow(directory.addon_types)
-        running = _Loop(start, tick_, first, afterglow).running(rounds)
+        running = _Loop(start, tick_, first, afterglow, notify_tick).running(rounds)
     finally:
         notify_tick.stop()
         locks.release(lock)
@@ -182,6 +185,7 @@ class _Loop:
     tick: tick.Tick
     last: settings.Settings
     afterglow: "_Afterglow | None" = None
+    notify_tick: "_NotifyTick | None" = None
 
     def running(self, rounds: int | None) -> list[Round]:
         running: list[Round] = []
@@ -194,6 +198,9 @@ class _Loop:
                 # at once, and the mode of operation may have changed in the meantime
                 awake.decide(self.read(), woke=woke)
                 result = run_round(self.start, self.tick)
+                if self.notify_tick is not None:
+                    # Before the hold is released: the machine may sleep before the thread's turn
+                    self.notify_tick.after_round(self.read())
                 number += 1
                 if rounds is not None:
                     running.append(result)
@@ -423,12 +430,17 @@ def _fault(start: settings.Start, trigger: domain.FaultTrigger, text: str) -> No
 
 class _NotifyTick:
     """Renews the entries in the notice board per tick, beside the rounds in a thread of its own,
-    also during a long deep scan; once at once at start. It reads the config anew per
-    tick; without memory or without the feature it does nothing in this tick."""
+    also during a long deep scan; once at once at start, and once at the end of every round
+    (`after_round`): after waking the machine may fall asleep again before the thread gets its
+    turn. It reads the config anew per tick; without memory or without the feature it does
+    nothing in this tick."""
 
     def __init__(self, start: settings.Start) -> None:
         self.start = start
         self._halt = threading.Event()
+        # One tick at a time: the lock of the notice folder covers only the single write, so an
+        # older tick could overwrite the validity of a newer one
+        self._ticking = threading.Lock()
         self._thread: threading.Thread | None = None
         self._interval_s = 0
 
@@ -449,8 +461,16 @@ class _NotifyTick:
         while not self._halt.wait(self._interval_s):
             self.once()
 
+    def after_round(self, round_: settings.Settings) -> None:
+        if round_.enabled("notices"):
+            self.once()
+
     def once(self) -> None:
         """One tick; an error costs only it (line in the log)."""
+        with self._ticking:
+            self._tick()
+
+    def _tick(self) -> None:
         try:
             round_ = module_directory.for_round(self.start)
             self._interval_s = round_.value("times.tick_s")
@@ -458,10 +478,11 @@ class _NotifyTick:
             if not location.memory.is_dir():
                 return
             retain = timedelta(days=round_.value("features.notices.retain_days"))
+            now = clock.now()
             feedback.tick(
-                feedback.target(round_, service=True),
+                feedback.target(round_, service=True, now=now),
                 inbox_location=location.inbox,
-                now=clock.now(),
+                now=now,
                 active={domain.RequestType.DEEP_SCAN: round_.enabled("deep_scan")},
                 retain=retain,
             )

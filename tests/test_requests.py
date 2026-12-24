@@ -684,6 +684,38 @@ def test_ai_part_waits_with_reason_and_stays_in_place(world):
     assert world.located(DOSSIER) == ["6437.json"]
 
 
+_SAVING = {"rest_days": [0, 1, 2, 3, 4, 5, 6], "tick_s": 300, "wake_every_h": 2}
+
+
+def _valid_until(notice: dict) -> datetime:
+    return datetime.fromisoformat(notice["gueltig_bis"]).astimezone().replace(tzinfo=None)
+
+
+def test_ai_part_waits_beyond_the_planned_sleep(world, monkeypatch):
+    """The AI round writes at 12:03, the machine sleeps until 14:00: valid until three ticks
+    after that."""
+    request = _serve_dossier_request(world)
+    world.location.config_change({"times": _SAVING})
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    monkeypatch.setattr(clock, "now", lambda: datetime(2030, 6, 3, 12, 3))
+    requests.dossier_wait(world.round, request, feedback.State.QUOTA)
+    assert _valid_until(world.notice(DOSSIER, "6437")) == datetime(2030, 6, 3, 14, 15)
+
+
+def test_validity_counts_from_the_writing_not_from_the_begin_of_the_work(world, monkeypatch):
+    """The work on the requests begins at 11:58, the entry arises at 12:03, after the wake time
+    12:00: it is valid beyond the following one (14:00)."""
+    world.location.config_change({"times": _SAVING})
+    monkeypatch.setattr(processes, "wake_set_up", lambda: True)
+    world.request(DEPTH, "4779")
+    (request,) = inbox.requests(world.inbox, DEPTH)
+    monkeypatch.setattr(clock, "now", lambda: datetime(2030, 6, 3, 11, 58))
+    tasks = requests._Tasks(world.round, world.book(), True, None, None)
+    monkeypatch.setattr(clock, "now", lambda: datetime(2030, 6, 3, 12, 3))
+    tasks.notify(request, feedback.State.WAIT)
+    assert _valid_until(world.notice(DEPTH, "4779")) == datetime(2030, 6, 3, 14, 15)
+
+
 # === Second request per case ====================================================================
 
 
