@@ -1489,7 +1489,8 @@ def test_initial_fill_given_up_and_the_last_step_drops_out(tmp_path, monkeypatch
     assert [s for s, _ in walk.seen] == [STEP.DOCUMENTS]
     assert round_.edit[-1].end is task_list.End.NOT_POSSIBLE
     assert ends == [feedback.State.ERROR]
-    assert world.edit(3301) is None
+    # No session wrote the line of the earlier failure: the round made up for it.
+    assert world.edit(3301).startswith("Nicht möglich: Akte am 23.11. zweimal nicht aufbereitet")
     _names_the_cause(world, "die KI-Sitzung ist mit einem Fehler abgebrochen")
     assert world.located() == []
 
@@ -2659,3 +2660,225 @@ def test_snippet_not_writable_does_not_stop_the_round(tmp_path, monkeypatch):
 
 def _raise_os_error(*_arguments, **_more):
     raise OSError("preset")
+
+
+# --- Key facts, update, refill given up: `_Parts/edit.md` ----------------------------------------
+
+KEY_FACTS_ANSWER = "=== reason\nappointments: Abnahme\n=== uncertain\n=== end"
+CRASHED = "die KI-Sitzung ist abgestürzt"
+
+
+def _all_steps_answer(job: domain.AiJob) -> domain.AiAnswer | None:
+    if job.task_type == STEP.KEY_FACTS:
+        return domain.AiAnswer(text=KEY_FACTS_ANSWER)
+    return _quote_answer(job)
+
+
+def _prepared_dossier(tmp_path, monkeypatch) -> World:
+    """A prepared dossier with real key facts, nothing is due any more."""
+    real = key_facts.execute
+    world = _documents_world(tmp_path, monkeypatch, bundle=10)
+    monkeypatch.setattr(key_facts, "execute", real)
+    _case_with_documents(world, 3301, 1)
+    world.ai.behavior = _all_steps_answer
+    _night(world, 0)
+    assert world.filled(3301) and _due_items(world, 0) == {}
+    return world
+
+
+def _due_items(world: World, day: int) -> dict[domain.AiStep, task_list.Item]:
+    items = task_list.build(
+        world.setting,
+        world.book(),
+        now=FIRST_NIGHT + timedelta(days=day),
+        switch=ai_round.features(world.setting).switch,
+    )
+    return {item.step: item for item in items.item}
+
+
+def _state_set(world: World, **state: Any) -> None:
+    dossier_parts.change(world.dossier(3301), lambda _: dossier_parts.Change(state=state))
+
+
+def _make_due(world: World, step: domain.AiStep) -> None:
+    if step is STEP.KEY_FACTS:
+        _state_set(world, facts_fingerprint=checksum.from_bytes(b"older"))
+    elif step is STEP.UPDATE:
+        _state_set(world, base=[], still_not_incorporated="2026-11-20")
+    else:
+        (dossier_parts.parts_folder(world.dossier(3301)) / "key_figures.json").write_text("")
+
+
+def _process_died(world: World, step: domain.AiStep, day: int) -> None:
+    """The AI process ends in the middle of the step: its attempt stays open."""
+    world.fake_clock.places(FIRST_NIGHT + timedelta(days=day))
+    item = _due_items(world, day)[step]
+    ledger.attempt_begin(
+        world.book(),
+        kind="ai",
+        dossier_id=item.dossier_id,
+        run=f"ai-died-{day}",
+        unit=domain.AttemptAi(step=step, inputs=item.inputs),
+    )
+
+
+def _published(monkeypatch) -> list[Path]:
+    """The dossiers whose parts are written from now on."""
+    written = []
+    change = dossier_publish.change
+
+    def noted(dossier, *arguments, **more):
+        written.append(dossier)
+        return change(dossier, *arguments, **more)
+
+    monkeypatch.setattr(dossier_publish, "change", noted)
+    return written
+
+
+@pytest.mark.parametrize(
+    ("step", "what"),
+    [
+        (STEP.KEY_FACTS, "Akte am 26.11. zweimal nicht aufbereitet"),
+        (STEP.UPDATE, "Unterlagen vom 20.11. am 26.11. zweimal nicht eingearbeitet"),
+        (STEP.REFILL, "Akte am 26.11. zweimal nicht aufbereitet"),
+    ],
+)
+def test_process_died_twice_stands_in_the_dossier(tmp_path, monkeypatch, step, what):
+    """No session is left that could write the line: the next round does, and only once."""
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, step)
+    _process_died(world, step, 1)
+    _process_died(world, step, 2)
+    assert world.edit(3301) is None
+
+    _night(world, 3)
+
+    assert world.ai.jobs == []  # given up stays given up
+    line = world.edit(3301)
+    assert line == f"Nicht möglich: {what} — {CRASHED}.\n"
+    assert all(line.strip() in page for page in world.pages(3301))
+    report = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    assert line.strip() in report
+
+    written = _published(monkeypatch)
+    _night(world, 4)
+    assert written == [] and world.edit(3301) == line
+
+
+def test_line_that_does_not_fit_the_ledger_is_replaced(tmp_path, monkeypatch):
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, STEP.UPDATE)
+    _process_died(world, STEP.UPDATE, 1)
+    _process_died(world, STEP.UPDATE, 2)
+    old = "Nicht möglich: Akte am 01.10. zweimal nicht aufbereitet — preset.\n"
+    dossier_parts.change(
+        world.dossier(3301), lambda _: dossier_parts.Change(texts={dossier_parts.EDIT: old})
+    )
+
+    _night(world, 3)
+
+    assert "Unterlagen vom 20.11. am 26.11." in world.edit(3301)
+
+
+def test_process_died_once_writes_nothing(tmp_path, monkeypatch):
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, STEP.KEY_FACTS)
+    _process_died(world, STEP.KEY_FACTS, 1)
+    world.ai.release = _no()
+
+    items = task_list.build(
+        world.setting,
+        world.book(),
+        now=FIRST_NIGHT + timedelta(days=2),
+        switch=ai_round.features(world.setting).switch,
+    )
+    assert items.not_possible == ()
+    _night(world, 2)
+
+    assert world.edit(3301) is None
+
+
+def test_line_of_a_failed_session_is_the_one_of_the_ledger(tmp_path, monkeypatch):
+    """A session that failed writes its line itself: the next round has nothing to correct."""
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, STEP.KEY_FACTS)
+    _make_due(world, STEP.UPDATE)
+    world.ai.behavior = _unusable(STEP.KEY_FACTS, STEP.UPDATE)
+    _night(world, 1)
+    _night(world, 2)
+    line = world.edit(3301)
+    assert line.startswith("Nicht möglich: Unterlagen vom 20.11. am 26.11.")
+
+    written = _published(monkeypatch)
+    _night(world, 3)
+    assert written == [] and world.edit(3301) == line
+
+
+def _new_quote(world: World) -> None:
+    """A quote with a total of its own joins the case: the facts change, the core documents do
+    not."""
+    _quote_added(world, 3301)
+
+    def behavior(job: domain.AiJob) -> domain.AiAnswer | None:
+        answer = _all_steps_answer(job)
+        if answer is None:
+            return None
+        return dataclasses.replace(answer, text=answer.text.replace("12.000", "15.000"))
+
+    world.ai.behavior = behavior
+
+
+def test_key_facts_succeed_later_and_the_line_goes(tmp_path, monkeypatch):
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, STEP.KEY_FACTS)
+    _process_died(world, STEP.KEY_FACTS, 1)
+    _process_died(world, STEP.KEY_FACTS, 2)
+    _night(world, 3)
+    line = world.edit(3301).strip()
+
+    _new_quote(world)
+    _night(world, 4)
+    _night(world, 5)  # given up when that list was built: the key facts follow now
+
+    assert STEP.KEY_FACTS in world.ai.types()
+    assert world.edit(3301) is None
+    assert not any("Nicht möglich:" in page for page in world.pages(3301))
+    report = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    assert line not in report
+
+
+def test_key_facts_succeed_and_the_given_up_update_keeps_its_line(tmp_path, monkeypatch):
+    """Both given up, then the key facts succeed: the line of the update stands in the dossier at
+    the end of the same round."""
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, STEP.KEY_FACTS)
+    _make_due(world, STEP.UPDATE)
+    for step, day in ((STEP.KEY_FACTS, 1), (STEP.KEY_FACTS, 2), (STEP.UPDATE, 3), (STEP.UPDATE, 4)):
+        _process_died(world, step, day)
+    _night(world, 5)
+    assert "am 26.11." in world.edit(3301)  # the key facts, first in the order of the steps
+
+    _new_quote(world)
+    _night(world, 6)
+    _night(world, 7)  # given up when that list was built: the key facts follow now
+
+    assert STEP.KEY_FACTS in world.ai.types() and STEP.UPDATE not in world.ai.types()
+    line = world.edit(3301)
+    assert line == (
+        f"Nicht möglich: Unterlagen vom 20.11. am 28.11. zweimal nicht eingearbeitet — {CRASHED}.\n"
+    )
+    assert all(line.strip() in page for page in world.pages(3301))
+
+
+def test_line_not_writable_does_not_stop_the_round(tmp_path, monkeypatch):
+    world = _prepared_dossier(tmp_path, monkeypatch)
+    _make_due(world, STEP.UPDATE)
+    _process_died(world, STEP.UPDATE, 1)
+    _process_died(world, STEP.UPDATE, 2)
+    with monkeypatch.context() as patch:
+        patch.setattr(dossier_publish, "change", _raise_os_error)
+        assert world.round(FIRST_NIGHT + timedelta(days=3)).end is END.FINISHED
+    assert world.edit(3301) is None
+
+    _night(world, 4)
+    assert CRASHED in world.edit(3301)

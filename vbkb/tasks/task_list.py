@@ -70,7 +70,7 @@ from typing import Any
 from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import locations, page_shape, settings
-from vbkb.render import ai_jobs, wording
+from vbkb.render import ai_jobs, side_sheets, wording
 from vbkb.rules import document_rule, facts_list, tally_rule, time_rule
 from vbkb.storage import (
     ai_cache,
@@ -198,13 +198,15 @@ class List:
     can be on without it, in the legacy window); `wait`: number of dossier requests in the inbox
     (also those still waiting for the read); `skipped`: dossiers that could not be read;
     `errors`: of the dossiers read, those whose `errors.md` no longer says whether documents are
-    given up (the AI process died, or the given-up documents are gone)."""
+    given up (the AI process died, or the given-up documents are gone); `not_possible`: those in
+    which another step is given up and `edit.md` does not say so (the AI process died)."""
 
     item: tuple[Item, ...]
     night: bool
     wait: int = 0
     skipped: tuple[str, ...] = ()
     errors: tuple["DossierRef", ...] = ()
+    not_possible: tuple["DossierRef", ...] = ()
 
 
 @_fixed
@@ -252,6 +254,7 @@ def build(
     allocate: set[tuple[str, domain.AiStep | None]] = set()
     skipped: list[str] = []
     errors: dict[str, DossierRef] = {}
+    not_possible: dict[str, DossierRef] = {}
 
     faulty: set[str] = set()
 
@@ -263,10 +266,12 @@ def build(
             dossier = None
         if dossier is None and dossier_id not in skipped:
             skipped.append(dossier_id)
-        if dossier is not None and _errors_differ(dossier, context):
-            errors[dossier_id] = DossierRef(
-                dossier_id=dossier_id, dossier=dossier.folder, name=dossier.name
-            )
+        if dossier is not None:
+            ref = DossierRef(dossier_id=dossier_id, dossier=dossier.folder, name=dossier.name)
+            if _errors_differ(dossier, context):
+                errors[dossier_id] = ref
+            if _not_possible_differs(dossier, context):
+                not_possible[dossier_id] = ref
         return dossier
 
     serve: set[str] = set()
@@ -312,6 +317,7 @@ def build(
         wait=len(requests),
         skipped=tuple(skipped),
         errors=tuple(errors.values()),
+        not_possible=tuple(not_possible.values()),
     )
 
 
@@ -469,15 +475,64 @@ def given_up(
 
 
 def _given_up(dossier: "_Dossier", context: "_Context") -> tally_rule.Failure | None:
-    """`given_up` for a dossier already read. Given-up documents and look-ups do not count: the
-    dossier is prepared without them, `errors.md` says what was not evaluated."""
-    for step in _due(dossier, context, provisional=False):
-        if step.step in _WITHOUT_END:
-            continue
-        tally = context.tally(dossier.dossier_id, step)
-        if tally.abandon:
-            return tally.failures[-1]
-    return None
+    """`given_up` for a dossier already read: of several steps the first in their order."""
+    return next(iter(_all_given_up(dossier, context)), None)
+
+
+def _all_given_up(dossier: "_Dossier", context: "_Context") -> list[tally_rule.Failure]:
+    """The last failure of every given-up step, in the order of the steps. Given-up documents and
+    look-ups do not count: the dossier is prepared without them, `errors.md` says what was not
+    evaluated."""
+    tallies = [
+        context.tally(dossier.dossier_id, step)
+        for step in _due(dossier, context, provisional=False)
+        if step.step not in _WITHOUT_END
+    ]
+    return [tally.failures[-1] for tally in tallies if tally.abandon]
+
+
+def not_possible_line(state: Mapping[str, Any] | None, failure: tally_rule.Failure) -> str:
+    """The line "Nicht möglich: …" (`edit.md`) of a dossier with this state for the last failure of
+    a given-up step."""
+    open_ = (state or {}).get("still_not_incorporated")
+    return side_sheets.edit(
+        at=failure.time.date(),
+        reason=failure.type,
+        papers_from=date.fromisoformat(open_) if open_ else None,
+    )
+
+
+def not_possible_lines(
+    round_: settings.Settings,
+    book: ledger.Ledger,
+    dossier_id: str,
+    *,
+    switch: Switch,
+    run: str | None = None,
+) -> tuple[str, ...]:
+    """The lines that fit the dossier, one per given-up step (any but documents and parties) in the
+    order of the steps; only one of them stands in it. Dossier not readable or gone:
+    `domain.Environment`, it cannot be said."""
+    context = _Context.load(round_, book, switch=switch, run=run)
+    entry = manifest.stock(round_.start.work_dir).get(dossier_id)
+    dossier = _dossier_read(round_, context, entry, dossier_id)
+    if dossier is None:
+        raise domain.Environment(f"Dossier {dossier_id} without state or manifest")
+    return _not_possible_lines(dossier, context)
+
+
+def _not_possible_lines(dossier: "_Dossier", context: "_Context") -> tuple[str, ...]:
+    return tuple(not_possible_line(dossier.state, f) for f in _all_given_up(dossier, context))
+
+
+def _not_possible_differs(dossier: "_Dossier", context: "_Context") -> bool:
+    """Whether a step is given up and `edit.md` does not have the line of any given-up step; asked
+    in detail only where that can be. Without a given-up step a line stays until a session
+    succeeds."""
+    if dossier.dossier_id not in context.book.steps_failed:
+        return False
+    lines = _not_possible_lines(dossier, context)
+    return bool(lines) and dossier.edit not in lines
 
 
 def _rest_end(dossier: "_Dossier", context: "_Context") -> tuple[End, tally_rule.Failure | None]:
@@ -606,7 +661,7 @@ class _Dossier:
     case; `occurrences`: imprint of the occurrences of the manifest (without search `None`);
     `correction_since`: start of the last succeeded initial fill or update according to the
     ledger; `look_up`: checksums of the documents whose total is still to be looked up; `errors`:
-    whether `errors.md` lies in the dossier.
+    whether `errors.md` lies in the dossier; `edit`: the text of `edit.md`.
     """
 
     dossier_id: str
@@ -624,6 +679,7 @@ class _Dossier:
     correction_since: datetime | None
     look_up: tuple[str, ...]
     errors: bool
+    edit: str | None
 
 
 def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) -> list[_Step]:
@@ -1016,6 +1072,7 @@ def _dossier_read(
         correction_since=context.book.text_session_since(dossier_id),
         look_up=tuple(line.checksum for line in look_up),
         errors=was_read.errors is not None,
+        edit=was_read.edit,
     )
 
 
@@ -1168,10 +1225,19 @@ class _Ledger:
     def documents_failed(self) -> frozenset[str]:
         """The dossiers whose documents step ended often enough without success that it can be given
         up."""
+        return self._failed(frozenset({domain.AiStep.DOCUMENTS}))
+
+    @functools.cached_property
+    def steps_failed(self) -> frozenset[str]:
+        """The same for the steps that make a dossier "not possible" (any but documents and
+        parties), counted together."""
+        return self._failed(frozenset(domain.AiStep) - _WITHOUT_END)
+
+    def _failed(self, steps: frozenset[domain.AiStep]) -> frozenset[str]:
         failed = collections.Counter(
             v.dossier_id
             for v in self.attempts
-            if v.unit.step is domain.AiStep.DOCUMENTS and v.result is not domain.Result.OK
+            if v.unit.step in steps and v.result is not domain.Result.OK
         )
         return frozenset(d for d, count in failed.items() if count >= tally_rule.LIMIT)
 

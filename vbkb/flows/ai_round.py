@@ -763,6 +763,8 @@ class _Round:
         built = clock.now()
         for dossier in items.errors:
             self.errors_align(dossier)
+        for dossier in items.not_possible:
+            self.line_align(dossier)
         skipped = 0
         with contextlib.ExitStack() as awake:
             self.awake = awake
@@ -902,6 +904,19 @@ class _Round:
             raise
         except (OSError, domain.Environment, domain.UnitError) as error:
             _log.warning("[AI] %s: errors.md not updated (%s)", item.name, _error_type(error))
+
+    def line_align(self, item: task_list.Item | task_list.DossierRef) -> None:
+        """Writes the line "Nicht möglich: …" of a given-up step that is missing in the dossier (the
+        AI process died) or does not fit the ledger; if that fails, the next list names the dossier
+        again."""
+        try:
+            dossier_session.line_align(
+                self.round, self.book, item, switch=self.features.switch, run=self.run
+            )
+        except ledger.NotReadable:
+            raise
+        except (OSError, domain.Environment, domain.UnitError) as error:
+            _log.warning("[AI] %s: edit.md not updated (%s)", item.name, _error_type(error))
 
     # --- Request ---
 
@@ -1370,6 +1385,8 @@ class _Agent:
                 values=values.value_key_facts,
                 **shared,
             )
+            if end.line_removed:  # it may have been that of another given-up step
+                self.common.line_align(item)
             return _from_session(end.result, end.session, abandon=end.abandon)
         if step is domain.AiStep.PARTIES:
             end = parties_ai.execute(

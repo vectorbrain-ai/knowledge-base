@@ -37,14 +37,13 @@ import dataclasses
 import json
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import clock, files, log
+from vbkb.base import files, log
 from vbkb.config import page_shape, settings
-from vbkb.render import ai_jobs, side_sheets
+from vbkb.render import ai_jobs
 from vbkb.rules import answer_lines, document_rule
 from vbkb.storage import (
     dossier_parts,
@@ -747,19 +746,38 @@ def _abandon(
     )
     if not tally.abandon:
         return False
-    kind = tally.failures[-1].type
+    failure = tally.failures[-1]
 
     def calculate(parts: dossier_parts.Parts) -> dossier_parts.Change:
-        open_ = (parts.state or {}).get("still_not_incorporated")
-        text = side_sheets.edit(
-            at=clock.now().date(),
-            reason=kind,
-            papers_from=date.fromisoformat(open_) if open_ else None,
-        )
+        text = task_list.not_possible_line(parts.state, failure)
         return dossier_parts.Change(texts={dossier_parts.EDIT: text})
 
     values = _values(round_)
     dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=values)
     dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=values)
     _log.warning("[AI] %s: %s failed twice — given up.", item.name, item.step)
+    return True
+
+
+def line_align(
+    round_: settings.Settings,
+    book: ledger.Ledger,
+    item: task_list.Item | task_list.DossierRef,
+    *,
+    switch: task_list.Switch,
+    run: str | None = None,
+) -> bool:
+    """Writes the line "Nicht möglich: …" if a step of the dossier is given up and none of the lines
+    that fit stands there; `True` if it was written. It never removes one: a succeeded session does
+    that. If it cannot be said: `domain.Environment`, the file stays."""
+    lines = task_list.not_possible_lines(round_, book, item.dossier_id, switch=switch, run=run)
+    if not lines or dossier_parts.read(item.dossier).edit in lines:
+        return False
+    change = dossier_parts.Change(texts={dossier_parts.EDIT: lines[0]})
+    values = _values(round_)
+    dossier_publish.change(
+        item.dossier, lambda _: change, dossier_id=item.dossier_id, values=values
+    )
+    dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=values)
+    _log.warning("[AI] %s: a step failed twice — given up, line written.", item.name)
     return True

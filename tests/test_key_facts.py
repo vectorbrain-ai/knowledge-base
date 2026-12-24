@@ -755,6 +755,37 @@ def test_failed_twice_writes_not_possible(world):
     assert STEP.KEY_FACTS not in world.steps()
 
 
+def _line_stands(world: World) -> None:
+    text = "Nicht möglich: Akte am 23.11. zweimal nicht aufbereitet — preset.\n"
+    dossier_parts.change(
+        world.folder, lambda _: dossier_parts.Change(texts={dossier_parts.EDIT: text})
+    )
+
+
+def test_succeeded_session_removes_the_line(world):
+    world.dossier()
+    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
+    _line_stands(world)
+    end = world.session()
+    assert end.result is RESULT.OK and end.line_removed
+    assert dossier_parts.read(world.folder).edit is None
+    assert "Nicht möglich:" not in world.page()
+
+
+def test_only_advancing_removes_the_line(world):
+    _filled(world)
+    world.notes(
+        BLOCK.format(lines="- 2026-12-01 14:30 Müller: Bitte freundlich bleiben"),
+        {"Bitte freundlich bleiben": {}},
+    )
+    _line_stands(world)
+    item = world.item()
+    assert item.only_advance
+    end = world.session(item=item, run=RUN_2)
+    assert end.result is RESULT.OK and end.line_removed
+    assert dossier_parts.read(world.folder).edit is None
+
+
 def test_no_other_step(world):
     world.dossier()
     item = task_list.Item(

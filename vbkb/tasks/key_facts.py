@@ -20,7 +20,8 @@ Sequence per item of the task list:
 
 The read position advances only over corrections that were read (also adopted ones), never past
 the first unread one. If the step fails for the second time, the line "Nicht möglich: …" stands
-in the dossier; a succeeded session does not remove it.
+in the dossier; if it succeeds, also without AI, the line goes. If it was that of another given-up
+step, the caller has it written again (`SessionEnd.line_removed`, `dossier_session.line_align`).
 """
 
 import dataclasses
@@ -30,9 +31,9 @@ from datetime import date, datetime
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import clock, log
+from vbkb.base import log
 from vbkb.config import page_shape, registry, settings
-from vbkb.render import ai_jobs, side_sheets, wording
+from vbkb.render import ai_jobs, wording
 from vbkb.rules import answer_lines, document_rule, facts_list
 from vbkb.storage import ai_cache, dossier_parts, human_task, ledger, manifest, text_cache
 from vbkb.tasks import ai_session, attempt, dossier_publish, task_list
@@ -64,12 +65,14 @@ DEFAULT = Values()
 @_fixed
 class SessionEnd:
     """How the key facts ended; `session` is empty if no AI ran (only the read position
-    advanced); `abandoned`: failed for the second time, the line "Nicht möglich" stands."""
+    advanced); `abandon`: failed for the second time, the line "Nicht möglich" stands;
+    `line_removed`: succeeded, and such a line was removed."""
 
     result: domain.Result
     session: ai_session.Session | None = None
     reason: str | None = None
     abandon: bool = False
+    line_removed: bool = False
 
 
 @_fixed
@@ -102,6 +105,7 @@ def execute(
     if item.only_advance and was_read.state is not None:
         return _advance(round_, book, item, was_read, run=run)
     items = facts_list_of_dossier(was_read.case, was_read.notes, was_read.facts, round_, values)
+    line_removed = False
 
     def job() -> domain.AiJob:
         if was_read.state is None:
@@ -128,8 +132,10 @@ def execute(
         state["facts_uncertain"] = uncertain
         page = _page_value(round_)
 
-        def calculate(_parts: dossier_parts.Parts) -> dossier_parts.Change:
-            return dossier_parts.Change(state=state, parts=parts)
+        def calculate(today: dossier_parts.Parts) -> dossier_parts.Change:
+            nonlocal line_removed
+            line_removed = today.edit is not None
+            return dossier_parts.Change(state=state, parts=parts, texts={dossier_parts.EDIT: None})
 
         dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=page)
         dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=page)
@@ -148,7 +154,7 @@ def execute(
         names=names,
     )
     if session.result is domain.Result.OK:
-        return SessionEnd(result=session.result, session=session)
+        return SessionEnd(result=session.result, session=session, line_removed=line_removed)
     _log.warning("[AI] %s: key facts failed (%s).", item.name, session.reason)
     abandon = False
     if session.result in (domain.Result.ERROR, domain.Result.TIMEOUT):
@@ -252,19 +258,21 @@ def _advance(
     attempt, so that the dossier is not due again)."""
     until = change_until(was_read.notes, was_read.facts, was_read.state.get("change_until"))
     unit = domain.AttemptAi(step=item.step, inputs=item.inputs)
+    line_removed = False
+
+    def calculate(today: dossier_parts.Parts) -> dossier_parts.Change:
+        nonlocal line_removed
+        line_removed = today.edit is not None
+        return dossier_parts.Change(state={"change_until": until}, texts={dossier_parts.EDIT: None})
+
     with attempt.attempt(
         book, kind=domain.AttemptType.AI, dossier_id=item.dossier_id, run=run, unit=unit
     ):
         page = _page_value(round_)
-        dossier_publish.change(
-            item.dossier,
-            lambda _: dossier_parts.Change(state={"change_until": until}),
-            dossier_id=item.dossier_id,
-            values=page,
-        )
+        dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=page)
         dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=page)
     _log.info("[AI] %s: correction without facts — read state %s, no AI.", item.name, until)
-    return SessionEnd(result=domain.Result.OK)
+    return SessionEnd(result=domain.Result.OK, line_removed=line_removed)
 
 
 # --- Answer ------------------------------------------------------------------------------------
@@ -439,15 +447,10 @@ def _abandon(
     )
     if not tally.abandon or dossier_parts.state_read(item.dossier) is None:
         return False
-    kind = tally.failures[-1].type
+    failure = tally.failures[-1]
 
     def calculate(parts: dossier_parts.Parts) -> dossier_parts.Change:
-        open_ = (parts.state or {}).get("still_not_incorporated")
-        text = side_sheets.edit(
-            at=clock.now().date(),
-            reason=kind,
-            papers_from=date.fromisoformat(open_) if open_ else None,
-        )
+        text = task_list.not_possible_line(parts.state, failure)
         return dossier_parts.Change(texts={dossier_parts.EDIT: text})
 
     page = _page_value(round_)
