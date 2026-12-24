@@ -3,9 +3,8 @@
 Für alle, die am Arbeitsplatz mit der Wissensdatenbank arbeiten. Wie man sie einrichtet, steht in
 der Einrichtungsanleitung (`setup-vbkb.de.md`).
 
-Die Anleitung spricht von Ihrer **Firma**, den **Kollegen** und Ihrem **Administrator**. Nutzen
-Sie vbkb allein, etwa zu Hause, gilt alles genauso: Die Ablage ist dann Ihr eigener Ordner, und
-der Administrator sind Sie selbst.
+Die Anleitung spricht von Ihrer **Firma** und den **Kollegen**. Nutzen Sie vbkb allein, etwa zu
+Hause, gilt alles genauso: Die Ablage ist dann Ihr eigener Ordner.
 
 **Der wichtigste Rat vorweg: Fragen Sie Ihre KI.** Überfliegen Sie diese Anleitung und lassen Sie
 sich alles Weitere erklären, etwa mit „Wie geht das noch?“ oder „Warum fehlt Vorgang 1234?“. Die
@@ -21,8 +20,8 @@ kann darin nachschlagen.
 Ihre Ablage auf dem Server bleibt, wie sie ist. Der **Scan-Rechner** liest sie laufend mit und
 schreibt, was er gelesen hat, ins **Gedächtnis**: einen gemeinsamen Ordner, den alle lesen können.
 Der Scan-Rechner kann ein eigener Rechner sein oder Ihr Server selbst. Es kann auch alles auf
-einem Rechner laufen, etwa auf Ihrem eigenen: Ablage, Scan-Rechner und Gedächtnis. Das legt Ihr
-Administrator bei der Einrichtung fest. Für Ihre Arbeit macht das keinen Unterschied.
+einem Rechner laufen, etwa auf Ihrem eigenen: Ablage, Scan-Rechner und Gedächtnis. Das legen Sie
+bei der Einrichtung fest. Für die Arbeit damit macht das keinen Unterschied.
 
 Sie arbeiten mit der KI an Ihrem Arbeitsplatz: Sie fragen, die KI sucht im Gedächtnis und findet,
 was Sie suchen. Einlesen oder pflegen müssen Sie nichts.
@@ -102,13 +101,24 @@ passenden Skill von selbst. Mitgeliefert werden die Skills für opencode und Cla
 | `vbkb-case-notes` | Notizen fürs Team, Berichtigungen der Akte | Er schreibt nur in die `_Notes.md` des Vorgangs. |
 | `vbkb-deep-scan` | einen Tiefenscan anfordern; auf Ihre Frage nachsehen, ob er fertig ist | Erst nach Ihrem Ja legt er eine Anforderung in den Briefkasten. Liegt schon eine, sagt er Ihnen, dass sie noch wartet. |
 | `vbkb-docs` | Fragen zur Wissensdatenbank beantworten; sagen, ob der Scan-Rechner läuft oder eine Störung hat | Nein, er liest nur. |
+| `vbkb-setup` | einen Rechner einrichten, die Einrichtung prüfen oder ändern | Ja: die Einstellungen von vbkb auf diesem Rechner und Einträge in den Einstellungen Ihres KI-Agenten; am Scan-Rechner auch die Skills im Gedächtnis. |
 
 ### Woher die Skills kommen
 
-Die Skills liegen im Gedächtnis im Ordner `Skills`. Jedes Mal, wenn Sie eine neue Sitzung mit
-Ihrer KI beginnen, gleicht Ihr Rechner sie ab und legt neue Fassungen in Ihr internes
-KI-Gedächtnis. Installieren oder aktualisieren müssen Sie nichts: Nach einem Update der
-Wissensdatenbank kommen die neuen Fassungen von selbst.
+Die Skills liegen im Gedächtnis im Ordner `Skills`. Installieren oder aktualisieren müssen Sie
+nichts: Sind dort neue Fassungen veröffentlicht, bekommt sie jeder Arbeitsplatz von selbst.
+
+- **opencode** liest die Skills direkt im Gedächtnis. Ändern Sie sie dort nicht: Es sind dieselben
+  Dateien für alle.
+- **Claude Code** bekommt eine Kopie. Jedes Mal, wenn Sie eine neue Sitzung beginnen, gleicht Ihr
+  Rechner sie ab.
+- **Skills Ihrer Firma:** Legt Ihre Firma eigene Skills in den Ordner `Skills` im Gedächtnis,
+  bekommt jeder Arbeitsplatz sie genauso.
+- **Gleicher Name:** Haben Sie selbst einen Skill mit dem Namen eines mitgelieferten, gilt bei
+  opencode der mitgelieferte. Bei Claude Code bleibt Ihrer, und der mitgelieferte wird nicht
+  installiert.
+
+Nur bei Claude Code gilt außerdem:
 
 - **Eigene Fassung:** Ändern Sie einen Skill an Ihrem Rechner, oder lässt Ihre KI ihn ändern,
   bleibt Ihre Fassung, wie sie ist. Der Abgleich überschreibt sie nicht. Gibt es eine neuere
@@ -116,10 +126,6 @@ Wissensdatenbank kommen die neuen Fassungen von selbst.
 - **Zurück zum Standard:** Löschen Sie den Ordner des Skills (in den Papierkorb). Bei der
   nächsten Sitzung kommt die mitgelieferte Fassung wieder. Wo der Ordner liegt, sagt Ihnen Ihre
   KI.
-- **Gleicher Name:** Haben Sie selbst einen Skill mit dem Namen eines mitgelieferten, bleibt
-  Ihrer, und der mitgelieferte wird nicht installiert.
-- **Skills Ihrer Firma:** Legt Ihre Firma eigene Skills in den Ordner `Skills` im Gedächtnis,
-  bekommt jeder Arbeitsplatz sie genauso.
 - **Nichts geht verloren:** Ersetzte und nicht mehr mitgelieferte Skills wandern in eine
   Sicherung, gelöscht wird nichts.
 
@@ -145,6 +151,16 @@ Darunter folgen die Liste aller Dokumente, die Beteiligten und die Notizen des T
 Dokument im Volltext gelesen, stehen in seiner Zeile der Liste **Stichwörter**. So findet Ihre
 KI auch ein Dokument, dessen Name nichts über den Inhalt verrät.
 
+Zwei Zeilen auf der Projektseite sagen, dass noch etwas fehlt:
+
+- **„Noch nicht aufbereitet …“:** Die KI hat diese Akte noch nicht gefüllt. Das kommt von selbst.
+- **„Nicht ausgewertet: …“:** Die KI ist an den Dokumenten oder Notizen dieser Akte zweimal
+  gescheitert und versucht es nicht weiter. Stichwörter und Angaben daraus fehlen. Fordern Sie
+  einmal einen neuen Tiefenscan an. Kommt die Zeile danach wieder, muss am Scan-Rechner jemand
+  nachsehen.
+
+Und zum Umgang mit der Akte:
+
 - **Mehrere Treffer:** Passt eine Nummer oder ein Name zu mehreren Vorgängen, soll die KI die
   Liste zeigen und fragen, statt selbst zu wählen.
 - **Das Original ist maßgeblich.** Die Akte ist zum Finden und Einordnen da. Beträge stehen dort
@@ -159,16 +175,25 @@ Wissensdatenbank in drei Stufen nach:
 
 | Stufe | Was bekannt ist | Wann es da ist |
 |---|---|---|
-| **Verzeichnis** | jedes Dokument mit Name, Ordner und Datum | wenige Minuten, nachdem es abgelegt ist |
-| **Übersicht** | die Grundangaben, siehe oben | bei einem neuen Vorgang nach einigen Minuten; kommt ein wichtiges Dokument dazu, etwa ein Vertrag oder ein Auftrag, wird sie später ergänzt |
-| **Volltext** | jedes Dokument Wort für Wort, dazu Stichwörter | bei Vorgängen, an denen gerade gearbeitet wird, am nächsten Morgen; bei älteren auf Anforderung |
+| **Verzeichnis** | jedes Dokument mit Name, Ordner und Datum | meist wenige Minuten, nachdem es abgelegt ist, sonst am nächsten Morgen |
+| **Übersicht** | die Grundangaben, siehe oben | bei einem neuen Vorgang meist am nächsten Morgen; kommt ein wichtiges Dokument dazu, etwa ein Vertrag oder ein Auftrag, wird sie genauso über Nacht ergänzt |
+| **Volltext** | jedes Dokument Wort für Wort, dazu Stichwörter | nachts nach und nach für alle Vorgänge, die zuletzt geänderten zuerst; auf Anforderung sofort |
+
+Die Übersicht und den Volltext macht der Scan-Rechner nachts und am Wochenende. Ist viel zu tun,
+etwa in der ersten Zeit nach der Einrichtung, oder ist die KI ausgelastet, dauert es länger;
+zuletzt geänderte Vorgänge kommen zuerst.
+
+Der Scan-Rechner kann auch so eingestellt sein, dass er zwischendurch **schläft** und zu festen Zeiten
+aufwacht (Energiesparmodus). Dann arbeitet er alles ab, sobald er wach ist, auch am Tag. Solange er
+schläft, passiert nichts: Neue Dokumente und Anforderungen warten bis zum nächsten Aufwachen.
 
 ### Tiefenscan anfordern
 
 Für einen schnellen Überblick reichen Verzeichnis und Übersicht. Wollen Sie Inhalte nachschlagen
 oder aus dem Vorgang Dokumente erzeugen, sollte die KI **jedes Dokument im Volltext** kennen.
 Dann fordern Sie einen Tiefenscan an. Die Anforderung hat Vorrang vor allem, was der Scan-Rechner
-sonst tut. Auch alte Vorgänge, die nie von selbst eingelesen werden, lassen sich so anfordern.
+sonst tut. Hat Ihre Firma alte Jahrgänge vom Einlesen ausgenommen, lassen sich auch diese Vorgänge
+so anfordern.
 
 Die KI stellt die Anforderung, indem sie eine kleine Datei in den Briefkasten im Gedächtnis
 legt. Wie das geht, steht in der Beschreibung des Systems.
@@ -177,11 +202,13 @@ legt. Wie das geht, steht in der Beschreibung des Systems.
 meldet sich niemand; die KI sieht nach, sobald Sie fragen. Sie antwortet zum Beispiel:
 
 - **Wartet noch:** Der Scan-Rechner ist noch nicht dran oder liest gerade. Meist beginnt er
-  innerhalb weniger Minuten.
-- **Fertig:** Jedes Dokument des Vorgangs ist im Volltext gelesen.
+  innerhalb weniger Minuten. Schläft der Scan-Rechner gerade, beginnt er erst nach dem nächsten
+  Aufwachen.
+- **Fertig:** Jedes Dokument des Vorgangs ist im Volltext gelesen. Die Stichwörter schreibt die KI
+  kurz danach.
 - **Hat nicht geklappt:** Die KI sagt Ihnen, warum, soweit der Scan-Rechner es mitteilt, etwa
   weil es die Nummer nicht gibt. Prüfen Sie die Nummer und fordern Sie neu an. Hilft das nicht,
-  sagen Sie dem Bescheid, der bei Ihnen die Wissensdatenbank betreut.
+  sehen Sie am Scan-Rechner nach; der KI-Agent dort hilft Ihnen dabei.
 
 ---
 
@@ -203,8 +230,8 @@ die Notizen.
 
 Steht in der Übersicht etwas Falsches oder fehlt etwas, sagen Sie es einfach: „Bei 1234 steht
 Auftraggeber X, richtig ist Y.“ Die Berichtigung kommt in die Notizen, in einen eigenen Abschnitt
-mit Datum, Uhrzeit und Ihrem Namen. Beim nächsten Lauf steht sie in der Übersicht, im Kasten „Aus
-den Notizen übernommen“, mit Ihrem Namen als Quelle. Kein späterer Lauf überschreibt sie. Nehmen
+mit Datum, Uhrzeit und Ihrem Namen. Nach dem nächsten Lauf der KI, meist am nächsten Morgen, steht
+sie in der Übersicht, im Kasten „Aus den Notizen übernommen“, mit Ihrem Namen als Quelle. Kein späterer Lauf überschreibt sie. Nehmen
 Sie eine Berichtigung zurück, kommt auch die alte Angabe nicht wieder.
 
 ### Von Hand, ohne KI
@@ -244,7 +271,8 @@ Von dort kommen Sie durch alle Ordner des Gedächtnisses:
   Volltexts.
 - **Öffnen:** Jeder Vorgang und jeder freie Ordner hat eine eigene Seite, bei Vorgängen mit den
   Stichwörtern je Dokument. Von dort führt ein Klick zum Original auf dem Server.
-- **Startseite:** Sie zeigt auch, ob der Scan-Rechner läuft und ob es eine Störung gibt.
+- **Startseite:** Sie zeigt auch, ob der Scan-Rechner läuft und ob es eine Störung gibt. Schläft er
+  planmäßig, zählt das nicht als Ausfall.
 
 ---
 
@@ -259,7 +287,7 @@ Von dort kommen Sie durch alle Ordner des Gedächtnisses:
 - **Dateien in ZIP- und anderen Archiven** werden mit erfasst. Auspacken muss sie niemand.
 - **Was niemand sehen soll**, kann Ihre Firma ausnehmen. Solche Ordner kommen nicht in die
   Wissensdatenbank.
-- **Alte Jahrgänge** werden nicht von selbst eingelesen. Auf Anforderung geht es trotzdem.
+- **Alte Jahrgänge** kann Ihre Firma vom Einlesen ausnehmen. Auf Anforderung geht es trotzdem.
 - **Die Ablage bleibt unberührt.** Der Scan-Rechner liest nur und ändert nichts auf dem Server.
 
 ---
@@ -273,17 +301,18 @@ läuft. Meistens ist die Antwort einfach:
 - Der Vorgang ist noch nicht eingelesen.
 - Ein Ordner ist bewusst ausgenommen.
 - Eine Anforderung wartet noch.
+- Der Scan-Rechner schläft gerade.
 
-Hilft das nicht, sagen Sie dem Bescheid, der bei Ihnen die Wissensdatenbank betreut.
+Hilft das nicht, sehen Sie am Scan-Rechner nach; der KI-Agent dort hilft Ihnen dabei.
 
 ---
 
 ## Fragen von unterwegs
 
 Unterwegs können Sie dem Gedächtnis per **Mail** oder per **Telegram** Fragen stellen, sich
-**Originale** schicken lassen und, wenn Ihre Firma es eingeschaltet hat, **Dateien ablegen**. Das
-geht nur, wenn Ihre Firma das Zusatzmodul für den Kanal eingeschaltet hat; Ihr Administrator
-richtet es ein. Wie es im Einzelnen geht, steht in der Anleitung des Kanals:
+**Originale** schicken lassen und **Dateien ablegen**. Das geht nur, wenn das Zusatzmodul für den
+Kanal eingeschaltet ist, für das Ablegen zusätzlich die „Ablage von unterwegs“. Wie Sie beides
+einschalten und wie es im Einzelnen geht, steht in der Anleitung des Kanals:
 
 - **Per Mail:** [user-guide-mail.de.md](user-guide-mail.de.md)
 - **Per Telegram:** [user-guide-telegram.de.md](user-guide-telegram.de.md)
@@ -300,6 +329,7 @@ sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vo
   erzeugen oder länger an etwas arbeiten geht unterwegs nicht.
 - **Eng fragen.** Ist eine Frage zu weit („alle Vorgänge mit …“), kommt ein Hinweis, sie enger zu
   stellen.
+- **Schläft der Scan-Rechner,** kommt die Antwort erst nach seinem nächsten Aufwachen.
 - **Nichts Privates.** Ihre Nachricht bleibt im Postfach bzw. Chat der Firma und geht an den
   KI-Dienst.
 
@@ -323,8 +353,8 @@ sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vo
 | **KI-Leistung** | Die KI, die die Dokumente liest, steht nicht unbegrenzt zur Verfügung. Ist sie ausgelastet, wartet eine Anforderung und läuft danach von selbst weiter. |
 | **Massendaten** | Viele gleichartige Dateien wie Tagesberichte, Stundenzettel oder Vordrucke. Sie stehen in der Akte als eine Zeile mit Anzahl und Zeitraum. |
 | **Notiz** | Ein Eintrag zu einem Vorgang in `_Notes.md`, den alle Kollegen sehen. |
-| **Scan-Rechner** | Der Rechner, der Ihre Ablage rund um die Uhr mitliest und die Akten anlegt und pflegt — ein eigener Rechner oder Ihr Server selbst. Sie arbeiten nie direkt an ihm. |
-| **Skill** | Eine kurze Anleitung für Ihre KI, wie sie mit der Wissensdatenbank umgeht. Kommt aus dem Gedächtnis und wird bei jeder neuen Sitzung abgeglichen. |
+| **Scan-Rechner** | Der Rechner, der Ihre Ablage laufend mitliest und die Akten anlegt und pflegt — ein eigener Rechner oder Ihr Server selbst. Sie arbeiten nie direkt an ihm. |
+| **Skill** | Eine kurze Anleitung für Ihre KI, wie sie mit der Wissensdatenbank umgeht. Kommt aus dem Gedächtnis und bleibt von selbst aktuell. |
 | **Stichwörter** | Einige Wörter je Dokument, die sagen, worum es darin geht. Die KI schreibt sie, sobald das Dokument im Volltext gelesen ist. Nur bei Vorgängen, nicht bei freien Ordnern. |
 | **Tiefenscan** | Ein Vorgang wird vollständig eingelesen, jedes Dokument Wort für Wort. Läuft auf Anforderung, mit Vorrang vor allem anderen. |
 | **Übersicht** | Die Grundangaben eines Vorgangs, zweite der drei Stufen. Auch: die Seiten im Browser. |

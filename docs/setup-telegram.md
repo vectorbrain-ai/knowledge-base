@@ -9,6 +9,7 @@ What the employees do with it is described in [user-guide-telegram.de.md](user-g
 - **A Telegram bot and its token.** You create the bot yourself with Telegram's own bot service (BotFather); it gives you the token. Keep the token like a password.
 - **Outgoing HTTPS** from the scan computer to `api.telegram.org`. The add-on never talks to anything else on the Telegram side, and nothing has to be reachable from outside.
 - **The add-on `questions`** must be switched on together with `telegram`; `telegram` does nothing without it.
+- **The service running and the scan computer awake.** In energy saving mode a message that arrives while the computer sleeps is answered after it wakes (`vbkb wake-times` shows when). Telegram keeps messages for a bot for at most 24 hours; if the computer sleeps longer, older ones are lost.
 - **For voice messages:** the speech recognition library (faster-whisper), installed with the extra `telegram`:
 
   ```sh
@@ -40,7 +41,7 @@ The administration page needs no command line. It only shows add-ons that are al
    2. Press "Look up unknown senders". The page lists, in the table "Unknown senders", each sender with identifier, name, last seen and number of messages. The look-up only reads; it never answers and confirms nothing.
    3. Check the name against the person, then press "Release" in that row. The row carries the identifier and a name field prefilled with the Telegram name; change the name if you like (it is for people only) and press the button. The sender is on the whitelist from the next run and removed from the table.
 
-The service answers with a delay: it starts the watcher at most once per `times.tick_s` (default 300 seconds). A new release or a question therefore takes up to a few minutes to take effect.
+The service answers with a delay: it starts the watcher at most once per `times.daemon_s` (default 60 seconds). A new release or a question therefore takes about a minute to take effect.
 
 ## Way 2: settings file and commands
 
@@ -67,7 +68,7 @@ Then:
 | Look up | `vbkb telegram-look-up` | Lists everyone who wrote a text message and is not on the whitelist: one line per identifier with name, and writes them to the remember list. Needs only the token (also with an empty whitelist). Answers nothing, confirms nothing. |
 | Release | `vbkb release telegram <identifier> <name>` | Appends `{identifier, name}` to `telegram.whitelist` and takes the identifier from the remember list. The identifier must be digits only; a name is required. Already listed: no second entry. |
 
-Afterwards run `vbkb check`; it names what is still missing (a whitelist entry without identifier, the token, an empty whitelist, the read pointer, the speech recognition). The commands (except `telegram-check`) take the lock of the service; if the watcher is just working they end with a hint, and you try again in a minute. The name shown by the look-up is the `@username` if the person has one, otherwise first and last name; the identifier is what counts.
+Afterwards run `vbkb check`; it names what is still missing (a whitelist entry without identifier, the token, an empty whitelist, the read pointer, the speech recognition) and warns if a `questions.job` of your own still asks for JSON or names `"files"`. The commands (except `telegram-check`) take the lock of the service; if the watcher is just working they end with a hint, and you try again in a minute. The name shown by the look-up is the `@username` if the person has one, otherwise first and last name; the identifier is what counts.
 
 ## Settings
 
@@ -99,8 +100,8 @@ Waiting times when something is unreachable (`questions.deadline_ai_min`, `quest
 1. `vbkb check` shows no fault; `vbkb telegram-check` names the bot.
 2. Release yourself as described above.
 3. Send the bot a question as a text message from your own account, naming the case, e.g. "Who is the contact person for order P-2026-014?".
-4. Wait a tick or two. The answer arrives in the same chat. Voice messages work the same; the answer starts with the recognized text.
-5. Where to look: the log `_channel_telegram.log` in the log folder (the service writes `Start`, the watcher its summary and the waiting or refusal lines, `End` at the close). A crash is logged as `Work aborted` with the trace; the next tick restarts the watcher.
+4. Wait a minute or two. The answer arrives in the same chat. Voice messages work the same; the answer starts with the recognized text.
+5. Where to look: the log `_channel_telegram.log` in the log folder (the service writes `Start`, the watcher its summary and the waiting or refusal lines, `End` at the close). A line `AI FAILED mark=…` means the AI failed at this very message: the sender gets "could not be answered" at once and it is not tried again. A crash is logged as `Work aborted` with the trace; the next tick restarts the watcher.
 
 What silence means: a sender who is not on the whitelist gets **no reply, ever**, not even an error. The same holds for group chats, edited messages, stickers, locations, and for voice messages, documents and photos from unknown senders (nothing is downloaded). If a released person gets no answer, first check the whitelist entry (identifier is the chat id, digits only), then the read pointer, then the log.
 

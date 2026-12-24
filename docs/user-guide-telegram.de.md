@@ -54,7 +54,9 @@ Jede Nachricht steht für sich; der Bot erinnert sich nicht an die vorige.
 
 ### Wann kommt die Antwort?
 
-**Nicht sofort.** Das System schaut nur in bestimmten Abständen nach neuen Nachrichten (voreingestellt etwa alle fünf Minuten), und die KI braucht dann noch Zeit. Rechnen Sie mit einigen Minuten. Schicken Sie die Frage nicht noch einmal: Sie wird beantwortet, sobald sie dran ist.
+**Nicht sofort.** Das System schaut nur in bestimmten Abständen nach neuen Nachrichten (voreingestellt etwa jede Minute), und die KI braucht dann noch Zeit. Rechnen Sie mit einigen Minuten. Schicken Sie die Frage nicht noch einmal: Sie wird beantwortet, sobald sie dran ist.
+
+**Schläft der Scan-Rechner** (Energiesparmodus), holt er Ihre Nachricht erst nach dem nächsten Wecken ab; so lange dauert auch die Antwort. Telegram hebt Nachrichten für einen Bot höchstens 24 Stunden auf; schläft der Rechner länger oder ist er so lange aus, gehen ältere verloren. Nach dem Abholen bleibt er noch eine Weile wach (voreingestellt 15 Minuten), damit Sie gleich nachfragen können. Wann er geweckt wird, stellen Sie bei der [Einrichtung](setup-vbkb.de.md#weckzeiten) ein.
 
 - **Lange Antworten** kommen in **mehreren Nachrichten**, die der Reihe nach eintreffen (Telegram erlaubt je Nachricht höchstens 4096 Zeichen).
 - **Bearbeiten zählt nicht.** Haben Sie sich vertippt und die gesendete Nachricht nachträglich geändert, merkt der Bot das nicht. Schicken Sie die Frage neu.
@@ -86,7 +88,8 @@ Neben der eigentlichen Antwort gibt es feste Hinweise:
 | Aus der Sprachnachricht war **nichts zu verstehen** | Stille, Rauschen, nichts erkannt |
 | Die Nachricht ließ sich **nicht abrufen** | Telegram gibt die Datei nicht heraus; neu schicken |
 | Die Frage hat **zu lange gebraucht**; bitte enger stellen, etwa auf einen einzelnen Vorgang | Die KI hat die erlaubte Rechenzeit überschritten (voreingestellt drei Minuten). Es gibt keinen zweiten Versuch von selbst: Frage enger stellen und neu schicken |
-| Die Frage **konnte nicht beantwortet werden** | Über längere Zeit war die KI nicht erreichbar oder etwas anderes hing; neu fragen, später |
+| Die Frage **konnte nicht beantwortet werden**, nach einigen Minuten | Die KI war so lange (voreingestellt fünf Minuten) nicht erreichbar, oder ihr Budget oder Kontingent ist aufgebraucht. Die Frage wird nicht nachgeholt: später neu fragen. Ließ sich die Nachricht selbst nicht abholen oder erkennen, kommt der Hinweis erst nach einer Stunde |
+| Die Frage **konnte nicht beantwortet werden**, sofort | Die KI ist an dieser Frage selbst gescheitert. Es gibt keinen zweiten Versuch: Frage kürzer oder anders stellen |
 | Das **Laufwerk ist gerade nicht verfügbar**, bitte später noch einmal fragen | Der Datenserver war bei der Datei nicht erreichbar |
 
 Die genauen Sätze lassen sich ändern.

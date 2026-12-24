@@ -90,8 +90,8 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
   full-text search. Any AI at the workplace can read it, and so can you.
 - **Ask from the road.** Optional add-ons: ask by mail or Telegram, have originals sent to you,
   file a document into the right folder by one sentence.
-- **Runs on its own, within your limits.** Service every 15 minutes, nightly reconcile, heartbeat
-  and fault mail. The AI round runs on the AI agent opencode with the model you choose — your API
+- **Runs on its own, within your limits.** A service that looks for changes every few
+  minutes, nightly reconcile, heartbeat and fault mail. The AI round runs on the AI agent opencode with the model you choose — your API
   key, a local model or a free one — and stays inside a daily and monthly budget you set.
 
 <p align="center">
@@ -124,10 +124,9 @@ without a dossier. What each of those folders is for, you tell your AI yourself.
   runs exactly like this.
 
 The rules are the same for both. On one computer, keep in mind: on Windows the service runs only
-while you are signed in, and questions from the road are answered only while the computer is on.
-Once your stock is read in, the
-[energy saving mode](docs/setup-vbkb.md#continuous-operation-energy-saving-mode) lets the computer
-sleep at night.
+while you are signed in, and questions from the road are answered only while the computer is awake.
+In the [energy saving mode](docs/setup-vbkb.md#continuous-operation-energy-saving-mode) the computer
+may sleep in between; vbkb wakes it at set times, and a waiting question is answered then.
 
 ## Getting started
 
@@ -148,12 +147,15 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
 - **AI:** the AI round runs with opencode (the default) or, with a Claude subscription, with
   Claude Code. Other AI agents can read the memory; to fill the dossiers they need a connector of
   their own.
-- **Costs:** the budget counts what opencode reports. With a paid API key, also set a prepaid
-  credit or a monthly limit with the provider. Free models send your documents to a foreign
+- **Costs:** the budget counts what opencode reports after each run, so one run can go past it. A
+  model that reports no cost is not held back by it, and vbkb then pauses the work on resting cases
+  unless both limits are switched off (`-1`). With a paid API key, also set a prepaid credit or a
+  monthly limit with the provider. Free models send your documents to a foreign
   server — use them with test data only.
 - **Systems:** tested on Ubuntu LTS and Windows 10/11; macOS is not supported.
-- **Windows service:** runs only while the user who set it up is signed in, and keeps the
-  computer awake while it runs — in energy saving mode, put Windows to sleep by hand.
+- **Windows service:** runs only while the user who set it up is signed in.
+- **Waking:** whether vbkb can wake a sleeping computer in energy saving mode depends on the
+  hardware and the power settings of the system.
 - **Folder layout:** one case folder per matter (see [What it is built for](#what-it-is-built-for)).
 - **Security:** the scan machine reads documents from strangers, and AI can be misled by what it
   reads. Run it without admin rights, as the [setup guide](docs/setup-vbkb.md) describes — and

@@ -58,8 +58,12 @@ bleibt unbeantwortet.
 ## Was zurückkommt und wann
 
 Die Antwort kommt **per Mail** an die Absenderadresse, mit dem Betreff „Re: …“ und Ihrem Betreff dahinter. Sie
-kommt **nicht sofort**: Der Dienst schaut in Abständen ins Postfach, und die KI braucht Zeit zum Nachsehen. Fragen
-Sie deshalb nicht noch einmal nach, nur weil nach einer Minute nichts da ist.
+kommt **nicht sofort**: Der Scan-Rechner schaut etwa jede Minute ins Postfach (voreingestellt), und die KI braucht
+Zeit zum Nachsehen. Fragen Sie deshalb nicht noch einmal nach, nur weil nach einer Minute nichts da ist.
+
+**Schläft der Scan-Rechner** (Energiesparmodus), holt er Ihre Mail erst nach dem nächsten Wecken ab; so lange dauert
+auch die Antwort. Danach bleibt er noch eine Weile wach (voreingestellt 15 Minuten), damit Sie gleich nachfragen
+können. Wann er geweckt wird, stellen Sie bei der [Einrichtung](setup-vbkb.de.md#weckzeiten) ein.
 
 Geben Sie der KI eine Frage auf, die zu viel Zeit braucht, kommt statt der Antwort ein Hinweis (siehe unten).
 
@@ -71,8 +75,12 @@ Manchmal antwortet das System mit einem festen Satz. Die Sätze lassen sich änd
   „Ihre Frage konnte nicht beantwortet werden — sie hat länger als 3 Minuten gebraucht. Stellen Sie sie bitte
   enger, zum Beispiel auf einen einzelnen Vorgang begrenzt.“ Es gibt keinen zweiten Versuch; stellen Sie die Frage
   enger.
-- **Nicht beantwortbar.** „Ihre Frage konnte nicht beantwortet werden.“ Das kommt, wenn die KI über längere Zeit
-  (voreingestellt 5 Minuten) nicht erreichbar war. Fragen Sie später noch einmal.
+- **Nicht beantwortbar.** „Ihre Frage konnte nicht beantwortet werden.“ Das hat zwei Gründe:
+  - **Nach einigen Minuten:** Die KI war so lange (voreingestellt 5 Minuten) nicht erreichbar, oder ihr Budget oder
+    Kontingent ist aufgebraucht. Die Frage wird später nicht nachgeholt; stellen Sie sie dann noch einmal.
+  - **Sofort:** Die KI ist an dieser Frage selbst gescheitert, etwa weil der Text zu lang ist. Einen zweiten Versuch
+    gibt es nicht. Kürzen Sie die Mail, vor allem mitgeschickten Text. In einem Versuch mit Claude ging eine Mail mit
+    rund 2 MB Text noch durch, eine mit 3 MB nicht.
 - **Datenserver nicht erreichbar.** „Das Laufwerk ist gerade nicht verfügbar, bitte fragen Sie später noch einmal.“
 
 Hängt dagegen der **Versand** der Antwort (das Mail-System ist nicht erreichbar), versucht das System es

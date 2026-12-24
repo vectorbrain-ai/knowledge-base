@@ -125,17 +125,21 @@ tragen Sie den vollen Pfad des Programms in `ai_opencode.program` ein.
 > Testdaten, nie für echte Dateien.
 
 **Kosten.** Das Budget hält die KI an, wenn die Dollar des Tages oder des Monats verbraucht sind —
-2 und 20 Dollar, wenn Sie bei der Einrichtung nichts anderes einstellen. Es zählt, was opencode
-nach jedem Lauf meldet; ein Lauf kann es also überschreiten, und ein bezahltes Modell, dessen Preis
-opencode nicht kennt, zählt als 0. **Setzen Sie bei einem bezahlten API-Schlüssel zusätzlich ein
-Guthaben im Voraus oder ein Monatslimit bei Ihrem Anbieter.** Einzelheiten:
+2 und 20 Dollar, wenn Sie bei der Einrichtung nichts anderes einstellen. `-1` heißt unbegrenzt, `0`
+heißt: nichts ausgeben, die KI steht. Es zählt, was opencode nach jedem Lauf meldet; ein Lauf kann
+es also überschreiten, und ein bezahltes Modell, dessen Preis opencode nicht kennt, zählt als 0.
+**Setzen Sie bei einem bezahlten API-Schlüssel zusätzlich ein Guthaben im Voraus oder ein
+Monatslimit bei Ihrem Anbieter.** Meldet die letzte KI-Sitzung keine Kosten, ruht der Altbestand
+(Vorgänge ohne neue Dateien in den letzten sieben Tagen), und `vbkb check` meldet eine Störung.
+Kostet Ihr Modell nichts, stellen Sie darum beide Grenzen auf `-1`. Einzelheiten:
 [KI-Budget](tinkerers-guide.md#ai-budget).
 
 ### Claude Code mit Claude-Abo
 
 Installieren Sie Claude Code und melden Sie sich auf dem Scan-Rechner mit Ihrem Abo an. Bei der
-Einrichtung wählen Sie dann „Claude Code — mit Claude-Abo“; die Bremse hält die schwere Arbeit in
-den Fenstern Ihres Abos ([KI-Kontingent](tinkerers-guide.md#ai-quota-the-brake)).
+Einrichtung wählen Sie dann „Claude Code — mit Claude-Abo“. Die Bremse hält den Altbestand zurück,
+damit er nur einen Teil Ihres Abos verbraucht; Anforderungen und laufende Vorgänge dürfen es ganz
+aufbrauchen ([KI-Kontingent](tinkerers-guide.md#ai-quota-the-brake)).
 
 ## Einrichten lassen
 
@@ -155,9 +159,21 @@ selbst in sein Skill-Verzeichnis. Er geht mit Ihnen durch:
   Terminal auszuführen (`vbkb ai-agent`, `vbkb ai-quota`), weil sie dort ihre eigenen Fragen
   stellen.
 
-Dann schreibt er die Einstellungen, macht den ersten Lauf und legt die Skills für die Arbeitsplätze
-und eine Vorlage für deren Einrichtung ins Gedächtnis (Ordner `Skills`). Fragen Sie ihn
-zwischendurch ruhig, was eine Einstellung bedeutet oder was er Ihnen empfiehlt.
+Die Einstellungen schreibt er dabei selbst. Danach macht er mit Ihnen den ersten Lauf:
+
+- **Einlesen:** Er liest den Bestand einmal ganz ein. Bei einem großen Dateiserver dauert das lange.
+- **Umfang der KI-Arbeit:** Er nennt Ihnen, wie viele laufende Vorgänge die KI zuerst aufbereitet
+  und wie viel Text das ist. Sie sagen, ob es mit so vielen losgehen soll oder erst mit weniger.
+- **Dauerbetrieb starten:** Das machen Sie selbst im Terminal (nächster Abschnitt).
+- **Eine Testakte:** Sie suchen zusammen einen kleinen Vorgang aus, den die KI sofort aufbereitet.
+  So sehen Sie, ob sie arbeitet, bevor der große Rest dran ist.
+- **Schläft der Rechner?** Läuft er immer durch, bleibt alles, wie es ist. Schläft er zeitweise,
+  richtet der KI-Agent mit Ihnen den Energiesparmodus ein und fragt, ob vbkb den Rechner wecken darf
+  (Teil 3, [Dauerbetrieb, Energiesparmodus](#dauerbetrieb-energiesparmodus)).
+
+Zum Schluss legt er die Skills für die Arbeitsplätze und eine Vorlage für deren Einrichtung ins
+Gedächtnis (Ordner `Skills`). Fragen Sie ihn zwischendurch ruhig, was eine Einstellung bedeutet oder
+was er Ihnen empfiehlt.
 
 **Netzwerkfreigaben bekommen einen Laufwerksbuchstaben (Windows).** Claude Code fragt vor jedem
 Lesen eines Pfads `\\server\freigabe` nach, und die KI-Sitzungen des Scan-Rechners können eine
@@ -169,8 +185,9 @@ Einrichtung an.
 
 ## Dauerbetrieb
 
-Zum Schluss bittet Sie der KI-Agent, den Dauerbetrieb im Code-Ordner selbst zu starten. Die Fragen
-nach KI-Agent und Budget kommen dabei noch einmal; Enter behält jeden Wert.
+Beim ersten Lauf bittet Sie der KI-Agent, den Dauerbetrieb im Code-Ordner selbst zu starten. Das
+Skript zeigt KI-Agent und Budget nur an und fragt nichts. Ändern können Sie beides jederzeit mit
+`vbkb ai-agent` und `vbkb ai-quota`.
 
 ### Linux
 
@@ -178,10 +195,15 @@ nach KI-Agent und Budget kommen dabei noch einmal; Enter behält jeden Wert.
 ./vbkb_setup.sh --setup
 ```
 
-Das schreibt und startet die systemd-Benutzerdienste (Dienst und KI-Prozess alle 15 Minuten,
-Abgleich jede Nacht um 04:30) und legt den Befehl `vbkb` in `~/.local/bin` an. Es endet mit einem
-Fehler, solange Linger aus ist. Stand: `systemctl --user list-timers 'vbkb-*'`; wieder herausnehmen
-mit `--remove`.
+Das schreibt und startet die systemd-Benutzerdienste und legt den Befehl `vbkb` in `~/.local/bin`
+an. Dienst und KI-Prozess laufen durch; alle 15 Minuten startet systemd sie neu, falls sie nicht mehr
+laufen. Der Abgleich läuft jede Nacht um 04:30. Das Skript endet mit einem Fehler, solange Linger aus
+ist. Stand: `systemctl --user list-timers 'vbkb-*'`; wieder herausnehmen mit `--remove`.
+
+vbkb hält den Rechner unter Linux nur wach, solange es arbeitet, und kurz danach. Schalten Sie für den
+Dauerbetrieb das automatische Schlafen des Systems aus. Soll der Rechner zwischendurch schlafen, lassen
+Sie es an und stellen auf den Energiesparmodus um (Teil 3,
+[Dauerbetrieb, Energiesparmodus](#dauerbetrieb-energiesparmodus)).
 
 ### Windows
 
@@ -189,9 +211,10 @@ mit `--remove`.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup
 ```
 
-Das richtet in der Aufgabenplanung den Dienst, den KI-Prozess und den nächtlichen Abgleich ein. Die
-Aufgaben laufen nur, solange der Benutzer angemeldet ist, der sie eingerichtet hat (kein
-gespeichertes Kennwort, keine Adminrechte). Lassen Sie ihn am Scan-Rechner angemeldet — Bildschirm
+Das richtet in der Aufgabenplanung den Dienst, den KI-Prozess und den nächtlichen Abgleich ein. Bis
+Dienst und KI-Prozess laufen, kann es bis zu 15 Minuten dauern. Im Dauerbetrieb hält vbkb den Rechner
+durchgehend wach. Die Aufgaben laufen nur, solange der Benutzer angemeldet ist, der sie eingerichtet
+hat (kein gespeichertes Kennwort, keine Adminrechte). Lassen Sie ihn am Scan-Rechner angemeldet — Bildschirm
 sperren, nicht abmelden — und melden Sie ihn nach jedem Neustart wieder an; bis dahin läuft nichts.
 
 # Teil 2 – Jeder Arbeitsplatz
@@ -239,40 +262,116 @@ dahinter stehen im Anhang („Ordner ausschließen: die Regeln“).
 
 ## Dauerbetrieb, Energiesparmodus
 
-vbkb startet im **Dauerbetrieb**. Anfangs liest es Ihren ganzen Bestand ein, und die KI füllt jede
-Akte zum ersten Mal. Diese schwere Arbeit legt vbkb ins Ruhefenster: nachts von 22 bis 4 Uhr, samstags und sonntags
-ganztags. Lassen Sie den Rechner in dieser Zeit durchlaufen.
+vbkb kennt zwei Betriebsarten. Sie können jederzeit umstellen; am einfachsten sagen Sie dem
+KI-Agenten auf dem Scan-Rechner „stell auf Energiesparmodus um“ oder „stell auf Dauerbetrieb um“.
 
-Ist der Bestand aufgearbeitet, schafft vbkb den täglichen Zuwachs nebenher. Dann können Sie in den
-**Energiesparmodus** umstellen: Jeder Tag zählt als Ruhetag, vbkb arbeitet alles sofort ab, und der
-Rechner darf nachts schlafen. Ob das erste Einlesen fertig ist, zeigt
+| | Dauerbetrieb (Vorgabe) | Energiesparmodus |
+|---|---|---|
+| Der Rechner | läuft durch | darf schlafen, vbkb weckt ihn zu festen Zeiten |
+| Schwere Arbeit: Akten füllen und nachführen, ganzer Durchlauf, Volltext | im Ruhefenster: nachts von 22 bis 6 Uhr, samstags und sonntags ganztags | sofort, sobald der Rechner wach ist |
+| Anforderungen und Fragen von unterwegs | jederzeit | sobald der Rechner wach ist |
 
-```sh
-vbkb ai-run --quota-report
-```
+Gebremst wird die KI im Energiesparmodus nur noch vom Budget oder vom Abo und, falls Sie welche
+eingestellt haben, von eigenen Stunden für den Altbestand. Mit einem Claude-Abo bedenken Sie: Der
+Scan-Rechner und Sie selbst teilen sich die Fenster des Abos, und seine Arbeit fällt dann in Ihre
+Arbeitszeit. Bei einem sehr großen Bestand mit sehr viel täglichem Zuwachs bleiben Sie beim
+Dauerbetrieb. Wie viel noch offen ist, zeigt `vbkb ai-run --quota-report`:
 
-in der Zeile „Altbestand“: Dort steht „nichts offen“. Umstellen:
+| Zeile | Was sie zählt |
+|---|---|
+| „Laufend, noch nicht aufbereitet“ | Vorgänge mit Änderungen in den letzten sieben Tagen, die die KI noch nie gefüllt hat, und wie viel Text das ist; sie kommen zuerst |
+| „Nachzufüllen“ | Akten, in denen nach dem ersten Füllen noch Teile fehlen |
+| „Altbestand“ | ruhende Vorgänge, also ohne Änderung in den letzten sieben Tagen: befüllt, offen und wann er in etwa fertig ist; „nichts offen“ heißt: alle sind einmal gefüllt |
+
+### Auf Energiesparmodus umstellen
+
+Der Energiesparmodus ist eine einzige Einstellung: Alle sieben Wochentage zählen als Ruhetag. Führen
+Sie die Befehle im Code-Ordner aus, unter Windows in PowerShell und mit `.\vbkb.cmd` statt `vbkb`; die
+einfachen Anführungszeichen bleiben:
 
 ```sh
 vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "Energiesparmodus"
+vbkb wake-times
 ```
 
-Unter Windows `.\vbkb.cmd` statt `vbkb`, mit denselben einfachen Anführungszeichen. Zurück in den
-Dauerbetrieb mit `'[5,6]'`. Die Bremse ist dann nur noch das Budget. Mit einem Claude-Abo bedenken
-Sie: Scan-Rechner und Sie selbst teilen sich die Fenster des Abos, die Arbeit des Scan-Rechners
-fällt dann in Ihre Arbeitszeit. Bei einem sehr großen Bestand mit sehr viel täglichem Zuwachs
-bleiben Sie beim Dauerbetrieb.
+`vbkb wake-times` zeigt die Weckzeiten je Wochentag oder sagt, warum es keine gibt. **Starten Sie danach
+die Einrichtung erneut**, denn erst sie gibt die Weckzeiten an das Betriebssystem weiter. Das gilt
+genauso nach jeder späteren Änderung der Weckzeiten; sonst weckt der alte Plan. Haben Sie bei der
+Einrichtung einen eigenen Ort der Anpassung oder eine eigene Zeit für den Abgleich angegeben, nennen Sie
+beides wieder (Linux `--config`, `--reconcile-at`; Windows `-Config`, `-ReconcileAt`).
 
-**Linux:** vbkb hält den Rechner nicht wach; es gilt die Energieeinstellung Ihres Systems. Schläft
-der Rechner, ruht vbkb und macht nach dem Aufwachen weiter; den nächtlichen Abgleich holt es nach.
-Liegt eine Datenquelle auf einer Netzfreigabe, braucht die Verbindung nach dem Aufwachen ein bis
-zwei Minuten; die erste Runde meldet dann eine Störung der Startprüfung, die sich mit der nächsten
-Runde erledigt. Störmeldungen per Mail kommen dafür erst, wenn die Störung eine Stunde anhält.
+**Linux:**
 
-**Windows — bekannte Lücke:** Solange Dienst und KI-Prozess laufen, hält vbkb den Rechner wach; der
-Energiesparmodus nach Leerlauf greift nicht. Legen Sie den Rechner von Hand schlafen (Startmenü →
-Ein/Aus → Energie sparen); nach dem Aufwachen macht vbkb weiter und holt den nächtlichen Abgleich
-nach. Behoben wird das in einer der nächsten Fassungen.
+```sh
+./vbkb_setup.sh --setup
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup
+```
+
+**Schalten Sie das automatische Schlafen im System ein**, falls es aus ist, etwa weil Sie es für den
+Dauerbetrieb ausgeschaltet haben. vbkb legt den Rechner nie schlafen, das macht Ihr System: Stellen Sie
+dort ein, dass er nach einer Zeit ohne Benutzung schläft. Ohne diese Einstellung bleibt er an.
+
+- **Linux:** in den Energieeinstellungen des Desktops oder, ohne Desktop, mit `IdleAction` in
+  `logind.conf`.
+- **Windows:** in den Energieoptionen.
+
+### Weckzeiten
+
+Drei Abstände in Stunden bestimmen, wie oft vbkb den Rechner weckt. `0` heißt: dann nie wecken.
+
+| Einstellung | Vorgabe | Wann |
+|---|---|---|
+| `times.wake_every_h` | 2 | an Arbeitstagen, ab `times.wake_window_start` (8 Uhr) bis vor `times.wake_window_end` (20 Uhr) |
+| `times.wake_free_day_every_h` | 2 | an den freien Tagen `times.legacy_rest_days` (Samstag und Sonntag), in denselben Stunden |
+| `times.wake_night_every_h` | 6 | jede Nacht im Ruhefenster, ab 22 Uhr; hat der Altbestand eigene Stunden (`times.legacy_window_start`, `times.legacy_window_end`), dann in diesen |
+
+Einen Abstand ändern Sie zum Beispiel mit `vbkb set times.wake_every_h 4 --reason "Weckzeiten"`. Soll
+vbkb den Rechner gar nicht wecken, setzen Sie alle drei auf `0`. Starten Sie danach die Einrichtung
+erneut.
+
+Mit den Vorgaben weckt vbkb jeden Tag um 4, 8, 10, 12, 14, 16, 18 und 22 Uhr. Feiertage kennt der
+Weckplan nicht. Solange der Rechner schläft, bleiben Anforderungen und Fragen per Mail oder Telegram
+liegen; wer Fragen von unterwegs nutzt, sollte ihn ab und zu wecken lassen.
+
+Das Wecken übernimmt das Betriebssystem:
+
+- **Linux:** `vbkb-wake.timer` und `vbkb-wake.service` in `~/.config/systemd/user/`. Meldet die
+  Einrichtung „This computer cannot be woken by vbkb“, fehlt das Recht zum Wecken oder eine passende
+  Uhr. Alles andere läuft; vbkb macht weiter, sobald der Rechner wach ist.
+- **Windows:** die Aufgabe `vbkb-wake` in der Aufgabenplanung. Die Einrichtung prüft, ob Windows den
+  Rechner wecken darf („Check of the wake timers“), und ändert daran nichts. Meldet sie „off“ oder
+  „important wake timers only“, stellen Sie es selbst um: Systemsteuerung → Energieoptionen →
+  Energiesparplaneinstellungen ändern → Erweiterte Energieeinstellungen ändern → Energie sparen →
+  Zeitgeber zur Aktivierung zulassen → **Aktivieren**, bei einem Notebook für Netz- und Akkubetrieb.
+  Kann sie die Einstellung nicht lesen („not readable“), sehen Sie an derselben Stelle nach. Meldet sie
+  „Modern Standby (S0)“, ist das Wecken nicht sicher; ob es geklappt hat, zeigt die Startseite.
+
+### Wach bleiben und einschlafen
+
+Im Energiesparmodus hält vbkb den Rechner unter Linux wie unter Windows wach, solange es arbeitet, und
+nach einer beantworteten Frage noch 15 Minuten (`times.afterglow_min`), damit eine Rückfrage nicht bis
+zum nächsten Wecken wartet. Wann er danach einschläft, entscheidet die Energieeinstellung Ihres Systems.
+
+Nach dem Aufwachen macht vbkb weiter und holt den nächtlichen Abgleich nach. Liegt eine Datenquelle auf
+einer Netzfreigabe, braucht die Verbindung nach dem Aufwachen ein bis zwei Minuten; die erste Runde
+meldet dann eine Störung der Startprüfung, die sich mit der nächsten Runde erledigt. Störmeldungen per
+Mail kommen dafür erst, wenn die Störung eine Stunde anhält.
+
+### Zurück in den Dauerbetrieb
+
+Tragen Sie nur Ihre Ruhetage ein (0 = Montag bis 6 = Sonntag), hier Samstag und Sonntag:
+
+```sh
+vbkb set times.rest_days '[5,6]' --reason "Dauerbetrieb"
+```
+
+Starten Sie danach die Einrichtung erneut wie oben; sie nimmt das Wecken heraus. Unter Linux schalten Sie
+das automatische Schlafen des Systems aus. Unter Windows hält vbkb den Rechner wieder durchgehend wach.
 
 ## KI-Agent wechseln
 
@@ -281,7 +380,52 @@ Nur mit `vbkb ai-agent`. Der Befehl stellt die passende Kostenkontrolle gleich m
 
 ## Aktualisieren
 
-Im Code-Ordner des Scan-Rechners:
+Sagen Sie dem KI-Agenten auf dem Scan-Rechner „aktualisiere vbkb“: Er zeigt Ihnen zuerst in einem
+Probelauf, was sich ändern würde, und wartet auf Ihr Ja. Oder starten Sie es selbst im Code-Ordner, erst
+als Probelauf, dann richtig:
+
+**Linux:**
+
+```sh
+./vbkb_setup.sh --update --dry-run
+./vbkb_setup.sh --update
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update
+```
+
+Das Skript holt die neueste veröffentlichte Fassung. Es hält vbkb an, wartet, bis nichts davon mehr läuft
+(höchstens zehn Minuten; läuft dann noch etwas, bricht es ab und lässt den Code, wie er ist), tauscht
+Code und Bibliotheken, richtet Dienste bzw. Aufgaben neu ein, erneuert die Doku im Gedächtnis und
+startet vbkb wieder. Unter Linux beendet systemd, was 90 Sekunden nach dem Anhalten noch läuft.
+Installierte Zusätze, etwa die Spracherkennung, bleiben; was abgeschaltet war, bleibt abgeschaltet. Das
+dauert einige Minuten. Brechen Sie es nicht ab.
+
+**Rückweg:** Vor dem ersten Schritt prüft das Skript alles; passt etwas nicht, etwa weil Dateien im
+Code-Ordner geändert wurden, ändert es nichts. Scheitert danach ein Schritt oder drücken Sie Strg+C,
+stellt es den alten Stand von selbst wieder her und nennt den Grund. Gelingt auch das nicht, zeigt es die
+Schritte für die Hand. Wird das Update ganz abgewürgt, etwa durch einen Neustart, steht vbkb, bis Sie
+die Einrichtung erneut starten (`--setup` bzw. `-Setup`); führen Sie davor im Code-Ordner
+`uv sync --frozen` aus, mit `--extra` für jeden Zusatz. Haben Sie einen eigenen Ort der Anpassung oder
+eine eigene Zeit für den Abgleich, nennen Sie beides bei der Einrichtung wieder (Linux `--config`,
+`--reconcile-at`; Windows `-Config`, `-ReconcileAt`).
+
+**Skills erneuern.** Sagen Sie danach dem KI-Agenten auf dem Scan-Rechner **„veröffentliche die Skills“**
+(oder „publish the skills“). Der Einrichtungsskill vergleicht sich zuerst mit dem Code, erneuert
+sich bei Bedarf selbst und legt dann alle Skills ins Gedächtnis. Die Arbeitsplätze holen die neuen
+Skills bei ihrem nächsten Start.
+
+Python und alle Bibliotheken sind festgenagelt (`.python-version`, `uv.lock`); sie ändern sich nur
+mit einer neuen Version.
+
+### Von Hand, wenn das Skript `--update` nicht kennt
+
+Kennt das Einrichtungsskript Ihrer Fassung `--update` bzw. `-Update` nicht, aktualisieren Sie einmal von
+Hand, im Code-Ordner:
 
 **Linux:**
 
@@ -327,13 +471,7 @@ richtet an ihrer Stelle `vbkb-service`, `vbkb-ai` und `vbkb-reconcile` ein. Was 
 gestartet haben, läuft weiter: Lassen Sie die beiden Stop-Zeilen weg, beenden Sie das
 `python.exe` von vbkb im Task-Manager und führen Sie dann die beiden Start-Zeilen aus.
 
-**Skills erneuern.** Sagen Sie dem KI-Agenten auf dem Scan-Rechner **„veröffentliche die Skills“**
-(oder „publish the skills“). Der Einrichtungsskill vergleicht sich zuerst mit dem Code, erneuert
-sich bei Bedarf selbst und legt dann alle Skills ins Gedächtnis. Die Arbeitsplätze holen die neuen
-Skills bei ihrem nächsten Start.
-
-Python und alle Bibliotheken sind festgenagelt (`.python-version`, `uv.lock`); sie ändern sich nur
-mit einer neuen Version.
+Zum Schluss erneuern Sie die Skills wie oben.
 
 ## Befehle für den Alltag
 
@@ -344,8 +482,9 @@ mit einer neuen Version.
 | `vbkb ai-run --once` / `--quota-report` | Eine KI-Runde / das Budget oder Kontingent anzeigen |
 | `vbkb ai-agent` | Den KI-Agenten wählen und bei opencode das Modell (`--show`: nur zeigen) |
 | `vbkb ai-quota` | Die Warnung zeigen und das Budget einstellen — bei Claude Code die Bremse (`--show`: nur Werte zeigen) |
+| `vbkb wake-times` | Die Weckzeiten des Energiesparmodus je Wochentag anzeigen |
 | `vbkb value <schlüssel>` | Einen Wert der Anpassung anzeigen |
-| `vbkb set <schlüssel> <wert> --reason "…"` | Einen Wert der Anpassung ändern, dann prüfen; Listen und Objekte als JSON in einer Datei: `--value-file <datei>` statt `<wert>` |
+| `vbkb set <schlüssel> <wert> --reason "…"` | Einen Wert der Anpassung ändern, dann prüfen; kurze Zahlenlisten in einfachen Anführungszeichen, andere Listen und Objekte als JSON in einer Datei: `--value-file <datei>` statt `<wert>` |
 | `vbkb test-mail` | Die Probe-Störmeldung an alle Empfänger schicken |
 | `vbkb docs` | Die Doku ins Gedächtnis legen (macht die Einrichtung) |
 
@@ -366,9 +505,7 @@ Widersprüche sind absichtlich eingebaut (Postleitzahl, Hausnummer, Auftragswert
 Projektnummer, ein falsch geschriebener Name); die Akte sollte sie finden. Alle Firmen, Personen,
 Nummern und Adressen sind erfunden.
 
-> **Neue Daten kosten Geld.** Die Erstbefüllung jedes neuen Vorgangs läuft wie der Altbestand über
-> das Budget (Zeitfenster und Grenzen), aber zuerst. Mitarbeiterfragen und Aktualisierungen laufen
-> immer, bis zum vollen Budget. Für die Vorführdaten genügt ein kostenloses Modell.
+> **Neue Daten kosten Geld.** Vorgänge mit Änderungen in den letzten sieben Tagen füllt die KI im Ruhefenster, bis Budget oder Abo aufgebraucht sind. Nur ruhende Vorgänge, der Altbestand, haben eigene, engere Grenzen. Für die Vorführdaten genügt ein kostenloses Modell.
 
 **1. Programme und KI-Agent installieren** wie in Teil 1.
 
@@ -414,7 +551,8 @@ vbkb ai-quota
 
 `ai-agent` fragt, welcher KI-Agent die Akten füllt — Enter behält opencode — und dann nach dem
 Modell. `ai-quota` zeigt eine Warnung und fragt das Budget je Tag und Monat in Dollar (Enter behält
-2 und 20) und die Stunden, in denen die schwere Arbeit läuft. Das Modell von Hand:
+2 und 20; bei einem kostenlosen Modell tragen Sie beide Male `-1` ein) und die Stunden, in denen die
+schwere Arbeit läuft. Das Modell von Hand:
 `vbkb set ai_opencode.model anbieter/modell --reason "…"`; einer einzelnen Aufgabenart ein eigenes
 Modell geben: [Modellwahl](tinkerers-guide.md#test-the-model-choice-on-your-own-cases).
 
@@ -428,6 +566,14 @@ vbkb ai-run --once
 
 `check` ändert nichts und nennt jedes Problem. Nach dem Durchlauf liegen im Gedächtnis Startseite,
 Projektseite und Dokumentindex; nach der KI-Runde die Akte.
+
+Ohne Anforderung füllt die KI Akten nur im Ruhefenster, also nachts von 22 bis 6 Uhr und am Wochenende.
+Wollen Sie werktags bei Tag probieren, machen Sie vor `vbkb ai-run --once` alle Tage zu Ruhetagen und
+stellen Sie danach mit `'[5,6]'` zurück:
+
+```sh
+vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "Probe"
+```
 
 **5. Dauerbetrieb** wie in Teil 1. Ohne `-Setup` bzw. `--setup` zeigt das Skript nur, was es tun
 würde.

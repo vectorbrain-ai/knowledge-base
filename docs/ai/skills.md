@@ -228,7 +228,8 @@ saving mode"):
    there, so this follows every change of the mode or of a setting behind them;
 5. read its output: Windows "Check of the wake timers" (the administrator enables wake timers in
    the power options; "Modern Standby (S0)": waking not certain), Linux "This computer cannot be
-   woken by vbkb", "Wake plan unknown" (`vbkb check`, then the setup again).
+   woken by vbkb", "Wake plan unknown" (`vbkb check`, then the setup again); ask whether the system
+   puts the computer to sleep when idle, otherwise the administrator switches that on.
 
 Back: ask the rest days, proposal `[5, 6]`, write, `vbkb check`, run the setup again (takes the
 waking out); under Linux the administrator then switches off the automatic sleep. Tested on Linux

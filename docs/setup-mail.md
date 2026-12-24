@@ -27,7 +27,9 @@ Terms used here: the **config** is `_Config/pipeline/config.json`; the **secrets
 - **The `questions` add-on is needed together with `mail`.** `questions` is the common part (AI answer, latches,
   sending originals) and does nothing alone.
 - **The service must be running.** The channel is a watcher that the service starts on its tick; without the
-  service nothing is fetched (continuous operation: see [setup-vbkb.md](setup-vbkb.md)). The scan computer has to be awake to answer.
+  service nothing is fetched (continuous operation: see [setup-vbkb.md](setup-vbkb.md)). The scan computer has to be awake to answer;
+  in energy saving mode a mail that arrives while it sleeps is answered after it wakes (`vbkb wake-times` shows
+  when).
 - **A secret code** you choose: a word that must stand in the text of every question (below, the secret
   `GEHEIMCODE`). Without it set, nobody is authorized.
 - **The list of employees**: for each person the sender address (compared without regard to case) and a name.
@@ -78,7 +80,8 @@ file (steps 1 and, if needed, the sections below).
 
    If the watcher is working at that moment, the action reports that the channel is busy; try again after a minute.
 7. Run `vbkb check` once (it changes nothing): it reports missing mandatory values, missing secrets by name and a
-   missing read pointer. Then test end to end (below).
+   missing read pointer. It also warns if a `questions.job` of your own still asks for JSON or names `"files"`;
+   the answer form is added by vbkb itself. Then test end to end (below).
 
 ## Way 2: config file and commands
 
@@ -109,7 +112,8 @@ The same without the page.
    GEHEIMCODE=...
    ```
 
-3. `vbkb check` — names every missing value or secret (never the value).
+3. `vbkb check` — names every missing value or secret (never the value). It also warns if a `questions.job` of your
+   own still asks for JSON or names `"files"`.
 4. `vbkb mail-check [--config FILE]` — logs in at the incoming mail (folder opened read-only) and at the outgoing
    mail (no mail is sent). Exit code 0 if both work, 1 otherwise.
 5. `vbkb mail-read-pointer [--new] [--config FILE]` — puts the read pointer on the newest mail; everything received
@@ -150,13 +154,15 @@ Without `mobile_upload`, the prefix has no effect.
 1. Make sure the service is running and the read pointer exists.
 2. From a whitelisted address send a **new mail** to the mailbox with the secret code in the text and a question the
    memory can answer.
-3. After the next tick the answer arrives as "Re: <subject>". The watcher is started by the tick of the service, so
-   the answer is not instant.
+3. The answer arrives as "Re: <subject>". The service starts the watcher at most once per `times.daemon_s`
+   (default 60 seconds), so the answer is not instant.
 4. Look into the daemon log `_channel_mail.log` in the log folder (`machine.log_folder`). The kinds of lines:
    - `[mail] seen=… answered=… skipped=… abandoned=… quiet=… mark=…` — summary of a run.
    - `QUIET mark=… reason=latch` — the mail was ignored silently: sender not on the whitelist or code missing/wrong.
      `reason=none_question` (nothing left after cutting) and `reason=none_answer` (nothing to send) also stay silent.
    - `NO TEXT` — a mail without a readable text part; `UNREADABLE` — a mail that could not be taken apart.
+   - `AI FAILED mark=…` — the AI failed at this very message (for example a question that is too long); the
+     sender gets "could not be answered" at once and the message is not tried again. The cause follows in the line.
    - `SENT`, `STORED`, `NOT STORED`, `LOCKED`, `SELECTION`, `UPPER LIMIT`, `PATH REFUSED` — originals and filing.
    - `ABANDONED`, `SKIPPED`, `REMEMBERED`, `Run ends at mark=…` (a message waits for the AI, the file store or the
      mail server), `Fetch failed`, `Channel not running — …` (setup incomplete), `No progress mark` (create the read

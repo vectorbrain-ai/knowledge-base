@@ -147,7 +147,7 @@ sentences before you ask:
    with an AI agent, opencode (any model: an API key, a local or a free model) or Claude Code with
    a Claude subscription. Free models send the documents to a foreign server: only for demo and
    test data, never for real files. With opencode a budget in dollars per day and month limits the
-   cost; with a Claude subscription the brake keeps the heavy work inside the windows of the
+   cost; with a Claude subscription the brake leaves the old stock only a part of the
    subscription. Either way running cases (newest file at most `times.active_days` days old) come
    first and may use the whole budget or subscription; the resting ones, the old stock, are held
    back and follow in their own time. Say what the numbers and the time window do, with their
@@ -554,6 +554,9 @@ computer stays awake after waking.
    - **Linux:** "This computer cannot be woken by vbkb": the right to wake or a suitable clock is
      missing. Everything else runs, and vbkb carries on whenever the computer is awake.
    - "Wake plan unknown" or "wake plan is unknown": `vbkb check`, put it right, run the setup again.
+   - **Always:** ask whether the system puts the computer to sleep when it is idle. If not, the
+     administrator switches that on, not you (Linux: power settings of the desktop, or `IdleAction`
+     in `logind.conf`; Windows: power options); otherwise it stays awake. Recommend no idle time.
 
 **"Switch to continuous operation":** ask which days are rest days (proposal `[5, 6]`, Saturday
 and Sunday), write them into `times.rest_days` as above, `vbkb check`, then the administrator runs

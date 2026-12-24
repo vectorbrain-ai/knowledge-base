@@ -44,8 +44,8 @@ folder name). Only ever on the user's **yes**: never request it on your own.
 
 ## Tell the user
 
-- "The deep scan is requested; the scan machine starts it within a few minutes. Ask me later
-  whether it is done."
+- "The deep scan is requested; the scan machine starts it within a few minutes, or, if it is
+  asleep, after it wakes. Ask me later whether it is done."
 - Nothing reports back by itself: you look when the user asks. Do not wait for it.
 
 ## Asked how it stands
@@ -68,6 +68,7 @@ The user asks later ("is the deep scan of 4711 done?"). Look, in this order:
 ## When it does not come
 
 The scan machine moves a request it has served to `<inbox>/_done/`. Still lying in
-`<inbox>` after a while: either the scan machine is down (`_pulse.json` older than its
-`alarm_min` minutes) or the deep scan is switched off (`features.deep_scan.enabled`). Both only
-the administrator at the scan machine can fix: send the user to them, do not request again.
+`<inbox>` after a while: if `_pulse.json` is not older than its `alarm_min` minutes, the scan
+machine may just be asleep (energy saving mode) and takes the request after waking. Otherwise it
+is down; or the deep scan is switched off (`features.deep_scan.enabled`). These two only the
+administrator at the scan machine can fix: send the user to them, do not request again.

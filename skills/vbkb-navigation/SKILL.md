@@ -68,8 +68,9 @@ that you cannot translate it here and name `folder_path` as the path on the scan
 When you open a case, check three things in its folder. None of them there: say nothing about it.
 The texts are in the language of the installation.
 
-- **`_Parts/errors.md`** (one line; two attempts to evaluate documents failed, their keywords and
-  facts are missing): say so in your own words, with number and reason.
+- **`_Parts/errors.md`** (one line; the evaluation of the case failed twice and is paused; keywords and
+  facts from some documents or notes are missing, the line gives only their number): say so in your
+  own words, with number and reason.
 - **Unreadable files in `_Parts/inventory.md`:** never load the whole sheet. Grep for
   `^### (Not readable|Nicht lesbar|No legibles) \(` with 15 lines after it. Below the heading with
   the number stands one line per file, `- <path> — <reason>`: give the number and the file names
