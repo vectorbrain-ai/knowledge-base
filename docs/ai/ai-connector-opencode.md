@@ -52,8 +52,8 @@ CONNECTOR = domain.AiConnector(
 The core call sites are the same as for every connector (table in
 [ai-connector-claude.md](ai-connector-claude.md#entry-points)): `launch` only from
 `vbkb/tasks/ai_call.py` `call()`, `check` from the overall check and the connector fault trigger;
-`may_launch` and `display` come from the calculator. The connector holds no state in memory and
-none on disk except the run folder during a session.
+`may_launch`, `display` and `agents` come from the calculator. The connector holds no state in
+memory and none on disk except the run folder during a session.
 
 ## Task types and profiles
 
@@ -77,7 +77,7 @@ default is empty: a model is never guessed, and without one no session of that t
 ```mermaid
 flowchart TD
     A["ai_call.call(): may_launch said yes"] --> B["ai_ledger.login(): lock running/ai/N.lock"]
-    B --> C["ai_opencode.launch(settings, job): dossier from own lock"]
+    B --> C["ai_opencode.launch(settings, job): dossier from job.dossier_id"]
     C --> D["call.launch(): model, work dir"]
     D --> E{"model entered?"}
     E -- no --> E1["environment, no_model (nothing started)"]
@@ -98,10 +98,11 @@ flowchart TD
 
 Steps (`vbkb/addons/ai_opencode/__init__.py` `launch`):
 
-1. The dossier ID comes from the running-session lock of its own process (`ai_ledger.run_end`,
-   `process == os.getpid()`), only if exactly one is its own, else `None`.
-2. `call.launch(settings, job, dossier_id=…)` returns the `AiAnswer` (see below), always with
-   `model` (the chosen one, `None` if none is entered) and `cost` if opencode reported one.
+1. The dossier ID comes from the job (`AiJob.dossier_id`, filled in by the gate; `None` for work
+   without a dossier).
+2. `call.launch(settings, job, dossier_id=job.dossier_id)` returns the `AiAnswer` (see below),
+   always with `model` (the chosen one, `None` if none is entered) and `cost` if opencode reported
+   one.
 3. `sent_kb` = `text_quantity_kb()`: job bytes (UTF-8), plus the size of `core_documents.md` in
    the working copy for dossier sessions; ceil to KB. `OSError` while measuring → warning,
    `sent_kb=None`.
@@ -304,7 +305,6 @@ Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.sta
 
 ## Locks and files touched
 
-- Reads `<work_dir>\running\ai\<N>.lock` via `ai_ledger.run_end()` (written by the core gate).
 - Writes and removes per session `<work_dir>\running\ai\opencode-XXXX\` (`opencode.json`,
   `config\`); opencode may write into the latter during the run.
 - Runs non-tool sessions in `<work_dir>\running\ai\`, dossier sessions in the dossier's working

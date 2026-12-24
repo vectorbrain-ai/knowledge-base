@@ -42,9 +42,9 @@ The basic rules:
 | `encryption` | suspicion of encryption | `notify`/`close` | `faults.suspicion_check` |
 | `daemon` | an add-on daemon crashed or is stuck (one fault for all; when that counts: [service.md](service.md#outage-detection-like-systemd-daemon_runoutage)) | `notify`/`close` | `flows/tick.py` `_outage_notify`, checked every `times.daemon_s` |
 | `logout` | AI logged out | `ai_notify`/`ai_close` (`AI_TRIGGERS`) | closed by `circuit_breakers.ai_answer`; **nothing opens it yet**: the connectors recognise a login problem but report it as `environment` (`AiErrorType` has no type of its own), so a failed session opens `halted` (mail only after `features.alert.halted_starting_at_h`), and a login the Claude connector's `check()` finds missing or expired opens `connector` (mail immediately). `features.alert.logout` therefore has no effect. Otherwise only read by `situation`, heartbeat, alert |
-| `halted` | AI halted (circuit breaker 1) | `ai_notify`/`ai_close` | opened by `circuit_breakers.halted` (from `ai_session`, text names the dossier), closed by `ai_answer` |
+| `halted` | AI halted (circuit breaker 1) | `ai_notify`/`ai_close` | opened by `circuit_breakers.halted` (from `ai_session`, text names the dossier), closed by `ai_answer`. While it is open its first text stays: `halted` reports nothing more, even if several sessions fail at the same time |
 | `ai_from` | AI switched off (circuit breaker 2) | `ai_notify`/`ai_close` | opened by `circuit_breakers.sequence_check` (3 different dossiers failed in a row at dossier steps), closed only by `again_enabled` (`Process.HAND`) |
-| `quota` | quota calculator (`may_launch`) raised | `ai_notify`/`ai_close` | `circuit_breakers.protected` |
+| `quota` | quota calculator faulty: `may_launch` raised, for example because it does not accept `task_type`. An `agents` that raises or returns no whole number is only a log warning (one agent) | `ai_notify`/`ai_close` | `circuit_breakers.protected`, around the calls of the AI round; closed by a maintenance or legacy call that succeeds |
 | `connector` | AI connector's `check()` reports severity `fault` | `alert_notify`/`alert_close` (`ALERT_TRIGGERS`) | `alert.connector_check` |
 | `mail` | alert could not send a due mail | `alert_notify`/`alert_close` | `alert._send`, `alert.run_round` |
 
@@ -272,7 +272,7 @@ Counting rules:
 
 Further pure functions:
 
-- `environment_retry(...)`: true if the unit already ended `environment` after the last `once_more` and the latest fault event since then is a `fault_past`. In that case a renewed environment problem is blamed on the unit itself. Used by `tasks/ai_session._retry` with `HELLO_TRIGGERS` events.
+- `environment_retry(...)`: true if the unit already ended `environment` after the last `once_more` and the latest fault event since then is a `fault_past`. In that case a renewed environment problem is blamed on the unit itself. Used by `tasks/ai_session._retry` with `HELLO_TRIGGERS` events, and only if no other AI session ran beside the attempt (`ai_session._beside`).
 - `first_one_fail(...)`: start of the first non-`ok` attempt since the last `ok`, counting `environment` and crashes of other runs. This is for deadline-based logic instead of counting; used by `addons/questions/state.py`.
 - `failures(...)` / `fix(...)`: case types only, otherwise `ValueError`.
   - `failures` lists cases that reached `LIMIT` unsuccessful runs at one state (`Failed(dossier_id, folder_name, since, reason)`).
@@ -284,7 +284,7 @@ Where tallies decide:
 - `tasks/read_pipeline.py`: if the content is given up, the file becomes a `Without` with `"unreadable — given up after N unsuccessful attempts (<type>)"` and no attempt is made. Suspects are read singly, the rest in parallel.
 - `tasks/case_read.py`: a case given up at its state is logged `"given up at this state — not touched."` and is not read.
 - `tasks/deep_scan.py`: same rule for `depth`/`depth_case`.
-- `tasks/ai_session.py`: a tally that excludes failures `circuit_breakers.excused` marks. The three failures that tripped circuit breaker 2 do not count against those dossiers.
+- `tasks/ai_session.py`: a tally that excludes failures `circuit_breakers.excused` marks. The failures of the sequence that tripped circuit breaker 2 do not count against their dossiers.
 - `tasks/task_list.py` `documents_given_up`: whether the documents step of a dossier is given up. `tasks/document_errors.py` then writes the line `_Parts/errors.md` in the dossier and removes it once that no longer holds; a `once_more` by hand or by request removes it at once (`run.errors_clear`).
 
 ### File read failure path (rule 2 in practice)

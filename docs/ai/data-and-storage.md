@@ -70,7 +70,7 @@ Enumerations:
 | `RequestType` | `deep_scan`, `hub` |
 | `Weight` | `important`, `hint` |
 | `AiCategory` | `request`, `maintenance`, `legacy` |
-| `AiErrorType` | `environment` (does not count), `job` (counts), `quota` (does not count, round waits); both count when the same unit ends at them again after an answered hello |
+| `AiErrorType` | `environment` (does not count), `job` (counts), `quota` (does not count, round waits); `environment` and `quota` count when the same unit ends at them again after an answered hello and no other AI session ran beside it |
 
 Data types, grouped:
 
@@ -79,7 +79,7 @@ Data types, grouped:
 - Ledger lines: `Attempt(id, type, dossier_id, run, beginning, unit, end, result, reason)`, `OnceMore(id, dossier_id, time, who, request)`, `SystemEvent(id, time, process, event, trigger, run, run_type, text)`, `Fault(trigger, since, text)` (computed, not stored), `Finding(identifier, weight, type, topic, extra, since)` (`NL-xx` messages of the night reconcile, see [reconcile.md](reconcile.md)).
 - Requests: `Request(file, type, case, computer, time, workplace, previous_receipt)`; see [requests.md](requests.md).
 - Extension point: `AddonType`, `AddonTable`, `AddonLine`, `AddonSettings` (also `also_allowed`, `by_system`, `language_defaults`, `hidden`, `private`), `Daemon`; see [config-and-addons.md](config-and-addons.md).
-- AI contract: `AiConnector` (`launch`, optional `check`; its `may_launch`/`display` are filled only by the module directory from the quota calculator), `QuotaCalculator` (`may_launch`, `record`, `display`, optional `check`, `commands`; chosen via `ai.quota`), `AiRelease`, `AiJob`, `AiAnswer` (besides `text` or `error_type`/`reason`: `limits`, `model`, `sent_kb`, `cost`), `AiLimit` (limit as reported by the connector: `name`, `used`, `reset`, `rejected`, `length`), `CheckFinding`; see [ai-round.md](ai-round.md) and [ai-connector-claude.md](ai-connector-claude.md).
+- AI contract: `AiConnector` (`launch`, optional `check`; its `may_launch`/`display`/`agents` are filled only by the module directory from the quota calculator), `QuotaCalculator` (`may_launch(settings, category, size, task_type)`, `record`, `display`, optional `check`, `commands`, `agents`; chosen via `ai.quota`), `AiRelease`, `AiJob` (`task_type`, `text`, `dossier_id`, `category`), `AiAnswer` (besides `text` or `error_type`/`reason`: `limits`, `model`, `sent_kb`, `cost`, `calculated_cost`), `AiLimit` (limit as reported by the connector: `name`, `used`, `reset`, `rejected`, `length`), `CheckFinding`; see [ai-round.md](ai-round.md) (`agents`: [Several agents side by side](ai-round.md#several-agents-side-by-side)) and [ai-connector-claude.md](ai-connector-claude.md).
 
 ## 4. Where data lives
 
@@ -115,7 +115,7 @@ The only module with SQL. File `ledger.sqlite` in the log folder. Opened via `op
 
 ### Log-and-actual principle
 
-- Append-only. Every line in every table takes its `id` from the single table `sequence` (`_new_id`). "After" means higher `id`, never the clock (callers pass `to=<id>` to read only newer lines).
+- Append-only. Every line in every table takes its `id` from the single table `sequence` (`_new_id`). "After" means higher `id`, not the clock (callers pass `to=<id>` to read only newer lines). Exception: where AI sessions overlap, the `id` (given at the beginning) says nothing about the end, so circuit breaker 2 and the test for a session running beside an attempt go by the times (`circuit_breakers._sequence`, `ai_session._beside`).
 - The only update: `attempt_finish` sets `end`, `result`, `reason` exactly once (`WHERE end IS NULL`); returns `False` if already set.
 - An attempt is written **before** the work (`attempt_begin`), so a crash leaves an open attempt; `rules/tally_rule.py` reads that as unsuccessful (unless a fault was detected after it).
 - Actual state is always recomputed from the log by pure rules: failure counts (`rules/tally_rule.py`, no stored counter), open faults (`rules/fault_state.py` from `fault_event()`), last sweep (`rules/time_rule.last_sweep`), last run per type (`last_runs`). For `keyword`/`fact` the last line per checksum counts.
@@ -207,7 +207,7 @@ Rule: unreachable/unreadable raises `domain.Environment` — never a shorter or 
 | `files._replace(permission_keep=True)` | `ReplaceFileW` via `ctypes` (keeps ACL) | copy mode bits (`_mode_take_over`), then `os.replace` |
 | `files.create` | `os.rename` (fails if target exists) | `os.link` |
 | `locks` byte lock | `msvcrt.locking` of one byte at `LOCK_PLACE = 2**30`; probe by reading that byte | `fcntl.flock`; probe by lock+unlock on a fresh handle |
-| `processes` | job object (`KILL_ON_JOB_CLOSE`), `CREATE_NEW_PROCESS_GROUP`, `CREATE_NO_WINDOW`, `SetThreadExecutionState` for awake; `wake_set_up` always true | own session, signals, idle lock by `systemd-inhibit` for awake (failure = one warning, work goes on); `wake_set_up` = `~/.config/systemd/user/vbkb-wake.timer` exists |
+| `processes` | job object (`KILL_ON_JOB_CLOSE`), `CREATE_NEW_PROCESS_GROUP`, `CREATE_NO_WINDOW`, `SetThreadExecutionState` for awake; `wake_set_up` always true | own session, signals; trees still running when the process ends are killed at exit (not after SIGTERM or SIGKILL); idle lock by `systemd-inhibit` for awake (failure = one warning, work goes on); `wake_set_up` = `~/.config/systemd/user/vbkb-wake.timer` exists |
 | `processes.DEFAULTS_BY_SYSTEM` | `tar` = `%SYSTEMROOT%\System32\tar.exe`, `soffice` = `""` | `bsdtar`, `soffice` |
 | `file_store._name_invalid` | `winerror` 59, 64, 121 under `EINVAL` = network = `Environment` | — |
 

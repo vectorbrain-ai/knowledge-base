@@ -40,7 +40,7 @@ Other processes that touch this flow only read: the service tick reads `running/
 `Awake` (shared with the service) decides before every round and at every step of the pause whether the machine is held awake; modes, wake-ups and the wake plan are described in [service.md](service.md#staying-awake-and-waking). In continuous operation under Windows it is always held. For the AI process, in energy saving mode and under Linux in either mode:
 
 - Held are the first round after the start or after waking and, after a round that got work done (`Round.worked`), the pause and the next round. `worked` means: at least one item succeeded and got something done, and the round ended `End.FINISHED`. Failed work alone, a refusal or a fault does not count.
-- `_Round.hold` also holds the machine from the first item really worked on to the end of the items. A round that only finds items locked or done does not take it.
+- `_Round.hold` also holds the machine from the first item really worked on to the end of the items. A round that only finds items locked or done does not take it. The hold is always taken by the thread of the round (`hold_take`), because Windows notes it per thread; an agent in a thread of its own only reports the work.
 - There is no afterglow; that belongs to the service.
 
 ## Main flow of one round
@@ -66,9 +66,12 @@ flowchart TD
     N -->|"only legacy window, no dossier request in inbox"| ML["maintenance_wait: may_launch(LEGACY, 1 KB)"]
     ML -->|yes| TL
     ML -->|no| TLO["task_list.build without legacy"]
-    TLO --> L
+    TLO --> S
     N -->|otherwise| TL["task_list.build"]
-    TL --> L{"next item"}
+    TL --> S{"quota calculator brings agents?"}
+    S -->|yes| P["_SideBySide.run: groups of items, one thread each"]
+    P --> PE["End.FINISHED / WAIT / CIRCUIT_BREAKER / FAILED"]
+    S -->|no| L{"next item"}
     L -->|none left| F["End.FINISHED, or End.WAIT (legacy) if legacy was refused before the list"]
     L -->|"non-request item: list older than 1 h, or a request waits"| F
     L -->|"time of the category is over: skip"| L
@@ -78,27 +81,40 @@ flowchart TD
     I --> L
 ```
 
-Steps (`_Round.expire` → `_Round.work` → `_Round.item`):
+Steps (`_Round.expire` → `_Round.work` → `_Agent.item`):
 
 1. **Config.** `settings_read` = `module_directory.read(start, ai_load=load)`; returns settings including the connector's and add-ons' keys plus the connector. Error → `End.QUIET` (log line `[AI] Config: …`).
 2. **Start check** `start_check.check(location, volumes=False)`: memory, work folder, ledger only. Findings → `End.QUIET`; the service is the one that enters the fault.
 3. **Ledger** `ledger.open_ledger(log_folder, tables=connector.tables)`.
 4. **Circuit breakers** `circuit_breakers.situation(round, book, observe)` (see below). DISABLED, LOGOUT/WAIT without hello, or unanswered hello end the round.
 5. **Work.** `run = run.run_identifier("ai_round")`; `features(round)` builds `Features` (switches and values for all steps, once per round). If `REQUEST` is locked → `End.WAIT`.
-6. **Time gate.** `task_list.open_categories(round, now)` says whose time it is: `request` always, `maintenance` in the quiet window, `legacy` in the quiet window or in the legacy window (see "Hours" below). If no `RequestType.HUB` request lies in the inbox, `maintenance_wait` asks before any dossier is read: for `maintenance` in the quiet window, for `legacy` if only the legacy window is open. It first honours a running lock time, then asks `may_launch(round, category, PRELIMINARY_QUESTION_KB=1)` through `circuit_breakers.protected`. A "no" for `maintenance` ends the round (`End.WAIT`) before `task_list.build`; a "no" for `legacy` builds the list without legacy, and the round ends as `End.WAIT` (legacy) after its items. With a pending request nothing is asked, but in the legacy window a known `legacy` lock also leaves legacy out.
-7. **Task list** `task_list.build(round, book, now=, switch=, run=, legacy=)`, see "Task list" below. Dossiers in `List.errors` get their `errors.md` aligned (see "Given-up documents").
-8. **Per item:**
+6. **Time gate.** `task_list.open_categories(round, now)` says whose time it is: `request` always, `maintenance` in the quiet window, `legacy` in the quiet window or in the legacy window (see "Hours" below). If no `RequestType.HUB` request lies in the inbox, `maintenance_wait` asks before any dossier is read: for `maintenance` in the quiet window, for `legacy` if only the legacy window is open. It first honours a running lock time, then asks `may_launch(round, category, PRELIMINARY_QUESTION_KB=1, None)` through `circuit_breakers.protected`. Without a task type a calculator may answer more strictly than for the real session. A "no" locks the category like any refusal; for `maintenance` it ends the round (`End.WAIT`) before `task_list.build`; a "no" for `legacy` builds the list without legacy, and the round ends as `End.WAIT` (legacy) after its items. With a pending request nothing is asked, but in the legacy window a known `legacy` lock also leaves legacy out.
+7. **Task list** `task_list.build(round, book, now=, switch=, run=, legacy=)`, see "Task list" below. Dossiers in `List.errors` get their `errors.md` aligned (see "Given-up documents"), those in `List.not_possible` their line "Nicht möglich: …" (`_Round.line_align`, see "Classification" below).
+8. **Per item**, with one agent (with several see "Several agents side by side"):
    - Before a non-request item: if the list is older than `LIST_AGE` = 1 hour, the round ends and the next one builds it anew; if the time of the category is over (`has_time`), the item is skipped, because items behind it may still have time; if a dossier request waits in the inbox, the round ends (`End.FINISHED`, log `A request is waiting`).
    - `locked(item.category)` → `End.WAIT`.
    - `task_list.still_open(...)` re-checks the dossier fresh (state may have changed since the list was built); an initial fill may become an update and vice versa. Level of the re-checked item (`_level_again`): a request stays `request`, the same step keeps its level, a changed step takes the level of the new step; whether the case is running is read from the category of the item. `None` → skip. With `end` set (request without session: `End.PREPARE`/`EMPTY`/`NOT_POSSIBLE`) → `request_finish`, no AI.
    - First item of a request → `requests.dossier_running` ("running").
    - `protected_execute(item, execute)`: dispatch by step (table below). Program error → `Result.ERROR` for this item only; `ledger.NotReadable` propagates and fails the round.
    - If `fresh.last` and the item belongs to a request → `sequence_end`.
-   - After `OK` of `initial_fill`/`update`: `parties_afterwards` → `parties_ai.after_dossier_session` (same dossier, same category, own attempt, if parties are due and the category still has time).
+   - After `OK` of `initial_fill`/`update`: `parties_afterwards` → `parties_ai.after_dossier_session` (same dossier, same category, own attempt, if parties are due, the category still has time and the round is not closing).
    - `outcome.end` → `end_to`.
 9. **End** `_Round.end(kind, …)`: every request touched but not finished is set back to "wartet"; if the end is AI-related (`_ai_wait`), *every* dossier request in the inbox gets the reason. Returns `Round(end, edit, category, until, reason, worked)`.
 
 `run_round` never raises: any exception outside an item → `End.FAILED` (log `[AI] Round failed`), then `end(FAILED)` resets requests.
+
+### Several agents side by side
+
+Used only if the quota calculator brings `agents`; otherwise one agent (`_Agent`) works through the list in the thread of the round, as in step 8. `_SideBySide` (`flows/ai_round.py`) runs in the thread of the round, keeps the list and starts the agents; `ai_agents.Pool` (`flows/ai_agents.py`) runs each `_Agent` in a daemon thread of its own.
+
+- **Number.** `agents(settings)` is asked again whenever an agent could start beside others, and held between 1 and `domain.AGENTS_AT_MOST` = 20. An exception or an unusable value counts as 1, with one warning per round. If the number falls, nobody is stopped; only no further agent starts.
+- **Group.** An agent takes all items of one dossier in one category (`_groups`), in the order of the list, and checks each as in step 8. Never two agents on one dossier. Groups start in the order of their first item (`next_group`): one whose time is over is dropped, one whose dossier is busy is passed over; a locked category or a waiting request holds up everything behind it. Nothing of `maintenance` or `legacy` starts while a dossier request lies in the inbox.
+- **Closing** (`_Closing`). The thread of the round looks at least every `STEP_S` = 2 s for reasons to close: list older than `LIST_AGE` (stops requests too), a request waiting while other work runs or would be next (stops only `maintenance` and `legacy`), an open circuit breaker, a refusal with nobody else working, an error. Then no further session begins, not even the next one of a running step; running sessions finish and count. What was not begun is no failure and locks nothing.
+- **Refusal beside other agents.** Nothing is locked. The refused agent stops, and all of its dossier that is left waits for the next round; a request shows "wartet" again. The next agent begins only when another agent is through with its dossier, or nobody works any more.
+- **End.** The round ends when nobody works and nothing may begin: an error (`End.FAILED`) goes before a circuit breaker, that before a refusal, that before `End.FINISHED`.
+- **Requests** run side by side too. One that arrives during the round is taken up by the next round: after `LIST_AGE` at the latest, plus the running sessions and the pause.
+
+What the agents share (lock times, requests, results, reasons to close) lies in `_Round` and changes only under `_Round.guard`; `_Round.post` keeps their access to request files apart.
 
 ### Task list (`vbkb/tasks/task_list.py`)
 
@@ -118,29 +134,37 @@ Raised to level 2 are documents and key facts as long as a note is not yet read 
 
 - **Quiet window**: `times.quiet_window_start` to `times.quiet_window_end`, all day on `times.rest_days` and `times.holiday`.
 - **Legacy window** (`time_rule.legacy_rest`): `times.legacy_window_start` to `times.legacy_window_end`, all day on `times.legacy_rest_days` and `times.holiday`. Start equal to end (default) = no hours of its own, the quiet window applies with its rest days. Running cases always keep to the quiet window; resting ones may start in either. The task list only opens the levels; the calculator also refuses `legacy` outside the legacy window.
-- The time also counts before every session (`_Round._may_launch`): if it is over, no further session begins. A running session is finished, what it stored stays, the rest waits for the next window. No failure, no fault, no lock, and the round goes on with the next item.
+- The time also counts before every session (`_Agent._may_launch`): if it is over, no further session begins. A running session is finished, what it stored stays, the rest waits for the next window. No failure, no fault, no lock, and the round goes on with the next item.
 
-### Step dispatch (`_Round.execute`)
+### Step dispatch (`_Agent.execute`)
 
 | Step | Function | Session shape |
 |---|---|---|
-| `documents` | `tasks/document_ai.py` `execute` → `edit`, then `document_errors.align` | several sessions (one per bundle); `halt` ends the round, unless only the time was over |
+| `documents` | `tasks/document_ai.py` `execute` → `edit`, then `document_errors.align` | several sessions (one per bundle); `halt` ends the round, unless only the time was over, the round is closing or the agent was refused beside others |
 | `key_facts` | `tasks/key_facts.py` `execute` | one session, no tools |
 | `parties` | `tasks/parties_ai.py` `execute` | one session, no tools |
 | `initial_fill` / `update` / `refill` | `tasks/dossier_session.py` `execute` | one session; AI only reads, the program builds the parts |
 
 All answers come in lines, see "Answers in lines".
 
-`_from_session` maps `ai_session.Session` to `_Outcome`: `end = session.round_end` (circuit breaker opened, refusal, or no connector), `circuit_breaker = session.circuit_breaker is not None`.
+`_from_session` maps `ai_session.Session` to `_Outcome`: `end = session.round_end` (circuit breaker opened, refusal, or no connector), `circuit_breaker = session.circuit_breaker is not None`. `protected_execute` takes `end` back if the step was only stopped (time over, round closing, refused beside other agents).
 
 ## Talking to the connector
 
-The core uses exactly four calls on the composed connector (`domain.AiConnector`): `may_launch(settings, category, size_kb) -> AiRelease(allowed, until, reason)`, `launch(settings, AiJob(task_type, text)) -> AiAnswer(text | error_type, reason, limits)`, `display(settings) -> str` (passed through unread), `check(settings) -> Sequence[CheckFinding]` (optional; used by alert / overall check, not by the round). The connector itself only launches the AI and reports what it learnt: the state of each limit in `AiAnswer.limits` and/or the cost in `AiAnswer.cost` (plus `model`, `sent_kb`); `may_launch` and `display` come from the quota calculator chosen by `ai.quota` (default `budget`, see [quota-budget.md](quota-budget.md); `brake` with the Claude connector, see [ai-connector-claude.md](ai-connector-claude.md)), which also keeps the quota state (budget: `quota_budget.json`, brake: `quota_brake.json` in the work folder) and gets `record(settings, job, answer, begin)` after every session. The module directory composes both (`module_directory.compose`); the core keeps no quota state. Without a loadable calculator the AI stays off.
+The core uses exactly five calls on the composed connector (`domain.AiConnector`):
+
+- `may_launch(settings, category, size_kb, task_type) -> AiRelease(allowed, until, reason)`; `task_type` is that of the job, `None` if the question is for no particular session (preliminary question, AI page, waiting line of a request)
+- `launch(settings, AiJob(task_type, text, dossier_id, category)) -> AiAnswer(text | error_type, reason, limits, …)`; the gate fills in `dossier_id` and `category`
+- `display(settings) -> str` (passed through unread)
+- `check(settings) -> Sequence[CheckFinding]` (optional; used by alert / overall check, not by the round)
+- `agents(settings) -> int` (optional; how many sessions may run side by side now, see "Several agents side by side")
+
+The connector itself only launches the AI and reports what it learnt: the state of each limit in `AiAnswer.limits` and/or the cost in `AiAnswer.cost`, or in `AiAnswer.calculated_cost` if nobody pays the amount (plus `model`, `sent_kb`); `may_launch`, `display` and `agents` come from the quota calculator chosen by `ai.quota` (default `budget`, see [quota-budget.md](quota-budget.md); `brake` with the Claude connector, see [ai-connector-claude.md](ai-connector-claude.md)), which also keeps the quota state (budget: `quota_budget.json`, brake: `quota_brake.json` in the work folder) and gets `record(settings, job, answer, begin)` after every session. The module directory composes both (`module_directory.compose`); the core keeps no quota state. Without a loadable calculator the AI stays off.
 
 Wrapping layers around `may_launch`, outermost first as seen by a step:
 
 1. `circuit_breakers.protected(book, c)` (applied in `ai_session.execute`, `hello`, `maintenance_wait`): if `may_launch` raises → fault `QUOTA` ("quota calculator faulty") opened; `request` is allowed anyway, `maintenance`/`legacy` get `allowed=False` with reason `ai.quota_faulty`. A successful non-request call closes `QUOTA`.
-2. `_Round.observe` = connector with `may_launch` replaced by `_Round._may_launch`: if the time of the category is over, it says no without asking and without a lock (`time_over`); every refusal (or exception for non-request) calls `decline` → `lock_time[category] = until` or `now + ai.new_check_min` minutes, and records `self.refusal`.
+2. `_Agent.observe` = connector with `may_launch` replaced by `_Agent._may_launch`: if the time of the category is over or the round is closing, it says no without asking and without a lock (`time_over`); every refusal (or exception for non-request) calls `_Round.decline`. If no other agent works, that sets `lock_time[category] = until` or `now + ai.new_check_min` minutes, and the agent keeps the refusal, with which the round ends. Beside other agents nothing is locked and the agent stops (`set_aside`).
 3. The real connector.
 
 `locked(category)` returns the max lock of the category and all higher-ranked ones (`_RANK`): a waiting request blocks everything below it. Expired locks are dropped.
@@ -155,13 +179,13 @@ sequenceDiagram
     S->>AS: job(), evaluate(), inputs, category
     AS->>AS: "attempt.attempt (ledger, type ai)"
     AS->>G: AiJob, category, size_kb
-    G->>C: "may_launch(settings, category, size)"
+    G->>C: "may_launch(settings, category, size, task_type)"
     alt refused
         C-->>G: "AiRelease(allowed=False, until, reason)"
         G-->>AS: Outcome.WAIT
         AS-->>S: "Result.ENVIRONMENT, round_end"
     else allowed
-        G->>L: login(dossier_id, category)
+        G->>L: login(dossier_id, category, task_type, size_kb)
         G->>C: "launch(settings, job)"
         C-->>G: "AiAnswer(text | error_type)"
         G->>L: logout
@@ -172,7 +196,7 @@ sequenceDiagram
     end
 ```
 
-`ai_call.call` details: no connector → `Outcome.DISABLED`; size defaults to the job's UTF-8 length in KB rounded up (`_size`); the question is asked *before* the ledger login so the own session does not count as running; an answer with both or neither of `text`/`error_type` → `ValueError` (program error).
+`ai_call.call` details: no connector → `Outcome.DISABLED`; size defaults to the job's UTF-8 length in KB rounded up (`_size`); the question is asked *before* the ledger login so the own session does not count as running; question and login happen under one lock (`_gate`), so the next thread that asks already sees this session as running; an answer with both or neither of `text`/`error_type` → `ValueError` (program error).
 
 ### Classification in `ai_session.execute`
 
@@ -182,11 +206,13 @@ sequenceDiagram
 | answer, `evaluate` raises `UnitError` | `error` | circuit breaker 2 check (dossier steps) |
 | error type `job` | `error`; `timeout` if elapsed ≥ `ai.deadline_s` | circuit breaker 2 check |
 | error type `environment`/`quota` | `environment` (does not count) | circuit breaker 1 `halted` opened with the dossier name |
-| error type `environment`/`quota`, same unit already ended at environment and a hello was answered since (`tally_rule.environment_retry`) | `error` | dossier is the cause; no new fault |
+| error type `environment`/`quota`, same unit already ended at environment, a hello was answered since (`tally_rule.environment_retry`) and no other AI attempt ran beside this one (`_beside`) | `error` | dossier is the cause; no new fault |
 | refusal (`wait`) or no connector (`disabled`) | `environment` | no fault; `round_end` |
 | other exception | `error` (attempt context) and re-raised | circuit breaker 2 check |
 
-`ai_session.tally` counts a unit's attempts minus those excused by circuit breaker 2. A step given up after two failures at the same `inputs` writes the dossier line "Nicht möglich: …" (`dossier_session._abandon`, `key_facts._abandon`); parties never, documents write `errors.md` instead.
+`ai_session.tally` counts a unit's attempts minus those excused by circuit breaker 2. A step given up after two failures at the same `inputs` writes the dossier line "Nicht möglich: …" (`dossier_session._abandon`, `key_facts._abandon`); parties never, documents write `errors.md` instead. If a step (any but documents and parties) is given up and the dossier has no line, because the process ended, or one that fits no given-up step in the ledger, the next round that reads the dossier for its list writes the right one (`dossier_session.line_align` for `List.not_possible`). A successful dossier or key-facts session removes the line; if another step is still given up after the key facts, its line is written at once.
+
+Failures are assessed and reported under one lock (`ai_session._report`), so sessions failing at the same time open a fault only once.
 
 ### Given-up documents (`vbkb/tasks/document_errors.py`)
 
@@ -196,9 +222,9 @@ sequenceDiagram
 
 State lives only in the ledger's system events (`fault_state.open_ones(ledger.fault_event(book))`); writing via `tasks/faults.py` with `Process.AI`.
 
-- **Circuit breaker 1 — `FaultTrigger.HALTED`** ("AI halted"): opened by `halted()` when a session ends at the AI (environment/quota). While open, each round sends only `HELLO` = `AiJob(task_type="hello", text="Hallo")`, size `HELLO_KB` = 1, category `request`, no dossier, no attempt (`ai_session.hello`). A non-empty answer → `ai_answer` closes `HELLO_TRIGGERS` (`halted`, `logout`). If `may_launch` refuses, the round ends as `WAIT` (requests show the quota wait) instead of "not reachable".
+- **Circuit breaker 1 — `FaultTrigger.HALTED`** ("AI halted"): opened by `halted()` when a session ends at the AI (environment/quota); an open fault keeps its first text. While open, each round sends only `HELLO` = `AiJob(task_type="hello", text="Hallo")`, size `HELLO_KB` = 1, category `request`, no dossier, no attempt (`ai_session.hello`). A non-empty answer → `ai_answer` closes `HELLO_TRIGGERS` (`halted`, `logout`). If `may_launch` refuses, the round ends as `WAIT` (requests show the quota wait) instead of "not reachable".
 - **`FaultTrigger.LOGOUT`** ("KI abgemeldet"): separate condition, same hello mechanics; ends as `End.LOGOUT`. Currently nothing opens it: the Claude connector reports a login problem as `environment` (`ResultType.logout` only in its own result type), so it opens `halted`. The branches stay for a connector/interface that can tell them apart.
-- **Circuit breaker 2 — `FaultTrigger.AI_FROM`** ("AI switched off"): `sequence_check` after each failed dossier step. `SEQUENCE_LIMIT` = 3 *different* dossiers failing (`error`/`timeout`) in a row in `DOSSIER_STEPS` (`initial_fill`, `update`, `refill`, `key_facts`) since the last `ok` of a dossier step and since the last AI_FROM. `documents`, `parties`, `calibration` and environment results neither count nor reset. Attempts belonging to a request (last `once_more` line of the dossier names a request and no dossier session succeeded since) do not count. Those three failures are `excused` (do not count against their dossiers). Lifted only by `vbkb ai-run --ai-reenable`.
+- **Circuit breaker 2 — `FaultTrigger.AI_FROM`** ("AI switched off"): `sequence_check` after each failed dossier step. `SEQUENCE_LIMIT` = 3 *different* dossiers failing (`error`/`timeout`) in a row in `DOSSIER_STEPS` (`initial_fill`, `update`, `refill`, `key_facts`) since the last `ok` of a dossier step and since the last AI_FROM. "In a row" goes by the end of the attempts, not by their beginning; open ones do not count, and an attempt still running when the AI is switched off belongs to the next sequence. The order comes from the clock (whole seconds): if it is set back, the order can be wrong until the old time is reached again. `documents`, `parties`, `calibration` and environment results neither count nor reset. Attempts belonging to a request (last `once_more` line of the dossier names a request and no dossier session succeeded since) do not count. Those three failures are `excused` (do not count against their dossiers). Lifted only by `vbkb ai-run --ai-reenable`.
 - **`FaultTrigger.QUOTA`** (quota calculator faulty): see `protected` above.
 
 `situation()` result: `Condition.FREE | NOT_REACHABLE | WAIT | LOGOUT | DISABLED`, plus `hello`, `until`, `reason`.
@@ -261,14 +287,14 @@ Manual, via CLI. Job carries series, rejected series, folder terms, thresholds (
 
 ## Cache (`vbkb/storage/ai_cache.py`)
 
-Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-only, last line per checksum wins. `keywords_load` / `facts_load` load everything on each call. `Keywords(checksum, keywords, without, model, date)`; `Facts(checksum, facts, job, full, total_look_up, model, date)`. `model` = connector name. Unparsable JSON in a line → `ValueError`, never skipped. Because the key is the content checksum, identical files across cases share keywords/facts. Schema: [data-and-storage.md](data-and-storage.md).
+Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-only, last line per checksum wins. `keywords_load` / `facts_load` take `checksums`: the documents step and the key facts load only the lines of their own dossier. Without it they load everything on each call, as the task list does, also in `still_open` (before every item), `given_up`, `documents_given_up` and `not_possible_lines`. `Keywords(checksum, keywords, without, model, date)`; `Facts(checksum, facts, job, full, total_look_up, model, date)`. `model` = connector name. Unparsable JSON in a line → `ValueError`, never skipped. Because the key is the content checksum, identical files across cases share keywords/facts. Schema: [data-and-storage.md](data-and-storage.md).
 
 ## Locks, files and ledger tables touched
 
 | Item | Path / table | Writer |
 |---|---|---|
 | process lock | `<work_dir>/running/ai.lock` | `ai_round.launch` |
-| running sessions | `<work_dir>/running/ai/<n>.lock` (n = 1..999, smallest free; text: pid, time, JSON `{"dossier_id", "category"}`) | `ai_ledger.login` / `logout`; only held locks count, stale files are ignored |
+| running sessions | `<work_dir>/running/ai/<n>.lock` (n = 1..999, smallest free; text: pid, time, JSON `{"dossier_id", "category", "task_type", "size_kb"}`) | `ai_ledger.login` / `logout`; only held locks count, stale files are ignored |
 | log | `<log_folder>/_ai.log` | |
 | attempts | ledger attempts, type `ai`, unit `AttemptAi(step, inputs)` | `ai_session` via `tasks/attempt.py` |
 | faults | system events `halted`, `logout`, `ai_from`, `quota` | `circuit_breakers` |
@@ -309,26 +335,27 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 
 ## Quota report (`quota_report`)
 
-Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (both without cases that have no documents), resting cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
+Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions with dossier, category, task and start (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (both without cases that have no documents), resting cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
 
 ## Failure behavior
 
 - Config/locations missing at round start → `End.QUIET`; start check findings → `End.QUIET`.
 - Program error in an item → that item `Result.ERROR` (logged with traceback); the round continues.
-- `ledger.NotReadable` or any error outside an item → `End.FAILED`; requests reset to "wartet". The process continues with the next tick.
-- Refusal → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`. A refusal of `legacy` before the list only leaves legacy out.
+- `ledger.NotReadable` or any error outside an item → `End.FAILED`, with several agents only once nobody works any more; requests reset to "wartet". The process continues with the next tick.
+- Refusal, unless other agents work (then see "Several agents side by side") → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`. A refusal of `legacy` before the list only leaves legacy out.
 - Time of the category over → no refusal: nothing locked or counted, remaining work waits for the next window.
-- `errors.md` cannot be written → warning; the next list names the dossier again.
-- Keeping the machine awake fails → in the loop (`Awake`) and on Linux a warning, the work goes on; on Windows in `_Round.hold` an `OSError` that ends the round as `End.FAILED`.
+- `errors.md` or a missing line "Nicht möglich: …" cannot be written → warning; the next list names the dossier again.
+- Keeping the machine awake fails → in the loop (`Awake`) and on Linux a warning, the work goes on; on Windows in `_Round.hold_take` an `OSError` that ends the round as `End.FAILED`.
 - Circuit breaker opened in a session → `End.CIRCUIT_BREAKER`.
-- Process killed mid-session: the `<n>.lock` is released by the OS, the attempt stays open in the ledger; working copy is discarded on the next session of that dossier.
+- Process killed mid-session: the `<n>.lock` of every running session is released by the OS, their attempts stay open in the ledger; the working copy is discarded on the next session of that dossier.
 
 ## Where to change what
 
 | File | Responsibility |
 |---|---|
-| `vbkb/flows/ai_round.py` | process loop, awake hold (`Awake`), round control, category locks, request feedback, quota report, re-enable |
-| `vbkb/tasks/task_list.py` | what is due, levels, ordering, `open_categories`, `still_open`, `given_up`, `documents_given_up`, `look_up_due`, `initial_fills` (count for the AI page) |
+| `vbkb/flows/ai_round.py` | process loop, awake hold (`Awake`), round control (`_Round`), work on the items (`_Agent`), several agents (`_SideBySide`), category locks, request feedback, quota report, re-enable |
+| `vbkb/flows/ai_agents.py` | threads side by side, one per dossier (`Pool`); knows neither AI nor round |
+| `vbkb/tasks/task_list.py` | what is due, levels, ordering, `open_categories`, `still_open`, `given_up`, `documents_given_up`, `not_possible_lines`, `look_up_due`, `initial_fills` (count for the AI page) |
 | `vbkb/rules/time_rule.py` | quiet window, legacy window, energy saving mode, `stay_awake` |
 | `vbkb/rules/answer_lines.py` | form of the answers: section of the job and reader |
 | `vbkb/tasks/document_errors.py` | `errors.md` for given-up documents |
@@ -344,9 +371,9 @@ Reads config, ledger, inbox and all dossiers; prints: connector name, open AI fa
 | `vbkb/render/ai_jobs.py` | all job texts, facts version, bundling |
 | `vbkb/storage/ai_cache.py` | `keyword` / `fact` tables |
 | `vbkb/storage/ai_ledger.py` | running-session locks |
-| `vbkb/domain` | `AiConnector`, `AiRelease`, `AiJob`, `AiAnswer`, `AiStep`, `AiCategory`, `AiErrorType` |
+| `vbkb/domain` | `AiConnector`, `QuotaCalculator`, `AiRelease`, `AiJob`, `AiAnswer`, `AiStep`, `AiCategory`, `AiErrorType`, `AGENTS_AT_MOST` |
 
-Adding a new AI step: add to `domain.AiStep`, due rule + rank in `task_list`, a task module calling `ai_session.execute`, a job in `ai_jobs` with its heads or fields for `answer_lines`, dispatch in `_Round.execute`; decide whether it joins `circuit_breakers.DOSSIER_STEPS`.
+Adding a new AI step: add to `domain.AiStep`, due rule + rank in `task_list`, a task module calling `ai_session.execute`, a job in `ai_jobs` with its heads or fields for `answer_lines`, dispatch in `_Agent.execute`; decide whether it joins `circuit_breakers.DOSSIER_STEPS`.
 
 ## Related docs
 

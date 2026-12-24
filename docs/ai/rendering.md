@@ -74,6 +74,7 @@ No CLI command renders pages on its own; rendering is a step inside other flows.
 | `flows/run.py` (end of run) | `web_output.maintain(round_, book=, process=dossier_ids)`; if nothing processed but something cleaned up: `web_output.overview_write()`; otherwise `web_output.customization_write()` alone | end of every run |
 | `flows/requests.py` `afterwards()` | `web_output.maintain()` | after inbox requests ([requests.md](requests.md)) |
 | `flows/ai_round.py` `_Round.errors_align()` | `document_errors.align()`: writes or removes `errors.md`; only on a change `dossier_publish.change()` and `web_page()` | AI round: after a documents step, and for the dossiers the task list reports in `errors` ([ai-round.md](ai-round.md)) |
+| `flows/ai_round.py` `_Round.line_align()` | `dossier_session.line_align()`: writes the "Not possible:" line into `edit.md` if a step is given up and no fitting line stands there; only then `dossier_publish.change()` and `web_page()` | AI round: at the start for the dossiers the task list reports in `not_possible`, and after successful key facts removed the line ([ai-round.md](ai-round.md)) |
 | `flows/run.py` `errors_clear()` (also from `flows/requests.py`) | `document_errors.clear()`: removes `errors.md`, rebuilds as above | the documents are asked for anew (case read by hand, request) |
 | `flows/deep_scan_trace.py` `result()` | `web_output.overview_write()` | after a full-text pass ([deep-scan.md](deep-scan.md)) |
 | `flows/tick.py` | `heartbeat.state_write()`; `_ai_page_write()` → `web_output.ai_page_write()` or `overview_write(with_lists=False, ai=ai)` | every tick ([service.md](service.md)) |
@@ -404,6 +405,8 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
   `AI quota page`.
 - `dossier_page_write`: one failing web page does not stop the others.
 - `errors.md` not writable or removable → warning (`errors.md not updated` / `not removed`); the
+  run goes on, and the task list names the dossier again.
+- "Not possible:" line not writable (`_Round.line_align`) → warning (`edit.md not updated`); the
   run goes on, and the task list names the dossier again.
 - Part change failing (write or page rebuild) → all files restored byte for byte, exception
   propagates to the task.

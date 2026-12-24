@@ -5,13 +5,16 @@ recommended by the opencode connector ([ai-connector-opencode.md](ai-connector-o
 decides whether an AI session may start from what the sessions cost (`AiAnswer.cost`, US dollars)
 against a daily and a monthly budget. It starts no AI and knows no provider: a connector that
 reports no cost adds nothing to the sums, and legacy is then halted (rule 5 of the release).
+Only `cost` is read, never `AiAnswer.calculated_cost` (an amount that nobody pays); a session
+that brings only the latter counts as one without a cost.
 
 It is a `domain.QuotaCalculator` like the quota brake (contract and `compose` in
 [ai-connector-claude.md](ai-connector-claude.md#the-connector-contract-domainaiconnector-vbkbdomain__init__py)):
 the module directory loads `vbkb.addons.quota_budget` and its `CALCULATOR`; `may_launch` and
 `display` of the composed connector come from it, and after every `launch` the composed connector
 calls its `record` with the answer. If `record` raises, a warning goes to the log and the answer
-still goes back.
+still goes back. It brings no `agents`, so the AI round runs one session after another (see
+[ai-round.md](ai-round.md)).
 
 ## Entry points
 
@@ -32,7 +35,7 @@ CALCULATOR = domain.QuotaCalculator(
 
 | Call | Does |
 |---|---|
-| `may_launch(settings, category, size)` | `budget.decide(category, budget.read(work_dir), clock.now(), budget.budget(settings), budget.rest(settings), own_window=budget.own_window(settings))`; the size is not used |
+| `may_launch(settings, category, size, task_type)` | `budget.decide(category, budget.read(work_dir), clock.now(), budget.budget(settings), budget.rest(settings), own_window=budget.own_window(settings))`; size and task type are not used |
 | `record(settings, job, answer, begin)` | `budget.record(work_dir, answer.cost, clock.now(), budget.rest(settings).start, succeeded=answer.error_type is None)` |
 | `check(settings)` | one `Severity.FAULT` finding (`quota_budget.check.silent`) while legacy is halted (`budget.halted`), else nothing |
 | `display(settings)` | `budget.display(...)` with the same inputs as `may_launch` |
@@ -109,7 +112,7 @@ The first matching rule decides. A budget of -1 is never reached (`_reached`).
 
 ```mermaid
 flowchart TD
-    A["may_launch(settings, category, size)"] --> Z{"day_usd or month_usd = 0?"}
+    A["may_launch(settings, category, size, task_type)"] --> Z{"day_usd or month_usd = 0?"}
     Z -- yes --> NO0["no, every category, no time"]
     Z -- no --> B{"month >= month_usd?"}
     B -- yes --> NO1["no, every category, until the first of the next month"]

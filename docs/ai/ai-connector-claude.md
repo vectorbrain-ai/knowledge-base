@@ -53,12 +53,13 @@ Core call sites (the composed connector from the module directory):
 
 | Call | Called from |
 |---|---|
-| `may_launch(settings, category, size_kb)` (from the quota calculator) | `vbkb/tasks/ai_call.py` `call()`; `vbkb/flows/ai_round.py` `_may_launch()` and `maintenance_wait()` (preliminary question with `PRELIMINARY_QUESTION_KB`); read-only asks for the AI page: `vbkb/tasks/heartbeat.py` `ai_decline()` (all three categories), `vbkb/tasks/web_output.py` (`request`, per pending dossier request); the "hello" pre-test in `vbkb/tasks/circuit_breakers.py` (`HELLO_KB`) |
+| `may_launch(settings, category, size_kb, task_type)` (from the quota calculator) | `vbkb/tasks/ai_call.py` `call()`; `vbkb/flows/ai_round.py` `_may_launch()` and `maintenance_wait()` (preliminary question with `PRELIMINARY_QUESTION_KB`); read-only asks for the AI page: `vbkb/tasks/heartbeat.py` `ai_decline()` (all three categories), `vbkb/tasks/web_output.py` (`request`, per pending dossier request); the "hello" pre-test in `vbkb/tasks/circuit_breakers.py` (`HELLO_KB`) |
 | `launch(settings, job)` (connector, then `record` of the calculator) | only `vbkb/tasks/ai_call.py` `call()` |
 | `display(settings)` (from the quota calculator) | `vbkb/flows/ai_round.py` `quota_report()` (CLI `vbkb ai-run --quota-report`), `vbkb/tasks/heartbeat.py`, `vbkb/tasks/alert.py` `_display()` (mail) |
 | `check(settings)` (both) | `vbkb/tasks/overall_check.py`; `vbkb/tasks/alert.py` `connector_check()` (fault trigger `domain.FaultTrigger.CONNECTOR`, only severity `FAULT` texts) |
+| `agents(settings)` (from the quota calculator, optional; the brake has none) | `vbkb/flows/ai_round.py` `_SideBySide.number()` through `_agents_number()` |
 
-All four run in whatever process calls them (AI process `vbkb ai-run`, service, overall check,
+All of them run in whatever process calls them (AI process `vbkb ai-run`, service, overall check,
 CLI). The connector holds no state in memory and none on disk; the state of the quota lives in the
 calculator (`quota_brake.json`), the running sessions in the `running\ai\*.lock` files.
 
@@ -67,8 +68,8 @@ calculator (`quota_brake.json`), the running sessions in the `running\ai\*.lock`
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | `str` | value of `ai.connector`; package must be `vbkb.addons.ai_<name>` |
-| `launch` | `(settings, AiJob) -> AiAnswer` | `AiJob(task_type, text)`. `AiAnswer` must carry exactly one of `text` or `error_type` (core raises `ValueError` otherwise); `limits`, `model`, `sent_kb`, `cost` optional |
-| `may_launch`, `display` | optional | not delivered by a connector; the module directory sets them from the quota calculator |
+| `launch` | `(settings, AiJob) -> AiAnswer` | `AiJob(task_type, text, dossier_id, category)`; the gate fills in `dossier_id` (`None` for work without a dossier) and `category`. `AiAnswer` must carry exactly one of `text` or `error_type` (core raises `ValueError` otherwise); `limits`, `model`, `sent_kb`, `cost`, `calculated_cost` optional |
+| `may_launch`, `display`, `agents` | optional | not delivered by a connector; the module directory sets them from the quota calculator |
 | `check` | `(settings) -> Sequence[CheckFinding]` or `None` | `CheckFinding(text, severity)`; `None` = nothing to report |
 | `tables` | `tuple[AddonTable, ...]` | own ledger tables (`addon_<name>`), none for this connector |
 | `settings` | `tuple[AddonSettings, ...]` | own config keys, registered only when this connector is chosen |
@@ -77,23 +78,27 @@ calculator (`quota_brake.json`), the running sessions in the `running\ai\*.lock`
 | `questions` | `(config_path, console) -> int` or `None` | its own setup questions, asked by `vbkb ai-agent` after the choice; `console` is a `domain.Console(ask, say)` (`ask` raises `EOFError` at the end of the input). Enter keeps a value, a wrong input asks again, only what changed is written (`config.write.set_values`, reason `vbkb ai-agent`); 0 done, otherwise nothing or not all written. `None` here |
 
 `AiAnswer` fields besides `text`/`error_type`/`reason`: `limits` (tuple of `AiLimit`), `model`,
-`sent_kb`, `cost` (dollars of the session, `None` = unknown; this connector leaves it empty, the
-opencode connector fills it). Each is empty if unknown; the core passes them on unread to the
+`sent_kb`, `cost` (dollars of the session; this connector leaves it empty, the opencode connector
+fills it) and `calculated_cost` (dollars that the provider only calculates and nobody pays, such
+as for a session covered by a subscription; this connector fills it, also for a failed session;
+the budget reads only `cost`). Each is empty if unknown; the core passes them on unread to the
 calculator's `record`.
 
 `AiLimit`: `name` (free, here `5h`, `week`), `used` (percent 0–100 or `None`), `reset`
 (`datetime` or `None`), `rejected`, `length` (duration of the window).
 
 `domain.QuotaCalculator` (chosen by `ai.quota`, package `vbkb.addons.quota_<name>`, attribute
-`CALCULATOR`): `name`; `may_launch(settings, category, size_kb) -> AiRelease(allowed, until,
-reason)`; `record(settings, job, answer, begin) -> None` (after every session; `begin` = time the
-launch started, taken by the composed `launch`); `display(settings) -> str`; optional `check`;
-`tables`, `settings`, `wording` (keys `quota_<name>.…`), `commands` (`AddonCommand`s, e.g.
-`ai-quota`, listed before the add-ons' commands). It starts no AI and knows only `AiLimit`s,
-`model`, `sent_kb`, `cost` and the category/dossier of the running session of its own process
-(`ai_ledger.run_end`, only when exactly one is its own). `compose`: `may_launch`/`display` from the
-calculator; `launch` = connector `launch`, then `record` (exception → warning, answer unchanged);
-`check` = both lists.
+`CALCULATOR`): `name`; `may_launch(settings, category, size_kb, task_type) -> AiRelease(allowed,
+until, reason)` (`task_type` is that of the job, `None` if the question is for no particular
+session: preliminary question, AI page); `record(settings, job, answer, begin) -> None` (after
+every session; `begin` = time the launch started, taken by the composed `launch`);
+`display(settings) -> str`; optional `check`; optional `agents(settings) -> int` (how many
+sessions may run side by side now; without it one; the core holds the number between 1 and
+`domain.AGENTS_AT_MOST`); `tables`, `settings`, `wording` (keys `quota_<name>.…`), `commands`
+(`AddonCommand`s, e.g. `ai-quota`, listed before the add-ons' commands). It starts no AI; what it
+learns about a session is the job (dossier and category: `job.dossier_id`, `job.category`) and the
+`AiAnswer`. `compose`: `may_launch`/`display`/`agents` from the calculator; `launch` = connector
+`launch`, then `record` (exception → warning, answer unchanged); `check` = both lists.
 
 Error types (`domain.AiErrorType`), the only failure vocabulary the core understands:
 
@@ -117,10 +122,12 @@ configuration. It must:
 1. `launch`: accept every task type the core and enabled add-ons send (see table under
    "Task types") and map every failure to `environment` / `job` / `quota`; never raise for
    ordinary provider errors. Return exactly one of `text` or `error_type`. Keep `reason` short
-   and human-readable (both shipped connectors cap at 300 chars).
+   and human-readable (both shipped connectors cap at 300 chars). With a calculator that brings
+   `agents`, `launch` is called from several threads at once.
 2. Report what the session taught the quota calculator: the state of the provider's limits in
    `AiAnswer.limits` (`AiLimit`: `name`, `used` in percent or `None`, `reset`, `rejected`,
-   `length`) and/or the cost in `AiAnswer.cost` (dollars), plus `model` and `sent_kb`. It
+   `length`) and/or the cost in `AiAnswer.cost` (dollars paid) or `AiAnswer.calculated_cost`
+   (dollars only calculated), plus `model` and `sent_kb`. It
    delivers no `may_launch` and no `display`: the quota calculator (`ai.quota`) decides and
    shows the state. The brake works on limits (a provider without limits: requests and
    maintenance run, legacy halts after the first successful session, see "Quota brake"); the
@@ -175,25 +182,25 @@ flowchart TD
     H --> P
     J --> P
     K --> P
-    M --> N["windows -> AiLimit (5h, week), model, sent_kb"]
+    M --> N["windows -> AiLimit (5h, week), model, sent_kb, calculated_cost"]
     N --> P["return AiAnswer(limits, ...)"]
     P --> Q["ai_ledger.logout() in finally"]
 ```
 
 Steps (`vbkb/addons/ai_claude/__init__.py` `launch`):
 
-1. `call.launch(settings, job, dossier_id=…)` (see below) returns `call.Run` (`answer`,
-   `result_type`, `model_choice`, `window`). The dossier ID is not passed by the core: the connector
-   takes it from the running-session lock of its own process (`ai_ledger.run_end`, `process ==
-   os.getpid()`), only if exactly one is its own, else `None`; a dossier-type session without it is
-   `ValueError`.
+1. `call.launch(settings, job, dossier_id=job.dossier_id)` (see below) returns `call.Run`
+   (`answer`, `result_type`, `model_choice`, `window`, `cost`). A dossier-type session without a
+   dossier ID is `ValueError`.
 2. The windows of the output (`output.Window`) become `domain.AiLimit`s: `5h` with a length of
    5 hours, `week` with 7 days; each with state, reset and `rejected`. `model` and `sent_kb`
    (`text_quantity_kb()`: job bytes, plus the size of `core_documents.md` in the working copy for
    dossier sessions; ceil to KB; `OSError` while measuring → warning, `sent_kb=None`) are filled too.
    Only windows `claude` reported appear in `limits`.
-3. Return `run.answer` with `limits`, `model`, `sent_kb`. The core deregisters the lock in
-   `finally`; the quota calculator takes its record from the answer.
+3. Return `run.answer` with `limits`, `model`, `sent_kb` and `calculated_cost` (`run.cost`,
+   the `total_cost_usd` of the result line; `None` without one); `cost` stays empty. The core
+   deregisters the lock in `finally`; the quota calculator takes its record from the job and the
+   answer.
 
 The connector keeps no table and no state, and reports the state of every limit it knows; what to
 do with it is the calculator's business.
@@ -297,7 +304,8 @@ goes back. If the chosen calculator cannot be loaded, is empty or does not fit, 
 the `AiLimit`s the connector reports.
 
 Besides these calls the brake brings `check` (see "Check of the brake" below) and the command
-`vbkb ai-quota`.
+`vbkb ai-quota`. It brings no `agents`, so with it the AI round runs one session after the other. Its
+`may_launch` takes `task_type` as part of the contract and uses neither it nor the size.
 
 Three settings, in percent (`quota_brake.*`, `quota_brake/defaults.py`):
 
@@ -323,7 +331,7 @@ Release (`brake.decide`), the first matching rule decides:
 
 ```mermaid
 flowchart TD
-    A["may_launch(settings, category, size)"] --> B{"a limit rejects (not expired)?"}
+    A["may_launch(settings, category, size_kb, task_type)"] --> B{"a limit rejects (not expired)?"}
     B -- yes --> NO1["no, every category, until its reset"]
     B -- no --> C{"a limit is full (>= 100 %)?"}
     C -- yes --> NO2["no, every category, until its reset"]
@@ -380,7 +388,7 @@ an unreadable one (also a broken series) is logged as a warning and replaced at 
 After every session `record` stores the reported limits (only the ones reported). A limit
 reported without a level (`used` is `None`) keeps the stored level and its `measured` while the
 same window runs (same `reset`, not expired); unknown never overwrites known. After a
-`legacy` session (category of the own running session from `ai_ledger.run_end`) the growth of the
+`legacy` session (`job.category`) the growth of the
 longest limit since the last mark measured at or before the session's `begin` is added to
 `legacy_used` (fallen state → the new state; the earlier mark's window expired meanwhile → the new
 state; no mark or no level before → nothing); sessions running at the same time count too. A day
@@ -471,7 +479,7 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 - The quota calculator raising in `record` → warning in the log; the answer still goes back
   unchanged.
 - Exception in `may_launch` → `ai_round._may_launch` locks maintenance/legacy for the recheck
-  period and re-raises; `circuit_breakers.protected` catches it: fault `quota` opened, `request`
+  period (not while other agents work) and re-raises; `circuit_breakers.protected` catches it: fault `quota` opened, `request`
   allowed anyway, maintenance/legacy refused without a time (see [ai-round.md](ai-round.md)).
 - A `quota` answer with a rejected limit makes every later `may_launch` of the brake refuse until
   that limit's reset (rule 1).
