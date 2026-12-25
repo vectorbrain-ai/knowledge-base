@@ -6,7 +6,7 @@ hacer fuera de la oficina y qué no. Aquí se explica en detalle cómo funciona 
 
 ### Activar
 
-El módulo adicional **«Mail»** ya viene instalado con vbkb; solo tienes que activarlo.
+El complemento **«Correo»** ya viene instalado con vbkb; solo tienes que activarlo.
 **Pídeselo a tu IA**, por ejemplo «activa las preguntas por correo»: te guía paso a paso y fija contigo la
 **dirección de preguntas**, el **código secreto** y los remitentes que pueden preguntar. Lo mismo para el
 **envío desde el móvil**: «activa el envío desde el móvil». Todos los detalles están en la guía
@@ -14,10 +14,13 @@ El módulo adicional **«Mail»** ya viene instalado con vbkb; solo tienes que a
 
 ### Página de administración
 
-Con el módulo activado, gestionas los remitentes, el código secreto y las contraseñas en la **página de
-administración** del navegador: se inicia con `vbkb_admin.sh` (Linux) o con doble clic en `vbkb_admin.cmd`
-(Windows). Solo es accesible en el ordenador de escaneo y se cierra tras 30 minutos sin uso (por defecto).
-Allí compruebas también la conexión con el buzón.
+Gestionas los remitentes, el código secreto y las contraseñas en la **página de administración** del
+navegador: se inicia con `vbkb_admin.sh` (Linux) o con doble clic en `vbkb_admin.cmd` (Windows). Solo es
+accesible en el equipo de escaneo y se cierra tras 30 minutos sin uso (por defecto). Todo lo del correo está
+allí, en «Desde fuera», en la página **«Correo»**; allí también activas y desactivas el complemento. Indica
+quién puede preguntar en «Personas autorizadas» y pulsa después «Revisar y guardar». El código secreto y las
+contraseñas se guardan uno por uno con «Establecer». «Comprobar conexión» muestra si funciona el inicio de
+sesión en el buzón.
 
 ---
 
@@ -28,17 +31,17 @@ móvil. Puedes:
 
 | Envías … | … y recibes |
 |---|---|
-| una **pregunta**: «¿Quién es la persona de contacto del pedido P-2026-014?» | la respuesta por correo, a partir de expedientes, páginas de proyecto y notas |
+| una **pregunta**: «¿Quién es la persona de contacto del pedido P-2026-014?» | la respuesta por correo, a partir de expedientes, páginas de los casos y notas |
 | la petición de un **archivo**: «Envíame el albarán del pedido P-2026-014.» | el archivo como adjunto; si coinciden varios, una lista para elegir |
-| un archivo como **adjunto** con «Archiva esto como contrato en el pedido P-2026-014.» | el archivo en la carpeta adecuada del servidor de datos; después el ordenador de escaneo lo lee como cualquier otro |
-| un correo **reenviado** | sus adjuntos archivados — con «Reenviar como datos adjuntos», también el propio correo |
+| un archivo como **adjunto** con «Guarda esto como contrato en el pedido P-2026-014.» | el archivo en la carpeta adecuada del servidor de datos; después el equipo de escaneo lo lee como cualquier otro |
+| un correo **reenviado** | sus adjuntos guardados — con «Reenviar como datos adjuntos», también el propio correo |
 
-Archivar y reenviar solo funcionan si además está activado el módulo adicional **«Envío desde el móvil»**;
+Guardar y reenviar solo funcionan si además está activado el complemento **«Envío desde el móvil»**;
 también eso se lo pides a tu IA. Nunca se crea una carpeta y nunca se sobrescribe nada.
 
 Solo reciben respuesta los remitentes que están en la lista de remitentes y escriben el **código secreto**
 en el correo. Todos los demás no reciben nada, ni siquiera un mensaje de error. Si se pierde un móvil,
-bloqueas el acceso y retiras lo archivado (última sección).
+bloqueas el acceso y retiras lo guardado (última sección).
 
 ## Hacer una pregunta
 
@@ -60,8 +63,13 @@ queda sin respuesta.
 ## Qué llega y cuándo
 
 La respuesta llega **por correo** a la dirección del remitente, con el asunto «Re: …» seguido de tu asunto.
-**No llega de inmediato**: el servicio revisa el buzón a intervalos, y la IA necesita tiempo para consultar.
-Por eso no vuelvas a preguntar solo porque al cabo de un minuto no haya nada.
+**No llega de inmediato**: el equipo de escaneo revisa el buzón más o menos cada minuto (por defecto), y la IA
+necesita tiempo para consultar. Por eso no vuelvas a preguntar solo porque al cabo de un minuto no haya nada.
+
+**Si el equipo de escaneo está dormido** (modo de ahorro de energía), no recoge tu correo hasta el próximo
+despertar; la respuesta tarda lo mismo. Después sigue despierto un rato (por defecto 15 minutos), para que
+puedas hacer enseguida otra pregunta. Cuándo se despierta lo fijas en la
+[instalación](setup-vbkb.es.md#horas-de-despertar).
 
 Si le planteas a la IA una pregunta que lleva demasiado tiempo, en lugar de la respuesta llega un aviso
 (véase más abajo).
@@ -73,8 +81,12 @@ A veces el sistema responde con una frase fija. Las frases se pueden cambiar; po
 - **Pregunta demasiado compleja.** La IA ha tardado más del tiempo permitido (por defecto 3 minutos):
   «No se ha podido responder a tu pregunta — ha tardado más de 3 minutos. Por favor, concrétala, por
   ejemplo a un solo caso.» No hay un segundo intento; concreta la pregunta.
-- **No se puede responder.** «No se ha podido responder a tu pregunta.» Esto ocurre cuando la IA no ha
-  estado disponible durante bastante tiempo (por defecto 5 minutos). Vuelve a preguntar más tarde.
+- **No se puede responder.** «No se ha podido responder a tu pregunta.» Esto tiene dos motivos:
+  - **Al cabo de unos minutos:** la IA no ha estado disponible durante ese tiempo (por defecto 5 minutos), o su
+    presupuesto o su cuota se ha agotado. La pregunta no se recupera más tarde; vuelve a hacerla entonces.
+  - **De inmediato:** la IA ha fallado con esta misma pregunta, por ejemplo porque el texto es demasiado largo.
+    No hay un segundo intento. Acorta el correo, sobre todo el texto que hayas incluido. En una prueba con
+    Claude, un correo con unos 2 MB de texto todavía pasó; uno con 3 MB, no.
 - **Servidor de datos no disponible.** «La unidad no está disponible en este momento, por favor vuelve a
   preguntar más tarde.»
 
@@ -132,7 +144,8 @@ Si pides el archivo en sí, te llega como **adjunto**: «Envíame el albarán de
   número pequeño, puede confundirse con un número de la lista; formula esas preguntas como una frase
   completa.
 - **Ninguna coincidencia:** «No se ha encontrado ningún archivo que coincida, no se adjunta nada.» Después
-  se indica dónde se ha buscado y por qué una ruta no vale (por ejemplo «no existe»).
+  se indica dónde se ha buscado y por qué una ruta no vale (por ejemplo «no existe»). «No existe» aparece
+  también con los archivos de carpetas que has excluido de la lectura: no se envían.
 - **Límites que fijas tú:** los archivos que superan el límite de tamaño (por defecto 20 MB) no se envían; la
   respuesta indica el tamaño y el límite. Al día y por remitente solo sale un cierto número de archivos (por
   defecto 20): «Hoy ya se te han enviado … archivos; no se envían más de … al día. No se adjunta nada.»
@@ -140,48 +153,48 @@ Si pides el archivo en sí, te llega como **adjunto**: «Envíame el albarán de
 
 Los archivos se envían **solo a la dirección registrada** que ha preguntado.
 
-## Archivar archivos
+## Guardar archivos
 
-Solo si está activado el módulo adicional **«Envío desde el móvil»**. Si está desactivado, los adjuntos se
+Solo si está activado el complemento **«Envío desde el móvil»**. Si está desactivado, los adjuntos se
 ignoran y el correo se trata como una pregunta.
 
 **Cómo se hace:** envía el archivo como **adjunto** de un correo nuevo, con el código secreto en el texto, y
-di dónde debe ir: «Archiva esto como contrato en el pedido P-2026-014.»
+di dónde debe ir: «Guarda esto como contrato en el pedido P-2026-014.»
 
 - El archivo va a una **carpeta existente** del servidor de datos. **Nunca** se crea una carpeta nueva. La
-  IA elige la carpeta según tu texto; si el destino no es seguro, no se archiva nada.
-- La respuesta tiene **una línea por archivo**: «Archivado: <ruta completa>» o «No archivado: <nombre> —
+  IA elige la carpeta según tu texto; si el destino no es seguro, no se guarda nada.
+- La respuesta tiene **una línea por archivo**: «Guardado: <ruta completa>» o «No guardado: <nombre> —
   <motivo>».
-- **No se sobrescribe nada.** Si ya hay allí un archivo con ese nombre, no se archiva.
+- **No se sobrescribe nada.** Si ya hay allí un archivo con ese nombre, no se guarda.
 
-**Posibles motivos de «No archivado»** (las frases aparecen así en la respuesta):
+**Posibles motivos de «No guardado»** (las frases aparecen así en la respuesta):
 
 - «documento de Office con macros, nunca se acepta» y «archivo ejecutable, nunca se acepta»: esto vale
   siempre, aunque el tipo de archivo estuviera permitido por lo demás.
-- «el tipo de archivo "…" no está permitido»: este tipo de archivo no está admitido. Por defecto están
+- «el tipo de archivo «…» no está permitido»: este tipo de archivo no está admitido. Por defecto están
   permitidos, entre otros, PDF, Word, Excel, PowerPoint, imágenes, planos (dwg, dxf), ZIP y correos (eml,
   msg).
 - «archivo sin extensión, tipo de archivo desconocido» y «no es un documento de Office legible»: el archivo
   no se puede clasificar o está dañado.
 - «mayor de … MB»: el archivo es demasiado grande (por defecto 50 MB).
-- «alcanzado el límite de … archivos al día»: por hoy se acabó (por defecto 50 archivados al día); inténtalo
+- «alcanzado el límite de … archivos al día»: por hoy se acabó (por defecto 50 archivos al día); inténtalo
   mañana.
-- «la IA no ha indicado ningún destino», «la IA no ha encontrado ningún destino en … s», «el destino "…" no
-  es válido: …», «la carpeta "…" no existe en ninguna unidad del servidor de datos …; nunca se crean
+- «la IA no ha indicado ningún destino», «la IA no ha encontrado ningún destino en … s», «el destino «…» no
+  es válido: …», «la carpeta «…» no existe en ninguna unidad del servidor de datos …; nunca se crean
   carpetas»: el destino no estaba claro o no existe. Indica en el correo con más precisión el caso y el tipo
   de archivo.
 - «en el destino ya hay un archivo con este nombre (…); nunca se sobrescribe»: cambia el nombre del archivo.
 - «sin permiso de escritura en el servidor de datos (…)» y «destino no permitido (…)»: es un fallo de la
-  configuración; revisa los permisos del ordenador de escaneo en el servidor de datos.
-- «Este identificador está bloqueado para archivar; no se ha archivado nada.»: esta dirección está
-  bloqueada para archivar (véase «Móvil perdido»).
+  configuración; revisa los permisos del equipo de escaneo en el servidor de datos.
+- «Este identificador está bloqueado para guardar; no se ha guardado nada.»: esta dirección está
+  bloqueada para guardar (véase «Móvil perdido»).
 
-**Nota:** los **archivos ZIP** se archivan, pero nunca se descomprimen. No hay comprobación de virus.
+**Nota:** los **archivos ZIP** se guardan, pero nunca se descomprimen. No hay comprobación de virus.
 
 ## Reenviar
 
-Si reenvías un correo para que se archiven sus adjuntos o el propio correo, hay dos maneras. Se diferencian
-en **qué** se archiva.
+Si reenvías un correo para que se guarden sus adjuntos o el propio correo, hay dos maneras. Se diferencian
+en **qué** se guarda.
 
 ### Reenviar normalmente
 
@@ -189,10 +202,10 @@ El sistema reconoce un correo reenviado por el **asunto**: empieza por «WG:», 
 (la lista se puede cambiar; las mayúsculas y minúsculas dan igual). Si no va adjunto ningún correo como
 archivo, se aplica lo siguiente:
 
-- Se archivan **solo los adjuntos** del correo reenviado (cada uno como un archivo propio, con las reglas de
+- Se guardan **solo los adjuntos** del correo reenviado (cada uno como un archivo propio, con las reglas de
   arriba).
-- El **correo en sí no se archiva**. La respuesta te lo dice en una línea bajo el archivado: «El correo
-  reenviado en sí no se archiva, solo sus adjuntos. Para incluirlo en el expediente, reenvíalo de nuevo con
+- El **correo en sí no se guarda**. La respuesta te lo dice en una línea debajo de lo guardado: «El correo
+  reenviado en sí no se guarda, solo sus adjuntos. Para incluirlo en el expediente, reenvíalo de nuevo con
   «Reenviar como datos adjuntos».»
 
 ### Reenviar como adjunto
@@ -201,7 +214,7 @@ Si el **correo en sí** debe ir a la carpeta, reenvíalo con **«Reenviar como d
 
 - El correo llega como **archivo con la extensión .eml**. Si el adjunto no tiene nombre, el archivo se llama
   como el **asunto** del correo. Si el adjunto tiene otro nombre sin «.eml», se le añade «.eml».
-- Además, **sus propios adjuntos** se archivan al lado como archivos sueltos, **un nivel de profundidad**:
+- Además, **sus propios adjuntos** se guardan al lado como archivos sueltos, **un nivel de profundidad**:
   los adjuntos de adjuntos de ese correo no se extraen por separado.
 - «.eml» y «.msg» están entre los tipos de archivo por defecto; si se han quitado, el correo se rechaza
   («el tipo de archivo … no está permitido»).
@@ -213,17 +226,17 @@ reenviada. Lo que está debajo de una línea de cita («-----Mensaje original---
 líneas con «>») no se lee. Ejemplo del texto de arriba:
 
 > TU-CÓDIGO-SECRETO
-> Archiva esto como contrato en el pedido P-2026-014.
+> Guarda esto como contrato en el pedido P-2026-014.
 
 ### ¿Cómo reenvío «como adjunto»?
 
 La mayoría de los programas de correo lo ofrecen en el **menú «Reenviar»** (por ejemplo, como una opción
 aparte junto al reenvío normal). En el **móvil** esta opción suele faltar. Si no la encuentras allí,
-reenvía desde el ordenador, o archiva solo los adjuntos y deja el correo fuera.
+reenvía desde tu equipo, o guarda solo los adjuntos y deja el correo fuera.
 
 ### Correo reenviado sin adjunto
 
-Si el correo reenviado **no tiene adjunto**, no hay nada que archivar. El sistema lo trata como una
+Si el correo reenviado **no tiene adjunto**, no hay nada que guardar. El sistema lo trata como una
 **pregunta**: se lee tu texto de arriba y la respuesta es la de una pregunta normal.
 
 ## Móvil perdido, código conocido por otros
@@ -231,6 +244,6 @@ Si el correo reenviado **no tiene adjunto**, no hay nada que archivar. El sistem
 Actúa **de inmediato**. Cómo se hace está en [setup-mail.md](setup-mail.md); tu agente de IA te guía:
 
 - **cambiar el código secreto**, de modo que el antiguo deje de valer,
-- **bloquear la dirección para archivar** y retirar lo archivado desde un momento determinado: los archivos
+- **bloquear la dirección para guardar** y retirar lo guardado desde un momento determinado: los archivos
   que siguen **sin modificar** pasan a una **cuarentena**; lo que entretanto se ha editado se queda donde
   está y solo se te notifica, para que lo revises a mano.

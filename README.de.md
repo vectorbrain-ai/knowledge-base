@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Lizenz: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Stand: offene Beta 0.8.2.0" src="https://img.shields.io/badge/status-open%20beta%200.8.2.0-orange">
+  <img alt="Stand: offene Beta 0.8.3.0" src="https://img.shields.io/badge/status-open%20beta%200.8.3.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests unter Windows und Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -22,8 +22,8 @@
 *Übersetzt aus der englischen [README.md](README.md); maßgeblich ist die englische Fassung.*
 
 <p align="center">
-  <img src=".github/assets/memories.png" width="900"
-       alt="Die Gedächtnisse: Arbeitsplätze lesen das gemeinsame Gedächtnis, der Scan-Rechner liest die Dateien auf dem Server und schreibt das Gedächtnis">
+  <img src=".github/assets/admin-overview.png" width="900"
+       alt="Die Verwaltung im Browser: Der Scan-Rechner läuft ohne Störung, nächstes Wecken, Verbrauch des KI-Kontingents und Arbeit der KI">
 </p>
 
 vbkb ist ein Dienst, den Sie auf einem beliebigen Rechner installieren — Ihrem eigenen PC, einem
@@ -36,7 +36,7 @@ jedem Arbeitsplatz im Netz. Ihre Dateien bleiben unberührt.
 [Zwei Arten der Einrichtung](#zwei-arten-der-einrichtung).
 
 > [!NOTE]
-> **Offene Beta, Version 0.8.2.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
+> **Offene Beta, Version 0.8.3.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
 > Einstellungen und Formate im Gedächtnis können sich vor 1.0 noch ändern — lesen Sie vor jedem
 > Update die Versionshinweise. Einen Fehler gefunden?
 > [Melden Sie ihn](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Fragen und
@@ -84,6 +84,11 @@ Telegram darauf zu.
 
 ## Was es tut
 
+<p align="center">
+  <img src=".github/assets/memories.png" width="900"
+       alt="Die Gedächtnisse: Arbeitsplätze lesen das gemeinsame Gedächtnis, der Scan-Rechner liest die Dateien auf dem Server und schreibt das Gedächtnis">
+</p>
+
 - **Liest an Ort und Stelle.** Ihre Ordner bleiben, wo und wie sie sind. Kein zweiter Datenbestand,
   keine Übernahme, kein Hochladen — Ihre Ordner bleiben maßgeblich.
 - **Läuft überall.** Ein PC, ein Heimserver oder der Dateiserver der Firma, Windows oder Linux.
@@ -96,10 +101,18 @@ Telegram darauf zu.
   Vorgangsseiten, Volltextsuche. Jede KI am Arbeitsplatz kann es lesen, und Sie auch.
 - **Fragen von unterwegs.** Zuschaltbare Zusatzmodule: Fragen per Mail oder Telegram, Originale
   zuschicken lassen, ein Dokument mit einem Satz in den richtigen Ordner ablegen.
-- **Läuft von selbst, in Ihren Grenzen.** Dienst alle 15 Minuten, nächtlicher Abgleich,
-  Lebenszeichen und Störmeldung per Mail. Die KI-Runde läuft über den KI-Agenten opencode mit dem
-  Modell Ihrer Wahl — eigener API-Schlüssel, lokales oder kostenloses Modell — und bleibt in einem
-  Budget je Tag und Monat, das Sie einstellen.
+- **Läuft von selbst, in Ihren Grenzen.** Ein Dienst, der alle paar Minuten nach Änderungen
+  sieht, nächtlicher Abgleich, Lebenszeichen und Störmeldung per Mail. Die KI-Runde läuft über den
+  KI-Agenten opencode mit dem Modell Ihrer Wahl — eigener API-Schlüssel, lokales oder kostenloses
+  Modell — und bleibt in einem Budget je Tag und Monat, das Sie einstellen.
+- **Einstellungen im Browser.** `vbkb admin` öffnet die Verwaltung auf dem Scan-Rechner: was er
+  gerade tut, jede Einstellung mit einer Erklärung, Passwörter und Schlüssel und Sicherungen der
+  Einstellungen, die Sie zurückholen können.
+
+<p align="center">
+  <img src=".github/assets/admin-waking.png" width="900"
+       alt="Die Seite Wecken und Schlafen: ein Wochenplan mit dem Ruhefenster, der Archivzeit und jeder Weckzeit">
+</p>
 
 <p align="center">
   <img src=".github/assets/questions-from-the-road.png" width="900"
@@ -135,9 +148,9 @@ ohne Akte. Wofür welcher dieser Ordner da ist, erklären Sie Ihrer KI selbst.
 
 Die Regeln sind für beide gleich. Auf einem Rechner gilt: Unter Windows läuft der Dienst nur,
 solange Sie angemeldet sind, und Fragen von unterwegs werden nur beantwortet, solange der Rechner
-an ist. Ist Ihr Bestand eingelesen, lässt der
-[Energiesparmodus](docs/setup-vbkb.de.md#dauerbetrieb-energiesparmodus) den Rechner nachts
-schlafen.
+wach ist. Im [Energiesparmodus](docs/setup-vbkb.de.md#dauerbetrieb-energiesparmodus) darf der Rechner
+zwischendurch schlafen; vbkb weckt ihn zu festen Zeiten, und eine wartende Frage wird dann
+beantwortet.
 
 ## Erste Schritte
 
@@ -159,12 +172,16 @@ KI-Runde — oder Claude Code, wenn Sie ein Claude-Abo haben. Alles Schritt für
 - **KI:** Die KI-Runde läuft mit opencode (Vorgabe) oder, mit Claude-Abo, mit Claude Code. Andere
   KI-Agenten können das Gedächtnis lesen; um die Akten zu füllen, brauchen sie einen eigenen
   Anschluss.
-- **Kosten:** Das Budget zählt, was opencode meldet. Mit einem bezahlten API-Schlüssel stellen Sie
-  zusätzlich beim Anbieter ein Prepaid-Guthaben oder ein Monatslimit ein. Kostenlose Modelle
-  schicken Ihre Dokumente an einen fremden Server — nehmen Sie sie nur für Probedaten.
+- **Kosten:** Das Budget zählt, was opencode nach jedem Lauf meldet; ein einzelner Lauf kann es
+  also überschreiten. Ein Modell, das keine Kosten meldet, bremst es nicht, und vbkb setzt dann die
+  Arbeit an ruhenden Vorgängen aus, außer beide Grenzen sind abgeschaltet (`-1`). Mit einem
+  bezahlten API-Schlüssel stellen Sie zusätzlich beim Anbieter ein Prepaid-Guthaben oder ein
+  Monatslimit ein. Kostenlose Modelle schicken Ihre Dokumente an einen fremden Server — nehmen Sie
+  sie nur für Probedaten.
 - **Systeme:** geprüft unter Ubuntu LTS und Windows 10/11; macOS wird nicht unterstützt.
-- **Windows-Dienst:** läuft nur, solange der Benutzer angemeldet ist, der ihn eingerichtet hat, und
-  hält den Rechner wach, solange er läuft — im Energiesparmodus legen Sie Windows von Hand schlafen.
+- **Windows-Dienst:** läuft nur, solange der Benutzer angemeldet ist, der ihn eingerichtet hat.
+- **Wecken:** Ob vbkb einen schlafenden Rechner im Energiesparmodus wecken kann, hängt von der
+  Hardware und den Energieeinstellungen des Systems ab.
 - **Ordneraufbau:** ein Vorgangsordner je Sache (siehe [Wofür es gebaut ist](#wofür-es-gebaut-ist)).
 - **Sicherheit:** Der Scan-Rechner liest Dokumente von Fremden, und KI lässt sich von dem, was sie
   liest, in die Irre führen. Betreiben Sie ihn ohne Adminrechte, wie es die
@@ -183,6 +200,8 @@ Außer der Einrichtungsanleitung und der Anleitung für Mitarbeiter ist die Doku
   Seiten auf einem eigenen Webserver.
 - **[Configuration](docs/configuration.md)** — jede Einstellung mit Vorgabe und Erklärung, Kern
   und Zusatzmodule, aus dem Programm erzeugt.
+- **[Admin interface](docs/ai/admin-interface.md)** — `vbkb admin`: Übersicht, Einstellungen,
+  Passwörter und Sicherungen im Browser; technisch, für eine KI geschrieben.
 - **[Adding a language](docs/new-language.md)** — eine neue Sprache ist ein Satz Dateien, kein Code.
 - **[Memory interface](docs/memory-interface.md)** — Orte und Formate im Gedächtnis, für eigene
   Überwachung oder Werkzeuge.

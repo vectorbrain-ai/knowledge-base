@@ -3,9 +3,8 @@
 For everyone who works with the knowledge base at their workplace. How to set it up is described
 in the setup guide (`setup-vbkb.md`).
 
-This guide talks about your **company**, your **colleagues** and your **administrator**. If you
-use vbkb on your own, for example at home, everything applies just the same: the file store is
-then your own folder, and you are the administrator.
+This guide talks about your **company** and your **colleagues**. If you use vbkb on your own, for
+example at home, everything applies just the same: the file store is then your own folder.
 
 **The most important advice first: ask your AI.** Skim this guide and let your AI explain the rest,
 for example with "How does that work again?" or "Why is case 1234 missing?". The description of
@@ -21,8 +20,8 @@ it.
 Your file store on the server stays as it is. The **scan computer** keeps reading along and writes
 what it has read into the **memory**: a shared folder that everyone can read. The scan computer can
 be a computer of its own or your server itself. Everything can also run on one computer, for
-example your own: file store, scan computer and memory. Your administrator decides this during
-setup. For your work it makes no difference.
+example your own: file store, scan computer and memory. You decide this during setup. For working
+with it, it makes no difference.
 
 You work with the AI at your workplace: you ask, the AI searches the memory and finds what you are
 looking for. You do not have to read in or maintain anything.
@@ -103,23 +102,28 @@ The skills are supplied for opencode and Claude Code.
 | `vbkb-case-notes` | notes for the team, corrections to the dossier | It writes only into the `_Notes.md` of the case. |
 | `vbkb-deep-scan` | request a deep scan; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
 | `vbkb-docs` | answer questions about the knowledge base; say whether the scan computer is running or has a fault | No, it only reads. |
+| `vbkb-setup` | set up a computer, check or change the setup | Yes: the vbkb settings on this computer and entries in the settings of your AI agent; on the scan computer also the skills in the memory. |
 
 ### Where the skills come from
 
-The skills are in the memory in the folder `Skills`. Every time you start a new session with your
-AI, your computer compares them and puts new versions into your internal AI memory. You do not
-have to install or update anything: after an update of the knowledge base the new versions arrive
-by themselves.
+The skills are in the memory in the folder `Skills`. You do not have to install or update anything:
+when new versions are published there, every workplace gets them by itself.
+
+- **opencode** reads the skills directly in the memory. Do not change them there: they are the same
+  files for everyone.
+- **Claude Code** gets a copy. Every time you start a new session, your computer compares it.
+- **Your company's skills:** If your company puts its own skills into the `Skills` folder in the
+  memory, every workplace gets them the same way.
+- **Same name:** If you have a skill of your own with the name of a supplied one, opencode uses the
+  supplied one. With Claude Code yours stays, and the supplied one is not installed.
+
+The following applies to Claude Code only:
 
 - **Your own version:** If you change a skill on your computer, or have your AI change it, your
   version stays as it is. The comparison does not overwrite it. If there is a newer supplied
   version, your AI tells you once.
 - **Back to the standard:** Delete the skill's folder (to the recycle bin). At the next session
   the supplied version comes back. Your AI can tell you where the folder is.
-- **Same name:** If you have a skill of your own with the name of a supplied one, yours stays, and
-  the supplied one is not installed.
-- **Your company's skills:** If your company puts its own skills into the `Skills` folder in the
-  memory, every workplace gets them the same way.
 - **Nothing gets lost:** Replaced skills and skills that are no longer supplied go into a backup;
   nothing is deleted.
 
@@ -140,9 +144,18 @@ What is not certain is shown visibly in boxes of their own:
 | **Taken from the notes** | A colleague has corrected or added the entry. |
 | **Not taken over** | Read, but not confirmed by the check. |
 
-Below come the list of all documents, the people and companies involved, and the team's notes. If
-a document has been read in full text, **keywords** appear in its row of the list. That way your AI
-can also find a document whose name says nothing about its content.
+Below come the list of all documents, the parties and the team's notes. If a document has been read
+in full text, **keywords** appear in its row of the list. That way your AI can also find a document
+whose name says nothing about its content.
+
+Two lines on the project page say that something is still missing:
+
+- **"Not prepared yet …":** The AI has not filled this dossier yet. That happens by itself.
+- **"Not evaluated: …":** The AI has failed twice on the documents or notes of this dossier and is
+  not trying any further. Keywords and facts from them are missing. Request a new deep scan once.
+  If the line comes back afterwards, someone has to take a look at the scan computer.
+
+And on working with the dossier:
 
 - **Several matches:** If a number or a name fits several cases, the AI is supposed to show the
   list and ask instead of choosing by itself.
@@ -158,16 +171,24 @@ base catches up in three stages:
 
 | Stage | What is known | When it is there |
 |---|---|---|
-| **Directory** | every document with name, folder and date | a few minutes after it is filed |
-| **Overview** | the key facts, see above | for a new case after a few minutes; if an important document arrives, such as a contract or an order, it is added later |
-| **Full text** | every document word for word, plus keywords | for cases being worked on right now, the next morning; for older ones on request |
+| **Directory** | every document with name, folder and date | usually a few minutes after it is filed, otherwise the next morning |
+| **Overview** | the key facts, see above | for a new case usually the next morning; if an important document arrives, such as a contract or an order, it is added overnight in the same way |
+| **Full text** | every document word for word, plus keywords | bit by bit overnight for all cases, the most recently changed first; on request right away |
+
+The scan computer does the overview and the full text at night and on weekends. If there is a lot to
+do, for example in the first weeks after setup, or if the AI is fully used, it takes longer; the most
+recently changed cases come first.
+
+The scan computer can also be set up so that it **sleeps** in between and wakes at fixed times
+(energy saving mode). Then it works through everything as soon as it is awake, during the day as
+well. While it is asleep, nothing happens: new documents and requests wait until it next wakes.
 
 ### Requesting a deep scan
 
 For a quick overview, directory and overview are enough. If you want to look up contents or create
 documents from the case, the AI should know **every document in full text**. Then you request a
-deep scan. The request takes priority over everything else the scan computer is doing. Old cases
-too, which are never read in by themselves, can be requested this way.
+deep scan. The request takes priority over everything else the scan computer does. If your company
+has excluded old years from being read in, those cases can be requested this way too.
 
 The AI makes the request by putting a small file into the inbox in the memory. How that works is
 described in the description of the system.
@@ -176,11 +197,12 @@ described in the description of the system.
 reports by themselves; the AI checks as soon as you ask. It answers, for example:
 
 - **Still waiting:** The scan computer has not got to it yet or is reading right now. Usually it
-  starts within a few minutes.
-- **Done:** Every document of the case has been read in full text.
+  starts within a few minutes. If the scan computer is asleep, it only starts after it next wakes.
+- **Done:** Every document of the case has been read in full text. The AI writes the keywords
+  shortly afterwards.
 - **Did not work:** The AI tells you why, as far as the scan computer says so, for example because
-  the number does not exist. Check the number and request again. If that does not help, tell the
-  person who looks after the knowledge base at your company.
+  the number does not exist. Check the number and request again. If that does not help, take a look
+  at the scan computer; the AI agent there helps you with it.
 
 ---
 
@@ -202,9 +224,9 @@ the notes.
 
 If something in the overview is wrong or missing, just say so: "For 1234 it says client X, the
 right one is Y." The correction goes into the notes, in a section of its own with date, time and
-your name. On the next run it appears in the overview, in the box "Taken from the notes", with
-your name as the source. No later run overwrites it. If you withdraw a correction, the old entry
-does not come back either.
+your name. After the AI's next run, usually the next morning, it appears in the overview, in the box
+"Taken from the notes", with your name as the source. No later run overwrites it. If you
+withdraw a correction, the old entry does not come back either.
 
 ### By hand, without an AI
 
@@ -243,7 +265,7 @@ From there you can get through all folders of the memory:
 - **Opening:** Every case and every free folder has a page of its own, for cases with the keywords
   per document. From there one click leads to the original on the server.
 - **Start page:** It also shows whether the scan computer is running and whether there is a
-  fault.
+  fault. If it is asleep as planned, that does not count as an outage.
 
 ---
 
@@ -257,7 +279,7 @@ From there you can get through all folders of the memory:
 - **Files inside ZIP and other archives** are captured too. Nobody has to unpack them.
 - **What nobody is supposed to see**, your company can exclude. Such folders do not go into the
   knowledge base.
-- **Old years** are not read in by themselves. On request it works anyway.
+- **Old years** can be excluded from being read in by your company. On request it works anyway.
 - **The file store stays untouched.** The scan computer only reads and changes nothing on the
   server.
 
@@ -272,17 +294,18 @@ Most of the time the answer is simple:
 - The case has not been read in yet.
 - A folder is deliberately excluded.
 - A request is still waiting.
+- The scan computer is asleep right now.
 
-If that does not help, tell the person who looks after the knowledge base at your company.
+If that does not help, take a look at the scan computer; the AI agent there helps you with it.
 
 ---
 
 ## Questions on the road
 
 On the road you can ask the memory questions by **email** or by **Telegram**, have **originals**
-sent to you and, if your company has switched it on, **file documents**. This works only if your
-company has switched on the add-on module for the channel; your administrator sets it up. How it
-works in detail is described in the guide for the channel:
+sent to you and **file documents**. This works only if the add-on for the channel is switched on,
+and for filing also "Mobile upload". How to switch on both and how it works in detail is described
+in the guide for the channel:
 
 - **By email:** [user-guide-mail.en.md](user-guide-mail.en.md)
 - **By Telegram:** [user-guide-telegram.en.md](user-guide-telegram.en.md)
@@ -299,6 +322,7 @@ the case:
   documents or working on something for longer does not work on the road.
 - **Ask narrowly.** If a question is too broad ("all cases with …"), you get a hint to ask it more
   narrowly.
+- **If the scan computer is asleep,** the answer only comes after it next wakes.
 - **Nothing private.** Your message stays in your company's mailbox or chat and goes to the AI
   service.
 
@@ -311,19 +335,19 @@ the case:
 | Term | Meaning |
 |---|---|
 | **File store** | Your folders on the server, as you know them. The knowledge base only reads them and changes nothing in them. |
-| **Dossier** | The folder for a case in the memory: overview, list of all documents, people and companies involved, notes. It is created automatically and follows the folder on the server. |
+| **Dossier** | The folder for a case in the memory: overview, list of all documents, parties, notes. It is created automatically and follows the folder on the server. |
 | **Request** | An order to the scan computer, for example a deep scan. |
 | **Correction** | An entry in the dossier that you correct or add. After the next run it appears in the overview, with your name as the source. |
-| **People and companies involved** | Companies and persons who appear in the documents of a case, for example clients, consultants, suppliers. |
+| **Parties** | Companies and persons who appear in the documents of a case, for example clients, consultants, suppliers. |
 | **Free folder** | A folder without a number, sorted by topic, for example Invoices or Contracts. It gets a document list, a page for the browser and the full text, but no dossier. |
 | **Memory** | The shared folder with all dossiers, notes and pages. It belongs to everyone. |
-| **Key facts** | What is at the top of the dossier: what it is about, people and companies involved, dates, amounts. |
+| **Key facts** | What is at the top of the dossier: what it is about, parties, dates, amounts. |
 | **Internal AI memory** | What your AI itself keeps at your workplace: instructions, memories, installed skills. Every AI has its own place for it on your computer; your AI can tell you where. Not part of vbkb. |
 | **AI capacity** | The AI that reads the documents is not available without limit. If it is fully used, a request waits and then continues by itself. |
 | **Bulk data** | Many files of the same kind such as daily reports, time sheets or forms. They appear in the dossier as one line with the number and the period. |
 | **Note** | An entry for a case in `_Notes.md` that all colleagues see. |
-| **Scan computer** | The computer that reads along with your file store around the clock and creates and maintains the dossiers — a computer of its own or your server itself. You never work on it directly. |
-| **Skill** | A short instruction for your AI on how to deal with the knowledge base. Comes from the memory and is compared at every new session. |
+| **Scan computer** | The computer that keeps reading along with your file store and creates and maintains the dossiers — a computer of its own or your server itself. You never work on it directly. |
+| **Skill** | A short instruction for your AI on how to deal with the knowledge base. Comes from the memory and stays up to date by itself. |
 | **Keywords** | A few words per document that say what it is about. The AI writes them as soon as the document has been read in full text. Only for cases, not for free folders. |
 | **Deep scan** | A case is read in completely, every document word for word. Runs on request, with priority over everything else. |
 | **Overview** | The key facts of a case, second of the three stages. Also: the pages in the browser. |

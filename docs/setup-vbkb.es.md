@@ -34,8 +34,8 @@ construye las páginas igualmente; solo quedan vacías las partes del expediente
 El equipo de escaneo necesita **permiso de lectura** en el servidor de archivos y **permiso de
 escritura** en la memoria. La memoria es una carpeta nueva y vacía que tú eliges, por ejemplo
 `C:\vbkb\memory` o una carpeta en un recurso compartido al que lleguen los puestos de trabajo;
-vbkb la llena. No pongas nunca la memoria ni la carpeta de logs debajo de una carpeta del servidor
-de archivos: el equipo de escaneo se leería a sí mismo. La carpeta de trabajo y la de logs van en
+vbkb la llena. No pongas nunca la memoria ni la carpeta de registros debajo de una carpeta del servidor
+de archivos: el equipo de escaneo se leería a sí mismo. La carpeta de trabajo y la de registros van en
 el propio equipo de escaneo, no en la red.
 
 # Parte 1 – El equipo de escaneo
@@ -65,7 +65,7 @@ uv sync --frozen
 ```
 
 Si los datos están en un recurso compartido de Windows, móntalo como se describe en el anexo
-("Montar un recurso compartido de Windows en Linux").
+(«Montar un recurso compartido de Windows en Linux»).
 
 ### Windows
 
@@ -106,10 +106,10 @@ en el `PATH`.
 
 **Windows:** necesitas la versión de terminal, no la aplicación de escritorio; la página de
 descarga de opencode.ai solo ofrece la aplicación de escritorio para Windows. Abre
-opencode.ai/docs, sección "CLI", y haz clic en **x64** en la línea "Windows"
-(`opencode-windows-x64.zip`; "ARM64" para procesadores ARM, "x64 (baseline)" para procesadores
+opencode.ai/docs, sección «CLI», y haz clic en **x64** en la línea «Windows»
+(`opencode-windows-x64.zip`; «ARM64» para procesadores ARM, «x64 (baseline)» para procesadores
 antiguos sin AVX2). Descomprímelo en una carpeta propia (por ejemplo `C:\vbkb\opencode`) y añade
-esa carpeta al `PATH` (menú Inicio: "Editar las variables de entorno de esta cuenta" → `Path` →
+esa carpeta al `PATH` (menú Inicio: «Editar las variables de entorno de esta cuenta» → `Path` →
 Editar → Nuevo). Después abre un terminal nuevo.
 
 **Iniciar sesión** (no hace falta con un modelo local o gratuito):
@@ -128,22 +128,27 @@ escribe la ruta completa del programa en `ai_opencode.program`.
 > prueba, nunca para archivos reales.
 
 **Costes.** El presupuesto detiene la IA cuando se agotan los dólares del día o del mes: 2 y 20
-dólares si no pones otros durante la instalación. Cuenta lo que opencode comunica después de cada
-ejecución, así que una ejecución puede pasarse, y un modelo de pago cuyo precio opencode no conoce
-cuenta como 0. **Con una clave de API de pago, pon además un saldo prepagado o un límite mensual
-en tu proveedor.** Detalles: [presupuesto de IA](tinkerers-guide.md#ai-budget).
+dólares si no pones otros durante la instalación. `-1` significa sin límite; `0` significa no gastar
+nada: la IA está parada. Cuenta lo que opencode comunica después de cada ejecución, así que una
+ejecución puede pasarse, y un modelo de pago cuyo precio opencode no conoce cuenta como 0. **Con una
+clave de API de pago, pon además un saldo prepagado o un límite mensual en tu proveedor.** Si la
+última sesión de IA no comunica ningún coste, los casos archivados (casos sin archivos nuevos en los
+últimos siete días) quedan en pausa y `vbkb check` avisa de una avería. Por eso, si tu modelo no
+cuesta nada, pon los dos límites en `-1`. Detalles:
+[presupuesto de IA](tinkerers-guide.md#ai-budget).
 
 ### Claude Code con suscripción de Claude
 
 Instala Claude Code e inicia sesión con tu suscripción en el equipo de escaneo. Durante la
-instalación elige "Claude Code — with a Claude subscription"; el freno mantiene el trabajo pesado
-dentro de las ventanas de tu suscripción ([cupo de IA](tinkerers-guide.md#ai-quota-the-brake)).
+instalación elige «Claude Code – con suscripción de Claude». El freno retiene los casos archivados
+para que solo gasten una parte de tu suscripción; las peticiones y los casos activos pueden agotarla
+del todo ([cuota de IA](tinkerers-guide.md#ai-quota-the-brake)).
 
 ## Instalación con tu agente de IA
 
 Arranca tu agente de IA y dile dónde está el skill de instalación:
 
-> **"Ejecuta el skill de la carpeta `~/vbkb/code/skills/vbkb-setup`."**
+> **«Ejecuta el skill de la carpeta `~/vbkb/code/skills/vbkb-setup`.»**
 > (Windows: `C:\vbkb\code\skills\vbkb-setup`)
 
 No copias nada: el agente de IA lee el skill allí y, al final de la instalación, lo pone él mismo
@@ -151,15 +156,27 @@ en su carpeta de skills. Repasa contigo:
 
 - las **fuentes de datos** (tantas unidades y carpetas como quieras) y qué carpetas de ellas no se
   deben leer nunca (expedientes de personal, nóminas, asuntos privados);
-- la **memoria**, la carpeta de trabajo y la de logs;
+- la **memoria**, la carpeta de trabajo y la de registros;
 - las **funciones** y los complementos que quieras;
 - el **agente de IA**, el modelo y el presupuesto. Para ello te pide que ejecutes tú mismo dos
   comandos en el terminal (`vbkb ai-agent`, `vbkb ai-quota`), porque allí hacen sus propias
   preguntas.
 
-Después escribe los ajustes, hace la primera ejecución y pone en la memoria (carpeta `Skills`) los
-skills para los puestos de trabajo y una plantilla para su instalación. Pregúntale sin problema por
-el camino qué significa un ajuste o qué te recomienda.
+Los ajustes los escribe él mismo. Después hace contigo la primera ejecución:
+
+- **Lectura:** lee una vez todos tus documentos. Con un servidor de archivos grande tarda mucho.
+- **Cantidad de trabajo de la IA:** te dice cuántos casos activos prepara primero la IA y cuánto texto
+  es. Tú decides si se empieza con todos esos o primero con menos.
+- **Arrancar el funcionamiento continuo:** esto lo haces tú en el terminal (siguiente sección).
+- **Un expediente de prueba:** eliges con él un caso pequeño que la IA prepara enseguida. Así ves si
+  funciona antes de que le toque a todo lo demás.
+- **¿El equipo duerme?** Si está siempre encendido, todo queda como está. Si duerme a ratos, el agente
+  de IA configura contigo el modo de ahorro de energía y te pregunta si vbkb puede despertar el equipo
+  (Parte 3, [Funcionamiento continuo, modo de ahorro de energía](#funcionamiento-continuo-modo-de-ahorro-de-energía)).
+
+Al final pone en la memoria (carpeta `Skills`) los skills para los puestos de trabajo y una plantilla
+para su instalación. Pregúntale sin problema por el camino qué significa un ajuste o qué te
+recomienda.
 
 **Los recursos compartidos de red reciben una letra de unidad (Windows).** Claude Code pregunta
 antes de cada lectura de una ruta `\\servidor\recurso`, y las sesiones de IA del equipo de escaneo
@@ -171,9 +188,9 @@ se detiene.
 
 ## Funcionamiento continuo
 
-Al final, el agente de IA te pide que arranques tú mismo el funcionamiento continuo en la carpeta
-del código. Las preguntas sobre el agente de IA y el presupuesto vuelven a salir; Intro conserva
-cada valor.
+Durante la primera ejecución, el agente de IA te pide que arranques tú mismo el funcionamiento
+continuo en la carpeta del código. El script solo muestra el agente de IA y el presupuesto y no
+pregunta nada. Puedes cambiar ambos en cualquier momento con `vbkb ai-agent` y `vbkb ai-quota`.
 
 ### Linux
 
@@ -181,10 +198,16 @@ cada valor.
 ./vbkb_setup.sh --setup
 ```
 
-Esto escribe y arranca las unidades de usuario de systemd (servicio y proceso de IA cada
-15 minutos, conciliación cada noche a las 04:30) y enlaza el comando `vbkb` en `~/.local/bin`.
-Termina con un error mientras linger esté desactivado. Estado:
+Esto escribe y arranca los servicios de usuario de systemd y enlaza el comando `vbkb` en
+`~/.local/bin`. El servicio y el proceso de IA funcionan sin parar; cada 15 minutos systemd los vuelve
+a arrancar si ya no están funcionando. La conciliación se hace cada noche a las 04:30. El script
+termina con un error mientras linger esté desactivado. Estado:
 `systemctl --user list-timers 'vbkb-*'`; para quitarlo otra vez, `--remove`.
+
+En Linux, vbkb solo mantiene despierto el equipo mientras trabaja y un poco después. Para el
+funcionamiento continuo, desactiva la suspensión automática del sistema. Si el equipo debe dormir a
+ratos, déjala activada y cambia al modo de ahorro de energía (Parte 3,
+[Funcionamiento continuo, modo de ahorro de energía](#funcionamiento-continuo-modo-de-ahorro-de-energía)).
 
 ### Windows
 
@@ -192,17 +215,18 @@ Termina con un error mientras linger esté desactivado. Estado:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup
 ```
 
-Esto configura en el Programador de tareas el servicio, el proceso de IA y la conciliación
-nocturna. Las tareas solo funcionan mientras haya iniciado sesión el usuario que las configuró
-(sin contraseña guardada, sin derechos de administrador). Deja ese usuario con la sesión iniciada
-en el equipo de escaneo (bloquea la pantalla, no cierres la sesión) y vuelve a iniciar sesión
-después de cada reinicio; hasta entonces no funciona nada.
+Esto configura en el Programador de tareas el servicio, el proceso de IA y la conciliación nocturna.
+Hasta que el servicio y el proceso de IA funcionen pueden pasar hasta 15 minutos. En funcionamiento
+continuo, vbkb mantiene el equipo siempre despierto. Las tareas solo funcionan mientras haya iniciado
+sesión el usuario que las configuró (sin contraseña guardada, sin derechos de administrador). Deja ese
+usuario con la sesión iniciada en el equipo de escaneo (bloquea la pantalla, no cierres la sesión) y
+vuelve a iniciar sesión después de cada reinicio; hasta entonces no funciona nada.
 
 # Parte 2 – Cada puesto de trabajo
 
 ## Qué necesitas
 
-- El **agente de IA**, instalado como en el equipo de escaneo ("Instalar el agente de IA"). En un
+- El **agente de IA**, instalado como en el equipo de escaneo («Instalar el agente de IA»). En un
   puesto de trabajo no hay `vbkb`: con opencode, eliges el modelo en el propio opencode
   (`/models`).
 - **Acceso a la memoria** y a cada fuente de datos. Las letras de unidad pueden ser distintas de
@@ -214,84 +238,244 @@ después de cada reinicio; hasta entonces no funciona nada.
 ## Instalación con tu agente de IA
 
 El equipo de escaneo ha puesto el skill de instalación en la memoria. Arranca tu agente de IA y
-dile, con la ruta de la memoria en este ordenador:
+dile, con la ruta de la memoria en este equipo:
 
-> **"Ejecuta el skill de la carpeta `<memoria>/Skills/vbkb-setup` e instala este puesto de trabajo."**
+> **«Ejecuta el skill de la carpeta `<memoria>/Skills/vbkb-setup` e instala este puesto de trabajo.»**
 
-Te pregunta dónde están en este ordenador la memoria y cada fuente de datos y si ya tienes una
+Te pregunta dónde están en este equipo la memoria y cada fuente de datos y si ya tienes una
 memoria propia, y crea las carpetas `Input`, `Output`, `Scripts` y `Temp`.
 
 A partir de ahí, los skills llegan solos desde la memoria: opencode los lee directamente de allí
 en cada arranque, Claude Code los recoge mediante la sincronización en cada arranque, incluido el
 propio skill de instalación.
 
-## Equipo de escaneo y puesto de trabajo en un solo ordenador
+## Equipo de escaneo y puesto de trabajo en un solo equipo
 
 Se puede: instala primero el equipo de escaneo y después el puesto de trabajo en el mismo
-ordenador. Si el ordenador debe dormir por la noche, lee en la Parte 3 "Funcionamiento continuo,
-modo de ahorro de energía".
+equipo. Si el equipo debe dormir por la noche, lee en la Parte 3 «Funcionamiento continuo,
+modo de ahorro de energía».
 
 # Parte 3 – En funcionamiento
 
+## La administración en el navegador
+
+En la página de administración ves si el equipo de escaneo funciona, y allí cambias tú mismo casi todos
+los ajustes, cada uno con una breve explicación. No tienes que usar la página: tu agente de IA puede
+ajustar lo mismo por ti.
+
+**Abrir:** en el equipo de escaneo, arranca `vbkb_admin.sh` en la carpeta del código (Linux) o haz
+doble clic en `vbkb_admin.cmd` (Windows). Solo se puede acceder a la página desde ese equipo. Se cierra
+con «Cerrar la administración» o tras 30 minutos sin uso (valor por defecto); el equipo de escaneo
+sigue trabajando. Si no tiene pantalla, te ayuda el anexo («Administración sin pantalla en el equipo de
+escaneo»).
+
+**Cambiar y guardar:** cambia lo que necesites y pulsa «Revisar y guardar». Ves cada valor antiguo y
+nuevo, escribes un motivo y pulsas «Guardar». El cambio vale a partir de la siguiente ronda del equipo
+de escaneo. Las contraseñas se guardan una a una con «Establecer»; nunca se muestran. Los ajustes poco
+frecuentes aparecen cuando activas «Avanzado».
+
+**Copias de seguridad:** en la página «Copias de seguridad», «Crear copia de seguridad» conserva el
+estado actual de los ajustes y «Restaurar» lo recupera; antes ves qué va a cambiar. No incluyen
+contraseñas, expedientes ni documentos. Al guardar no se crea ninguna copia por sí sola; antes de
+restaurar, sí.
+
+**Despertar y dormir:** si el equipo puede dormir lo eliges en la página «Horarios de funcionamiento»,
+en «Modo de funcionamiento»; las horas de despertar, en la página «Despertar y dormir». Las dos muestran
+cómo queda entonces la semana. Si después de guardar la página te pide la instalación, vuelve a
+ejecutarla; si no, el equipo se sigue despertando según el plan antiguo. Cómo se hace está en
+[Cambiar al modo de ahorro de energía](#cambiar-al-modo-de-ahorro-de-energía).
+
 ## Añadir una fuente de datos
 
-Díselo al agente de IA del equipo de escaneo, por ejemplo "incluye también la carpeta de ofertas".
-Registra la fuente y vuelve a publicar los skills. Después di otra vez "instala este puesto de
-trabajo" en cada puesto de trabajo; solo pregunta por la ruta de la nueva fuente.
+Díselo al agente de IA del equipo de escaneo, por ejemplo «incluye también la carpeta de ofertas».
+Registra la fuente y vuelve a publicar los skills. Después di otra vez «instala este puesto de
+trabajo» en cada puesto de trabajo; solo pregunta por la ruta de la nueva fuente.
 
 ## Excluir carpetas
 
 Los expedientes de personal, las nóminas y otras carpetas privadas no deberían leerse nunca. Dile
-al agente de IA del equipo de escaneo qué carpetas se quedan fuera, por ejemplo "no leas nunca la
-carpeta Personal". Las reglas que hay detrás están en el anexo ("Excluir carpetas: las reglas").
+al agente de IA del equipo de escaneo qué carpetas se quedan fuera, por ejemplo «no leas nunca la
+carpeta Personal». Los archivos de esas carpetas tampoco se envían por correo ni por Telegram.
+
+Excluye esas carpetas antes de que el equipo de escaneo las lea. Si bloqueas un caso más tarde, su
+expediente, las notas y las partes se quedan en la memoria.
+
+**Atención:** un bloqueo no vale para una carpeta que esté debajo y que hayas registrado como fuente
+de datos propia. Esa carpeta necesita su propio bloqueo. Las reglas que hay detrás están en el anexo
+(«Excluir carpetas: las reglas»).
 
 ## Funcionamiento continuo, modo de ahorro de energía
 
-vbkb arranca en **funcionamiento continuo**. Al principio lee todo tu fondo existente, y la IA
-llena cada expediente por primera vez. vbkb deja este trabajo pesado para la ventana de reposo:
-por la noche de 22:00 a 04:00, y todo el día los sábados y domingos. Deja el ordenador encendido
-durante ese tiempo.
+vbkb tiene dos modos de funcionamiento. Puedes cambiar en cualquier momento; lo más fácil es decirle al
+agente de IA del equipo de escaneo «cambia al modo de ahorro de energía» o «cambia al funcionamiento
+continuo».
 
-Cuando el fondo esté procesado, vbkb asume de paso lo que llega cada día. Entonces puedes pasar al
-**modo de ahorro de energía**: cada día cuenta como día de reposo, vbkb lo procesa todo enseguida
-y el ordenador puede dormir por la noche. Si la primera lectura ha terminado te lo muestra
+| | Funcionamiento continuo (por defecto) | Modo de ahorro de energía |
+|---|---|---|
+| El equipo | está siempre encendido | puede dormir, vbkb lo despierta a horas fijas |
+| Trabajo pesado: llenar y actualizar expedientes, pasada completa, texto completo | en la ventana de reposo: de noche de 22:00 a 06:00, y todo el día los sábados y domingos | enseguida, en cuanto el equipo está despierto |
+| Peticiones y preguntas desde fuera | en cualquier momento | en cuanto el equipo está despierto |
 
-```sh
-vbkb ai-run --quota-report
-```
+En el modo de ahorro de energía, a la IA ya solo la frenan el presupuesto o la suscripción y, si lo has
+puesto, un horario propio de los casos archivados. Con una suscripción de Claude, ten en cuenta que las
+ventanas de la suscripción se reparten entre el equipo de escaneo y tú, y su trabajo cae entonces en tu
+horario de trabajo. Si tienes muchísimos documentos y cada día llega muchísimo material nuevo, quédate
+en el funcionamiento continuo. Cuánto queda abierto lo muestra `vbkb ai-run --quota-report`:
 
-en la línea "Fondo existente": pone "nada abierto". Para cambiar:
+| Línea | Qué cuenta |
+|---|---|
+| «En curso, aún sin preparar» | casos con cambios en los últimos siete días que la IA no ha llenado nunca, y cuánto texto es; van primero |
+| «Por completar» | expedientes a los que, después de llenarlos por primera vez, aún les faltan partes |
+| «Casos archivados» | casos sin cambios en los últimos siete días: cargados, abiertos y cuándo estarán terminados más o menos; «nada abierto» significa que todos se han llenado una vez |
+
+### Cambiar al modo de ahorro de energía
+
+El modo de ahorro de energía es un único ajuste: los siete días de la semana cuentan como día de reposo.
+Ejecuta los comandos en la carpeta del código, en Windows con PowerShell y con `.\vbkb.cmd` en lugar de
+`vbkb`; las comillas simples se quedan:
 
 ```sh
 vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "modo de ahorro de energía"
+vbkb wake-times
 ```
 
-En Windows, `.\vbkb.cmd` en lugar de `vbkb`, con las mismas comillas simples. Para volver al
-funcionamiento continuo, `'[5,6]'`. Entonces el único freno que queda es el presupuesto. Con una
-suscripción de Claude, ten en cuenta que el equipo de escaneo y tú compartís las ventanas de la
-suscripción, y el trabajo del equipo de escaneo cae entonces en tu horario de trabajo. Con un
-fondo muy grande y muchísimo material nuevo cada día, quédate en el funcionamiento continuo.
+`vbkb wake-times` muestra las horas de despertar de cada día de la semana o dice por qué no hay ninguna.
+**Después vuelve a ejecutar la instalación**, porque solo ella pasa las horas de despertar al sistema
+operativo. Lo mismo vale después de cada cambio posterior de las horas de despertar; si no, el equipo se
+sigue despertando según el plan antiguo. Si al instalar indicaste un lugar propio para la configuración
+o una hora propia para la conciliación, vuelve a indicar ambos (Linux `--config`, `--reconcile-at`;
+Windows `-Config`, `-ReconcileAt`).
 
-**Linux:** vbkb no mantiene despierto el ordenador; mandan los ajustes de energía de tu sistema.
-Cuando el ordenador duerme, vbkb descansa y sigue al despertar; recupera la conciliación nocturna.
-Si una fuente de datos está en un recurso compartido de red, la conexión necesita uno o dos minutos
-después de despertar; la primera ronda avisa entonces de una avería de la comprobación inicial,
-que se resuelve con la ronda siguiente. Los correos de avería solo llegan si la avería dura una
-hora.
+**Linux:**
 
-**Windows, carencia conocida:** mientras funcionen el servicio y el proceso de IA, vbkb mantiene
-despierto el ordenador; la suspensión automática por inactividad no funciona. Suspende el
-ordenador a mano (Inicio → Inicio/Apagado → Suspender); al despertar, vbkb sigue y recupera la
-conciliación nocturna. Se corregirá en una de las próximas versiones.
+```sh
+./vbkb_setup.sh --setup
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup
+```
+
+**Activa la suspensión automática en el sistema** si está desactivada, por ejemplo porque la quitaste
+para el funcionamiento continuo. vbkb nunca pone a dormir el equipo, eso lo hace tu sistema: ajusta allí
+que se duerma tras un tiempo sin uso. Sin ese ajuste se queda encendido.
+
+- **Linux:** en los ajustes de energía del escritorio o, sin escritorio, con `IdleAction` en
+  `logind.conf`.
+- **Windows:** en las opciones de energía.
+
+### Horas de despertar
+
+Tres intervalos en horas determinan cada cuánto despierta vbkb el equipo. `0` significa no despertarlo
+nunca en ese caso.
+
+| Ajuste | Por defecto | Cuándo |
+|---|---|---|
+| `times.wake_every_h` | 2 | los días laborables, desde `times.wake_window_start` (8:00) hasta antes de `times.wake_window_end` (20:00) |
+| `times.wake_free_day_every_h` | 2 | los días libres `times.legacy_rest_days` (sábado y domingo), a esas mismas horas |
+| `times.wake_night_every_h` | 6 | cada noche en la ventana de reposo, desde las 22:00; si los casos archivados tienen un horario propio (`times.legacy_window_start`, `times.legacy_window_end`), entonces en ese |
+
+Un intervalo se cambia, por ejemplo, con `vbkb set times.wake_every_h 4 --reason "horas de despertar"`.
+Si vbkb no debe despertar nunca el equipo, pon los tres en `0`. Después vuelve a ejecutar la
+instalación.
+
+Con los valores por defecto, vbkb despierta el equipo cada día a las 4:00, 8:00, 10:00, 12:00, 14:00,
+16:00, 18:00 y 22:00. El plan no tiene en cuenta los festivos. Mientras el equipo duerme, las peticiones
+y las preguntas por correo o Telegram esperan; si usas las preguntas desde fuera, conviene que se
+despierte de vez en cuando.
+
+De despertarlo se encarga el sistema operativo:
+
+- **Linux:** `vbkb-wake.timer` y `vbkb-wake.service` en `~/.config/systemd/user/`. Si la instalación
+  muestra «This computer cannot be woken by vbkb», falta el derecho a despertar el equipo o un reloj
+  adecuado. Todo lo demás funciona; vbkb sigue en cuanto el equipo está despierto.
+- **Windows:** la tarea `vbkb-wake` en el Programador de tareas. La instalación comprueba si Windows
+  puede despertar el equipo («Check of the wake timers») y no cambia nada en ello. Si muestra «off» o
+  «important wake timers only», cámbialo tú: Panel de control → Opciones de energía → Cambiar la
+  configuración del plan → Cambiar la configuración avanzada de energía → Suspender → Permitir
+  temporizadores de reactivación → **Habilitar**, en un portátil tanto con corriente como con batería.
+  Si no puede leer el ajuste («not readable»), míralo en el mismo sitio. Si muestra «Modern Standby
+  (S0)», no es seguro que el equipo se despierte; la página de inicio muestra si ha funcionado.
+
+### Seguir despierto y dormirse
+
+En el modo de ahorro de energía, vbkb mantiene despierto el equipo mientras trabaja, tanto en Linux como
+en Windows, y otros 15 minutos después de responder a una pregunta (`times.afterglow_min`), para que una
+pregunta de seguimiento no tenga que esperar hasta el próximo despertar. Cuándo se duerme después lo
+deciden los ajustes de energía de tu sistema.
+
+Al despertar, vbkb sigue y recupera la conciliación nocturna. Si una fuente de datos está en un recurso
+compartido de red, la conexión necesita uno o dos minutos después de despertar; la primera ronda avisa
+entonces de una avería de la comprobación inicial, que se resuelve con la ronda siguiente. Los avisos de
+avería por correo solo llegan si la avería dura una hora.
+
+### Volver al funcionamiento continuo
+
+Indica solo tus días de reposo (0 = lunes a 6 = domingo), aquí sábado y domingo:
+
+```sh
+vbkb set times.rest_days '[5,6]' --reason "funcionamiento continuo"
+```
+
+Después vuelve a ejecutar la instalación como arriba; ella quita el despertar. En Linux, desactiva la
+suspensión automática del sistema. En Windows, vbkb vuelve a mantener el equipo siempre despierto.
 
 ## Cambiar el agente de IA
 
-Solo con `vbkb ai-agent`. El comando cambia a la vez el control de costes que corresponde;
-`vbkb set ai.connector …` solo cambia el agente de IA y deja el control de costes equivocado.
+Lo mejor es usar `vbkb ai-agent`. El comando cambia a la vez el control de costes que corresponde;
+`vbkb set ai.connector …` solo cambia el agente de IA y deja el control de costes equivocado. En la
+administración, usa la página «Conector de IA»: si te propone otro cálculo, cámbialo también.
 
 ## Actualizar
 
-En la carpeta del código del equipo de escaneo:
+Dile al agente de IA del equipo de escaneo «actualiza vbkb»: primero te muestra en una ejecución de
+prueba qué cambiaría y espera tu sí. O arráncalo tú mismo en la carpeta del código, primero como prueba
+y después de verdad:
+
+**Linux:**
+
+```sh
+./vbkb_setup.sh --update --dry-run
+./vbkb_setup.sh --update
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update
+```
+
+El script descarga la última versión publicada. Detiene vbkb, espera hasta que no quede nada suyo
+funcionando (diez minutos como máximo; si entonces aún funciona algo, se interrumpe y deja el código
+como está), cambia el código y las bibliotecas, vuelve a configurar los servicios o las tareas, renueva
+la documentación en la memoria y arranca vbkb de nuevo. En Linux, systemd termina lo que siga
+funcionando 90 segundos después de la parada. Los extras instalados, como el reconocimiento de voz, se
+quedan; lo que estaba desactivado sigue desactivado. Tarda unos minutos. No lo interrumpas.
+
+**Vuelta atrás:** antes del primer paso, el script lo comprueba todo; si algo no encaja, por ejemplo
+porque se han cambiado archivos en la carpeta del código, no cambia nada. Si después falla un paso o
+pulsas Ctrl+C, recupera por sí solo el estado anterior y dice el motivo. Si tampoco eso sale bien,
+muestra los pasos para hacerlo a mano. Si la actualización se corta del todo, por ejemplo por un
+reinicio, vbkb queda parado hasta que vuelvas a ejecutar la instalación (`--setup` o `-Setup`); antes,
+ejecuta `uv sync --frozen` en la carpeta del código, con `--extra` para cada extra. Si tienes un lugar
+propio para la configuración o una hora propia para la conciliación, vuelve a indicar ambos en la
+instalación (Linux `--config`, `--reconcile-at`; Windows `-Config`, `-ReconcileAt`).
+
+**Renovar los skills.** Después dile al agente de IA del equipo de escaneo **«publish the skills»**
+(publica los skills). El skill de instalación se compara primero con el código, se renueva si
+hace falta y después pone todos los skills en la memoria. Los puestos de trabajo recogen los
+skills nuevos en su siguiente arranque.
+
+Python y todas las bibliotecas están fijados (`.python-version`, `uv.lock`); solo cambian con una
+versión nueva.
+
+### A mano, si el script no conoce `--update`
+
+Si el script de instalación de tu versión no conoce `--update` o `-Update`, actualiza una vez a mano, en
+la carpeta del código:
 
 **Linux:**
 
@@ -337,25 +521,21 @@ lugar `vbkb-service`, `vbkb-ai` y `vbkb-reconcile`. Lo que arrancaron las tareas
 funcionando: sáltate las dos líneas de parar, termina el `python.exe` de vbkb en el
 Administrador de tareas y luego ejecuta las dos líneas de arrancar.
 
-**Renovar los skills.** Dile al agente de IA del equipo de escaneo **"publish the skills"**
-(publica los skills). El skill de instalación se compara primero con el código, se renueva si
-hace falta y después pone todos los skills en la memoria. Los puestos de trabajo recogen los
-skills nuevos en su siguiente arranque.
-
-Python y todas las bibliotecas están fijados (`.python-version`, `uv.lock`); solo cambian con una
-versión nueva.
+Al final, renueva los skills como arriba.
 
 ## Comandos del día a día
 
 | Comando | Qué hace |
 |---|---|
+| `vbkb admin` | Abrir la administración en el navegador |
 | `vbkb check` | Comprueba la configuración, los complementos, el conector de IA, los programas y los lugares; no cambia nada |
 | `vbkb run --case <n.º>` / `--sweep` / `--poll` | Leer a mano: un caso, todos, o solo lo nuevo y lo cambiado |
-| `vbkb ai-run --once` / `--quota-report` | Una ronda de IA / mostrar el presupuesto o el cupo |
+| `vbkb ai-run --once` / `--quota-report` | Una ronda de IA / mostrar el presupuesto o la cuota |
 | `vbkb ai-agent` | Elegir el agente de IA y, con opencode, el modelo (`--show`: solo mostrar) |
 | `vbkb ai-quota` | Mostrar el aviso y fijar el presupuesto; con Claude Code, el freno (`--show`: solo mostrar los valores) |
+| `vbkb wake-times` | Mostrar las horas de despertar del modo de ahorro de energía para cada día de la semana |
 | `vbkb value <clave>` | Mostrar un valor de la configuración |
-| `vbkb set <clave> <valor> --reason "…"` | Cambiar un valor de la configuración y comprobar; listas y objetos como JSON en un archivo: `--value-file <archivo>` en lugar de `<valor>` |
+| `vbkb set <clave> <valor> --reason "…"` | Cambiar un valor de la configuración y comprobar; listas cortas de números entre comillas simples, otras listas y objetos como JSON en un archivo: `--value-file <archivo>` en lugar de `<valor>` |
 | `vbkb test-mail` | Enviar el correo de avería de prueba a todos los destinatarios |
 | `vbkb docs` | Poner la documentación en la memoria (lo hace la instalación) |
 
@@ -369,7 +549,7 @@ ajustes.
 
 ## Instalar a mano, con los datos de demostración
 
-Si prefieres escribir tú mismo cada ajuste o quieres probar vbkb primero, instala un ordenador a
+Si prefieres escribir tú mismo cada ajuste o quieres probar vbkb primero, instala un equipo a
 mano, en unos 15 minutos. Los datos de demostración están en `demo/`: un proveedor inventado de
 equipamiento de hostelería reforma la cocina de un hotel; una carpeta de proyecto con 45 archivos
 (correos, ofertas, pedidos escaneados, planos, albaranes, partes de obra, facturas, fotos). Hay
@@ -377,10 +557,7 @@ algunas contradicciones puestas a propósito (código postal, número de la call
 pedido, un número de proyecto equivocado, un nombre mal escrito); el expediente debería
 encontrarlas. Todas las empresas, personas, números y direcciones son inventados.
 
-> **Los datos nuevos cuestan dinero.** La carga inicial de cada caso nuevo pasa por el presupuesto
-> como el fondo existente (franja horaria y límites), pero va primero. Las preguntas del personal
-> y las actualizaciones siempre funcionan, hasta el presupuesto completo. Para los datos de
-> demostración basta un modelo gratuito.
+> **Los datos nuevos cuestan dinero.** La IA llena los casos con cambios en los últimos siete días en la ventana de reposo, hasta agotar el presupuesto o la suscripción. Solo los casos archivados, los que llevan más tiempo sin cambios, tienen límites propios y más estrechos. Para los datos de demostración basta un modelo gratuito.
 
 **1. Instala los programas y el agente de IA** como en la Parte 1.
 
@@ -426,9 +603,10 @@ vbkb ai-quota
 
 `ai-agent` pregunta qué agente de IA llena los expedientes (Intro conserva opencode) y después el
 modelo. `ai-quota` muestra un aviso y pregunta el presupuesto por día y por mes en dólares (Intro
-conserva 2 y 20) y las horas en que funciona el trabajo pesado. El modelo a mano:
-`vbkb set ai_opencode.model proveedor/modelo --reason "…"`; para dar a un solo tipo de tarea su
-propio modelo: [elección del modelo](tinkerers-guide.md#test-the-model-choice-on-your-own-cases).
+conserva 2 y 20; con un modelo gratuito, escribe `-1` las dos veces) y las horas en que funciona el
+trabajo pesado. El modelo a mano: `vbkb set ai_opencode.model proveedor/modelo --reason "…"`; para dar a
+un solo tipo de tarea su propio modelo:
+[elección del modelo](tinkerers-guide.md#test-the-model-choice-on-your-own-cases).
 
 **4. Comprueba y ejecuta una vez:**
 
@@ -439,11 +617,38 @@ vbkb ai-run --once
 ```
 
 `check` no cambia nada y nombra cada problema. Después de la ejecución, la memoria contiene la
-página de inicio, la página del proyecto y el índice de documentos; después de la ronda de IA, el
+página de inicio, la página del caso y el índice de documentos; después de la ronda de IA, el
 expediente.
+
+Sin una petición, la IA solo llena expedientes en la ventana de reposo, es decir, de noche de 22:00 a
+06:00 y el fin de semana. Si quieres probar de día en un día laborable, convierte todos los días en días
+de reposo antes de `vbkb ai-run --once` y vuelve después a `'[5,6]'`:
+
+```sh
+vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "prueba"
+```
 
 **5. Funcionamiento continuo** como en la Parte 1. Sin `--setup` o `-Setup`, el script solo muestra
 lo que haría.
+
+## Administración sin pantalla en el equipo de escaneo
+
+Si el equipo de escaneo no tiene pantalla o navegador, abre la administración por SSH en tu propio
+equipo. Inicia sesión desde allí con un reenvío de puerto:
+
+```sh
+ssh -L 8765:127.0.0.1:8765 <usuario>@<equipo-de-escaneo>
+```
+
+En esa sesión, arranca la administración, en Windows en la carpeta del código y con `.\vbkb.cmd` en
+lugar de `vbkb`:
+
+```sh
+vbkb admin --no-browser --port 8765
+```
+
+El comando muestra una dirección. Ábrela completa en el navegador de tu propio equipo; contiene una
+clave que solo vale hasta que cierres la administración.
 
 ## Excluir carpetas: las reglas
 
@@ -460,7 +665,12 @@ Las rutas parten de la raíz de la unidad; `*` representa exactamente un nombre 
 cualquier número de niveles; da igual mayúsculas o minúsculas; todo lo que hay debajo de una
 carpeta excluida queda excluido también. `vbkb check` avisa de una entrada que no coincide con
 ninguna carpeta. Para carpetas sueltas existe además `storage.blocklist`; una carpeta que esté ahí
-sigue bloqueada aunque se le cambie el nombre.
+sigue bloqueada aunque se le cambie el nombre. En la administración, ambas cosas están en la página
+«Fuentes de datos» («Carpetas excluidas» y «Lista de bloqueo»).
+
+Las dos valen para la lectura y para el envío de originales. Quien pregunta por un archivo bloqueado
+recibe la misma respuesta que si no existiera. Si una carpeta que está debajo de un bloqueo está
+registrada como fuente propia, el bloqueo no vale allí; vuelve a indicarlo en esa fuente.
 
 ## Montar un recurso compartido de Windows en Linux
 

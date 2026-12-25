@@ -8,7 +8,7 @@ The **"Telegram"** add-on is already installed with vbkb; you only need to switc
 
 ### Admin page
 
-Once the add-on is on, you manage released accounts, new releases and the bot's token on the **admin page** in the browser: start it with `vbkb_admin.sh` (Linux) or double-click `vbkb_admin.cmd` (Windows). It can only be reached on the scan computer and closes after 30 minutes without use (default). There you also check the connection to the bot.
+You manage released accounts, new releases and the bot's key on the **admin page** in the browser: start it with `vbkb_admin.sh` (Linux) or double-click `vbkb_admin.cmd` (Windows). It can only be reached on the scan computer and closes after 30 minutes without use (default). Everything for Telegram is there under "On the road" on the page **"Telegram"**; that is also where you switch the add-on on and off. You save changes with "Review and save", and the bot's key on its own with "Set". "Check connection" shows whether the bot answers.
 
 ---
 
@@ -35,8 +35,8 @@ was filed (last section).
 The bot only answers Telegram accounts you have **released**, your own included. This is how it works:
 
 1. From your phone, open the **Telegram bot** and send it a **text message**, for example the "Start" that Telegram offers when you first open it. A picture or a voice message is not enough for this: only text messages from unknown senders are noticed.
-2. Open the **admin page**, tab "telegram", and press "Look up unknown senders". The message appears in the list of unknown senders, with the **name on Telegram** (the @username if there is one, otherwise first and last name) and the **Telegram identifier** (a number).
-3. Press "Release" in that row. A missing @username is no obstacle; you then recognize the entry by the name as it appears on Telegram.
+2. Open the **admin page**, page "Telegram", and press "Look in Telegram". The account appears under "Unknown senders", with the **name on Telegram** (the @username if there is one, otherwise first and last name) and the **Telegram identifier** (a number).
+3. Press "Release" in that row. You can change the name beforehand. A missing @username is no obstacle; you then recognize the entry by the name as it appears on Telegram.
 4. Until then the **bot does not answer**, not even with an error message. That is intentional.
 
 Do the same for every further person who is to use the bot. The release applies to the **one-to-one chat** with the bot. If a Telegram access changes (new account), it has to be released again.
@@ -54,7 +54,9 @@ Every message stands on its own; the bot does not remember the previous one.
 
 ### When does the answer arrive?
 
-**Not right away.** The system only checks for new messages at certain intervals (by default about every five minutes), and then the AI still needs time. Expect a few minutes. Do not send the question again: it will be answered as soon as it is its turn.
+**Not right away.** The system only checks for new messages at certain intervals (by default about every minute), and then the AI still needs time. Expect a few minutes. Do not send the question again: it will be answered as soon as it is its turn.
+
+**If the scan computer is asleep** (energy saving mode), it only fetches your message after it is next woken; the answer takes that long too. Telegram keeps messages for a bot for 24 hours at most; if the computer sleeps longer than that, or is switched off for that long, older ones are lost. After fetching, it stays awake for a while (15 minutes by default) so that you can ask a follow-up question right away. You set when it is woken during [setup](setup-vbkb.md#wake-times).
 
 - **Long answers** arrive in **several messages**, one after the other (Telegram allows at most 4096 characters per message).
 - **Editing does not count.** If you made a typo and changed the sent message afterwards, the bot does not notice. Send the question again.
@@ -86,7 +88,8 @@ Besides the actual answer, there are fixed notices:
 | **Nothing could be understood** in your voice message | Silence, noise, nothing recognized |
 | Your message **could not be retrieved** | Telegram does not release the file; send it again |
 | Your question **took too long**; please narrow it down, for example to a single case | The AI exceeded the allowed computing time (three minutes by default). There is no automatic second attempt: narrow the question down and send it again |
-| Your question **could not be answered** | The AI was unreachable for a long time or something else got stuck; ask again later |
+| Your question **could not be answered**, after a few minutes | The AI was unreachable for that long (five minutes by default), or its budget or quota is used up. The question is not picked up again later: ask again another time. If the message itself could not be fetched or recognized, the notice only comes after an hour |
+| Your question **could not be answered**, right away | The AI failed on this question itself. There is no second attempt: ask a shorter question or put it differently |
 | The **drive is not available** at the moment, please ask again later | The data server could not be reached for the file |
 
 The exact sentences can be changed.
@@ -99,7 +102,7 @@ Ask for the file itself: "Send me the delivery note for order P-2026-014." It ar
 
 - **One clear hit:** the file is attached, together with the note "Attached: name from date" with the folder.
 - **Several hits:** you get a **numbered list**, nothing is attached. Reply with just the **number**, for example "2", and that file is sent. The list stays valid for a limited time (**30 minutes** by default, adjustable). After that, ask again.
-- **No hit:** the answer says where it searched.
+- **No hit:** the answer says where it searched. It also says "does not exist" for files from folders you have excluded from being read in: they are not sent.
 - **Limits:** files above the allowed size are not sent (50 MB by default, Telegram does not accept more from bots anyway), and only as many files per day go to one identifier as are set (20 by default). Once the limit is reached, the answer says so and attaches nothing.
 
 Files are only ever sent to **your released chat**, never to anyone else.

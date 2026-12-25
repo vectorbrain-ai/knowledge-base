@@ -137,7 +137,7 @@ Kostet Ihr Modell nichts, stellen Sie darum beide Grenzen auf `-1`. Einzelheiten
 ### Claude Code mit Claude-Abo
 
 Installieren Sie Claude Code und melden Sie sich auf dem Scan-Rechner mit Ihrem Abo an. Bei der
-Einrichtung wählen Sie dann „Claude Code — mit Claude-Abo“. Die Bremse hält die Archive zurück,
+Einrichtung wählen Sie dann „Claude Code – mit Claude-Abo“. Die Bremse hält die Archive zurück,
 damit sie nur einen Teil Ihres Abos verbrauchen; Anforderungen und laufende Vorgänge dürfen es ganz
 aufbrauchen ([KI-Kontingent](tinkerers-guide.md#ai-quota-the-brake)).
 

@@ -122,16 +122,20 @@ of the program in `ai_opencode.program`.
 > use what it receives. Use them for demo and test data only, never for real files.
 
 **Costs.** The budget stops the AI when the day's or the month's dollars are used up — 2 and 20
-dollars unless you set others during the setup. It counts what opencode reports after each run,
-so one run can go past it, and a paid model whose price opencode does not know counts as 0.
-**With a paid API key, also set a prepaid credit or a monthly limit with your provider.**
-Details: [AI budget](tinkerers-guide.md#ai-budget).
+dollars unless you set others during the setup. `-1` means unlimited, `0` means: spend nothing, the
+AI stands still. It counts what opencode reports after each run, so one run can go past it, and a
+paid model whose price opencode does not know counts as 0. **With a paid API key, also set a prepaid
+credit or a monthly limit with your provider.** If the last AI session reports no cost, the archived
+cases (cases without new files in the last seven days) pause, and `vbkb check` reports a fault. So if
+your model costs nothing, set both limits to `-1`. Details:
+[AI budget](tinkerers-guide.md#ai-budget).
 
 ### Claude Code with a Claude subscription
 
-Install Claude Code and sign in with your subscription on the scan machine. During the setup,
-choose "Claude Code — with a Claude subscription"; the brake keeps the heavy work inside the
-windows of your subscription ([AI quota](tinkerers-guide.md#ai-quota-the-brake)).
+Install Claude Code and sign in with your subscription on the scan machine. During the setup, choose
+"Claude Code – with a Claude subscription". The brake holds back the archived cases so that they use
+only a part of your subscription; requests and active cases may use it up completely
+([AI quota](tinkerers-guide.md#ai-quota-the-brake)).
 
 ## Setup with your AI agent
 
@@ -150,9 +154,20 @@ end of the setup. It goes through with you:
 - the **AI agent**, the model and the budget. For this it asks you to run two commands yourself in
   the terminal (`vbkb ai-agent`, `vbkb ai-quota`), because they ask their own questions there.
 
-Then it writes the settings, makes the first run and puts the skills for the workstations and a
-template for their setup into the memory (folder `Skills`). Feel free to ask it along the way
-what a setting means or what it recommends.
+It writes the settings itself. Then it makes the first run with you:
+
+- **Reading in:** it reads your whole stock in once. With a large file server this takes long.
+- **Amount of AI work:** it tells you how many active cases the AI prepares first and how much text
+  that is. You say whether to start with that many or with fewer at first.
+- **Starting continuous operation:** you do this yourself in the terminal (next section).
+- **A test dossier:** together you pick a small case that the AI prepares right away. This shows you
+  whether it works before the large rest has its turn.
+- **Does the computer sleep?** If it always runs, everything stays as it is. If it sleeps at times,
+  the AI agent sets up energy saving mode with you and asks whether vbkb may wake the computer
+  (Part 3, [Continuous operation, energy saving mode](#continuous-operation-energy-saving-mode)).
+
+At the end it puts the skills for the workstations and a template for their setup into the memory
+(folder `Skills`). Feel free to ask it along the way what a setting means or what it recommends.
 
 **Network shares get a drive letter (Windows).** Claude Code asks before every read of a path
 `\\server\share`, and the AI sessions of the scan machine cannot answer such a question. So the
@@ -163,8 +178,9 @@ by another share, the setup stops.
 
 ## Continuous operation
 
-At the end the AI agent asks you to start continuous operation yourself, in the code folder. The
-questions about the AI agent and the budget come once more; Enter keeps every value.
+During the first run the AI agent asks you to start continuous operation yourself, in the code
+folder. The script only shows the AI agent and the budget and asks nothing. You can change both at
+any time with `vbkb ai-agent` and `vbkb ai-quota`.
 
 ### Linux
 
@@ -172,10 +188,15 @@ questions about the AI agent and the budget come once more; Enter keeps every va
 ./vbkb_setup.sh --setup
 ```
 
-This writes and starts the systemd user units (service and AI process every 15 minutes, reconcile
-every night at 04:30) and links the command `vbkb` into `~/.local/bin`. It ends with an error as
-long as linger is off. Status: `systemctl --user list-timers 'vbkb-*'`; take it out again with
-`--remove`.
+This writes and starts the systemd user services and links the command `vbkb` into `~/.local/bin`.
+The service and the AI process run all the time; every 15 minutes systemd starts them again if they
+are no longer running. The reconcile runs every night at 04:30. The script ends with an error as long
+as linger is off. Status: `systemctl --user list-timers 'vbkb-*'`; take it out again with `--remove`.
+
+On Linux vbkb keeps the computer awake only while it works, and for a short time after. For
+continuous operation, switch off the automatic sleep of the system. If the computer is to sleep in
+between, leave it on and switch to energy saving mode (Part 3,
+[Continuous operation, energy saving mode](#continuous-operation-energy-saving-mode)).
 
 ### Windows
 
@@ -183,10 +204,11 @@ long as linger is off. Status: `systemctl --user list-timers 'vbkb-*'`; take it 
 powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup
 ```
 
-This sets up the service, the AI process and the nightly reconcile in the Task Scheduler. The
-tasks run only while the user who set them up is signed in (no stored password, no admin
-rights). Keep that user signed in on the scan machine — lock the screen, do not sign out — and
-sign in again after every restart; until then nothing runs.
+This sets up the service, the AI process and the nightly reconcile in the Task Scheduler. It can take
+up to 15 minutes until the service and the AI process run. In continuous operation vbkb keeps the
+computer awake all the time. The tasks run only while the user who set them up is signed in (no
+stored password, no admin rights). Keep that user signed in on the scan machine — lock the screen, do
+not sign out — and sign in again after every restart; until then nothing runs.
 
 # Part 2 – Every workstation
 
@@ -220,6 +242,32 @@ If the computer is to sleep at night, read Part 3, "Continuous operation, energy
 
 # Part 3 – In operation
 
+## The administration in the browser
+
+The administration page shows you whether the scan machine is running, and there you change almost all
+settings yourself, each with a short explanation. You do not have to use the page: your AI agent can
+set the same things for you.
+
+**Opening:** on the scan machine, start `vbkb_admin.sh` in the code folder (Linux) or double-click
+`vbkb_admin.cmd` (Windows). The page can be reached only on this computer. It closes with "Close the
+administration" or after 30 minutes without use (the default); the scan machine keeps working. If it
+has no screen, the appendix helps ("Administration without a screen on the scan machine").
+
+**Changing and saving:** change what you need and press "Review and save". You see every old and new
+value, enter a reason and press "Save". The change applies from the next round of the scan machine.
+Passwords are saved one by one with "Set"; they are never shown. Settings that are rarely needed
+appear when you switch on "Advanced".
+
+**Backups:** on the page "Backups", "Create backup" keeps the current state of the settings, and
+"Restore" brings it back; before that you see what will change. Passwords, dossiers and documents are
+not included. Saving does not create a backup by itself, restoring does so beforehand.
+
+**Waking and sleeping:** whether the computer may sleep is chosen on the page "Operating times" under
+"Operating mode", the wake times on the page "Waking and sleeping". Both show what the week then looks
+like. If the page asks for the setup after saving, run the setup again; otherwise the old plan keeps
+waking the computer. How to do that is described under
+[Switching to energy saving mode](#switching-to-energy-saving-mode).
+
 ## Adding a data source
 
 Tell the AI agent on the scan machine, for example "take in the offers folder too". It enters the
@@ -229,54 +277,180 @@ workstation — it asks only for the path of the new source.
 ## Excluding folders
 
 Personnel files, payroll and other private folders should never be read. Tell the AI agent on the
-scan machine which folders stay out, for example "never read the folder Personnel". The rules
-behind it are in the appendix ("Excluding folders: the rules").
+scan machine which folders stay out, for example "never read the folder Personnel". Files from these
+folders are not sent by mail or Telegram either.
+
+Exclude such folders before the scan machine reads them. If you block a case only later, its dossier,
+the notes and the parties stay in the memory.
+
+**Caution:** a block does not apply to a folder below it that you have entered as a data source of
+its own. That folder needs its own block. The rules behind it are in the appendix ("Excluding folders:
+the rules").
 
 ## Continuous operation, energy saving mode
 
-vbkb starts in **continuous operation**. At first it reads in your whole stock, and the AI fills
-every dossier for the first time. vbkb puts this heavy work into the quiet window: at night from
-22:00 to 04:00, and all day on Saturday and Sunday. Leave the computer running during that time.
+vbkb has two operating modes. You can switch at any time; the easiest way is to tell the AI agent on
+the scan machine "switch to energy saving mode" or "switch to continuous operation".
 
-Once the stock is done, vbkb handles the daily growth on the side. Then you can switch to
-**energy saving mode**: every day counts as a rest day, vbkb works everything off at once, and
-the computer may sleep at night. Whether the first read-in is finished is shown by
+| | Continuous operation (default) | Energy saving mode |
+|---|---|---|
+| The computer | runs all the time | may sleep, vbkb wakes it at set times |
+| Heavy work: filling and updating dossiers, full pass, full text | in the quiet window: at night from 22:00 to 06:00, all day on Saturday and Sunday | at once, as soon as the computer is awake |
+| Requests and questions from the road | at any time | as soon as the computer is awake |
 
-```sh
-vbkb ai-run --quota-report
-```
+In energy saving mode the only brakes left on the AI are the budget or the subscription and, if you
+have set any, hours of their own for archived cases. With a Claude subscription, bear in mind: the
+scan machine and you share the windows of the subscription, and its work then falls into your working
+hours. With a very large stock and a great deal of daily growth, stay with continuous operation. How
+much is still open is shown by `vbkb ai-run --quota-report`:
 
-in the line "Legacy stock": it says "nothing open". To switch:
+| Line | What it counts |
+|---|---|
+| "Running, not yet prepared" | cases with changes in the last seven days that the AI has never filled, and how much text that is; they come first |
+| "To be refilled" | dossiers in which parts are still missing after the first filling |
+| "Archived cases" | cases without a change in the last seven days: filled, open and roughly when they will be done; "nothing open" means: all have been filled once |
+
+### Switching to energy saving mode
+
+Energy saving mode is a single setting: all seven days of the week count as a rest day. Run the
+commands in the code folder, on Windows in PowerShell and with `.\vbkb.cmd` instead of `vbkb`; the
+single quotes stay:
 
 ```sh
 vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "energy saving mode"
+vbkb wake-times
 ```
 
-On Windows, `.\vbkb.cmd` instead of `vbkb`, with the same single quotes. Back to continuous
-operation with `'[5,6]'`. The only brake left is then the budget. With a Claude subscription,
-bear in mind: the scan machine and you share the windows of the subscription, and the scan
-machine's work then falls into your working hours. With a very large stock and a great deal of
-daily growth, stay with continuous operation.
+`vbkb wake-times` shows the wake times for each day of the week or says why there are none. **Then run
+the setup again**, because only the setup passes the wake times on to the operating system. The same
+applies after every later change of the wake times; otherwise the old plan keeps waking the computer.
+If you gave the setup a config location of your own or a time of your own for the reconcile, name both
+again (Linux `--config`, `--reconcile-at`; Windows `-Config`, `-ReconcileAt`).
 
-**Linux:** vbkb does not keep the computer awake; the power settings of your system apply. When
-the computer sleeps, vbkb rests and carries on after waking; it catches up the nightly reconcile.
-If a data source is on a network share, the connection needs one or two minutes after waking;
-the first round then reports a fault of the start check, which clears with the next round. Fault
-mails for it come only if the fault lasts an hour.
+**Linux:**
 
-**Windows — known gap:** as long as the service and the AI process run, vbkb keeps the computer
-awake; the automatic sleep after idle does not work. Put the computer to sleep by hand (Start →
-Power → Sleep); after waking, vbkb carries on and catches up the nightly reconcile. This will be
-fixed in one of the next versions.
+```sh
+./vbkb_setup.sh --setup
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup
+```
+
+**Switch on the automatic sleep in the system** if it is off, for example because you switched it off
+for continuous operation. vbkb never puts the computer to sleep, your system does: set it there to
+sleep after a time without use. Without this setting it stays on.
+
+- **Linux:** in the power settings of the desktop or, without a desktop, with `IdleAction` in
+  `logind.conf`.
+- **Windows:** in the power options.
+
+### Wake times
+
+Three intervals in hours determine how often vbkb wakes the computer. `0` means: never wake then.
+
+| Setting | Default | When |
+|---|---|---|
+| `times.wake_every_h` | 2 | on working days, from `times.wake_window_start` (8:00) until before `times.wake_window_end` (20:00) |
+| `times.wake_free_day_every_h` | 2 | on the free days `times.legacy_rest_days` (Saturday and Sunday), in the same hours |
+| `times.wake_night_every_h` | 6 | every night in the quiet window, from 22:00; if the archived cases have hours of their own (`times.legacy_window_start`, `times.legacy_window_end`), then in those |
+
+Change an interval with, for example, `vbkb set times.wake_every_h 4 --reason "wake times"`. If vbkb
+is not to wake the computer at all, set all three to `0`. Then run the setup again.
+
+With the defaults vbkb wakes the computer every day at 4:00, 8:00, 10:00, 12:00, 14:00, 16:00, 18:00
+and 22:00. The wake plan does not know holidays. While the computer sleeps, requests and questions by
+mail or Telegram wait; if you use questions from the road, have it woken now and then.
+
+The operating system does the waking:
+
+- **Linux:** `vbkb-wake.timer` and `vbkb-wake.service` in `~/.config/systemd/user/`. If the setup
+  reports "This computer cannot be woken by vbkb", the right to wake or a suitable clock is missing.
+  Everything else runs; vbkb carries on as soon as the computer is awake.
+- **Windows:** the task `vbkb-wake` in the Task Scheduler. The setup checks whether Windows may wake
+  the computer ("Check of the wake timers") and changes nothing about it. If it reports "off" or
+  "important wake timers only", change it yourself: Control Panel → Power Options → Change plan
+  settings → Change advanced power settings → Sleep → Allow wake timers → **Enable**, on a laptop for
+  both mains and battery. If it cannot read the setting ("not readable"), look in the same place. If it
+  reports "Modern Standby (S0)", waking is not certain; the start page shows whether it worked.
+
+### Staying awake and falling asleep
+
+In energy saving mode vbkb keeps the computer awake while it works, on Linux as on Windows, and for
+another 15 minutes after answering a question (`times.afterglow_min`), so that a follow-up question
+does not have to wait until the next waking. When it falls asleep after that is up to the power
+settings of your system.
+
+After waking, vbkb carries on and catches up the nightly reconcile. If a data source is on a network
+share, the connection needs one or two minutes after waking; the first round then reports a fault of
+the start check, which clears with the next round. Fault alerts by mail come for it only if the fault
+lasts an hour.
+
+### Back to continuous operation
+
+Enter only your rest days (0 = Monday to 6 = Sunday), here Saturday and Sunday:
+
+```sh
+vbkb set times.rest_days '[5,6]' --reason "continuous operation"
+```
+
+Then run the setup again as above; it takes the waking out. On Linux, switch off the automatic sleep of
+the system. On Windows, vbkb keeps the computer awake all the time again.
 
 ## Changing the AI agent
 
-Only with `vbkb ai-agent`. The command switches the matching cost control along with it;
-`vbkb set ai.connector …` changes only the AI agent and leaves the wrong cost control in place.
+Best with `vbkb ai-agent`. The command switches the matching cost control along with it;
+`vbkb set ai.connector …` changes only the AI agent and leaves the wrong cost control in place. In the
+administration, use the page "AI connector": if it suggests another calculation, switch that too.
 
 ## Updating
 
-In the code folder of the scan machine:
+Tell the AI agent on the scan machine "update vbkb": it first shows you in a dry run what would change,
+and waits for your yes. Or start it yourself in the code folder, first as a dry run, then for real:
+
+**Linux:**
+
+```sh
+./vbkb_setup.sh --update --dry-run
+./vbkb_setup.sh --update
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Update
+```
+
+The script fetches the latest published version. It stops vbkb, waits until nothing of it is running
+any more (ten minutes at most; if something still runs then, it breaks off and leaves the code as it
+is), swaps the code and the libraries, sets up the services or tasks again, renews the docs in the
+memory and starts vbkb again. On Linux, systemd ends whatever still runs 90 seconds after the stop.
+Installed extras, such as speech recognition, stay; what was switched off stays switched off. This
+takes a few minutes. Do not interrupt it.
+
+**The way back:** before the first step the script checks everything; if something is not right, for
+example because files in the code folder were changed, it changes nothing. If a step fails after that,
+or if you press Ctrl+C, it restores the old state by itself and names the reason. If that fails too, it
+shows the steps to do by hand. If the update is cut off completely, for example by a restart, vbkb
+stands still until you run the setup again (`--setup` or `-Setup`); before that, run `uv sync --frozen`
+in the code folder, with `--extra` for every extra. If you have a config location of your own or a time
+of your own for the reconcile, name both again in the setup (Linux `--config`, `--reconcile-at`;
+Windows `-Config`, `-ReconcileAt`).
+
+**Renewing the skills.** Then tell the AI agent on the scan machine **"publish the skills"**. The
+setup skill first compares itself with the code, renews itself if needed and then puts all skills
+into the memory. The workstations get the new skills at their next start.
+
+Python and all libraries are pinned (`.python-version`, `uv.lock`); they change only with a new
+version.
+
+### By hand, if the script does not know `--update`
+
+If the setup script of your version does not know `--update` or `-Update`, update once by hand, in the
+code folder:
 
 **Linux:**
 
@@ -322,24 +496,21 @@ running, and end it there if one is.
 running: skip the two stop lines, end the `python.exe` of vbkb in Task Manager and then run the
 two start lines.
 
-**Renewing the skills.** Tell the AI agent on the scan machine **"publish the skills"**. The
-setup skill first compares itself with the code, renews itself if needed and then puts all skills
-into the memory. The workstations get the new skills at their next start.
-
-Python and all libraries are pinned (`.python-version`, `uv.lock`); they change only with a new
-version.
+Finally, renew the skills as above.
 
 ## Everyday commands
 
 | Command | What it does |
 |---|---|
+| `vbkb admin` | Open the administration in the browser |
 | `vbkb check` | Checks config, add-ons, AI connector, programs and places; changes nothing |
 | `vbkb run --case <no>` / `--sweep` / `--poll` | Ingest by hand: one case, all, or only the new and changed |
 | `vbkb ai-run --once` / `--quota-report` | One AI round / show the budget or quota |
 | `vbkb ai-agent` | Choose the AI agent and, for opencode, the model (`--show`: only show) |
 | `vbkb ai-quota` | Show the warning and set the budget — with Claude Code the brake (`--show`: only show the values) |
+| `vbkb wake-times` | Show the wake times of energy saving mode for each day of the week |
 | `vbkb value <key>` | Show one value of the config |
-| `vbkb set <key> <value> --reason "…"` | Change one value of the config, then check; lists and objects as JSON in a file: `--value-file <file>` instead of `<value>` |
+| `vbkb set <key> <value> --reason "…"` | Change one value of the config, then check; short lists of numbers in single quotes, other lists and objects as JSON in a file: `--value-file <file>` instead of `<value>` |
 | `vbkb test-mail` | Send the test fault mail to all recipients |
 | `vbkb docs` | Put the docs into the memory (done by the setup) |
 
@@ -359,9 +530,7 @@ drawings, delivery notes, site reports, invoices, photos). A few contradictions 
 purpose (postcode, house number, order value, a wrong project number, a misspelt name); the
 dossier should find them. All companies, people, numbers and addresses are invented.
 
-> **New data costs money.** The initial fill of every new case goes through the budget like the
-> old stock (time window and limits), but it comes first. Staff questions and updates always run,
-> up to the full budget. A free model is enough for the demo data.
+> **New data costs money.** The AI fills cases with changes in the last seven days in the quiet window until the budget or the subscription is used up. Only archived cases, those without changes for longer, have tighter limits of their own. A free model is enough for the demo data.
 
 **1. Install the programs and the AI agent** as in Part 1.
 
@@ -407,9 +576,9 @@ vbkb ai-quota
 
 `ai-agent` asks which AI agent fills the dossiers — Enter keeps opencode — and then for the
 model. `ai-quota` shows a warning and asks for the budget per day and month in dollars (Enter
-keeps 2 and 20) and the hours when the heavy work runs. The model by hand:
-`vbkb set ai_opencode.model provider/model --reason "…"`; to give a single task type its own
-model: [model choice](tinkerers-guide.md#test-the-model-choice-on-your-own-cases).
+keeps 2 and 20; with a free model, enter `-1` both times) and the hours when the heavy work runs. The
+model by hand: `vbkb set ai_opencode.model provider/model --reason "…"`; to give a single task type
+its own model: [model choice](tinkerers-guide.md#test-the-model-choice-on-your-own-cases).
 
 **4. Check and run once:**
 
@@ -422,8 +591,35 @@ vbkb ai-run --once
 `check` changes nothing and names every problem. After the run the memory holds the start page,
 the project page and the document index; after the AI round, the dossier.
 
+Without a request the AI fills dossiers only in the quiet window, that is at night from 22:00 to 06:00
+and at the weekend. If you want to try it on a working day in the daytime, make all days rest days
+before `vbkb ai-run --once` and set it back with `'[5,6]'` afterwards:
+
+```sh
+vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "trial"
+```
+
 **5. Continuous operation** as in Part 1. Without `--setup` or `-Setup` the script only shows what
 it would do.
+
+## Administration without a screen on the scan machine
+
+If the scan machine has no screen or no browser, open the administration over SSH on your own
+computer. Sign in from there with port forwarding:
+
+```sh
+ssh -L 8765:127.0.0.1:8765 <user>@<scan-machine>
+```
+
+In this session, start the administration, on Windows in the code folder and with `.\vbkb.cmd` instead
+of `vbkb`:
+
+```sh
+vbkb admin --no-browser --port 8765
+```
+
+The command shows an address. Open it in full in the browser of your own computer; it contains a key
+that is valid only until you close the administration.
 
 ## Excluding folders: the rules
 
@@ -439,7 +635,12 @@ Per source in the config:
 Paths go from the root of the drive; `*` stands for exactly one folder name, `**` for any number
 of levels; upper and lower case do not matter; everything below an excluded folder is excluded
 too. `vbkb check` reports an entry that matches no folder. For single folders there is also
-`storage.blocklist`; a folder in it stays locked even after it is renamed.
+`storage.blocklist`; a folder in it stays blocked even after it is renamed. In the administration both
+are on the page "Data sources" ("Excluded folders" and "Blocklist").
+
+Both apply to reading in and to sending originals. Anyone who asks for a blocked file gets the same
+answer as if it did not exist. If a folder below a block is entered as a source of its own, the block
+does not apply there; enter it once more for that source.
 
 ## Mounting a Windows share under Linux
 

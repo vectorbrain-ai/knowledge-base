@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Licencia: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Estado: beta abierta 0.8.2.0" src="https://img.shields.io/badge/status-open%20beta%200.8.2.0-orange">
+  <img alt="Estado: beta abierta 0.8.3.0" src="https://img.shields.io/badge/status-open%20beta%200.8.3.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Pruebas en Windows y Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -22,8 +22,8 @@
 *Traducido del [README.md](README.md) en inglés; la versión inglesa es la que vale.*
 
 <p align="center">
-  <img src=".github/assets/memories.png" width="900"
-       alt="Las memorias: los puestos de trabajo leen la memoria compartida, el equipo de escaneo lee los archivos del servidor y escribe la memoria">
+  <img src=".github/assets/admin-overview.png" width="900"
+       alt="La administración en el navegador: el equipo de escaneo funciona sin averías, próximo despertar, uso de la cuota de la IA y trabajo de la IA">
 </p>
 
 vbkb es un servicio que instalas en cualquier equipo: tu propio PC, un pequeño servidor doméstico o
@@ -36,7 +36,7 @@ archivos no se tocan.
 [Dos formas de instalarlo](#dos-formas-de-instalarlo).
 
 > [!NOTE]
-> **Beta abierta, versión 0.8.2.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
+> **Beta abierta, versión 0.8.3.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
 > Los ajustes y los formatos de la memoria aún pueden cambiar antes de la 1.0: lee las notas de la versión
 > antes de actualizar. ¿Has encontrado un fallo?
 > [Avísanos](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Las preguntas
@@ -71,9 +71,9 @@ Telegram.
   por caso. Tu IA busca en texto ya hecho en
   lugar de abrir de nuevo los PDF en cada pregunta: más rápido, más barato, y encuentra lo que un
   escaneo esconde.
-- **Todo en un paquete.** Lectura en su sitio, un expediente por caso y acceso desde fuera de la
-  oficina por correo y Telegram (originales enviados de vuelta, documentos archivados en la
-  carpeta correcta), en un solo servicio en un solo equipo.
+- **Todo en un paquete.** Lectura en su sitio, un expediente por caso y acceso desde fuera
+  por correo y Telegram (originales enviados de vuelta, documentos guardados en la carpeta
+  correcta), en un solo servicio en un solo equipo.
 - **Tu sistema de archivos es la interfaz.** Pensado para datos locales, sin conectores que
   mantener. Un almacenamiento en la nube funciona en cuanto lo montas como carpeta. Todo el
   sistema funciona sin depender de servicios externos, salvo que uses un servicio de IA; con un
@@ -82,6 +82,11 @@ Telegram.
   puertos abiertos.
 
 ## Qué hace
+
+<p align="center">
+  <img src=".github/assets/memories.png" width="900"
+       alt="Las memorias: los puestos de trabajo leen la memoria compartida, el equipo de escaneo lee los archivos del servidor y escribe la memoria">
+</p>
 
 - **Lee en su sitio.** Tus carpetas se quedan donde y como están. Sin segundo almacén de datos,
   sin migración, sin subir nada: tus carpetas siguen siendo la referencia.
@@ -95,15 +100,23 @@ Telegram.
   páginas de caso, búsqueda de texto completo. Cualquier IA del puesto de trabajo puede leerla, y
   tú también.
 - **Pregunta desde fuera.** Complementos opcionales: preguntar por correo o Telegram, recibir los
-  originales, archivar un documento en la carpeta correcta con una frase.
-- **Funciona solo, dentro de tus límites.** Servicio cada 15 minutos, conciliación nocturna, señal
-  de vida y aviso de fallos por correo. La ronda de IA funciona con el agente de IA opencode y el
+  originales, guardar un documento en la carpeta correcta con una frase.
+- **Funciona solo, dentro de tus límites.** Un servicio que busca cambios cada pocos minutos,
+  conciliación nocturna, señal de vida y aviso de avería por correo. La ronda de IA funciona con el agente de IA opencode y el
   modelo que elijas —tu clave de API, un modelo local o uno gratuito— y se mantiene dentro de un
   presupuesto diario y mensual que tú ajustas.
+- **Ajustes en el navegador.** `vbkb admin` abre la administración en el equipo de escaneo: qué está
+  haciendo ahora mismo, cada ajuste con su explicación, contraseñas y claves, y copias de seguridad
+  de los ajustes que puedes restaurar.
+
+<p align="center">
+  <img src=".github/assets/admin-waking.png" width="900"
+       alt="La página Despertar y dormir: un plan de la semana con la ventana de reposo, el horario de los casos archivados y cada hora de despertar">
+</p>
 
 <p align="center">
   <img src=".github/assets/questions-from-the-road.png" width="900"
-       alt="Preguntas desde fuera: el teléfono escribe al buzón o al bot de Telegram, el equipo de escaneo recoge, responde desde la memoria y archiva documentos">
+       alt="Preguntas desde fuera: el teléfono escribe al buzón o al bot de Telegram, el equipo de escaneo recoge, responde desde la memoria y guarda documentos">
 </p>
 
 ## Para qué está hecho
@@ -135,9 +148,10 @@ mismo a tu IA.
 
 Las reglas son las mismas para ambas. En un solo equipo, ten en cuenta: en Windows el servicio
 solo funciona mientras tengas la sesión iniciada, y las preguntas desde fuera solo se
-responden mientras el equipo esté encendido. Cuando tu fondo esté leído, el
+responden mientras el equipo esté despierto. En el
 [modo de ahorro de energía](docs/setup-vbkb.es.md#funcionamiento-continuo-modo-de-ahorro-de-energía)
-deja dormir al equipo por la noche.
+el equipo puede dormir entre medias; vbkb lo despierta a horas fijas, y entonces se responde la
+pregunta que esté esperando.
 
 ## Primeros pasos
 
@@ -159,13 +173,16 @@ IA, o Claude Code si tienes una suscripción de Claude. Todo paso a paso está e
 - **IA:** la ronda de IA funciona con opencode (por defecto) o, con una suscripción de Claude, con
   Claude Code. Otros agentes de IA pueden leer la memoria; para rellenar los expedientes necesitan
   un conector propio.
-- **Costes:** el presupuesto cuenta lo que opencode informa. Con una clave de API de pago, fija
-  además un saldo prepago o un límite mensual en el proveedor. Los modelos gratuitos envían tus
-  documentos a un servidor ajeno: úsalos solo con datos de prueba.
+- **Costes:** el presupuesto cuenta lo que opencode comunica después de cada ejecución, así que una
+  sola ejecución puede superarlo. A un modelo que no comunica costes no lo frena, y entonces vbkb
+  detiene el trabajo en los casos archivados, salvo que los dos límites estén desactivados (`-1`).
+  Con una clave de API de pago, fija además un saldo prepago o un límite mensual en el proveedor.
+  Los modelos gratuitos envían tus documentos a un servidor ajeno: úsalos solo con datos de prueba.
 - **Sistemas:** probado en Ubuntu LTS y Windows 10/11; macOS no está soportado.
 - **Servicio en Windows:** solo funciona mientras el usuario que lo instaló tenga la sesión
-  iniciada, y mantiene despierto el equipo mientras funciona; en el modo de ahorro de energía,
-  suspende Windows a mano.
+  iniciada.
+- **Despertar:** que vbkb pueda despertar un equipo dormido en el modo de ahorro de energía depende
+  del hardware y de los ajustes de energía del sistema.
 - **Estructura de carpetas:** una carpeta de caso por asunto (mira
   [Para qué está hecho](#para-qué-está-hecho)).
 - **Seguridad:** el equipo de escaneo lee documentos de desconocidos, y la IA puede dejarse engañar
@@ -181,16 +198,18 @@ Salvo la guía de instalación y la guía para el personal, la documentación es
   IA o a mano, funcionamiento continuo y modo de ahorro de energía, comandos del día a día,
   actualizar.
 - **[Tinkerer's guide](docs/tinkerers-guide.md)**: todo lo que va más allá de los valores por
-  defecto: funciones opcionales, preguntas por correo y Telegram, envío de originales, archivar
-  desde fuera, las páginas en un servidor web propio.
+  defecto: funciones opcionales, preguntas por correo y Telegram, envío de originales, guardar
+  documentos desde fuera, las páginas en un servidor web propio.
 - **[Configuration](docs/configuration.md)**: cada ajuste con su valor por defecto y su
-  explicación, núcleo y módulos adicionales, generado a partir del programa.
+  explicación, núcleo y complementos, generado a partir del programa.
+- **[Admin interface](docs/ai/admin-interface.md)**: `vbkb admin`: vista general, ajustes,
+  contraseñas y copias de seguridad en el navegador; técnica, escrita para una IA.
 - **[Adding a language](docs/new-language.md)**: un idioma nuevo es un conjunto de archivos, sin
   código.
 - **[Memory interface](docs/memory-interface.md)**: ubicaciones y formatos en la memoria, para tu
   propia supervisión o herramientas.
-- **[Guía para el personal](docs/user-guide.es.md)**: para el puesto de trabajo: las páginas de
-  proyecto, notas, solicitudes, preguntar a la IA; preguntas desde fuera por
+- **[Guía para el personal](docs/user-guide.es.md)**: para el puesto de trabajo: las páginas del
+  caso, notas, peticiones, preguntar a la IA; preguntas desde fuera por
   [correo](docs/user-guide-mail.es.md) y [Telegram](docs/user-guide-telegram.es.md).
 - **En la memoria**: la instalación deja allí la documentación para que la IA de cada puesto de
   trabajo pueda responder preguntas sobre vbkb.
@@ -203,7 +222,7 @@ Claude (Anthropic) es coautor del código. Consulta [AI-DISCLOSURE.md](AI-DISCLO
 
 GNU Lesser General Public License, versión 3 (LGPL-3.0-only): código abierto. Puedes usar, modificar
 e instalar vbkb libremente, para ti o para otros, también a cambio de dinero. Quien distribuya un
-vbkb modificado debe publicar sus cambios a vbkb bajo la misma licencia. Los módulos adicionales que
+vbkb modificado debe publicar sus cambios a vbkb bajo la misma licencia. Los complementos que
 usan vbkb solo a través de sus interfaces pueden llevar su propia licencia. Textos completos en
 [COPYING.LESSER](COPYING.LESSER) y [COPYING](COPYING); la LGPL se basa en la GPL.
 

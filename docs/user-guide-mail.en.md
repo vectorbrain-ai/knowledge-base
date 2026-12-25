@@ -14,10 +14,12 @@ you the **question address**, the **secret code** and the senders who may ask. T
 
 ### Admin page
 
-Once the add-on is on, you manage senders, secret code and passwords on the **admin page** in the browser:
-start it with `vbkb_admin.sh` (Linux) or double-click `vbkb_admin.cmd` (Windows). It can only be reached on
-the scan computer and closes after 30 minutes without use (default). There you also check the connection to
-the mailbox.
+You manage senders, secret code and passwords on the **admin page** in the browser: start it with
+`vbkb_admin.sh` (Linux) or double-click `vbkb_admin.cmd` (Windows). It can only be reached on the scan
+computer and closes after 30 minutes without use (default). Everything for mail is there under “On the road”
+on the **“Mail”** page; that is also where you switch the add-on on and off. Enter who may ask under “People
+allowed”, then press “Review and save”. The secret code and the passwords are saved one by one with “Set”.
+“Check connection” shows whether the login to the mailbox works.
 
 ---
 
@@ -58,8 +60,12 @@ unanswered.
 ## What comes back, and when
 
 The answer comes **by mail** to the sender address, with the subject “Re: …” followed by your subject. It
-does **not come right away**: the service looks into the mailbox at intervals, and the AI needs time to look
-things up. So do not ask again just because nothing has arrived after a minute.
+does **not come right away**: the scan computer looks into the mailbox about every minute (default), and the
+AI needs time to look things up. So do not ask again just because nothing has arrived after a minute.
+
+**If the scan computer is asleep** (energy saving mode), it only fetches your mail after it is next woken; the
+answer takes that long too. After that it stays awake for a while (default 15 minutes), so that you can ask a
+follow-up question right away. You set when it is woken during [setup](setup-vbkb.md#wake-times).
 
 If you give the AI a question that takes too much time, you get a notice instead of the answer (see below).
 
@@ -71,8 +77,12 @@ this:
 - **Question too complex.** The AI took longer than the allowed time (default 3 minutes):
   “Your question could not be answered — it took longer than 3 minutes. Please narrow it down, for example
   to a single case.” There is no second attempt; narrow the question down.
-- **Not answerable.** “Your question could not be answered.” This comes when the AI could not be reached for
-  a longer time (default 5 minutes). Ask again later.
+- **Not answerable.** “Your question could not be answered.” There are two reasons for this:
+  - **After a few minutes:** the AI could not be reached for that long (default 5 minutes), or its budget or
+    quota is used up. The question is not caught up on later; ask it again then.
+  - **Right away:** the AI failed on this question itself, for example because the text is too long. There is
+    no second attempt. Shorten the mail, above all any text you sent along. In a test with Claude, a mail with
+    about 2 MB of text still went through, one with 3 MB did not.
 - **Data server not reachable.** “The drive is not available at the moment, please ask again later.”
 
 If, on the other hand, **sending** the answer gets stuck (the mail system cannot be reached), the system keeps
@@ -124,7 +134,8 @@ If you ask for the file itself, it comes back as an **attachment**: “Send me t
   another question starts with a small number during that time, it may be taken for a number from the list;
   ask such questions as a full sentence.
 - **No hit:** “No matching file found, nothing attached.” After that it says where it searched and why a path
-  does not count (for example “does not exist”).
+  does not count (for example “does not exist”). It also says “does not exist” for files from folders you have
+  excluded from being read in: they are not sent.
 - **Limits you set:** files above the size limit (default 20 MB) are not sent; the answer gives the size and
   the limit. Only a certain number of files per day and sender go out (default 20): “… files have already
   been sent to you today; no more than … are sent per day. Nothing attached.”
