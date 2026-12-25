@@ -5,13 +5,18 @@ One pass of the watcher with a channel replacement, the test connector (never `c
 file store in the test folder (volumes `Projekte` and `Angebote` from
 `tests.environment.locations`).
 Checked: one, several, no hit; choice „2“ within and after the deadline; path outside,
-absolute, with `..`; too large; daily upper limit; sending off; sending only to the list.
+absolute, with `..`; too large; daily upper limit; sending off; sending only to the list;
+files that reading in does not touch (exclusion list, blocklist, ignored names) look like missing
+ones.
 """
 
 import dataclasses
+import errno
+import importlib
 import io
 import json
 import logging
+import os
 import shutil
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -440,6 +445,373 @@ def test_too_large_for_the_channel(world):
     world.run()
     _, text, attachments = world.last()
     assert attachments == () and "zu groß (1,0 MB, Grenze 1 MB" in text
+
+
+# --- Blocked folders ----------------------------------------------------------------------------
+
+SECRET = f"{CASE}/Personal/akte.pdf"
+
+
+def _block(world, *exclude: str, blocklist=(), kind: str = "Projekt") -> None:
+    """Enters exclusions at the source `kind` and locks into the config of the company."""
+    config = json.loads(world.locations.config.read_text(encoding="utf-8"))
+    sources = config["storage"]["sources"]
+    for source in sources:
+        if source["type"] == kind:
+            source["exclude"] = list(exclude)
+    world.a_places({"storage": {"sources": sources, "blocklist": list(blocklist)}})
+
+
+def _lock(rel_path: str = "", identifier: str = "", kind: str = "Projekt") -> dict:
+    return {"type": kind, "rel_path": rel_path, "identifier": identifier}
+
+
+def _link(link: Path, target: Path) -> None:
+    """A link to a folder: a junction on Windows (needs no rights), otherwise a symlink."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        importlib.import_module("_winapi").CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def _ask(world, *files: str) -> str:
+    world.question()
+    world.ai("", *files)
+    world.run()
+    return world.last()[1]
+
+
+def _nothing_sent(world) -> None:
+    """Nothing went out, and the log names the block as relevant to security."""
+    assert all(attachments == () for _, _, attachments in world.sent)
+    assert world.dispatch() == []
+    refused = [r for r in world.caplog.records if r.getMessage().endswith(": blocked")]
+    assert refused and all(r.levelno == logging.WARNING for r in refused)
+    assert all("PATH REFUSED" in r.getMessage() for r in refused)
+
+
+@pytest.mark.parametrize(
+    ("exclude", "blocklist"),
+    [
+        (["**/Personal"], []),
+        ([f"{CASE}/personal"], []),
+        (["*\\Personal"], []),
+        ([CASE], []),
+        ([], [_lock(f"{CASE}/Personal")]),
+        ([], [_lock(CASE.upper())]),
+    ],
+)
+def test_file_from_a_blocked_folder_looks_like_a_missing_one(world, exclude, blocklist):
+    """What reading in never touches is never sent; the answer is letter for letter that of a
+    file that does not exist."""
+    _block(world, *exclude, blocklist=blocklist)
+    missing = _ask(world, SECRET)
+    world.file(SECRET)
+    assert _ask(world, SECRET) == missing
+    _nothing_sent(world)
+
+
+def test_block_by_identifier_holds_after_renaming(world):
+    folder = world.file(SECRET).parent
+    _block(world, blocklist=[_lock(identifier=str(folder.stat().st_ino))])
+    folder.rename(folder.with_name("Allgemein"))
+    _ask(world, f"{CASE}/Allgemein/akte.pdf")
+    _nothing_sent(world)
+
+
+@pytest.mark.parametrize("change", [str, str.upper, lambda text: text.replace("/", "\\")])
+def test_blocked_in_every_spelling(world, change):
+    _block(world, "**/Personal")
+    path = world.file(SECRET)
+    _ask(world, change(SECRET), change(path.relative_to(path.anchor).as_posix()))
+    assert world.last()[2] == () and world.dispatch() == []
+    if change is not str.upper or os.name == "nt":
+        _nothing_sent(world)
+
+
+def test_blocked_does_not_betray_itself_by_its_size(world):
+    """The block is checked before the size: "too large" would say that the file exists."""
+    _block(world, "**/Personal")
+    world.attachment_mb = 1
+    world.file(SECRET, b"x" * 1_000_001)
+    assert f"- {SECRET}: nicht vorhanden" in _ask(world, SECRET)
+    _nothing_sent(world)
+
+
+def test_only_the_free_file_of_several_goes(world):
+    _block(world, "**/Personal")
+    world.file(SECRET)
+    world.file(CONTRACT)
+    text = _ask(world, SECRET, CONTRACT)
+    assert [a.name for a in world.last()[2]] == ["vertrag.pdf"]
+    assert "akte.pdf" not in text
+
+
+def test_same_path_free_on_another_volume_goes_without_a_hint(world):
+    """The block belongs to its volume: the same path on another volume is another file. The
+    answer does not mention the blocked one, the log does."""
+    _block(world, "**/Personal")
+    world.file(SECRET, b"secret")
+    free = world.file(SECRET, kind="Angebot")
+    text = _ask(world, SECRET)
+    assert [z["path"] for z in world.dispatch()] == [str(free)]
+    assert "nicht vorhanden" not in text and world.lines(": blocked")
+
+
+def test_choice_blocked_in_the_meantime_is_missing(world):
+    """The block entered between list and answer counts."""
+    _several(world)
+    _block(world, "**/Verträge")
+    world.question("2")
+    world.run()
+    text = world.last()[1]
+    assert "Keine passende Datei" in text and "nicht vorhanden" in text
+    _nothing_sent(world)
+
+
+def _remembered(world) -> None:
+    """The dispatch is disturbed: the answer with the file waits as remembered."""
+    world.file(SECRET)
+    world.question()
+    world.ai("Hier.", SECRET)
+    world.channel.fault = domain.Environment("Server weg")
+    world.run()
+    assert world.sent == [] and world.ai_runs == 1
+
+
+def test_block_entered_while_the_answer_waits_counts(world):
+    """The dispatch was disturbed, then the folder is blocked: the remembered file does not go.
+    Dropping the answer has a line of its own, also if the AI no longer names the file."""
+    _remembered(world)
+    world.channel.fault = None
+    _block(world, "**/Personal")
+    world.ai("Dazu habe ich nichts.")
+    world.run()
+    assert world.last()[1:] == ("Dazu habe ich nichts.", ())
+    _nothing_sent(world)
+    [line] = world.lines(": blocked")
+    assert line.startswith(f"[{CHANNEL}] REMEMBERED PATH REFUSED mark=11 identifier={BOSS} path=")
+
+
+def test_block_during_several_disturbed_runs_costs_one_ai_run(world):
+    """The new answer is remembered without the file; further disturbed runs do not ask again."""
+    _remembered(world)
+    _block(world, "**/Personal")
+    world.ai("Hier.", SECRET)
+    for _ in range(4):
+        assert "Run ends" in world.run().abort
+    world.channel.fault = None
+    assert world.run().answered == 1
+    assert world.ai_runs == 2 and len(world.sent) == 1
+    assert "nicht vorhanden" in world.last()[1]
+    assert len(world.lines("REMEMBERED PATH REFUSED")) == 1
+    _nothing_sent(world)
+
+
+def test_remembered_answer_waits_while_a_volume_is_gone(world):
+    """Nobody knows then whether the file is blocked: nothing goes, nothing is dropped."""
+    _remembered(world)
+    world.channel.fault = None
+    _block(world, "**/Allgemein")
+    volume = world.locations.volume("Projekt")
+    away = volume.rename(volume.with_name("away"))
+    assert "File store unreadable" in world.run().abort and world.sent == []
+    away.rename(volume)
+    assert world.run().answered == 1
+    assert world.ai_runs == 1 and len(world.last()[2]) == 1
+
+
+def test_remembered_answer_without_sending_does_not_ask_the_file_store(world):
+    """Sending was switched off meanwhile: no file goes, so a missing volume stops nothing."""
+    _remembered(world)
+    world.channel.fault = None
+    _block(world, "**/Personal")
+    world.a_places({"questions": {"send": {"enabled": False}}})
+    volume = world.locations.volume("Projekt")
+    volume.rename(volume.with_name("away"))
+    assert world.run().answered == 1
+    assert world.ai_runs == 1 and world.last()[2] == () and world.dispatch() == []
+
+
+# --- Blocked folder the account may not read ----------------------------------------------------
+
+
+def _deny(monkeypatch, *, folder_too: bool = False) -> list[str]:
+    """Rebuilds a folder `Personal` without permission to read: what exists below it is refused,
+    what is missing is missing. `folder_too`: the folder itself does not show its state either.
+    Returns the refused paths."""
+    refused: list[str] = []
+    real = os.stat
+
+    def stat(path, *args, **kwargs):
+        state = real(path, *args, **kwargs)
+        if not isinstance(path, int):
+            way = Path(os.path.realpath(path))
+            if "Personal" in (way if folder_too else way.parent).parts:
+                refused.append(str(path))
+                raise PermissionError(errno.EACCES, "Access is denied", str(path))
+        return state
+
+    monkeypatch.setattr(send.file_store.os, "stat", stat)
+    return refused
+
+
+@pytest.mark.parametrize("way", ["exclude", "path", "identifier", "no_identifier", "link"])
+def test_unreadable_blocked_folder_does_not_betray_the_file(world, monkeypatch, way):
+    """An existing and a missing file get the same answer at once; the file is not touched."""
+    folder = world.file(SECRET).parent
+    identifier = str(folder.stat().st_ino)
+    if way in ("exclude", "link"):
+        _block(world, "**/Personal")
+    elif way == "path":
+        _block(world, blocklist=[_lock(f"{CASE}/Personal")])
+    else:
+        _block(world, blocklist=[_lock(identifier=identifier)])
+    name = "Offen" if way == "link" else "Personal"
+    if way == "link":
+        _link(folder.with_name(name), folder)
+    refused = _deny(monkeypatch, folder_too=way == "no_identifier")
+    present = _ask(world, f"{CASE}/{name}/akte.pdf")
+    missing = _ask(world, f"{CASE}/{name}/fehlt.pdf")
+    assert present.replace("akte.pdf", "fehlt.pdf") == missing
+    assert "nicht vorhanden" in missing and len(world.sent) == 2
+    assert not [path for path in refused if path.endswith(".pdf")]
+    assert len(world.lines(": blocked")) == 2
+    _nothing_sent(world)
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_unreadable_blocked_folder_by_number(world, monkeypatch, present):
+    path = world.file(SECRET)
+    world.file(CONTRACT)
+    _ask(world, SECRET, CONTRACT)
+    if not present:
+        path.rename(path.with_name("anders.pdf"))
+    _block(world, "**/Personal")
+    refused = _deny(monkeypatch)
+    world.question("1")
+    assert world.run().answered == 1
+    assert f"- {path}: nicht vorhanden" in world.last()[1]
+    assert refused == [] and world.ai_runs == 1
+    _nothing_sent(world)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows reads a colon in a name as a stream")
+@pytest.mark.parametrize("stream", ["::$INDEX_ALLOCATION", ":$I30:$INDEX_ALLOCATION"])
+def test_a_colon_in_a_name_is_no_way_to_a_file(world, stream):
+    """A second spelling of a folder: no block would recognize it without permission to read."""
+    world.file(CONTRACT)
+    folder, _, rest = CONTRACT.partition("/")
+    assert "nicht vorhanden" in _ask(world, f"{folder}{stream}/{rest}")
+    assert world.sent[-1][2] == ()
+
+
+# --- Volumes in one another ---------------------------------------------------------------------
+
+
+def _second_volume(world, path: Path) -> None:
+    """Puts the volume of `Angebot` to `path`."""
+    projects = world.locations.volume("Projekt")
+    volumes = [{"type": "Projekt", "path": str(projects)}, {"type": "Angebot", "path": str(path)}]
+    world.a_places({"machine": {"volumes": volumes}})
+
+
+@pytest.mark.parametrize("rel_path", ["2001_X/a.pdf", "Angebote/2001_X/a.pdf"])
+def test_own_source_inside_a_blocked_folder_goes(world, rel_path):
+    """As when reading in, the deepest volume counts: the company entered it as its own source."""
+    _second_volume(world, world.locations.volume("Projekt") / "Angebote")
+    _block(world, "Angebote")
+    path = world.file("Angebote/2001_X/a.pdf")
+    _ask(world, rel_path)
+    assert [line["path"] for line in world.dispatch()] == [str(path)]
+
+
+@pytest.mark.parametrize("rel_path", ["2001_X/Personal/a.pdf", "Angebote/2001_X/Personal/a.pdf"])
+def test_block_of_the_inner_volume_holds_over_the_outer_one(world, rel_path):
+    _second_volume(world, world.locations.volume("Projekt") / "Angebote")
+    _block(world, "**/Personal", kind="Angebot")
+    world.file("Angebote/2001_X/Personal/a.pdf")
+    _ask(world, rel_path)
+    _nothing_sent(world)
+
+
+@pytest.mark.parametrize("resolved", [True, False])
+def test_deepest_is_the_real_folder_not_the_longest_spelling(world, monkeypatch, resolved):
+    """A volume above the blocked one, written with more parts, does not open the block."""
+    projects = world.locations.volume("Projekt")
+    alias = projects.parent.parent.joinpath("a", "b", "c", "d", "e", "Alles")
+    _link(alias, projects.parent)
+    _second_volume(world, alias)
+    _block(world, "**/Personal")
+    world.file(SECRET)
+    path = alias / projects.name / SECRET
+    assert path.is_file() and len(alias.parts) > len(projects.parts)
+    if not resolved:
+        monkeypatch.setattr(send.file_store.os.path, "realpath", lambda path, **_: str(path))
+    assert send.blocked(world.round(), path)
+
+
+@pytest.mark.parametrize("blocked", ["target", "link"])
+def test_blocked_over_a_link(world, blocked):
+    """A link into a blocked folder does not open it, nor does a blocked link to a free folder."""
+    names = ("Offen", "Personal") if blocked == "target" else ("Personal", "Offen")
+    _block(world, "**/Personal")
+    path = world.file(f"{CASE}/{names[1]}/akte.pdf")
+    _link(path.parent.with_name(names[0]), path.parent)
+    _ask(world, f"{CASE}/{names[0]}/akte.pdf")
+    _nothing_sent(world)
+
+
+@pytest.mark.parametrize("resolved", [True, False])
+def test_blocked_over_a_second_volume(world, monkeypatch, resolved):
+    """The block of one type also holds where the same folder is reached over the volume of
+    another type — also if the paths cannot be resolved to each other (two shares of one server),
+    then by the identity of the folder."""
+    _block(world, "Personal")
+    world.file("Personal/akte.pdf")
+    alias = world.locations.volume("Angebot") / "Alles"
+    _link(alias, world.locations.volume("Projekt"))
+    world.a_places(
+        {
+            "machine": {
+                "volumes": [
+                    {"type": "Projekt", "path": str(world.locations.volume("Projekt"))},
+                    {"type": "Angebot", "path": str(alias)},
+                ]
+            }
+        }
+    )
+    if not resolved:
+        monkeypatch.setattr(send.file_store.os.path, "realpath", lambda path, **_: str(path))
+    query = send.Query(
+        round=world.round(),
+        book=None,
+        log_folder=world.locations.log_folder,
+        channel=CHANNEL,
+        identifier=BOSS,
+        attachment_mb=20,
+    )
+    hit, refuse, all_ = send.search(query, ["Personal/akte.pdf"])
+    assert len(all_) == 2 and hit == []
+    assert [entry.code for entry in refuse] == ["blocked"]
+
+
+def test_ignored_file_name_is_not_sent(world):
+    """File names that reading in never records (`read.ignore_file_names`) stay where they are."""
+    world.a_places({"read": {"ignore_file_names": ["Gehalt.pdf"]}})
+    world.file(f"{CASE}/gehalt.pdf")
+    _ask(world, f"{CASE}/gehalt.pdf")
+    _nothing_sent(world)
+
+
+def test_block_hits_folders_and_not_similar_names(world):
+    """As when reading in: whole folder names count; a neighbour or a file of that name is free."""
+    _block(world, "**/Personal", f"{CASE}/*")
+    for rel_path in (f"{CASE}/personal.pdf", "1002_Halle/Personalplanung/plan.pdf"):
+        world.file(rel_path)
+        _ask(world, rel_path)
+        assert len(world.last()[2]) == 1
 
 
 # --- Upper limit, off, latch d ------------------------------------------------------------------

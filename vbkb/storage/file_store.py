@@ -15,7 +15,7 @@ import errno
 import os
 import shutil
 import stat
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -55,6 +55,20 @@ class Folder:
     path: Path
     time: datetime
     identifier: str | None
+
+
+@dataclass(frozen=True)
+class Above:
+    """A folder on the way from a volume to a file, for the checker of reading in.
+
+    `path` is its path from `volume`; `identifier` as with `Folder`, also empty if the folder is
+    missing. `denied`: the account may not look at the folder, its identifier is unknown.
+    """
+
+    volume: Path
+    path: Path
+    identifier: str | None
+    denied: bool
 
 
 @dataclass(frozen=True)
@@ -178,6 +192,110 @@ def file_under(volume: Path, path: Path) -> File | None:
         date=_time(state),
         size=state.st_size,
     )
+
+
+def folders_to(volumes: Iterable[Path], path: Path) -> Iterator[Above]:
+    """The folders between the file `path` and the deepest of the `volumes` that contains it, so
+    that the callers can put them to their checker like the subfolders of a list; none if the file
+    lies under no volume. If several volumes are that same folder, each folder comes once per
+    volume, with the path it has from there.
+
+    Three ways count, each with its own deepest volume: the path as it is written, the one with
+    its folder resolved (links, short names) and the resolved one. They come one after the other:
+    whoever stops at a hit of the first two has not touched the file. A volume is recognized by
+    its path or by its identity in the file system, so also if `path` reaches it over another
+    drive letter or another share; the spelling does not decide which one is the deepest.
+
+    A folder that is missing or refused is no error, so that nobody can tell the two apart. If a
+    volume or the network is gone: `Environment`. Reads no content.
+    """
+    path = Path(path)
+    roots = [(Path(volume), *_identity(Path(volume))) for volume in volumes]
+    seen: set[Path] = set()
+    for step in (
+        lambda: path,
+        lambda: _resolved(path.parent) / path.name,
+        lambda: _resolved(path),
+    ):
+        way = step()
+        if way not in seen:
+            seen.add(way)
+            yield from _above(roots, way)
+
+
+def _identity(volume: Path) -> tuple[os.stat_result, frozenset[str]]:
+    """State and spellings of a volume; not readable: `Environment`."""
+    try:
+        state = os.stat(long_rel_path.long_if_necessary(volume))
+        names = (volume, os.path.realpath(volume))
+    except OSError as error:
+        raise _environment(volume, error) from error
+    return state, frozenset(os.path.normcase(name) for name in names)
+
+
+def _above(roots: list[tuple[Path, os.stat_result, frozenset[str]]], way: Path) -> Iterator[Above]:
+    """The folders above `way` up to the first one that is a volume."""
+    below: list[tuple[str, os.stat_result | None, bool]] = []
+    for folder in way.parents:
+        name = os.path.normcase(folder)
+        state, denied = _state(folder)
+        hits = [
+            (volume, root)
+            for volume, root, names in roots
+            if name in names or _same_folder(state, root)
+        ]
+        for volume, root in hits:
+            for number, (_, under, refused) in enumerate(below):
+                inode = under.st_ino if under is not None else 0
+                yield Above(
+                    volume=volume,
+                    path=volume.joinpath(*(part for part, _, _ in reversed(below[number:]))),
+                    identifier=str(inode) if inode else None,
+                    # Windows shows a refused folder without its file ID.
+                    denied=refused or (under is not None and not inode and bool(root.st_ino)),
+                )
+        if hits:
+            return
+        below.append((folder.name, state, denied))
+
+
+def _state(folder: Path) -> tuple[os.stat_result | None, bool]:
+    """The state of a folder and whether it was refused; none if it is missing or refused."""
+    try:
+        return os.stat(long_rel_path.long_if_necessary(folder)), False
+    except PermissionError:
+        return None, True
+    except (ValueError, FileNotFoundError, NotADirectoryError):
+        return None, False
+    except OSError as error:
+        if _name_invalid(error):
+            return None, False
+        raise _environment(folder, error) from error
+
+
+def _same_folder(state: os.stat_result | None, root: os.stat_result) -> bool:
+    """Whether both states are the same folder; without an identity (0): no."""
+    return state is not None and bool(root.st_ino) and os.path.samestat(state, root)
+
+
+def _resolved(path: Path) -> Path:
+    """The path after resolving links and short names, as far as it can be followed."""
+    try:
+        return Path(os.path.realpath(path))
+    except (ValueError, FileNotFoundError, NotADirectoryError, PermissionError):
+        return path
+    except OSError as error:
+        if _name_invalid(error):
+            return path
+        raise _environment(path, error) from error
+
+
+def ignored(path: Path, ignore: Iterable[str]) -> bool:
+    """Whether `file_list` with the same `ignore` leaves out the file `path` because of its name;
+    the name after resolving links and short names counts too."""
+    path = Path(path)
+    without = {name.casefold() for name in ignore}
+    return not (_apply(path.name, without) and _apply(_resolved(path).name, without))
 
 
 def folder_under(volume: Path, path: Path) -> bool:

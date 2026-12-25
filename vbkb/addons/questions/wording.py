@@ -97,6 +97,9 @@ ABANDON_WITH = "[{channel}] ABANDONED mark={mark} reason={reason}: {text}"
 AI_FAILED = "[{channel}] AI FAILED mark={mark}: {text}"
 SKIPPED = "[{channel}] SKIPPED mark={mark}: {text}"
 REMEMBER = "[{channel}] REMEMBERED mark={mark}"
+REMEMBER_BLOCKED = (
+    "[{channel}] REMEMBERED PATH REFUSED mark={mark} identifier={identifier} path={path}: blocked"
+)
 WITHOUT_TEXT = "[{channel}] NO TEXT mark={mark}"
 UNREADABLE = "[{channel}] UNREADABLE mark={mark}"
 NOT_REMEMBER = "[{channel}] unknown sender not remembered ({reason})"

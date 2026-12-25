@@ -10,6 +10,16 @@ module alone, never by the AI and never by a similarity:
   links of the web page); only what then really lies under a volume counts
   (`file_store.file_under`, also after links). A file above the size limit of the channel does
   not count.
+- **What reading in does not touch never goes out** (`blocked`): folders on the exclusion list of
+  a source (`exclude`) or on the blocklist (`storage.blocklist`), decided by the checker of
+  reading in (`name_rule.checker`), and file names of `read.ignore_file_names`. The way as
+  written and the resolved one count. As when reading in, the blocks of the deepest volume that
+  contains the file apply (of all, if several are the same folder); which one is the deepest is
+  decided by the real folder, not by the spelling. This is checked before the file is touched:
+  a blocked file is answered like a missing one, even if the account may not read its folder;
+  only the log names it (`blocked`, as a warning, also if there is no such file). Checked anew
+  when a number of the list is chosen and before a remembered answer goes out (`watcher`). A new
+  block applies from the next cycle on: a running one keeps the config it started with.
 - **Exactly one hit** → attach; the text names case, file name and date, so that a wrongly
   heard number is noticed at once. **Several** → attach nothing, numbered list (name, date,
   folder), remembered per channel and identifier; a message starting with a number of
@@ -28,6 +38,7 @@ Unreachable volumes or files are `domain.Environment` (the message waits).
 """
 
 import dataclasses
+import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -37,6 +48,7 @@ from vbkb.addons import questions
 from vbkb.addons.questions import channel, state, wording
 from vbkb.base import checksum, clock, log, rel_path_text
 from vbkb.config import locations
+from vbkb.rules import name_rule
 from vbkb.storage import file_store, ledger
 
 MB = 1_000_000
@@ -68,7 +80,8 @@ class Occurrence:
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Refuse:
     """A path of the AI that does not count; `reason` is the catalog text for the answer, `code` the
-    English keyword for the log; `security`: it pointed out of the file store."""
+    English keyword for the log; `security`: it pointed out of the file store or to a blocked
+    file."""
 
     rel_path: str
     reason: str
@@ -144,6 +157,32 @@ def rel_path_read(text: str) -> tuple[str, str]:
     return rel_path, wording.text(f"questions.reason.{code}") if code else ""
 
 
+def blocked(round_: Any, path: Path) -> bool:
+    """Whether reading in leaves out the file `path` because the company blocked it: a folder above
+    it is on the exclusion list or blocklist of its volume, or its name is one to ignore. The
+    volume is the deepest one that contains the file, as when reading in; if several are the same
+    folder, the blocks of all count. The file need not exist, and it is not touched if a block
+    hits its folder. If a volume is not readable: `domain.Environment` (then nobody knows)."""
+    rules = round_.value("storage.sources")
+    blocklist = round_.value("storage.blocklist")
+    # Not `volumes`: there each path stands once, but two types may share it with their own blocks.
+    all_ = {volume for source in locations.compose(round_).sources for volume in source.volumes}
+    checkers = [
+        (volume.path, checker)
+        for volume in all_
+        if (checker := name_rule.checker(volume.type, volume.path, rules, blocklist)) is not None
+    ]
+    if checkers:
+        for folder in file_store.folders_to({volume.path for volume in all_}, path):
+            for root, checker in checkers:
+                if root != folder.volume:
+                    continue
+                # A lock by identifier cannot be ruled out if the folder does not show its own.
+                if checker(folder) or (folder.denied and checker.lock_identifiers):
+                    return True
+    return file_store.ignored(path, round_.value("read.ignore_file_names"))
+
+
 def _under(path: Path, volume: locations.Volume) -> Occurrence | None:
     file = file_store.file_under(volume.path, path)
     if file is None:
@@ -151,19 +190,28 @@ def _under(path: Path, volume: locations.Volume) -> Occurrence | None:
     return Occurrence(path=path, volume=volume, file=file)
 
 
-def _candidates(rel_path: str, all_: Sequence[locations.Volume]) -> list[Occurrence]:
+def _candidates(
+    round_: Any, rel_path: str, all_: Sequence[locations.Volume]
+) -> tuple[list[Occurrence], bool]:
     """The files for a way: from each volume and from the root of its volume or its share, only
-    under a volume, each once."""
+    under a volume, each once — and whether one of these places is blocked (there it is not
+    even looked up whether the file exists)."""
+    if os.name == "nt" and ":" in rel_path:
+        return [], False  # no name has a colon there; it would be a second spelling of a folder
     find: dict[Path, Occurrence] = {}
+    barred: set[Path] = set()
     for volume in all_:
         for base in (volume.path, Path(volume.path.anchor)):
             path = base.joinpath(*rel_path.split("/"))
-            if path in find or not path.is_relative_to(volume.path):
+            if path in find or path in barred or not path.is_relative_to(volume.path):
+                continue
+            if blocked(round_, path):
+                barred.add(path)
                 continue
             occurrence = _under(path, volume)
             if occurrence is not None:
                 find[path] = occurrence
-    return list(find.values())
+    return list(find.values()), bool(barred)
 
 
 def _too_large(occurrence: Occurrence, query: Query) -> str:
@@ -177,11 +225,33 @@ def _too_large_code(occurrence: Occurrence, query: Query) -> str:
     return f"too_large ({occurrence.file.size} bytes > {query.limit})"
 
 
+def _missing(rel_path: str) -> Refuse:
+    return Refuse(
+        rel_path=rel_path, reason=wording.text("questions.reason.missing"), code="missing"
+    )
+
+
+def _blocked(rel_path: str) -> Refuse:
+    """For the asker the same as `_missing`, for the log a keyword of its own."""
+    return dataclasses.replace(_missing(rel_path), code="blocked", security=True)
+
+
+def _log_refuse(query: Query, entry: Refuse) -> None:
+    line = wording.PATH_REFUSE.format(
+        channel=query.channel,
+        identifier=query.identifier,
+        rel_path=entry.rel_path,
+        reason=entry.code,
+    )
+    (_log.warning if entry.security else _log.info)(line)
+
+
 def search(
     query: Query, files: Sequence[str]
 ) -> tuple[list[Occurrence], list[Refuse], tuple[locations.Volume, ...]]:
     """The hits for the paths of the AI (each file once, in the order of the paths), the refused
-    paths with reason and the volumes under which it was searched."""
+    paths with reason and the volumes under which it was searched. A blocked file stands among the
+    refused ones only where a missing one would: if the path has no other candidate."""
     all_ = volumes(query.round)
     hit: dict[Path, Occurrence] = {}
     refuse: list[Refuse] = []
@@ -197,15 +267,11 @@ def search(
                 )
             )
             continue
-        candidates = _candidates(rel_path, all_)
+        candidates, barred = _candidates(query.round, rel_path, all_)
         if not candidates:
-            refuse.append(
-                Refuse(
-                    rel_path=text.strip(),
-                    reason=wording.text("questions.reason.missing"),
-                    code="missing",
-                )
-            )
+            refuse.append(_blocked(text.strip()) if barred else _missing(text.strip()))
+        elif barred:
+            _log_refuse(query, _blocked(text.strip()))
         for occurrence in candidates:
             too_large = _too_large(occurrence, query)
             if too_large:
@@ -219,13 +285,7 @@ def search(
             else:
                 hit.setdefault(occurrence.path, occurrence)
     for entry in refuse:
-        line = wording.PATH_REFUSE.format(
-            channel=query.channel,
-            identifier=query.identifier,
-            rel_path=entry.rel_path,
-            reason=entry.code,
-        )
-        (_log.warning if entry.security else _log.info)(line)
+        _log_refuse(query, entry)
     return list(hit.values()), refuse, all_
 
 
@@ -261,23 +321,13 @@ def selection(query: Query, question: str) -> Dispatch | None:
         return None
     path = Path(items[place - 1])
     all_ = volumes(query.round)
-    occurrence = None
-    for volume in all_:
-        if occurrence is None and path.is_relative_to(volume.path):
-            occurrence = _under(path, volume)
+    above = [volume for volume in all_ if path.is_relative_to(volume.path)]
+    if above and blocked(query.round, path):
+        _log_refuse(query, _blocked(str(path)))
+        above = []
+    occurrence = next(filter(None, (_under(path, volume) for volume in above)), None)
     if occurrence is None:
-        return Dispatch(
-            text=_none(
-                [
-                    Refuse(
-                        rel_path=str(path),
-                        reason=wording.text("questions.reason.missing"),
-                        code="missing",
-                    )
-                ],
-                all_,
-            )
-        )
+        return Dispatch(text=_none([_missing(str(path))], all_))
     too_large = _too_large(occurrence, query)
     if too_large:
         refuse = Refuse(

@@ -12,7 +12,9 @@ A cycle goes like this:
    messages in the process). If even that fails, the run ends without
    deadline.
 4. **In order**, one attempt of the add-on type `<channel>_message` per message: latch (list,
-   with mail the code; unusable messages never) → remembered answer → not fetchable/not
+   with mail the code; unusable messages never) → remembered answer (dropped and answered
+   anew, with a warning, if one of its files has been blocked since; not checked while sending
+   is off) → not fetchable/not
    recognizable → fixed hint on the voice message → attachments to the add-on under
    `attachments` → cut out the question → number from a list of several hits (`send`,
    without AI) or AI (`answer`) including checking the originals named (`send`) → remember
@@ -438,6 +440,9 @@ def _edit(run: _Run, open_: channel.Channel, incoming: Incoming) -> str:
         _unknown_remember(run, incoming)
         return _quiet(run, incoming, "latch")
     remember = state.remember_answer(run.log_folder, run.name, incoming.mark)
+    if remember is not None and _blocked_since(run, incoming, remember.files):
+        state.answer_forget(run.log_folder, run.name)
+        remember = None
     if remember is not None:
         _log.info(wording.REMEMBER.format(channel=run.name, mark=incoming.mark))
         files = tuple(Path(file) for file in remember.files)
@@ -480,6 +485,23 @@ def _edit(run: _Run, open_: channel.Channel, incoming: Incoming) -> str:
         understood = questions.setting_text(round_, questions.UNDERSTOOD)
         text = understood.replace("{text}", incoming.text) + "\n\n" + text
     return _remember_and_send(run, open_, incoming, text, "", dispatch.files)
+
+
+def _blocked_since(run: _Run, incoming: Incoming, files: Sequence[str]) -> bool:
+    """Whether a file of the remembered answer was blocked after the answer was remembered; the
+    message is then answered anew, and the log names the file. While sending is off no file goes
+    out, then the file store is not asked."""
+    if not send.active(run.round, run.access.attachment_mb):
+        return False
+    for file in files:
+        if _without_environment(send.blocked, run.round, Path(file)):
+            _log.warning(
+                wording.REMEMBER_BLOCKED.format(
+                    channel=run.name, mark=incoming.mark, identifier=incoming.sender, path=file
+                )
+            )
+            return True
+    return False
 
 
 def _send_query(run: _Run, incoming: Incoming) -> send.Query | None:

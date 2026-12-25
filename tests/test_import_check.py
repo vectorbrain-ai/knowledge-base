@@ -203,13 +203,14 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     # Its HTML and form values: the terms of the extension point (keys of the add-ons).
     "addons.questions.admin_page": frozenset({"domain"}),
     # Sending originals: files only read through the file store, the volumes from the
-    # locations, foreign paths through `rel_path_text`, `fragen_versand` in the ledger (checksum,
-    # log.
+    # locations, what is blocked from the name rule (the checker of reading in), foreign paths
+    # through `rel_path_text`, `fragen_versand` in the ledger (checksum, log.
     "addons.questions.send": frozenset(
         {
             "storage.file_store",
             "storage.ledger",
             "config.locations",
+            "rules.name_rule",
             "base.log",
             "base.checksum",
             "base.rel_path_text",
