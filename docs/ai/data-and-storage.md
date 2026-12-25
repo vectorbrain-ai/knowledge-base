@@ -78,8 +78,8 @@ Data types, grouped:
 - Attempt units: `AttemptFile(rel_path, checksum)` for `read`/`depth`; `AttemptCase(folder_name, state)` for `case`/`depth_case`; `AttemptAi(step, inputs)` for `ai`; `AttemptAddon(values)` for add-on types.
 - Ledger lines: `Attempt(id, type, dossier_id, run, beginning, unit, end, result, reason)`, `OnceMore(id, dossier_id, time, who, request)`, `SystemEvent(id, time, process, event, trigger, run, run_type, text)`, `Fault(trigger, since, text)` (computed, not stored), `Finding(identifier, weight, type, topic, extra, since)` (`NL-xx` messages of the night reconcile, see [reconcile.md](reconcile.md)).
 - Requests: `Request(file, type, case, computer, time, workplace, previous_receipt)`; see [requests.md](requests.md).
-- Extension point: `AddonType`, `AddonTable`, `AddonLine`, `AddonSettings` (also `also_allowed`, `by_system`, `language_defaults`, `hidden`, `private`), `Daemon`; see [config-and-addons.md](config-and-addons.md).
-- AI contract: `AiConnector` (`launch`, optional `check`; its `may_launch`/`display`/`agents` are filled only by the module directory from the quota calculator), `QuotaCalculator` (`may_launch(settings, category, size, task_type)`, `record`, `display`, optional `check`, `commands`, `agents`; chosen via `ai.quota`), `AiRelease`, `AiJob` (`task_type`, `text`, `dossier_id`, `category`), `AiAnswer` (besides `text` or `error_type`/`reason`: `limits`, `model`, `sent_kb`, `cost`, `calculated_cost`), `AiLimit` (limit as reported by the connector: `name`, `used`, `reset`, `rejected`, `length`), `CheckFinding`; see [ai-round.md](ai-round.md) (`agents`: [Several agents side by side](ai-round.md#several-agents-side-by-side)) and [ai-connector-claude.md](ai-connector-claude.md).
+- Extension point: `AddonType`, `AddonTable`, `AddonLine`, `AddonSettings` (also `also_allowed`, `by_system`, `language_defaults`, `hidden`, `private`), `Daemon`; see [config-and-addons.md](config-and-addons.md). `AdminPage`, `AdminSection`, `AdminField` — layout of a page of the admin interface; see [admin-interface.md](admin-interface.md).
+- AI contract: `AiConnector` (`launch`, optional `check`; optional `admin_page`; its `may_launch`/`display`/`levels`/`refusal`/`agents` are filled only by the module directory from the quota calculator), `QuotaCalculator` (`may_launch(settings, category, size, task_type)`, `record`, `display`, optional `levels`, `refusal`, `check`, `commands`, `admin_page`, `agents`; chosen via `ai.quota`), `QuotaLevel` (a level as a number for the admin interface: `label`, `percent`, `legacy_mark`, `until`), `AiRelease`, `AiJob` (`task_type`, `text`, `dossier_id`, `category`), `AiAnswer` (besides `text` or `error_type`/`reason`: `limits`, `model`, `sent_kb`, `cost`, `calculated_cost`), `AiLimit` (limit as reported by the connector: `name`, `used`, `reset`, `rejected`, `length`), `CheckFinding`; see [ai-round.md](ai-round.md) (`agents`: [Several agents side by side](ai-round.md#several-agents-side-by-side)) and [ai-connector-claude.md](ai-connector-claude.md).
 
 ## 4. Where data lives
 
@@ -105,13 +105,15 @@ Three locations come from the config at start (`config/settings.py`, `LOCATIONS 
 | memory top | `_Dossier_Structure.json`, `_Customization.md` (content: `tasks/web_output.customization`), `_Folder_Directory.txt` | `storage/web_folder.py` |
 | `<memory>/Knowledge-Base-Docs/` | copy of `docs/`, add-on module docs under `addons/<package>/`, written by `vbkb docs` | `tasks/docs.py` |
 
-Outside the table: `storage/mail_dispatch.py` sends SMTP mail (encryption `ssl` or `starttls`, always a verified certificate; password only via `config/secret_store`; failure = `NotSend`; also `answer_send` for replies, `login_check`); `storage/ai_cache.py` owns the ledger tables `keyword`/`fact`.
+Outside the table: `config/backup.py` keeps the backups of the settings in a folder `…_backups` beside the config folder ([admin-interface.md](admin-interface.md)); `storage/mail_dispatch.py` sends SMTP mail (encryption `ssl` or `starttls`, always a verified certificate; password only via `config/secret_store`; failure = `NotSend`; also `answer_send` for replies, `login_check`); `storage/ai_cache.py` owns the ledger tables `keyword`/`fact`.
 
 Dossier ID: 12 lowercase hex chars (`dossier_key.DOSSIER_ID`, `new_dossier_id()`), assigned once, never changed. A broken key is `Unreadable`, never "missing" (else the folder would get a new ID).
 
 ## 5. Ledger (`vbkb/storage/ledger.py`)
 
 The only module with SQL. File `ledger.sqlite` in the log folder. Opened via `open_ledger(log_folder, *, addons=(), tables=())`; one connection per file per process (cache `_open`, key = normcased path), shared by threads under an `RLock`; `sqlite3.connect(timeout=WAIT_S=30.0, isolation_level=None, check_same_thread=False)`, `PRAGMA synchronous = FULL`. Writes run in `BEGIN IMMEDIATE … COMMIT`. Between processes SQLite orders writing.
+
+Whoever only looks takes `open_read_only(log_folder, *, tables=(), incomplete=False, wait_s=None)` (the overview of the admin interface): a connection of its own with `mode=ro`, outside the cache, closed by the caller. It creates nothing; a missing or empty file and missing core tables are `NotReadable` (`incomplete=True` lets the last two pass, for whoever reads only `tables`). A registered add-on table that does not exist yet has no lines. All its queries together wait at most `READ_WAIT_S` = 2 s for locks.
 
 ### Log-and-actual principle
 
@@ -175,6 +177,8 @@ The only module that touches the company's file store. Read-only except `store` 
 - `subfolder(path)` → `Folder(name, path, time, identifier)` sorted (casefold, then exact). `identifier` = `st_ino` as text, `None` if 0; used by the key rule to follow renamed/moved folders.
 - `file_list(case, *, ignore=(), excluded=None)` → `FileList(folder_time, folder, files)`. Skips Office lock files (`OFFICE_LOCK_FILE = "~$"` prefix), names in `ignore` (case-insensitive; fed from `read.ignore_file_names`, default `thumbs.db`), symlinks (never followed), and subfolders for which the `excluded` checker (`name_rule.Checker`) says yes. `folder_time` is read before the listing.
 - `file_under(volume, path)`, `folder_under(volume, path)`: containment check after `realpath`; `None`/`False` for missing, outside, or a name the FS rejects (`EINVAL`, except Windows network errors 59, 64, 121 which are `Environment`).
+- `folders_to(volumes, path)` → `Above(volume, path, identifier, denied)`: the folders between a file and the deepest of the volumes that contains it, for the checker of reading in; for the path as written, with its folder resolved and fully resolved, in this order, so that whoever stops at a hit of the first two has not touched the file. A volume is recognized by path or by identity in the file system. A missing or refused folder is no error (`denied` = refused); an unreachable volume is `Environment`.
+- `ignored(path, ignore)`: whether `file_list` with the same `ignore` would skip this file name (also after resolving links). Both are for sending originals ([questions-on-the-road.md](questions-on-the-road.md#sending-originals)).
 - `open_file`, `content_read`, `checksum_read`.
 - `store(source, target, *, root)`: write `<name>.part` exclusively, compare SHA-256 with source, rename. Never overwrites (`TargetPresent`), never outside root (`Forbidden`), failure → `NotWritable` without leftovers.
 - `remove(path, to, *, root)`: copy out exclusively, compare checksum, unlink original.
@@ -215,7 +219,7 @@ Text is always explicitly UTF-8 (`backslashreplace` for lone surrogates from Win
 
 ## 8. Logs and rotation (`vbkb/base/log.py`)
 
-- Line format: `FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"` → `YYYY-MM-DD HH:MM:SS,mmm <LEVEL> <origin>: <text>`. Levels `INFO`, `WARNING`, `ERROR`. Log lines are fixed English (`by_product(..., log_as=…)` when `what` is a translated display text).
+- Line format: `FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"` → `YYYY-MM-DD HH:MM:SS,mmm <LEVEL> <origin>: <text>`. Levels `INFO`, `WARNING`, `ERROR`. Log lines are fixed English (`by_product(..., log_as=…)` when `what` is a translated display text). A line that only helps at the command line because it names a command carries `extra={log.COMMAND_LINE: True}`; the admin interface leaves it out.
 - `setup(target=None, *, max_bytes=0, archive=None)`: only the `vbkb` logger gets the handler `_Lines`; without target to current stdout. A `_Quiet` null handler on root keeps foreign libraries off stderr.
 - `LogFile`: opens the file only while appending (so it can be swapped). From `max_bytes` (0 = never) the file is renamed and gzip-packed into the archive folder as `<stem>_<YYYY-MM-DD_HHMMSS>[_2…]<suffix>.gz`; nothing is ever deleted. A failed swap writes one `WARNING` line "Log file swap failed (…); it keeps being written" and continues.
 - `swap_if_full(path, max_bytes=, archive=)`: swap a closed log of another process.
@@ -264,7 +268,7 @@ Dossier name (bracket rule, `names`/`dossier_name`/`fits`): candidates `<name>`,
 
 ### `change.py` — is a case due
 
-`due(...)` → `Reason`: `manifest_missing`, `folder_change` (path, folder time, file set, date or size differ; archive contents do not count), `rating_deviates` (imprint from `rating(value)`: `read.core_documents`, `features.archives.enabled`, all `read.*` list settings, checksum of `dossier.page`, plus overall checksum), `without_result` (only in sweep: `only_in_sweep`). `compare` (new / gone / replaced by checksum), `duplicates` (same checksum at several places, attachments as `<mail> › <name>`).
+`due(...)` → `Reason`: `manifest_missing`, `folder_change` (path, folder time, file set, date or size differ; contents of packed files do not count), `rating_deviates` (imprint from `rating(value)`: `read.core_documents`, `features.archives.enabled`, all `read.*` list settings, checksum of `dossier.page`, plus overall checksum), `without_result` (only in sweep: `only_in_sweep`). `compare` (new / gone / replaced by checksum), `duplicates` (same checksum at several places, attachments as `<mail> › <name>`).
 
 ### `series_rule.py` — mass data read by sample
 
@@ -272,14 +276,14 @@ Two steps around I/O: `proposal(files, SeriesRule)` groups files by `collection_
 
 ### `document_rule.py` — what a file is
 
-`phase` (first `read.phases` entry whose word occurs anywhere in the path), `core_documents` (term from `read.core_documents` in file name or direct folder; needs text, never a series member; rank order, newest first, one per checksum), `own_tasks` (`read.own_tasks_folder`, `read.own_tasks_files`, `read.own_tasks_extensions`), `is_log` (`read.protocol_folder` word parts in any folder), `is_image` (`read.image_folder` exact segment), `tally`/`count_documents` (loose files plus one copy per archive content, `ARCHIVE_SEPARATOR = " › "`).
+`phase` (first `read.phases` entry whose word occurs anywhere in the path), `core_documents` (term from `read.core_documents` in file name or direct folder; needs text, never a series member; rank order, newest first, one per checksum), `own_tasks` (`read.own_tasks_folder`, `read.own_tasks_files`, `read.own_tasks_extensions`), `is_log` (`read.protocol_folder` word parts in any folder), `is_image` (`read.image_folder` exact segment), `tally`/`count_documents` (loose files plus one copy per content of a packed file, `ARCHIVE_SEPARATOR = " › "`).
 
 ### `time_rule.py` — when
 
 `Rest(start, end, rest_days, holiday)` from `times.quiet_window_start` (22), `times.quiet_window_end` (6), `times.rest_days` ([5, 6]), `times.holiday` (`quiet_rest`). `in_quiet_window` (whole day on rest days/holidays; start > end wraps midnight; equal = no window), `is_active(newest_file, now, times.active_days=7)`, `sweep_due` (in quiet window and last complete sweep ≥ `SWEEP_INTERVAL = 20 h` ago), `last_sweep` (last `run_finish` with `run_type == "sweep"` and empty text).
 
-- Legacy window: `legacy_rest` builds a second `Rest` from `times.legacy_window_start`/`_end` (0/0) and `times.legacy_rest_days` ([5, 6]); start equal to end = the quiet window itself. It says when legacy cases may be prepared ([ai-round.md](ai-round.md)).
-- Energy saving mode: all seven weekdays in `times.rest_days` (`energy_saving`). The wake plan (`wake_from`, `wake_times`, `next_wake`) uses `times.wake_every_h`, `wake_free_day_every_h`, `wake_night_every_h`, `wake_window_start`/`_end`; `stay_awake` decides whether the machine is held (flow: [service.md](service.md)). After a change of a key in `WAKE_KEYS` the setup has to run again (`vbkb set` says so; `vbkb wake-times` prints the plan).
+- Window for archived cases: `legacy_rest` builds a second `Rest` from `times.legacy_window_start`/`_end` (0/0) and `times.legacy_rest_days` ([5, 6]); start equal to end = the quiet window itself. It says when archived (resting) cases may be prepared ([ai-round.md](ai-round.md)).
+- Energy saving mode: all seven weekdays in `times.rest_days` (`energy_saving`). The wake plan (`wake_from`, `wake_times`, `next_wake`) uses `times.wake_every_h`, `wake_free_day_every_h`, `wake_night_every_h`, `wake_window_start`/`_end`; `stay_awake` decides whether the machine is held (flow: [service.md](service.md)). After a change of a key in `WAKE_KEYS` the setup has to run again (`vbkb set` and the admin interface say so; `vbkb wake-times` prints the plan).
 
 Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (unsuccessful counts, `LIMIT = 2`), `fault_state.py` (open faults from `system` events), `facts_list.py` (facts of a dossier merged from sources, parties, revokes), `reconcile_rule.py` (`NL-xx` catalog and checks, see [reconcile.md](reconcile.md)), `answer_lines.py` (the AI answers in plain lines: one field table gives both the answer section of the job and the reader, see [ai-round.md](ai-round.md)).
 
@@ -311,7 +315,7 @@ Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (un
 | due/re-read logic | `vbkb/rules/change.py` |
 | series detection | `vbkb/rules/series_rule.py` |
 | core documents, phases, own work | `vbkb/rules/document_rule.py` |
-| quiet window, legacy window, wake plan, sweep interval | `vbkb/rules/time_rule.py` |
+| quiet window, window for archived cases, wake plan, sweep interval | `vbkb/rules/time_rule.py` |
 | form of the AI answer lines | `vbkb/rules/answer_lines.py` |
 | retry limit | `LIMIT` in `vbkb/rules/tally_rule.py` |
 | new file family | new module in `vbkb/storage/` (the only layer with file names) |
@@ -325,5 +329,6 @@ Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (un
 - [faults-and-alerts.md](faults-and-alerts.md) — `system` fault events, `mail` table
 - [reconcile.md](reconcile.md) — `Finding`, `NL-xx`
 - [config-and-addons.md](config-and-addons.md) — settings registry, extension point
+- [admin-interface.md](admin-interface.md) — read-only ledger in the overview, backups of the settings
 - [rendering.md](rendering.md) — sheet contents
 - [service.md](service.md) — tick, daemons, processes

@@ -140,6 +140,11 @@ def _call(where: str, command: Callable[[], Any]) -> Any:
         return command()
     except (imaplib.IMAP4.error, OSError) as error:
         raise MailboxError(f"{where}: {log.error_text(error)}") from error
+    except UnicodeError:  # it carries what could not be sent, such as the password
+        raise MailboxError(
+            f"{where}: the server name is not valid, or login name, password or folder contain "
+            "something other than ASCII characters (no umlauts)"
+        ) from None
 
 
 def _ok(where: str, what: str, answer: tuple[str, list]) -> list:

@@ -8,7 +8,7 @@ Four add-ons, all switched on only via `features.addons` (see [config-and-addons
 
 | Add-on | Package | Role |
 |---|---|---|
-| `questions` | `vbkb/addons/questions/` | Common part: watcher cycle, latches, AI answer, state, sending originals, administration page. No daemon, no add-on type, only the command `admin`. Does nothing alone. |
+| `questions` | `vbkb/addons/questions/` | Common part: watcher cycle, latches, AI answer, state, sending originals. No daemon, no add-on type, no command. Does nothing alone. |
 | `mail` | `vbkb/addons/mail/` | Channel: IMAP in (read-only), SMTP out. `NEED = ("questions",)`. |
 | `telegram` | `vbkb/addons/telegram/` | Channel: Telegram bot over HTTPS, voice recognition. `NEED = ("questions",)`. |
 | `mobile_upload` | `vbkb/addons/mobile_upload/` | Accepts attachments (`ATTACHMENTS = accept`). No daemon. `NEED = ("questions",)`. If off, the watcher silently ignores attachments. |
@@ -17,10 +17,12 @@ What each add-on exports at the extension point (`vbkb/config/module_directory.p
 
 | Add-on | `ADDON_TYPES` | `TABLES` | `daemons` | `COMMANDS` | other |
 |---|---|---|---|---|---|
-| `questions` | – | `questions_dispatch` (`channel`, `identifier`, `path`, `checksum`, `time`) | – | `admin` | `SETTINGS`, `WORDING`, `check` (fault: invalid `questions.citation_pattern`; warning: `questions.job` still names `JSON` or `"files"`) |
+| `questions` | – | `questions_dispatch` (`channel`, `identifier`, `path`, `checksum`, `time`) | – | – | `SETTINGS`, `WORDING`, `check` (fault: invalid `questions.citation_pattern`; warning: `questions.job` still names `JSON` or `"files"`) |
 | `mail` | `mail_message` (field `mark`) | `mail_read_pointer` (`mark`, `time`) | `channel_mail` | `mail-check`, `mail-read-pointer` | `check`, `SECRETS` |
 | `telegram` | `telegram_message` (field `mark`) | `telegram_read_pointer` (`mark`, `time`) | `channel_telegram` | `telegram-check`, `telegram-read-pointer`, `telegram-look-up`, `release` | `check` (also reports missing speech library), `SECRETS` |
 | `mobile_upload` | `mobile_upload_storage` (fields `identifier`, `channel`, `source`, `target`, `checksum`) | – | – | `storage-take-back` | `ATTACHMENTS` |
+
+Each of the four also exports `ADMIN_PAGE`, its page in the admin interface (group `on_the_road`; see [admin-interface.md](admin-interface.md)).
 
 At most one add-on may export `ATTACHMENTS`; `module_directory.Directory.attachments` hands it out.
 
@@ -37,7 +39,7 @@ At most one add-on may export `ATTACHMENTS`; `module_directory.Directory.attachm
 | CLI | `vbkb telegram-check` | `getMe` only; no lock; 401 → "key rejected" |
 | CLI | `vbkb telegram-look-up` | lists unknown text senders, writes them to the remember list; never answers, never confirms |
 | CLI | `vbkb release telegram <identifier> <name>` | appends to `telegram.whitelist` via `config.write.set_values` (no second entry if already listed), removes from remember list; identifier must be digits |
-| CLI | `vbkb admin [--no-browser] [--port N] [--config FILE]` (Windows: double-click `vbkb_admin.cmd`) | `vbkb/addons/questions/admin.py` `main` — administration page in the browser, only on `127.0.0.1`, not a service: ends with its button, Ctrl+C or after `questions.admin_idle_min` minutes without use. A tab per add-on that has `<name>-check`; fields from its `SETTINGS` with the explanations `config.<key>`, secrets from `SECRETS` (only written, never shown), buttons run the channel's own commands in-process and show their log lines (routes `/save`, `/secret`, `/check`, `/read-pointer`, `/look-up`, `/release`, `/stop`). Saving goes through `config.write.set_values` and is refused if the config file changed since the page was drawn (stamp); the read-pointer button asks first (second click, checkbox "new" = `--new`); `look-up`/`release` appear only for a channel with those commands (Telegram), unknown senders are listed with a release form. Exit 0 after closing, 1 if the config is unreadable, 2 argument error. Start key in every request, Host/Origin check, no JavaScript. Linux without browser: `ssh -L 8765:127.0.0.1:8765 …`, then `vbkb admin --no-browser --port 8765` |
+| CLI | `vbkb admin` | admin interface of the whole program in the browser, see [admin-interface.md](admin-interface.md). It shows the pages of the add-ons, sets their secrets (names from `SECRETS`; only written, never shown) and runs `<channel>-check`, `<channel>-read-pointer [--new]`, `telegram-look-up` and `release` of a running add-on in its own process; the log lines are the answer, without those marked `log.COMMAND_LINE`. The unknown senders come from `AdminPage.senders` (Telegram). `storage-take-back` is not offered there |
 | CLI | `vbkb storage-take-back <identifier> --since <time>` | `vbkb/addons/mobile_upload/cli.py` `take_back` → adds to `mobile_upload.locked`, then `undo.take_back` |
 | Function | `watcher.cycle(access, context)` | one cycle; `watcher.tasks` builds round, ledger, `Context`; `watcher.run` wraps it in `daemon_run.execute` |
 
@@ -82,7 +84,7 @@ A fetch that brings messages keeps the computer awake (`processes.awake_held`) u
 
 1. `Type.WITHOUT_TEXT` / `Type.UNREADABLE` only log a line (`NO TEXT`, `UNREADABLE`) and continue (they fail the latch later because text/sender are empty).
 2. **Latch b/c** `latch.authorized(sender, items, with_code=..., text=..., secret_code=...)`. Fails, or `Type.UNUSABLE` → `_unknown_remember` (Telegram text messages only) → `quiet` reason `latch`. No reply, ever.
-3. **Remembered answer** `state.remember_answer(log_folder, channel, mark)`: if present for this mark, send it again (no second AI call).
+3. **Remembered answer** `state.remember_answer(log_folder, channel, mark)`: if present for this mark, send it again (no second AI call). First `_blocked_since` checks its files with `send.blocked`: if one has been blocked since, the remembered answer is dropped, the log says `REMEMBERED PATH REFUSED` (warning) and the message is answered anew. While sending is off this is not checked: no file goes out then, but the old text does.
 4. `Type.FETCH_ERROR` → raise `_NotAnswerable` (waits).
 5. `Type.TOO_LONG` / `NOTHING_UNDERSTOOD` / `NOT_RETRIEVABLE` → fixed text `questions.texts.*`, sent with reason = type value.
 6. **Cut question** `latch.question(text, questions.citation_pattern, secret_code)`: cut from the first line matching a pattern, remove secret code, collapse whitespace.
@@ -120,7 +122,7 @@ sequenceDiagram
     D->>D: latch.question (cut citation, remove code)
     D->>AI: inquiry: task type inquiry, category request, ai.deadline_s = questions.answer_time_s
     AI-->>D: === files with file: P-2026-014 .../02 Quotation/Q26-0087 Rev B Quotation Grand Spa Hotel.docx, === answer with text
-    D->>FS: send.plan: rel_path_check, file_under each volume, size limit
+    D->>FS: send.plan: rel_path_check, blocked, file_under each volume, size limit
     D->>L: today_send count in questions_dispatch vs questions.send.per_day
     D->>D: state.answer_remember (questions/answer_mail.json)
     D->>FS: send.read (content_read)
@@ -145,7 +147,7 @@ sequenceDiagram
 
 `vbkb/addons/mail/channel.py`, `vbkb/addons/mail/imap_mailbox.py`:
 
-- IMAP: `IMAP4_SSL` only (no STARTTLS), default cert check, timeout `mail.imap.deadline_s`. Folder `mail.imap.folder` selected `readonly`; fetch `(UID INTERNALDATE BODY.PEEK[])`. Never moves, flags, deletes. Any failure → `MailboxError` (`domain.Environment`) → cycle ends `FETCH_FAILED`, no deadline.
+- IMAP: `IMAP4_SSL` only (no STARTTLS), default cert check, timeout `mail.imap.deadline_s`. Folder `mail.imap.folder` selected `readonly`; fetch `(UID INTERNALDATE BODY.PEEK[])`. Never moves, flags, deletes. Any failure, also an invalid server name or a login name, password or folder with other than ASCII characters (the message never contains the value) → `MailboxError` (`domain.Environment`) → cycle ends `FETCH_FAILED`, no deadline.
 - **Read pointer** `Mark` text `"UID:validity:arrival"` (`_MARK = (\d+):(\d*):(\d*)`). Read by UID (`uid_to`). If UIDVALIDITY changed: continue by arrival time (`uid_since`, warning `NEW_NUMBERED`), or by UID if pointer has no arrival time (warning `NEW_NUMBERED_WITHOUT_TIME`). Any other form → `ValueError` (`MARK_UNREADABLE`), not guessed. A mail without INTERNALDATE inherits the predecessor's.
 - **Text** (`split`): first `text/plain` part of a multipart (HTML-only → no text); a single-part text mail is its content (HTML as source text); single PDF/image/forwarded mail → no text. Unknown charset → UTF-8 with replacement. Split error → `Type.UNREADABLE`, empty sender. No text → `Type.WITHOUT_TEXT`.
 - **Attachments**: `iter_attachments()`; nameless → `attachment_<n>`; inline images in `multipart/related` with Content-ID skipped; `multipart/signed` → only signed payload; attached mail → raw bytes as `<subject>.eml`, plus its own attachments one level deep. Stored with `watcher.file_put` into a `TemporaryDirectory` that lives as long as the opened channel.
@@ -157,7 +159,7 @@ sequenceDiagram
 
 `vbkb/addons/telegram/channel.py`, `bot.py`, `language.py`:
 
-- **Bot**: HTTPS only to `https://api.telegram.org`, one request per call, timeout `telegram.deadline_s`. Key `TELEGRAM_TOKEN` is erased (`***`) from every error text. Failure → `TelegramError(status)` (`domain.Environment`).
+- **Bot**: HTTPS only to `https://api.telegram.org`, one request per call, timeout `telegram.deadline_s`. Key `TELEGRAM_TOKEN`: one with a sign no key has (`KEY_SIGNS`) is not sent at all; every piece of it from `PART` = 6 signs on is erased (`***`) from every error text. Failure → `TelegramError(status)` (`domain.Environment`).
 - **Fetch**: `getUpdates` limit 100, `timeout 0`, confirms nothing. **Confirm** (`_done_confirm`) inside `fetch`: everything below the smallest new update number (or all seen if none new) — i.e. only what earlier cycles already settled.
 - **Read pointer** `Mark` text `"number:send_time"` (`_MARK = (\d+):(\d*)`), start `"0:"`. `is_new`: by `(send_time, number)`; without send time only by number. Detects restarted numbering (warning `NEW_BEGIN`). New updates sorted by send time, then number.
 - **What counts**: only `chat.type == "private"`. Text from anyone (latch decides). Voice / document / photo only from whitelisted senders; everything else (group, edited, sticker, location, files of unknown senders) → `Type.UNUSABLE`, nothing downloaded.
@@ -181,9 +183,12 @@ sequenceDiagram
 `vbkb/addons/questions/send.py`. Active only if `questions.send.enabled` and channel has `attachment_mb` (`send.active`).
 
 - `rel_path_check`: refuses `empty`, `absolute` (incl. leading `\` or `/`, UNC), `outside` (drive), `up` (`..`). Non-empty refusals log `PATH REFUSED` as warning (security).
-- Searched under every volume of `locations.compose(round).sources` and the anchor of each volume, accepted only if `file_store.file_under(volume, path)`. Too large (> `attachment_mb` × 1,000,000) → refused.
+- Searched under every volume of `locations.compose(round).sources` and the anchor of each volume: first `blocked`, then accepted only if `file_store.file_under(volume, path)`, then the size: too large (> `attachment_mb` × 1,000,000) → refused. Under Windows a path with a colon has no candidate.
+- **`blocked(round, path)`: what reading in leaves out never goes out.** A folder above the file hits `exclude` of its source or `storage.blocklist` (`name_rule.checker`, the check of reading in), or the file name is in `read.ignore_file_names` or that of an Office lock file (`file_store.ignored`). The path as written and the resolved one both count (`file_store.folders_to`). If a volume has locks by folder identifier and a folder does not show its own, it counts as blocked. Which cases are read at all (`without_number`, `only_known`, `starting_at_year`) is no block.
+- **Deepest volume:** only the blocks of the deepest volume that contains the file count (of all, if several are the same folder). So a block does not apply to a folder below it that is entered as a source of its own; that one needs its own block.
+- A blocked file is answered like a missing one (`questions.reason.missing`) and is not looked up, so nobody can tell whether it exists; only the log has `PATH REFUSED … : blocked` (warning). If the same path is free on another volume, that file goes out. The check runs again for a number from a list and for a remembered answer; a new block applies from the next cycle on.
 - One hit → `_one`: check `today_send` against `questions.send.per_day` (count from `questions_dispatch`, calendar day); text `questions.hit` names name, date, case folder. Several → `_list`: numbered list, `state.selection_remember` → `questions/selection_<channel>.json`. None → list of searched volumes and reasons.
-- Unreachable volume/file → `domain.Environment` → `_DriveNotAvailable` (deadline `questions.deadline_drive_min`, then fixed text `questions.texts.drive_unavailable`).
+- Unreachable volume/file (as soon as any volume has blocks: any volume) → `domain.Environment` → `_DriveNotAvailable` (deadline `questions.deadline_drive_min`, then fixed text `questions.texts.drive_unavailable`).
 
 ## Mobile upload
 
@@ -208,7 +213,7 @@ flowchart TD
 ```
 
 - `file_check.reason`: never macro Office (`MACRO_EXTENSIONS`, `vbaProject.bin` inside Zip, `_VBA_PROJECT`/`Macros` in OLE compound), never executables (`EXECUTABLE` extensions or `MZ` header); extension required and in `mobile_upload.file_type`; size ≤ `mobile_upload.max_mb` MB. ZIP never unpacked (only the directory read). No virus check.
-- AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply block `=== target` with one line `folder: <relative folder>` and `=== end`; empty `folder:` = no certain fit. `_folder`: missing `=== end`, a second folder, a damaged block or a misplaced line = no target named. A folder is never created.
+- AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply block `=== target` with one line `folder: <relative folder>` and `=== end`; empty `folder:` = no certain fit. `_folder`: missing `=== end`, a second folder, a damaged block or a misplaced line = no target named. A folder is never created. The blocks of reading in are not checked for the target.
 - Store: `file_store.store(file, folder/file.name, root=volume.path)`. `TargetPresent` → `present`; `Forbidden` → `forbidden`; `NotWritable` → `write_permission`. Each failure is a reply line, not a wait.
 - Upper limit counted from successful `mobile_upload_storage` attempts (`intake.today_store`) per channel and identifier; it is also re-applied per file while storing a batch (rest refused `upper_limit`). Refused files (file check) do not stop the others; one target folder serves all accepted files of a message.
 - Reply lines (catalog, en): `Filed: {path}` / `Not filed: {name} — {reason}`; de: `Abgelegt: {path}` / `Nicht abgelegt: {name} — {reason}`.
@@ -245,7 +250,7 @@ Broken JSON in the state folder counts as missing. Ledger details: [data-and-sto
 | `questions.texts.{timeout,not_answerable,too_long,nothing_understood,not_retrievable,understood,forwarding_not_store}` | `""` = catalog text of configured language | fixed replies |
 | `questions.citation_pattern` | from `texts/<lang>.py` `DEFAULTS` | quote cut regexes, one line each |
 | `questions.send.enabled` / `.per_day` / `.selection_min` | true / 20 / 30 | originals (`per_day` 0 = no file is sent; `selection_min` in minutes) |
-| `questions.admin_idle_min` | 30 | minutes without use after which `vbkb admin` closes |
+| `machine.admin_idle_min` (core) | 30 | minutes without use after which `vbkb admin` closes |
 | `times.daemon_s` | 60 | interval at which the tick starts the channel daemons |
 | `times.afterglow_min` | 15 | energy saving mode (Linux: always): the computer stays awake this long after an addon attempt ends, see [service.md](service.md) |
 | `mail.whitelist`, `mail.imap.{host,user,port=993,folder=INBOX,deadline_s=30}`, `mail.smtp.{host,user,port=465,sender,deadline_s=30}`, `mail.attachment_mb=20`, `mail.forwarding_prefix=["WG:","Fwd:","FW:","Wtr:","TR:"]` | | mail channel |
@@ -271,7 +276,7 @@ Secrets (secrets file via `secret_store`): `IMAP_PASS`, `SMTP_PASS`, `GEHEIMCODE
 
 Deadline start = first failed attempt of this mark since its last success (`state.deadline_begin` → `rules.tally_rule.first_one_fail`). While waiting, the read pointer stays; this message and all later ones wait (log `WAIT`). The deadline of a later message starts only with its own first attempt, after the one before it is settled; with the AI blocked, the messages are given up one after the other, each after its own deadline. An unexpected error inside the deadline aborts the daemon (`Work aborted` + traceback); the tick restarts it next time. Daemon outages are reported by the tick; see [faults-and-alerts.md](faults-and-alerts.md). Nothing in these add-ons writes to the `system` log.
 
-Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SUMMARY`, `QUIET`, `ABANDONED`, `SKIPPED`, `AI FAILED`, `REMEMBERED`, `WAIT`, `SENT`, `PATH REFUSED`, `SELECTION`, `UPPER LIMIT`), `mail/wording.py`, `telegram/wording.py`, `mobile_upload/wording.py` (`STORED`, `NOT STORED`, `LOCKED`, `TARGET REFUSED`).
+Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SUMMARY`, `QUIET`, `ABANDONED`, `SKIPPED`, `AI FAILED`, `REMEMBERED`, `REMEMBERED PATH REFUSED`, `WAIT`, `SENT`, `PATH REFUSED`, `SELECTION`, `UPPER LIMIT`), `mail/wording.py`, `telegram/wording.py`, `mobile_upload/wording.py` (`STORED`, `NOT STORED`, `LOCKED`, `TARGET REFUSED`).
 
 ## Where to change what
 
@@ -282,9 +287,9 @@ Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SU
 | `vbkb/addons/questions/latch.py` | whitelist, secret code, question cutting |
 | `vbkb/addons/questions/channel.py` | channel interface, latch d (`answer`) |
 | `vbkb/addons/questions/answer.py` | AI job with answer form, call, reading the lines, "too complex" text |
-| `vbkb/addons/questions/send.py` | path checks, search under volumes, selection, per-day limit, dispatch log |
+| `vbkb/addons/questions/send.py` | path checks, blocked folders and names, search under volumes, selection, per-day limit, dispatch log |
 | `vbkb/addons/questions/state.py` | read pointer, deadlines, JSON state files |
-| `vbkb/addons/questions/admin.py`, `admin_page.py` | administration page: server, actions, protection; HTML and form values |
+| `vbkb/addons/<name>/__init__.py` `ADMIN_PAGE` | page of each add-on in the admin interface; the rest is in `vbkb/cli/admin/` ([admin-interface.md](admin-interface.md)) |
 | `vbkb/addons/questions/wording.py`, `texts/*.py` | job default, log lines; reply texts per language |
 | `vbkb/addons/mail/channel.py` | mail access, read pointer form, attachments, forwarding, reply |
 | `vbkb/addons/mail/imap_mailbox.py` | IMAP connection, read-only fetch, MIME split |
@@ -304,6 +309,7 @@ A new channel: subclass `questions.channel.Channel` (`fetch`, `newest_mark`, `_s
 - [overview.md](overview.md) — overall flow
 - [service.md](service.md) — service, tick, add-on daemons
 - [config-and-addons.md](config-and-addons.md) — config, settings, extension point, `vbkb check`
+- [admin-interface.md](admin-interface.md) — `vbkb admin`: pages, passwords, actions, unknown senders
 - [ai-connector-claude.md](ai-connector-claude.md) — the AI connector behind `tasks.ai_call`
 - [data-and-storage.md](data-and-storage.md) — ledger, attempts, add-on tables, file store
 - [faults-and-alerts.md](faults-and-alerts.md) — daemon outages, faults

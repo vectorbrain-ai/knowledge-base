@@ -49,15 +49,40 @@ TEXTS: dict[str, str] = {
     ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.mobile_upload.file_type": (
-        "File types (extensions without dot) that may be stored from mobile. Office files with "
-        "macros and executables are never accepted, even if listed here; ZIP is never unpacked."
+        "File types that may be stored from the road, as extensions without a dot. Known program "
+        "types and Office files with macros are refused even if they are listed here; ZIP files "
+        "are not unpacked, programs inside them go unnoticed."
     ),
-    "config.mobile_upload.max_mb": "Largest file in MB that is stored from mobile.",
+    "config.mobile_upload.max_mb": "Largest file in MB that is stored from the road.",
     "config.mobile_upload.per_day": (
-        "At most this many uploads per identifier and calendar day (0: none)."
+        "A person may store at most this many files per calendar day, counted separately for "
+        "mail and Telegram; 0 = none."
     ),
     "config.mobile_upload.locked": (
-        "Identifiers whose attachments are never stored (for example after a lost phone); `vbkb "
-        "storage-take-back` adds them."
+        "Mail addresses and Telegram identifiers from which nothing is stored any more. Taking "
+        "back what a person stored also locks that person, who then appears here too."
     ),
+    # Page of the admin interface
+    "admin.page.mobile_upload.title": "Upload from the road",
+    "admin.page.mobile_upload.intro": (
+        "Employees can send photos and documents by mail or Telegram and have them put into a "
+        "case. Here you limit what is accepted."
+    ),
+    "admin.section.mobile_upload.limits.title": "Limits",
+    "admin.section.mobile_upload.limits.text": (
+        "Limits what gets onto the data server: size, number and type of the files. It is not a "
+        "virus check."
+    ),
+    "admin.section.mobile_upload.locked.title": "Locked people",
+    "admin.section.mobile_upload.locked.text": (
+        "For example after a lost phone: nothing more is stored from these people. An entry made "
+        "by hand does not take back what is already stored. Whether they may still ask questions "
+        "is decided by the list under Mail and Telegram."
+    ),
+    "admin.label.mobile_upload.max_mb": "Largest file",
+    "admin.unit.mobile_upload.max_mb": "MB",
+    "admin.label.mobile_upload.per_day": "Files per person and day",
+    "admin.unit.mobile_upload.per_day": "files",
+    "admin.label.mobile_upload.file_type": "Allowed file types",
+    "admin.label.mobile_upload.locked": "Locked identifiers",
 }

@@ -18,16 +18,17 @@ TEXTS: dict[str, str] = {
     "quota_budget.day_full": "daily budget used up: {spent} of {budget}",
     "quota_budget.silent": "the last AI session reported no cost",
     "quota_budget.outside_window": (
-        "legacy cases run only from {start}:00 to {end}:00 and on rest days"
+        "archived cases run only from {start}:00 to {end}:00 and on rest days"
     ),
     "quota_budget.outside_window_own": (
-        "legacy cases run only from {start}:00 to {end}:00 and on the free days of legacy cases"
+        "archived cases run only from {start}:00 to {end}:00 and on the free days set for archived "
+        "cases"
     ),
     "quota_budget.legacy_day": (
-        "legacy cases stop at {share} of the daily budget: {spent} of {budget} spent today"
+        "archived cases stop at {share} of the daily budget: {spent} of {budget} spent today"
     ),
     "quota_budget.legacy_month": (
-        "legacy cases stop at {share} of the monthly budget: {spent} of {budget} spent this month"
+        "archived cases stop at {share} of the monthly budget: {spent} of {budget} spent this month"
     ),
     # Display (`budget.display`)
     "quota_budget.display.title": "AI budget",
@@ -35,37 +36,37 @@ TEXTS: dict[str, str] = {
     "quota_budget.display.today_unlimited": "Today: {spent}, no limit",
     "quota_budget.display.month": "This month: {spent} of {budget}",
     "quota_budget.display.month_unlimited": "This month: {spent}, no limit",
-    "quota_budget.display.legacy_runs": "Legacy cases run",
-    "quota_budget.display.legacy_waits": "Legacy cases wait: {reason}",
-    "quota_budget.display.legacy_waits_until": "Legacy cases wait until {time}: {reason}",
+    "quota_budget.display.legacy_runs": "Archived cases run",
+    "quota_budget.display.legacy_waits": "Archived cases wait: {reason}",
+    "quota_budget.display.legacy_waits_until": "Archived cases wait until {time}: {reason}",
     # Check message (`check`)
     "quota_budget.check.silent": (
         "The last AI session reported no cost — without it the budget cannot hold anything back, "
-        "so legacy cases are paused. Staff questions and active cases go on. If your model costs "
-        "nothing, set the daily and monthly limit to -1. Otherwise legacy cases resume by "
-        "themselves as soon as a session reports a cost again; if only legacy cases are left, "
+        "so archived cases are paused. Staff questions and active cases go on. If your model costs "
+        "nothing, set the daily and monthly limit to -1. Otherwise archived cases resume by "
+        "themselves as soon as a session reports a cost again; if only archived cases are left, "
         "request a dossier to trigger one."
     ),
     # Settings
     "config.quota_budget.day_usd": (
-        "What the AI sessions may cost per day, in US dollars; the day runs 24 hours from the "
-        "start of the hours for legacy cases (times.legacy_window_start, without hours of their "
-        "own times.quiet_window_start). When it is used up, no AI session starts until the next "
-        "day. -1 = no limit, 0 = spend nothing, the AI stands still."
+        "The AI sessions may cost this many US dollars per day, after that none starts until the "
+        "next day; -1 = no limit, 0 = spend nothing, the AI stands still. The day begins with the "
+        "hours for archived cases, without hours of their own with the quiet window."
     ),
     "config.quota_budget.month_usd": (
-        "What the AI sessions may cost per calendar month, in US dollars. When it is used up, no "
-        "AI session starts until the first of the next month. -1 = no limit, 0 = spend nothing, "
-        "the AI stands still."
+        "The AI sessions may cost this many US dollars per calendar month, after that none starts "
+        "until the first of the next month; -1 = no limit, 0 = spend nothing, the AI stands "
+        "still."
     ),
     "config.quota_budget.legacy_share_day": (
-        "Share of the daily budget, in percent, up to which legacy cases start in their hours "
-        "(times.legacy_window_*, without hours of their own times.quiet_window_*); staff questions "
-        "and active cases go on until the budget is used up."
+        "Once this many percent of the daily budget are used, no session for archived cases "
+        "starts until the next day; 0 = no sessions for archived cases. The cost of all AI "
+        "sessions counts; if the daily budget has no limit, this has no effect."
     ),
     "config.quota_budget.legacy_month_limit": (
-        "Share of the monthly budget, in percent, from which legacy cases stop; staff questions "
-        "and active cases go on until the budget is used up."
+        "Once this many percent of the monthly budget are used, no session for archived cases "
+        "starts until the next month; 0 = no sessions for archived cases. The cost of all AI "
+        "sessions counts; if the monthly budget has no limit, this has no effect."
     ),
     # Command `vbkb ai-quota` (`command`)
     "quota_budget.cli.ai_quota.help": (
@@ -90,7 +91,7 @@ TEXTS: dict[str, str] = {
     "quota_budget.command.valid": "Valid values:",
     "quota_budget.command.window": "Heavy work runs from {start}:00 to {end}:00",
     "quota_budget.command.legacy_window": (
-        "Legacy cases run from {start}:00 to {end}:00 and on their free days"
+        "Archived cases run from {start}:00 to {end}:00 and on the free days set for archived cases"
     ),
     "quota_budget.command.written": "Saved: {values}",
     "quota_budget.command.unchanged": "Nothing changed.",
@@ -102,4 +103,20 @@ TEXTS: dict[str, str] = {
     "quota_budget.command.not_chosen": (
         "this config does not use the budget or it cannot be loaded — run vbkb check first"
     ),
+    # Page of the admin interface
+    "admin.page.quota_budget.title": "Cost limit",
+    "admin.page.quota_budget.intro": "Fixed budget in US dollars.",
+    "admin.section.quota_budget.budget.title": "Budget",
+    "admin.section.quota_budget.budget.text": (
+        "This is what the AI may cost. Once the budget is used up, no session starts until the "
+        "next day or month, not even for requests."
+    ),
+    "admin.label.quota_budget.day_usd": "Per day",
+    "admin.unit.quota_budget.day_usd": "US dollars",
+    "admin.label.quota_budget.month_usd": "Per month",
+    "admin.unit.quota_budget.month_usd": "US dollars",
+    "admin.label.quota_budget.legacy_share_day": "Archived cases up to",
+    "admin.unit.quota_budget.legacy_share_day": "% of the daily budget",
+    "admin.label.quota_budget.legacy_month_limit": "Archived cases stop at",
+    "admin.unit.quota_budget.legacy_month_limit": "% of the monthly budget",
 }

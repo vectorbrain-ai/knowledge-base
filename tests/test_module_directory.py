@@ -5,18 +5,21 @@ and the test quota calculator (`tests.quota_example`) instead of the shipped add
 """
 
 import dataclasses
+import importlib
 import logging
+import sys
 import types
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
 from tests import addon_example, connector_example, quota_example
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
-from vbkb import cli, domain
+from vbkb import addons, cli, domain
 from vbkb.base import catalog, clock, log, processes
-from vbkb.config import module_directory, settings
+from vbkb.config import admin_shape, module_directory, settings
 from vbkb.flows import ai_round, run, service
 from vbkb.storage import ledger
 
@@ -752,3 +755,306 @@ def test_compose_keeps_cost_quota_and_questions():
     assert composed.quota == "brake" and composed.questions is questions
     assert composed.launch(None, domain.AiJob(task_type="inquiry", text="?")) is answer
     assert recorded == [answer] and recorded[0].cost == 0.25
+
+
+def test_compose_keeps_the_admin_page():
+    page = domain.AdminPage(name="ai_alpha", group="system")
+    connector = domain.AiConnector(name="alpha", launch=lambda s, j: None, admin_page=page)
+    assert module_directory.compose(connector, quota_example.CALCULATOR).admin_page is page
+
+
+# --- Admin pages and the offers of all add-on folders -----------------------------------------
+
+OWN_KEY = "second.limit"
+OWN_SETTINGS = (
+    domain.AddonSettings(key=OWN_KEY, type="figure", default=3, explanation="A limit."),
+)
+SIMPLE_PAGE = admin_shape.fallback("second", OWN_SETTINGS)
+PAGE_TEXTS = {
+    "admin.page.second.title": "Second",
+    "admin.page.second.intro": "What the second one does.",
+    "admin.section.second.main.title": "Limits",
+    "admin.section.second.main.text": "How far it goes.",
+    f"admin.label.{OWN_KEY}": "Limit",
+}
+
+
+def _page(*, texts=PAGE_TEXTS, **section) -> domain.AdminPage:
+    section = {"name": "main", "fields": (domain.AdminField(key=OWN_KEY),), **section}
+    return domain.AdminPage(
+        name="second",
+        group="system",
+        sections=(domain.AdminSection(**section),),
+        texts=texts,
+    )
+
+
+@pytest.fixture
+def shelf(tmp_path, monkeypatch):
+    """A further add-on folder on the search path: `shelf(package, module)` puts a package there
+    and mounts `module` for it (`None`: Python finds none)."""
+    folder = tmp_path / "shelf"
+    folder.mkdir()
+    monkeypatch.setattr(addons, "__path__", [str(module_directory.OWN_FOLDER), str(folder)])
+
+    def put(package: str, module: object) -> None:
+        (folder / package).mkdir()
+        (folder / package / "__init__.py").touch()
+        monkeypatch.setitem(sys.modules, f"vbkb.addons.{package}", module)
+
+    put.folder = folder
+    return put
+
+
+def _offers(tmp_path) -> dict[tuple[str, str], module_directory.Offer]:
+    return {(o.kind, o.name): o for o in module_directory.offers(tmp_path / "work_dir")}
+
+
+def test_offers_lists_switched_off_addons(tmp_path, shelf):
+    """Everything in the folders is offered with what it brings, whatever a config switches on."""
+    shelf("example", addon_example)
+    offers = _offers(tmp_path)
+    for name in ("mail", "mobile_upload", "questions", "telegram"):
+        offer = offers["addon", name]
+        assert offer.reason == "" and offer.settings and offer.wording is not None
+    assert offers["addon", "mail"].need == ("questions",)
+    assert offers["addon", "mail"].secrets
+    example = offers["addon", "example"]
+    assert example.settings == addon_example.SETTINGS
+    assert [command.name for command in example.commands] == [addon_example.COMMAND]
+
+
+def test_offers_lists_connectors_and_calculators(tmp_path, shelf):
+    """Their names are the values of `ai.connector` and `ai.quota`."""
+    shelf("ai_example", types.SimpleNamespace(CONNECTOR=connector_example.CONNECTOR))
+    shelf("quota_example", quota_example)
+    offers = _offers(tmp_path)
+    assert offers["connector", "claude"].reason == ""
+    assert offers["calculator", "brake"].reason == ""
+    quotas = {name: offers[name].quota for name in (("connector", "claude"), ("addon", "mail"))}
+    assert quotas == {("connector", "claude"): "brake", ("addon", "mail"): ""}
+    connector = offers["connector", "example"]
+    assert connector.reason == "" and connector.settings == connector_example.CONNECTOR.settings
+    calculator = offers["calculator", "example"]
+    assert calculator.reason == "" and calculator.commands == quota_example.CALCULATOR.commands
+    assert calculator.settings == quota_example.CALCULATOR.settings
+
+
+def test_offers_leave_out_folders_that_are_no_package(tmp_path, shelf):
+    """A folder left over without `__init__.py` (only `__pycache__` in it) is no add-on."""
+    (shelf.folder / "left_over" / "__pycache__").mkdir(parents=True)
+    (shelf.folder / "__pycache__").mkdir()
+    names = {name for _, name in _offers(tmp_path)}
+    assert not names & {"left_over", "__pycache__"}
+
+
+def test_offers_go_on_without_a_folder_that_cannot_be_listed(tmp_path, shelf, monkeypatch, caplog):
+    """A share that denies listing must not take the other add-ons along."""
+    shelf("example", addon_example)
+    listing = Path.iterdir
+
+    def denied(path):
+        if path == shelf.folder:
+            raise PermissionError(13, "denied on purpose")
+        return listing(path)
+
+    monkeypatch.setattr(Path, "iterdir", denied)
+    offers = _offers(tmp_path)
+    assert ("addon", "mail") in offers and ("addon", "example") not in offers
+    assert "denied on purpose" in caplog.text
+
+
+def _raises(work_dir):
+    raise RuntimeError("broken on purpose")
+
+
+@pytest.mark.parametrize(
+    ("package", "module", "key", "part"),
+    [
+        ("second", None, ("addon", "second"), "cannot be loaded"),
+        ("second", _addon(daemons=_raises), ("addon", "second"), "broken on purpose"),
+        ("second", _addon(SETTINGS=7), ("addon", "second"), "SETTINGS is not a list"),
+        (
+            "second",
+            _addon(SETTINGS=(domain.AddonSettings(key="ai.own", type="text", default=""),)),
+            ("addon", "second"),
+            "ai.own",
+        ),
+        ("Second", _addon("Second"), ("addon", "Second"), "not an add-on name"),
+        ("ai_second", None, ("connector", "second"), "ai_second"),
+        ("ai_second", _addon("ai_second"), ("connector", "second"), "CONNECTOR"),
+        ("quota_second", None, ("calculator", "second"), "quota_second"),
+        ("quota_second", _addon("quota_second"), ("calculator", "second"), "CALCULATOR"),
+        ("mail", _addon("mail"), ("addon", "mail"), str(module_directory.OWN_FOLDER / "mail")),
+    ],
+)
+def test_a_broken_addon_has_a_reason(tmp_path, shelf, package, module, key, part):
+    """It stays in the list with its reason and brings nothing; the others are unharmed."""
+    shelf(package, module)
+    offers = _offers(tmp_path)
+    broken = offers[key]
+    assert part in broken.reason
+    assert broken.settings == () and broken.commands == () and broken.admin_page is None
+    assert offers["addon", "telegram"].reason == ""
+
+
+def _exits(work_dir):
+    sys.exit(3)
+
+
+@pytest.mark.parametrize(
+    ("package", "key"),
+    [
+        ("second", ("addon", "second")),
+        ("ai_second", ("connector", "second")),
+        ("quota_second", ("calculator", "second")),
+    ],
+)
+def test_an_addon_that_exits_on_loading_has_a_reason(tmp_path, shelf, package, key):
+    """`sys.exit()` in the module does not end the program; the others are unharmed."""
+    (shelf.folder / package).mkdir()
+    (shelf.folder / package / "__init__.py").write_text(
+        "import sys\n\nsys.exit(3)\n", encoding="utf-8"
+    )
+    importlib.invalidate_caches()
+    offers = _offers(tmp_path)
+    assert "SystemExit: 3" in offers[key].reason and package in offers[key].reason
+    assert offers[key].settings == () and offers[key].admin_page is None
+    assert offers["addon", "telegram"].reason == ""
+
+
+def test_an_addon_whose_function_exits_has_a_reason(tmp_path, shelf):
+    shelf("second", _addon(daemons=_exits, SETTINGS=OWN_SETTINGS))
+    offers = _offers(tmp_path)
+    assert "SystemExit: 3" in offers["addon", "second"].reason
+    assert offers["addon", "second"].settings == ()
+    assert offers["addon", "telegram"].reason == ""
+
+
+def test_an_interruption_by_the_user_ends_the_offers(tmp_path, shelf):
+    def interrupted(work_dir):
+        raise KeyboardInterrupt
+
+    shelf("second", _addon(daemons=interrupted))
+    with pytest.raises(KeyboardInterrupt):
+        _offers(tmp_path)
+
+
+def test_an_addon_without_the_set_language_has_a_reason(tmp_path, shelf):
+    shelf("second", _addon(WORDING=catalog.Catalog(xx={"second.a": "A"})))
+    assert _offers(tmp_path)["addon", "second"].reason == _no_language(catalog.language())
+
+
+def test_an_addon_without_page_gets_the_simple_one(tmp_path, shelf, caplog):
+    """The simple page shows its settings; without settings there is nothing to show."""
+    shelf("second", _addon(SETTINGS=OWN_SETTINGS))
+    shelf("third", _addon("third"))
+    shelf("quota_example", quota_example)
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        offers = _offers(tmp_path)
+    assert offers["addon", "second"].admin_page == SIMPLE_PAGE
+    assert offers["addon", "third"].admin_page is None
+    assert offers["calculator", "example"].admin_page == admin_shape.fallback(
+        "quota_example", quota_example.CALCULATOR.settings
+    )
+    assert "ADMIN_PAGE" not in _was_read(caplog)
+
+
+def test_an_addon_brings_its_page(tmp_path, shelf, caplog):
+    """With the texts in the page itself or, as usual, in its catalog."""
+    plain = _page(texts={})
+    texts = {f"config.{OWN_KEY}": "A limit.", **PAGE_TEXTS}
+    shelf("second", _addon(SETTINGS=OWN_SETTINGS, ADMIN_PAGE=_page()))
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        assert _offers(tmp_path)["addon", "second"].admin_page == _page()
+        own = _addon(
+            SETTINGS=OWN_SETTINGS, ADMIN_PAGE=plain, WORDING=catalog.Catalog(de=texts, en=texts)
+        )
+        with addon_example.mounted(own, name="second"):
+            (addon,) = _directory(tmp_path, ["second"]).addons
+    assert addon.admin_page == plain
+    assert "ADMIN_PAGE" not in _was_read(caplog)
+
+
+WRONG_PAGES = {
+    "unknown setting": _page(fields=(domain.AdminField(key="second.nothing"),)),
+    "missing text": _page(texts={}),
+    "empty condition": _page(condition=()),
+    "no page": {"name": "second"},
+    "text is no text": _page(texts={**PAGE_TEXTS, "admin.page.second.title": 7}),
+    "sections is none": domain.AdminPage(name="second", group="system", sections=None),
+}
+
+
+@pytest.mark.parametrize("page", WRONG_PAGES.values(), ids=WRONG_PAGES.keys())
+def test_a_wrong_page_does_not_stop_the_addon(tmp_path, shelf, caplog, page):
+    """`offers` gives it the simple page and one line in the log; it stays loadable."""
+    shelf("second", _addon(SETTINGS=OWN_SETTINGS, ADMIN_PAGE=page))
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        offer = _offers(tmp_path)["addon", "second"]
+    assert offer.reason == "" and offer.admin_page == SIMPLE_PAGE
+    (line,) = [r.getMessage() for r in caplog.records if "ADMIN_PAGE" in r.getMessage()]
+    assert "vbkb.addons.second" in line and len(line) < 250
+
+
+@pytest.mark.parametrize("page", WRONG_PAGES.values(), ids=WRONG_PAGES.keys())
+def test_reading_the_config_neither_checks_nor_reports_a_wrong_page(tmp_path, caplog, page):
+    """The service reads every few minutes: no line in the log, and the add-on brings the same
+    as without the page."""
+    supply = {
+        name: getattr(addon_example, name)
+        for name in ("ADDON_TYPES", "TABLES", "SETTINGS", "daemons", "check", "COMMANDS")
+    }
+    location = test_locations.fresh_locations(
+        tmp_path, config={"features": {"addons": ["example"]}, "ai": {"connector": ""}}
+    )
+    start = settings.start(location.config)
+    found = []
+    for further in ({}, {"ADMIN_PAGE": page}):
+        caplog.clear()
+        with (
+            addon_example.mounted(_addon("example", **supply, **further)),
+            caplog.at_level(logging.WARNING, logger="vbkb"),
+        ):
+            found.append(module_directory.read(start)[1])
+        assert _was_read(caplog) == ""
+    without, wrong = found
+    assert wrong.findings == () and len(wrong.addons) == 1
+    assert dataclasses.replace(wrong.addons[0], admin_page=None) == without.addons[0]
+
+
+def test_the_line_about_a_wrong_page_is_short(tmp_path, shelf, caplog):
+    """It names the first problem and the number of the others, not all of them."""
+    shelf("second", _addon(SETTINGS=OWN_SETTINGS, ADMIN_PAGE=_page(texts={})))
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        _offers(tmp_path)
+    (line,) = [r.getMessage() for r in caplog.records]
+    assert "missing text admin.page.second.title" in line and "4 more" in line
+    assert "admin.label" not in line
+
+
+def test_a_page_lacking_a_text_in_one_language_is_wrong(tmp_path, shelf, caplog):
+    texts = {f"config.{OWN_KEY}": "A limit.", **PAGE_TEXTS}
+    shorter = {key: text for key, text in texts.items() if not key.startswith("admin.label.")}
+    wording = catalog.Catalog(de=texts, en=shorter)
+    shelf("second", _addon(SETTINGS=OWN_SETTINGS, ADMIN_PAGE=_page(texts={}), WORDING=wording))
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        assert _offers(tmp_path)["addon", "second"].admin_page == SIMPLE_PAGE
+    assert f"en: missing text admin.label.{OWN_KEY}" in _was_read(caplog)
+
+
+@pytest.mark.parametrize("package", ["ai_example", "quota_example"])
+def test_a_wrong_page_does_not_stop_connector_or_calculator(tmp_path, shelf, caplog, package):
+    if package == "ai_example":
+        find = dataclasses.replace(connector_example.CONNECTOR, admin_page=7)
+        shelf(package, types.SimpleNamespace(CONNECTOR=find))
+        kind = "connector"
+    else:
+        find = dataclasses.replace(quota_example.CALCULATOR, admin_page=7)
+        shelf(package, quota_example.as_module(find))
+        kind = "calculator"
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        offer = _offers(tmp_path)[kind, "example"]
+    assert offer.reason == ""
+    assert offer.admin_page == admin_shape.fallback(package, find.settings)
+    assert package in _was_read(caplog)

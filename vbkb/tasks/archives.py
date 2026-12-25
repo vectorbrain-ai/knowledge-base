@@ -8,8 +8,8 @@ through `tar` (`machine.tar`), unpacked into a folder of their own under
 with its name preserved.
 
 A broken archive is no error: empty table of contents and the warning `archives.not_readable`
-("Archiv nicht lesbar (…)"). Encrypted members are dropped with a warning. If `tar` is missing,
-that is `Environment`; if it exceeds its deadline (`features.archives.deadline_s`), a
+("Gepackte Datei nicht lesbar (…)"). Encrypted members are dropped with a warning. If `tar` is
+missing, that is `Environment`; if it exceeds its deadline (`features.archives.deadline_s`), a
 `Timeout`. If the feature `archives` is off, the module opens no archive (`FeatureDisabled`).
 """
 
@@ -37,6 +37,9 @@ from vbkb.storage import file_store, text_cache
 
 EXTENSIONS = frozenset({"zip", "rar", "7z", "tar", "tgz", "gz"})
 KIND = "archive"
+# Former beginnings of the warning `archives.not_readable`: it stays in the memory in the words
+# of its time until the file changes and is read again.
+FORMER_NOT_READABLE = ("Archiv nicht lesbar (", "Archive not readable (")
 SOURCE_ZIP = "zipfile"
 SOURCE_TAR = "tarfile"
 SOURCE_PROGRAM = "tar"
@@ -72,11 +75,13 @@ class FeatureDisabled(RuntimeError):
 # --- Recognize ----------------------------------------------------------------------------------
 
 
-def not_readable_prefix() -> str:
-    """The beginning of the warning `archives.not_readable` before the reason, in the configured
-    language — that is how the reconcile recognizes an unreadable archive."""
+def not_readable_prefix() -> tuple[str, ...]:
+    """The beginnings of the warning `archives.not_readable` before the reason, in the configured
+    language and in its former words — that is how the reconcile recognizes an unreadable
+    archive."""
     marker = "\x00"
-    return wording.text("archives.not_readable", reason=marker).partition(marker)[0]
+    now = wording.text("archives.not_readable", reason=marker).partition(marker)[0]
+    return (now, *FORMER_NOT_READABLE)
 
 
 def is_archive(extension: str) -> bool:

@@ -14,8 +14,7 @@ watcher. At the extension point it therefore brings only:
 - `check`: what `vbkb check` reports — a citation pattern that cannot be translated, and a job
   that still names a form of the answer (the program appends that itself).
   It has no secrets; those of the channels are checked by the channel add-ons;
-- `COMMANDS`: `vbkb admin`, the administration page of the channels in the browser, only on
-  this computer and only while it is needed (`admin`; closes after `questions.admin_idle_min`).
+- `ADMIN_PAGE`: its page in the admin interface, with what counts for all channels.
 
 No add-on type, no service. Loading and `check` have no side effects: the
 module directory loads the add-on several times per round. Texts are in `wording`.
@@ -27,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.addons.questions import admin, wording
+from vbkb.addons.questions import wording
 
 ADDON = "questions"
 
@@ -82,10 +81,45 @@ SETTINGS = (
     _setting(SEND, "switch", True),
     _setting(SEND_PER_DAY, "figure", 20, smallest=0),
     _setting(SELECTION_MIN, "figure", 30, smallest=1),
-    _setting(admin.IDLE, "figure", 30, smallest=1),
 )
 
-COMMANDS = {admin.COMMAND: (admin.main, "questions.cli.admin.help")}
+
+def _field(key: str, *, advanced: bool = False) -> domain.AdminField:
+    return domain.AdminField(key=key, advanced=advanced)
+
+
+ADMIN_PAGE = domain.AdminPage(
+    name=ADDON,
+    group="on_the_road",
+    order=10,
+    sections=(
+        domain.AdminSection(
+            name="answers",
+            fields=(_field(ANSWER_TIME), _field(SEND), _field(SEND_PER_DAY), _field(SELECTION_MIN)),
+        ),
+        domain.AdminSection(
+            name="unreachable",
+            fields=(_field(DEADLINE_AI), _field(DEADLINE_DRIVE), _field(DEADLINE)),
+        ),
+        domain.AdminSection(
+            name="texts",
+            fields=(
+                _field(TIMEOUT),
+                _field(NOT_ANSWERABLE),
+                _field(TOO_LONG),
+                _field(NOTHING_UNDERSTOOD),
+                _field(NOT_RETRIEVABLE),
+                _field(UNDERSTOOD),
+                _field(FORWARDING_NOT_STORE),
+            ),
+        ),
+        domain.AdminSection(
+            name="technical",
+            fields=(_field(JOB, advanced=True), _field(CITATION_PATTERN, advanced=True)),
+            advanced=True,
+        ),
+    ),
+)
 
 
 # --- Texts with empty default -----------------------------------------------------------------

@@ -18,6 +18,7 @@ not loaded. At the extension point it brings along under the fixed names:
   `running\\channel_mail.lock` in the work directory);
 - `COMMANDS`: `vbkb mail-check` and `vbkb mail-read-pointer [--new]` (`cli`), each with the
   key of its short text in the catalog (`mail.cli.<command>.help`);
+- `ADMIN_PAGE`: its page in the admin interface, which also runs the two commands;
 - `WORDING`: the catalog of the display texts (`wording.CATALOG`, keys `mail.…`).
 
 Loading and `daemons` have no side effect. `check` reads the read pointer only if the
@@ -42,7 +43,7 @@ NEED = (questions.ADDON,)
 ADDON_TYPES = (state.message_type(ADDON),)
 TABLES = (state.read_pointer_table(ADDON),)
 WORDING = wording.CATALOG
-# The secrets of the channel (name → key of its purpose), for the administration page.
+# The secrets of the channel (name → key of its purpose), for the admin interface.
 SECRETS = dict(channel.SECRETS)
 
 
@@ -80,6 +81,60 @@ SETTINGS = (
         channel.FORWARDING_PREFIX,
         "list",
         list(channel.DEFAULT_PREFIX),
+    ),
+)
+
+
+def _field(key: str, *, advanced: bool = False) -> domain.AdminField:
+    return domain.AdminField(key=key, advanced=advanced)
+
+
+# Its sections only count while the add-on is on.
+_ON = ("features.addons", ADDON)
+ADMIN_PAGE = domain.AdminPage(
+    name=ADDON,
+    group="on_the_road",
+    order=20,
+    sections=(
+        domain.AdminSection(
+            name="allowed",
+            fields=(_field(channel.WHITELIST),),
+            condition=_ON,
+            secrets=(channel.SECRET_CODE,),
+        ),
+        domain.AdminSection(
+            name="incoming",
+            fields=(
+                _field(channel.IMAP_HOST),
+                _field(channel.IMAP_USER),
+                _field(channel.IMAP_PORT),
+                _field(channel.IMAP_FOLDER),
+                _field(channel.IMAP_DEADLINE, advanced=True),
+            ),
+            condition=_ON,
+            secrets=(channel.IMAP_PASS,),
+        ),
+        domain.AdminSection(
+            name="outgoing",
+            fields=(
+                _field(channel.SMTP_HOST),
+                _field(channel.SMTP_USER),
+                _field(channel.SMTP_PORT),
+                _field(channel.SMTP_SENDER),
+                _field(channel.SMTP_DEADLINE, advanced=True),
+            ),
+            condition=_ON,
+            secrets=(channel.SMTP_PASS,),
+        ),
+        domain.AdminSection(
+            name="attachments",
+            fields=(
+                _field(channel.ATTACHMENT_MB),
+                _field(channel.FORWARDING_PREFIX, advanced=True),
+            ),
+            condition=_ON,
+        ),
+        domain.AdminSection(name="actions", condition=_ON, widget="actions"),
     ),
 )
 

@@ -1148,8 +1148,8 @@ def _visible(page: str) -> str:
 
 
 def test_ai_page_core_part_and_display_below():
-    """No session is running, the request with size, "2 Beteiligte nachzuholen", "Der
-    Altbestand ruht"; below it the display of the connector with its name, escaped; no
+    """No session is running, the request with size, "2 Beteiligte nachzuholen", "Archive
+    ruhen"; below it the display of the connector with its name, escaped; no
     section "Akten befüllt"."""
     page = _ai_page(
         requests=[AI.AiRequest(dossier="6223 Ostau", size_kb=100)],
@@ -1161,7 +1161,7 @@ def test_ai_page_core_part_and_display_below():
         "1 offen",
         "6223 Ostau · 100 KB",
         "2 Beteiligte nachzuholen",
-        "Der Altbestand ruht",
+        "Archive ruhen",
         "KI-Anschluss: example",
         "5-Stunden-Fenster: 40 % belegt · Reset 14:00",
         "Woche: 70 % belegt · Reset Do 10.12. 10:00",
@@ -1231,10 +1231,10 @@ def test_ai_page_running_session_in_plain_german():
 
 
 def test_ai_page_old_stock_only_when_it_is_being_processed():
-    """The section with forecast only at "Altbestand
-    aufbereiten", otherwise "Der Altbestand ruht"."""
+    """The section with forecast only with `ai.legacy_prepare`, otherwise
+    "Archive ruhen"."""
     rests = _visible(_ai_page())
-    assert "Der Altbestand ruht" in rests and "befüllt" not in rests
+    assert "Archive ruhen" in rests and "befüllt" not in rests
     running = _visible(
         _ai_page(legacy=AI.AiLegacy(filled=1, open=2, forecast="fertig in etwa 14 Tagen"))
     )
@@ -1271,7 +1271,7 @@ def test_ai_card_after_the_activity_before_the_sources():
     manifest = (
         '<a class="card" href="AI-Quota.html"><div class="ic">🤖</div>'
         '<div class="t">KI-Kontingent</div><div class="d">Füllstand, laufende Arbeit, was wartet, '
-        "Altbestand</div></a>"
+        "Archive</div></a>"
     )
     assert manifest in page
     assert page.index("Activity.html") < page.index(manifest) < page.index("Projekt.html")

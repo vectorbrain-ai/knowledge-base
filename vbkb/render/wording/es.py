@@ -355,7 +355,7 @@ TEXTS: dict[str, str] = {
     "fault.halted": "IA detenida",
     "fault.ai_from": "IA desactivada",
     "fault.quota": "Calculadora de cuota averiada",
-    "fault.connector": "El conector de la IA notifica un fallo",
+    "fault.connector": "El conector de la IA notifica una avería",
     "fault.round": "Ronda del servicio fallida",
     "fault.encryption": "Sospecha de cifrado (ransomware)",
     "fault.mail": "Alerta: correo no enviado",
@@ -368,7 +368,7 @@ TEXTS: dict[str, str] = {
     "alert.preamble.reminder": "Recordatorio: ",
     "alert.preamble.all_clear": "resuelto: ",
     "alert.title.precheck": "no se puede acceder a {affected}",
-    "alert.reminder": "El fallo persiste.",
+    "alert.reminder": "La avería persiste.",
     "alert.text.precheck": (
         "Desde {time} el equipo de escaneo no puede acceder a {affected}:\n{reason}\n\nMientras "
         "tanto no ingiere nada y reintenta cada pocos minutos; en cuanto todo vuelva a estar "
@@ -394,7 +394,7 @@ TEXTS: dict[str, str] = {
         "sí sola; las peticiones del personal, la importación y el escaneo profundo siguen "
         "funcionando. Haz que alguien revise el equipo de escaneo."
     ),
-    "alert.text.connector": "Desde {time} el conector de la IA notifica un fallo:\n{reason}",
+    "alert.text.connector": "Desde {time} el conector de la IA notifica una avería:\n{reason}",
     "alert.text.round": "La ronda del servicio falla desde {time}:\n{reason}",
     "alert.text.encryption": (
         "{reason}\nDesde {time}. El equipo de escaneo solo lo notifica; lo que se derive de ello "
@@ -445,14 +445,14 @@ TEXTS: dict[str, str] = {
     "start_check.ledger_unreadable": "libro de registro ilegible",
     # --- Overall check (`vbkb check`): missing secret, foreign check failed ---------------------
     "secret.missing": (
-        "Falta el secreto {name} en el archivo de secretos {file} ({for_what}) — añade allí la "
-        "línea `{name}=…`."
+        "Falta el secreto {name} ({for_what}): establécelo en la administración con «Establecer» o "
+        "añade la línea `{name}=…` al archivo {file}."
     ),
     "secret.missing_without_file": (
         "Falta el secreto {name} ({for_what}): no hay ningún archivo de secretos indicado en la "
         "configuración ({setting})."
     ),
-    "secret.for_what_alert": "envío de alertas de fallo",
+    "secret.for_what_alert": "envío de avisos de avería",
     "check.connector_not_possible": "Conector de IA {name}: comprobación no posible ({reason})",
     "check.addon_not_possible": "Complemento {name}: comprobación no posible ({reason})",
     "check.required_missing": "Falta un valor obligatorio: {name}",
@@ -545,9 +545,9 @@ TEXTS: dict[str, str] = {
     "dossier.title_not_possible": "Expediente {number} no posible",
     "dossier.title_ai_not_reachable": "Expediente {number} · en espera, IA no accesible ahora",
     "dossier.title_logout": (
-        "Expediente {number} · en espera, IA del equipo de escaneo sin sesión (fallo)"
+        "Expediente {number} · en espera, IA del equipo de escaneo sin sesión (avería)"
     ),
-    "dossier.title_ai_disabled": "Expediente {number} · en espera, IA desactivada (fallo)",
+    "dossier.title_ai_disabled": "Expediente {number} · en espera, IA desactivada (avería)",
     "dossier.text_wait": "El expediente se preparará en los próximos minutos.",
     "dossier.text_running": "El expediente se está preparando ahora mismo.",
     "dossier.text_finished": "Ya puedes consultar sobre el caso.",
@@ -618,7 +618,7 @@ TEXTS: dict[str, str] = {
         "directamente en la aplicación, «⧉ Ruta» copia la ruta de Windows"
     ),
     # --- Web pages: overview, lists, general, dossier -----------------------------------------
-    "web.start_page.faults": "Fallos",
+    "web.start_page.faults": "Averías",
     "web.start_page.cases": "{count} casos · con búsqueda",
     "web.start_page.a_case": "1 caso · con búsqueda",
     "web.start_page.was_read": "{was_read} de {overall} carpetas leídas",
@@ -717,7 +717,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.customization": "Personalización",
     "heartbeat.web_output": "Salida web",
     "heartbeat.clean_up": "Limpieza",
-    "heartbeat.quote_search": "Búsqueda de citas",
+    "heartbeat.quote_search": "Búsqueda de ofertas",
     "heartbeat.folder_directory": "Directorio de carpetas",
     # --- Reconcile: end (output on the scan computer) -----------------------------------------
     "reconcile.notice.failed": "Conciliación fallida: {reason}",
@@ -739,7 +739,7 @@ TEXTS: dict[str, str] = {
     "ai_report.title": "Cuota de IA — a {time}",
     "ai_report.connector": "Conector de IA: {name}",
     "ai_report.connector_none": "Conector de IA: ninguno — IA desactivada",
-    "ai_report.fault": "Fallo {trigger}: {text}",
+    "ai_report.fault": "Avería {trigger}: {text}",
     "ai_report.no_display": "Sin indicación del conector.",
     "ai_report.sessions": "Sesiones en curso:",
     "ai_report.sessions_none": "Sesiones en curso: ninguna",
@@ -753,13 +753,13 @@ TEXTS: dict[str, str] = {
     "ai_report.refill_none": "Por completar: ninguno",
     "ai_report.refill_one": "Por completar: 1 expediente",
     "ai_report.refill": "Por completar: {count} expedientes",
-    "ai_report.legacy": "Fondo existente: {filled} cargados, {open} abiertos; {forecast}",
+    "ai_report.legacy": "Casos archivados: {filled} cargados, {open} abiertos; {forecast}",
     "ai_report.abandoned": "Expedientes abandonados:",
     "ai_report.abandoned_none": "Expedientes abandonados: ninguno",
     "ai_report.forecast.nothing_open": "nada abierto",
     "ai_report.forecast.paused": "en pausa (ai.legacy_prepare está desactivado)",
     "ai_report.forecast.unknown": (
-        "terminado en aprox.: no se puede estimar (sin carga inicial en {days} días)"
+        "terminado en aprox.: no se puede estimar (sin primera redacción en {days} días)"
     ),
     "ai_report.forecast.day": "terminado en aprox. {days} día",
     "ai_report.forecast.days": "terminado en aprox. {days} días",
@@ -770,8 +770,8 @@ TEXTS: dict[str, str] = {
     # --- AI: categories and work steps in plain words -----------------------------------------
     "ai.category.request": "Petición",
     "ai.category.maintenance": "Mantenimiento",
-    "ai.category.legacy": "Fondo existente",
-    "ai.step.initial_fill": "Carga inicial",
+    "ai.category.legacy": "Casos archivados",
+    "ai.step.initial_fill": "Primera redacción",
     "ai.step.update": "Actualización",
     "ai.step.refill": "Recarga",
     "ai.step.key_facts": "Datos clave",
@@ -780,13 +780,13 @@ TEXTS: dict[str, str] = {
     "ai.step.calibration": "Calibración",
     "ai.forecast_nothing": "nada abierto",
     "ai.forecast_unknown": (
-        "terminado en aprox.: no se puede estimar (sin carga inicial en {days} días)"
+        "terminado en aprox.: no se puede estimar (sin primera redacción en {days} días)"
     ),
     "ai.forecast_day": "terminado en aprox. 1 día",
     "ai.forecast_days": "terminado en aprox. {days} días",
     # --- AI: page "AI quota" (core part) and its card on the start page -----------------------
     "web.ai.title": "Cuota de IA",
-    "web.ai.manifest": "Nivel, trabajo actual, lo que espera, fondo existente",
+    "web.ai.manifest": "Nivel, trabajo actual, lo que espera, casos archivados",
     "web.ai.subline": "Lo que usa la IA del equipo de escaneo y lo que viene después",
     "web.ai.condition_ok": "El proceso de IA está en marcha.",
     "web.ai.condition_running_not": "El proceso de IA no está en marcha — no se prepara nada.",
@@ -803,12 +803,12 @@ TEXTS: dict[str, str] = {
     "web.ai.wait_until": "en espera hasta {time}: {reason}",
     "web.ai.maintenance": "Mantenimiento",
     "web.ai.parties": "{count} partes pendientes de actualizar",
-    "web.ai.initial_fill_wait": "Fondo existente en espera: {reason}",
-    "web.ai.initial_fill_wait_until": "Fondo existente en espera hasta {time}: {reason}",
-    "web.ai.legacy": "Fondo existente",
+    "web.ai.initial_fill_wait": "Casos archivados en espera: {reason}",
+    "web.ai.initial_fill_wait_until": "Casos archivados en espera hasta {time}: {reason}",
+    "web.ai.legacy": "Casos archivados",
     "web.ai.legacy_rests": (
-        "Los casos en reposo que nunca se han preparado siguen en reposo; no se preparan por sí "
-        "solos (ai.legacy_prepare está desactivado)."
+        "Los casos archivados que nunca se han preparado se quedan como están; no se preparan por "
+        "sí solos (ai.legacy_prepare está desactivado)."
     ),
     "web.ai.legacy_state": "{filled} cargados, {open} abiertos; {forecast}",
     "web.ai.connector": "Conector de IA: {name}",
@@ -1176,7 +1176,7 @@ TEXTS: dict[str, str] = {
     # --- Commands: output -----------------------------------------------------------------------
     "cli.severity.hint": "Indicación",
     "cli.severity.warning": "Advertencia",
-    "cli.severity.fault": "Fallo",
+    "cli.severity.fault": "Avería",
     "cli.check.ok": "OK — {config}",
     "cli.check.count": "{count} hallazgo(s) — {config}",
     "cli.set.nothing_written": "no se escribió nada: {reason}",
@@ -1206,6 +1206,15 @@ TEXTS: dict[str, str] = {
     "cli.test_mail.sent": "Correo de prueba enviado a {recipient}",
     "cli.test_mail.not_sent": "Correo de prueba no enviado: {reason}",
     "cli.docs.stored": "Documentos de ayuda guardados: {target}",
+    # --- Commands: `vbkb admin` ---
+    "cli.admin.help": "Abrir la administración en el navegador (solo en este equipo).",
+    "cli.admin.running": ("Administración en marcha — solo accesible en este equipo: {address}"),
+    "cli.admin.end_hint": ("Cerrar: botón en la página, Ctrl+C aquí o {minutes} minutos sin uso."),
+    "cli.admin.no_access": "Sin acceso. Abre la administración con vbkb admin.",
+    "cli.admin.backup.restored": "Copia de seguridad del {time:%d/%m/%Y %H:%M:%S} restaurada",
+    "cli.admin.backup.before": (
+        "Automática, antes de restaurar la copia de seguridad del {time:%d/%m/%Y %H:%M:%S}"
+    ),
     # --- Commands: `vbkb ai-agent` ---
     "cli.ai_agent.help": (
         "Elige el agente de IA que rellena los expedientes y luego responde a sus "
@@ -1313,16 +1322,16 @@ TEXTS: dict[str, str] = {
     "config_reference.overview.title": "Configuración",
     "config_reference.overview.intro": (
         "Todos los ajustes con su valor por defecto y su explicación: primero el núcleo, luego "
-        "los campos de las listas de objetos y después cada módulo adicional. Generado por "
+        "los campos de las listas de objetos y después cada complemento. Generado por "
         "`vbkb config-reference` a partir del programa; no lo edites a mano. En la configuración "
         "de una empresa solo va lo que difiere del valor por defecto. Pon un valor con "
         '`vbkb set <key> <value> --reason "…"` y muéstralo con `vbkb value <key>`. Lo mismo en '
         "JSON: `vbkb/config/config_reference.json` (Linux: `config_reference_linux.json`) y "
-        "`config_reference.json` en la carpeta de cada módulo adicional."
+        "`config_reference.json` en la carpeta de cada complemento."
     ),
     "config_reference.overview.core": "Núcleo",
     "config_reference.overview.parts": "Campos de las listas de objetos",
-    "config_reference.overview.addon": "Módulo adicional `{name}`",
+    "config_reference.overview.addon": "Complemento `{name}`",
     "config_reference.overview.addon_note": (
         "Sus ajustes van en su propia sección de la configuración y solo tienen efecto si está "
         "activado."
@@ -1335,13 +1344,13 @@ TEXTS: dict[str, str] = {
     "config_reference.customization.title": "Personalización de esta instalación",
     "config_reference.customization.intro": (
         "Así está configurada esta instalación. El equipo de escaneo reescribe esta página en "
-        "cada ejecución en cuanto cambia la personalización. Nombra los módulos adicionales "
+        "cada ejecución en cuanto cambia la personalización. Nombra los complementos "
         "activados y cada ajuste que difiere de su valor por defecto; todos los demás están en "
         "su valor por defecto (ver Configuración). Algunos valores, por ejemplo las carpetas "
         "excluidas y los datos de remitente y de acceso, están solo en el equipo de escaneo y "
         "aquí aparecen únicamente como definidos, sin su valor."
     ),
-    "config_reference.customization.addons": "Módulos adicionales activados",
+    "config_reference.customization.addons": "Complementos activados",
     "config_reference.customization.no_addons": "Ninguno.",
     "config_reference.customization.settings": "Distinto del valor por defecto",
     "config_reference.customization.no_settings": (
@@ -1349,6 +1358,16 @@ TEXTS: dict[str, str] = {
     ),
     "config_reference.customization.value": "Valor",
     "config_reference.customization.not_shown": "definido, valor no mostrado",
+    # Parts of the explanations below that the admin interface leaves out: it says them itself.
+    "config_reference.hint.setup_again": (
+        " Después de cambiarlo, vuelve a ejecutar la instalación; si no, el equipo se despierta "
+        "según el plan anterior."
+    ),
+    "config_reference.hint.setup_again_mode": (
+        " Después de cambiarlo, vuelve a ejecutar la instalación; si no, el equipo no se despierta "
+        "o se despierta según el plan anterior."
+    ),
+    "config_reference.hint.weekdays": " (0 = lunes … 6 = domingo)",
     # --- Settings: explanations (config reference) --------------------------------------------
     "config.language": (
         "Idioma de todo lo que se muestra (páginas, correos, comandos); un idioma por instalación."
@@ -1358,7 +1377,8 @@ TEXTS: dict[str, str] = {
         "propio membrete con el del cliente."
     ),
     "config.company.page_title": (
-        "Título de la página de inicio en la carpeta web. Vacío = el texto del idioma configurado."
+        "Aparece arriba en la página de inicio para el personal. Vacío = el texto en el idioma "
+        "configurado."
     ),
     "config.company.tag": (
         "Va en primer lugar entre las etiquetas de todos los archivos generados; también es el "
@@ -1368,7 +1388,7 @@ TEXTS: dict[str, str] = {
         "Raíz de la memoria de la empresa (expedientes, páginas web, buzón); obligatorio."
     ),
     "config.machine.volumes": (
-        "Para cada tipo de caso, la ruta de su origen en este equipo; solo el tipo de las carpetas "
+        "Para cada tipo de caso, la ruta de su fuente en este equipo; solo el tipo de las carpetas "
         "sin caso puede tener varios."
     ),
     "config.machine.work_dir": (
@@ -1398,121 +1418,105 @@ TEXTS: dict[str, str] = {
         "Programa para archivos Word antiguos; vacío = quedan como lagunas señaladas."
     ),
     "config.machine.tar": (
-        "Programa para abrir archivos comprimidos (libarchive: `tar.exe` en Windows, `bsdtar` en "
-        "Linux)."
+        "Este programa abre RAR, 7z y tipos poco comunes de ZIP; los demás archivos ZIP y TAR los "
+        "lee el propio equipo de escaneo (libarchive: `tar.exe` en Windows, `bsdtar` en Linux)."
     ),
     "config.machine.worker": "Lectores en paralelo al importar; 0 = todos los núcleos.",
     "config.machine.worker_depth": (
         "Lectores en paralelo en el escaneo profundo; 0 = igual que al importar."
     ),
+    "config.machine.admin_idle_min": (
+        "Minutos sin uso tras los que se cierra la administración (vbkb admin)."
+    ),
     "config.storage.sources": (
-        "Un origen por tipo de caso con su regla de nombres; sin origen no se registra nada."
+        "Una fuente por tipo de caso con su regla de nombres; sin fuente no se registra nada."
     ),
     "config.storage.blocklist": (
         "Carpetas que nunca se importan; solo una persona puede añadir entradas."
     ),
     "config.times.quiet_window_start": (
-        "Hora (0–23) a partir de la cual se trabaja por la noche. En el modo de ahorro de energía "
-        "(los siete días son días de descanso), sin horario propio para el fondo existente estas "
-        "horas determinan también las activaciones nocturnas. Después de cambiarla, vuelve a "
-        "ejecutar la instalación; si no, el equipo se despierta según el plan anterior."
+        "Desde esta hora (0–23) se hace el trabajo pesado en funcionamiento continuo. En el modo "
+        "de ahorro de energía, las horas de despertar de la noche la siguen mientras los casos "
+        "archivados no tengan horario propio.{setup_again}"
     ),
     "config.times.quiet_window_end": (
-        "Hora (0–23) hasta la cual se trabaja por la noche; igual que el inicio = sin ventana "
-        "nocturna, solo días de descanso y festivos. En el modo de ahorro de energía (los siete "
-        "días son días de descanso), sin horario propio para el fondo existente estas horas "
-        "determinan también las activaciones nocturnas. Después de cambiarla, vuelve a ejecutar "
-        "la instalación; si no, el equipo se despierta según el plan anterior."
+        "Hasta esta hora (0–23) se hace el trabajo pesado en funcionamiento continuo; igual que el "
+        "inicio = sin ventana nocturna, solo días de reposo y festivos. En el modo de ahorro de "
+        "energía, las horas de despertar de la noche la siguen mientras los casos archivados no "
+        "tengan horario propio.{setup_again}"
     ),
     "config.times.rest_days": (
-        "Días de la semana que son ventana de reposo todo el día (0 = lunes … 6 = domingo); los "
-        "siete = modo de ahorro de energía. Después de cambiarlo, vuelve a ejecutar la "
-        "instalación; si no, el equipo no se despierta o se despierta según el plan anterior."
+        "Días de la semana que son ventana de reposo todo el día{weekdays}; los siete = modo de "
+        "ahorro de energía.{setup_again_mode}"
     ),
     "config.times.holiday": (
-        "Días (AAAA-MM-DD) que son ventana de reposo todo el día, como los días de descanso."
+        "Días (AAAA-MM-DD) que son ventana de reposo todo el día, como los días de reposo."
     ),
     "config.times.legacy_window_start": (
-        "Hora (0–23) a partir de la cual la IA prepara el fondo existente; igual que el fin = sin "
-        "horario propio, se aplica la ventana de reposo con sus días de descanso. En el modo de "
-        "ahorro de energía (los siete días son días de descanso), las horas de un horario propio "
-        "determinan también las activaciones nocturnas. Después de cambiarla, vuelve a ejecutar "
-        "la instalación; si no, el equipo se despierta según el plan anterior."
+        "Desde esta hora (0–23) la IA trabaja en los casos archivados; igual que el final = sin "
+        "horario propio, entonces vale la ventana de reposo con sus días de reposo. En el modo de "
+        "ahorro de energía, si los casos archivados tienen horario propio, las horas de despertar "
+        "de la noche también lo siguen.{setup_again}"
     ),
     "config.times.legacy_window_end": (
-        "Hora (0–23) hasta la cual la IA prepara el fondo existente; igual que el inicio = sin "
-        "horario propio, se aplica la ventana de reposo con sus días de descanso. En el modo de "
-        "ahorro de energía (los siete días son días de descanso), las horas de un horario propio "
-        "determinan también las activaciones nocturnas. Después de cambiarla, vuelve a ejecutar "
-        "la instalación; si no, el equipo se despierta según el plan anterior."
+        "Hasta esta hora (0–23) la IA trabaja en los casos archivados; igual que el inicio = sin "
+        "horario propio, entonces vale la ventana de reposo con sus días de reposo. En el modo de "
+        "ahorro de energía, si los casos archivados tienen horario propio, las horas de despertar "
+        "de la noche también lo siguen.{setup_again}"
     ),
     "config.times.legacy_rest_days": (
-        "Días libres (0 = lunes … 6 = domingo). Si el fondo existente tiene horario propio "
-        "(`times.legacy_window_start` distinto de `times.legacy_window_end`), la IA lo prepara "
-        "todo el día en estos días y en los festivos; los siete = las 24 horas. En el modo de "
-        "ahorro de energía, también sin horario propio, el equipo se despierta estos días de la "
-        "semana, no los festivos, con el intervalo `times.wake_free_day_every_h`; en ese modo, "
-        "después de cambiarlos, vuelve a ejecutar la instalación; si no, el equipo se despierta "
-        "según el plan anterior."
+        "En estos días de la semana{weekdays} y en los festivos, el horario de los casos "
+        "archivados, si está fijado, vale todo el día; los siete = las 24 horas. En el modo de "
+        "ahorro de energía, el intervalo de despertar de los días libres vale en estos días de la "
+        "semana, no en los festivos, aunque no se haya fijado un horario así.{setup_again}"
     ),
     "config.times.tick_s": (
-        "Segundos entre dos rondas del servicio, también en el modo de ahorro de energía; también "
-        "el ciclo de la señal de vida (válida durante 3 ciclos, alarma de caída tras 6 ciclos). "
-        "Los daemons de los complementos arrancan a su propio intervalo `times.daemon_s`."
+        "El servicio espera estos segundos entre el final de una ronda y la siguiente, también en "
+        "el modo de ahorro de energía. Si su señal de vida falta durante seis de estos intervalos, "
+        "la página de inicio lo muestra en rojo; el tiempo de sueño previsto no cuenta."
     ),
     "config.times.daemon_stuck_min": (
-        "Minutos máximos que un daemon de complemento puede funcionar de una vez; si mantiene su "
-        "bloqueo más tiempo, está atascado y el equipo de escaneo avisa de un fallo."
+        "Si el servicio de un complemento funciona más de estos minutos seguidos, cuenta como "
+        "atascado. El equipo de escaneo notifica entonces una avería."
     ),
     "config.times.daemon_s": (
-        "Segundos entre dos arranques de los daemons de los complementos (por ejemplo, la "
-        "recogida de preguntas); se aplica siempre, independientemente del intervalo entre rondas "
-        "(`times.tick_s`)."
+        "Los servicios de los complementos arrancan cada vez que pasan estos segundos, por ejemplo "
+        "para recoger preguntas. Vale siempre, sin depender del intervalo entre rondas."
     ),
     "config.times.wake_every_h": (
-        "En los días laborables, despierta el equipo cada tantas horas dentro de la ventana de "
-        "activación; 0 = no despertarlo nunca entonces. Son laborables todos los días salvo los "
-        "libres (`times.legacy_rest_days`). Solo se aplica en el modo de ahorro de energía (los "
-        "siete días son días de descanso). Después de cambiarlo, vuelve a ejecutar la instalación; "
-        "si no, el equipo se despierta según el plan anterior."
+        "En días laborables, de día pasan estas horas entre dos horas de despertar; 0 = no "
+        "despertar nunca entonces. Solo se aplica en el modo de ahorro de energía; son días "
+        "laborables todos los días salvo los días libres fijados para los casos "
+        "archivados.{setup_again}"
     ),
     "config.times.wake_free_day_every_h": (
-        "En los días libres (`times.legacy_rest_days`), despierta el equipo cada tantas horas "
-        "dentro de la ventana de activación; 0 = no despertarlo nunca entonces. Los festivos no "
-        "cuentan como días libres para despertarlo. Solo se aplica en el modo de ahorro de energía "
-        "(los siete días son días de descanso). Después de cambiarlo, vuelve a ejecutar la "
-        "instalación; si no, el equipo se despierta según el plan anterior."
+        "En los días libres fijados para los casos archivados, de día pasan estas horas entre dos "
+        "horas de despertar; 0 = no despertar nunca entonces. Solo se aplica en el modo de ahorro "
+        "de energía; los festivos cuentan aquí como cualquier otro día de la semana.{setup_again}"
     ),
     "config.times.wake_night_every_h": (
-        "Por la noche, despierta el equipo cada tantas horas, todos los días; 0 = no despertarlo "
-        "nunca por la noche. La noche es el horario propio del fondo existente "
-        "(`times.legacy_window_start` a `times.legacy_window_end`) y, sin horario propio, la "
-        "ventana de reposo; se cuenta desde el inicio. Solo se aplica en el modo de ahorro de "
-        "energía (los siete días son días de descanso). Después de cambiarlo, o de cambiar esas "
-        "horas, vuelve a ejecutar la instalación; si no, el equipo se despierta según el plan "
-        "anterior."
+        "De noche pasan estas horas entre dos horas de despertar, todos los días y contando desde "
+        "el comienzo de la noche; 0 = no despertar nunca de noche. Solo se aplica en el modo de "
+        "ahorro de energía; la noche es el horario de los casos archivados o, si no hay tal "
+        "horario, la ventana de reposo.{setup_again}"
     ),
     "config.times.wake_window_start": (
-        "Hora de la primera activación en la ventana de activación, en días laborables y libres. "
-        "Solo se aplica en el modo de ahorro de energía (los siete días son días de descanso). "
-        "Después de cambiarla, vuelve a ejecutar la instalación; si no, el equipo se despierta "
-        "según el plan anterior."
+        "La primera hora de despertar de día, en días laborables y días libres; el intervalo "
+        "fijado cuenta desde ella. Solo se aplica en el modo de ahorro de energía.{setup_again}"
     ),
     "config.times.wake_window_end": (
-        "Hora antes de la cual se produce la última activación en la ventana de activación; igual "
-        "que el inicio = las 24 horas. Si la ventana de activación pasa de medianoche, las horas "
-        "posteriores cuentan para el día del inicio. Solo se aplica en el modo de ahorro de "
-        "energía (los siete días son días de descanso). Después de cambiarla, vuelve a ejecutar "
-        "la instalación; si no, el equipo se despierta según el plan anterior."
+        "De día, el equipo solo se despierta antes de esta hora; igual que la primera hora de "
+        "despertar = las 24 horas. Solo se aplica en el modo de ahorro de energía; si el tiempo "
+        "pasa de medianoche, sigue valiendo el intervalo del día en que empezó.{setup_again}"
     ),
     "config.times.afterglow_min": (
-        "Minutos que el equipo sigue despierto después de que termine un intento de un "
-        "complemento, por ejemplo para preguntas de seguimiento. Solo se aplica en el modo de "
-        "ahorro de energía (los siete días son días de descanso); en Linux, también en "
-        "funcionamiento continuo."
+        "El equipo sigue despierto estos minutos después de que un complemento termine su trabajo, "
+        "por ejemplo para preguntas de seguimiento. Solo se aplica en el modo de ahorro de "
+        "energía; en Linux, también en funcionamiento continuo."
     ),
     "config.times.active_days": (
-        "Los casos con algún cambio dentro de estos días cuentan como activos."
+        "Sin cambios durante estos días, un caso cuenta como archivado. La IA trabaja primero en "
+        "los casos activos."
     ),
     "config.times.overview_days": (
         "Período del registro de actividad en la página de inicio, en días."
@@ -1537,18 +1541,22 @@ TEXTS: dict[str, str] = {
         "aviso «Posible cifrado»."
     ),
     "config.ai.connector": (
-        "Nombre del conector de IA entre los complementos; vacío = IA desactivada."
+        "El equipo de escaneo accede a la IA a través de este complemento; vacío = IA desactivada."
     ),
     "config.ai.quota": (
-        "Nombre de la calculadora de cuota entre los complementos, que decide cuándo puede "
-        "arrancar la IA; por defecto budget = un límite en dólares por día y mes."
+        "Este complemento decide cuándo puede empezar la IA. Por defecto, budget = un límite en "
+        "dólares al día y al mes."
     ),
     "config.ai.legacy_prepare": (
-        "Preparar por sí solo los casos en reposo que nunca se han preparado."
+        "La IA prepara por sí sola los casos archivados sin expediente. Si está desactivado, un "
+        "caso así solo recibe un expediente cuando alguien lo pide o cambia algo en el caso."
     ),
-    "config.ai.deadline_s": "Límite de tiempo por sesión de IA, en segundos.",
+    "config.ai.deadline_s": (
+        "Si una sesión de IA tarda más de estos segundos, se interrumpe y cuenta como fallida."
+    ),
     "config.ai.core_document_max_kb": (
-        "Tamaño de los extractos de documentos clave por sesión, en KB."
+        "La IA recibe como máximo estos KB de texto de los documentos clave por sesión. Lo que "
+        "pasa de ahí falta en los extractos."
     ),
     "config.ai.skill_initial_fill": (
         "Skill que sigue la IA para redactar un expediente por primera vez; `{{tag}}` = etiqueta "
@@ -1559,65 +1567,75 @@ TEXTS: dict[str, str] = {
         "Por defecto: del archivo de idioma."
     ),
     "config.ai.new_check_min": (
-        "Minutos tras los cuales se vuelve a preguntar cuando un rechazo no indica plazo."
+        "Si una sesión de IA no puede empezar y no se indica ninguna hora, el equipo de escaneo "
+        "vuelve a preguntar pasados estos minutos. Si el cálculo elegido permite varios "
+        "expedientes a la vez, ya pregunta en cuanto termina uno de ellos."
     ),
     "config.ai.calibration.example.always_ingest": (
-        "Palabras de ejemplo para `read.always_ingest` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "La IA ve estos ejemplos para «Carpetas que siempre se leen archivo por archivo» durante "
+        "la calibración; vacío = los tres primeros de la lista."
     ),
     "config.ai.calibration.example.series_folder": (
-        "Palabras de ejemplo para `read.series_folder` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "La IA ve estos ejemplos para «Carpetas con datos en masa» durante la calibración; vacío = "
+        "los tres primeros de la lista."
     ),
     "config.ai.calibration.example.never_series_file_word": (
-        "Palabras de ejemplo para `read.never_series_file_word` en la tarea de calibración; vacío "
-        "= las tres primeras."
+        "La IA ve estos ejemplos para «Nombre de archivo: nunca una serie» durante la calibración; "
+        "vacío = los tres primeros de la lista."
     ),
     "config.ai.calibration.example.series_file_word": (
-        "Palabras de ejemplo para `read.series_file_word` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "La IA ve estos ejemplos para «Nombre de archivo: serie» durante la calibración; vacío = "
+        "los tres primeros de la lista."
     ),
     "config.ai.calibration.example.core_documents": (
-        "Palabras de ejemplo para `read.core_documents` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "La IA ve estos ejemplos para «Documentos clave» durante la calibración; vacío = los tres "
+        "primeros de la lista."
     ),
     "config.ai.calibration.example.protocol_folder": (
-        "Palabras de ejemplo para `read.protocol_folder` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "La IA ve estos ejemplos para «Carpetas con protocolos» durante la calibración; vacío = "
+        "los tres primeros de la lista."
     ),
     "config.ai.calibration.example.image_folder": (
-        "Palabras de ejemplo para `read.image_folder` en la tarea de calibración; vacío = las tres "
-        "primeras."
+        "La IA ve estos ejemplos para «Carpetas de imágenes» durante la calibración; vacío = los "
+        "tres primeros de la lista."
     ),
     "config.ai.calibration.example.own_tasks_extensions": (
-        "Palabras de ejemplo para `read.own_tasks_extensions` en la tarea de calibración; vacío = "
-        "las tres primeras."
+        "Sin efecto: la calibración no propone nada para «Extensiones de productos propios»."
     ),
     "config.ai.calibration.example.mail_extensions": (
-        "Palabras de ejemplo para `read.mail_extensions` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "Sin efecto: la calibración no propone nada para «Extensiones de correos»."
     ),
     "config.ai.calibration.example.ignore_file_names": (
-        "Palabras de ejemplo para `read.ignore_file_names` en la tarea de calibración; vacío = las "
-        "tres primeras."
+        "Sin efecto: la calibración no propone nada para «Archivos que nunca se registran»."
     ),
-    "config.read.always_ingest": "Carpetas cuyos documentos nunca se agrupan en series.",
-    "config.read.series_folder": "Partes de palabra de los nombres de carpetas con datos masivos.",
+    "config.read.always_ingest": (
+        "Los archivos de carpetas cuya ruta contiene una de estas partes de palabra nunca se "
+        "agrupan en series."
+    ),
+    "config.read.series_folder": (
+        "Si la ruta de una carpeta contiene una de estas partes de palabra, bastan menos archivos "
+        "similares en ella para formar una serie."
+    ),
     "config.read.never_series_file_word": (
         "Palabras en un nombre de archivo que impiden que el archivo forme parte de una serie."
     ),
-    "config.read.series_file_word": "Palabras en un nombre de archivo que indican una serie.",
+    "config.read.series_file_word": (
+        "Si el nombre del archivo contiene una de estas palabras, bastan menos archivos similares "
+        "para formar una serie."
+    ),
     "config.read.core_documents": (
         "Términos de los documentos clave por orden de rango; con ellos se construye el expediente."
     ),
     "config.read.protocol_folder": (
-        "Partes de palabra de los nombres de las carpetas de protocolos (para el archivo auxiliar)."
+        "Partes de palabra de nombres de carpeta; los archivos de esas carpetas aparecen en la "
+        "lista de protocolos e imágenes, si está activada."
     ),
     "config.read.image_folder": (
-        "Nombres completos de las carpetas de imágenes (para el archivo auxiliar)."
+        "Nombres completos de carpeta; los archivos de esas carpetas aparecen en la lista de "
+        "protocolos e imágenes, si está activada."
     ),
     "config.read.own_tasks_extensions": (
-        "Extensiones de tus propios productos; estos archivos no se leen para las partes."
+        "En los archivos con estas extensiones no se buscan partes; vacío = sin excepción."
     ),
     "config.read.mail_extensions": (
         "Extensiones de correos: nunca una serie, extracto con líneas de cabecera."
@@ -1626,51 +1644,74 @@ TEXTS: dict[str, str] = {
         "Nombres de archivo que nunca se registran (mayúsculas y minúsculas dan igual)."
     ),
     "config.read.own_tasks_folder": (
-        "Nombre de carpeta de tus propios productos; nada de lo que haya allí se lee para las "
-        "partes."
+        "En las carpetas cuyo nombre empieza así no se buscan partes; vacío = sin excepción."
     ),
     "config.read.own_tasks_files": (
-        "Nombres de archivo de tus propios productos; no se leen para las partes."
+        "En los archivos cuyo nombre empieza así no se buscan partes; vacío = sin excepción."
     ),
     "config.read.phases": (
-        "Abreviaturas y partes de palabra que marcan una fase en el inventario de archivos."
+        "Si una de las partes de palabra está en la ruta de un archivo con texto, el índice de "
+        "documentos muestra al lado la abreviatura de la fase. Cuenta la primera coincidencia."
     ),
     "config.read.threshold_series": (
-        "A partir de tantos archivos similares en una carpeta, forman una serie."
+        "Si una carpeta tiene esta cantidad de archivos similares, el equipo de escaneo comprueba "
+        "con una muestra si son una serie. Los tipos de archivo de los que no lee texto son una "
+        "serie directamente."
     ),
     "config.read.threshold_series_folder": (
-        "En una carpeta de series, hay serie a partir de tantos archivos."
+        "Esta cantidad de archivos similares basta en carpetas con datos en masa y con nombres de "
+        "archivo que apuntan a una serie."
     ),
-    "config.read.series_sample": "Miembros por muestra de una serie.",
+    "config.read.series_sample": (
+        "La importación lee esta cantidad de archivos para comprobar si son el mismo formulario."
+    ),
     "config.read.series_similar": (
-        "Similitud mínima de la muestra para «misma forma»; 0 = no rechazar nunca."
+        "Si los textos de la muestra se parecen menos que este valor (0–1), no es una serie; 0 = "
+        "no descartar nunca. Si el nombre de la carpeta o del archivo apunta a una serie, lo sigue "
+        "siendo de todos modos."
     ),
     "config.read.series_outlier_share": (
         "Por encima de esta proporción de archivos de serie, los archivos sueltos de la carpeta "
         "son atípicos."
     ),
     "config.read.ocr_language": "Idioma(s) del reconocimiento de texto, como deu o deu+pol.",
-    "config.read.ocr_pages": "Se reconocen tantas páginas de un escaneo.",
+    "config.read.ocr_pages": (
+        "La importación reconoce esta cantidad de páginas de un escaneo; el escaneo profundo las "
+        "reconoce todas."
+    ),
     "config.read.ocr_max_edge_inch": (
-        "Los escaneos con un borde más largo (en pulgadas) son planos, sin OCR."
+        "Si un borde de la primera página de un escaneo mide más de estas pulgadas, cuenta como "
+        "plano y no se reconoce su texto."
     ),
     "config.read.scan_threshold_char": (
-        "Menos caracteres reales por página significa escaneo, y entonces se aplica OCR."
+        "Si una página de PDF tiene menos caracteres reales que este valor, la lee el "
+        "reconocimiento de texto."
     ),
-    "config.read.text_truncate": "Caracteres por documento al importar.",
-    "config.read.depth_truncate": "Caracteres por documento en el texto completo.",
+    "config.read.text_truncate": (
+        "La importación toma esta cantidad de caracteres por documento; lo que viene después solo "
+        "lo lee el escaneo profundo."
+    ),
+    "config.read.depth_truncate": (
+        "Esta cantidad de caracteres por documento pasa al texto completo; lo que viene después "
+        "falta allí."
+    ),
     "config.read.xlsx_max_lines": (
-        "Filas con contenido por libro; por encima solo se anota que son datos masivos."
+        "Si un libro de cálculo tiene más filas con contenido que este valor, no se lee, solo se "
+        "anota como datos en masa."
     ),
-    "config.read.plain_text_max_bytes": "Archivo de texto plano más grande que se lee, en bytes.",
+    "config.read.plain_text_max_bytes": (
+        "De un archivo de texto sin formato se leen como máximo estos bytes; el resto falta."
+    ),
     "config.read.deadline_text_s": (
-        "Límite de tiempo por extracción de PDF o reconocimiento de texto, en segundos."
+        "Si el extracto de un PDF o el reconocimiento de una página tarda más de estos segundos, "
+        "se interrumpe."
     ),
     "config.read.deadline_soffice_s": (
-        "Límite de tiempo por conversión de archivos Word antiguos, en segundos."
+        "Si la conversión de un archivo antiguo de Word tarda más de estos segundos, se interrumpe."
     ),
     "config.read.index_group_starting_at": (
-        "A partir de tantos archivos similares, agruparlos en el índice de documentos."
+        "En cada carpeta, a partir de esta cantidad, los archivos sin texto y con la misma "
+        "extensión comparten una línea en lugar de tener una cada uno; 0 = nunca."
     ),
     "config.read.index_group_names": (
         "Nombrar tantos archivos por grupo en el índice de documentos."
@@ -1680,17 +1721,21 @@ TEXTS: dict[str, str] = {
         "predeterminada. Por defecto: del archivo de idioma."
     ),
     "config.dossier.header_fields": (
-        "Campos de la cabecera de cada expediente, rellenados por la IA (texto, valor, fecha)."
+        "La IA rellena estos campos en la cabecera de cada expediente; son posibles los tipos "
+        "text, value y date."
     ),
     "config.dossier.value_lists": (
-        "Listas con nombre de términos permitidos para campos de los tipos value y values. Por "
-        "defecto: del archivo de idioma."
+        "Listas de términos permitidos a las que se refieren los campos de los tipos value y "
+        "values. Por defecto: del archivo de idioma."
     ),
     "config.dossier.required_facts": (
-        "Por tipo de caso, términos que deben aparecer en los datos clave."
+        "Por tipo de caso, los términos que deben aparecer en los datos clave de un caso. Si falta "
+        "uno, la página del caso lo indica."
     ),
-    "config.dossier.misc": "Nombre del campo que se añade a cada fragmento; vacío = ninguno.",
-    "config.dossier.misc_caption": "Título del campo misc. Por defecto: del archivo de idioma.",
+    "config.dossier.misc": (
+        "Cada parte del expediente recibe además este campo; vacío = sin campo Varios."
+    ),
+    "config.dossier.misc_caption": "Rótulo del campo Varios. Por defecto: del archivo de idioma.",
     "config.dossier.tags": (
         "Etiquetas de la cabecera de cada expediente, después de la etiqueta de la empresa."
     ),
@@ -1703,12 +1748,18 @@ TEXTS: dict[str, str] = {
         "cámbialo solo junto con ellas."
     ),
     "config.features.archives.enabled": (
-        "Mirar dentro de archivos ZIP, RAR, 7z y TAR y de los adjuntos de correo."
+        "El equipo de escaneo lee también el contenido de los archivos ZIP, RAR, 7z y TAR y de los "
+        "adjuntos de correo. Si está desactivado, los archivos comprimidos aparecen en el índice "
+        "de documentos solo con su nombre."
     ),
     "config.features.archives.depth": (
-        "Hasta qué profundidad se abren archivos comprimidos anidados."
+        "Los archivos comprimidos se abren hasta esta cantidad de niveles; el archivo exterior o "
+        "el correo cuenta como el primero."
     ),
-    "config.features.archives.deadline_s": "Límite de tiempo por archivo comprimido, en segundos.",
+    "config.features.archives.deadline_s": (
+        "Si el programa auxiliar para RAR, 7z y tipos poco comunes de ZIP tarda más de estos "
+        "segundos, se interrumpe. Para los demás archivos ZIP y TAR no hay plazo máximo."
+    ),
     "config.features.sidecar.enabled": (
         "Por caso, una lista de los archivos de protocolos e imágenes del expediente, sin "
         "contenido."
@@ -1731,54 +1782,70 @@ TEXTS: dict[str, str] = {
         "Palabra para los archivos sin identificador dentro de un grupo. Vacío = el texto del "
         "idioma configurado."
     ),
-    "config.features.deep_scan.enabled": "Texto completo de un caso, a petición.",
+    "config.features.deep_scan.enabled": (
+        "El personal puede pedir el texto completo de un caso. Si está desactivado, tampoco hay "
+        "texto completo por adelantado."
+    ),
     "config.features.deep_scan.extensions": (
         "Tipos de archivo (extensiones; mayúsculas y punto dan igual) que se leen a fondo."
     ),
     "config.features.full_text.enabled": (
-        "Texto completo por adelantado de noche: primero todos los casos, también los inactivos, "
-        "luego las carpetas sin caso (requiere el escaneo profundo; para carpetas sin caso, un "
-        "origen con `only_text`)."
+        "En la ventana de reposo, el equipo de escaneo lee texto completo por adelantado: primero "
+        "todos los casos, también los archivados, y después las carpetas sin caso. Para ello, el "
+        "escaneo profundo debe estar activado y, para las carpetas sin caso, hace falta una fuente "
+        "«Solo texto, sin expediente»."
     ),
     "config.features.full_text.budget_min": (
-        "Minutos por ronda nocturna para el texto completo; 0 = solo a petición."
+        "En la ventana de reposo, el equipo de escaneo lee texto completo por adelantado durante "
+        "estos minutos por ronda; luego comprueba primero si hay documentos nuevos; 0 = texto "
+        "completo solo a petición."
     ),
-    "config.features.full_text.precedence": "Carpetas sin caso que se leen primero.",
+    "config.features.full_text.precedence": (
+        "Nombres de carpetas; en este orden van antes que todas las demás carpetas sin caso."
+    ),
     "config.features.folder_directory.enabled": (
-        "Escribir de noche un directorio de todas las carpetas como alternativa para buscar."
+        "Con cada pasada completa, el equipo de escaneo escribe un directorio de las carpetas del "
+        "servidor de archivos; la IA del puesto de trabajo busca en él si no encuentra un caso de "
+        "otra manera. Si está desactivado, el directorio se elimina."
     ),
     "config.features.folder_directory.depth": (
-        "Profundidad hasta la que se listan en el directorio las carpetas no reconocidas."
+        "Las carpetas que no pertenecen a ningún caso figuran en el directorio de carpetas hasta "
+        "esta cantidad de niveles."
     ),
     "config.features.parties.enabled": (
-        "Por caso, recopilar para el expediente las menciones de posibles partes."
+        "Para cada caso, el equipo de escaneo reúne los pasajes de los documentos que pueden "
+        "nombrar partes. Con ellos, la IA hace la lista de partes del expediente."
     ),
     "config.features.parties.context_char": (
         "Caracteres antes y después de una mención que se toman también."
     ),
     "config.features.parties.postal_code_pattern": (
-        "Expresión del código postal como ancla de una mención; vacío = solo direcciones postales. "
-        "Por defecto: del archivo de idioma."
+        "Expresión del código postal como ancla de una mención; vacío = solo direcciones de "
+        "correo electrónico. Por defecto: del archivo de idioma."
     ),
     "config.features.parties.template": (
-        "Plantilla de la lista de partes para la IA: ruta con `{{tag}}`, relativa a la carpeta de "
-        "trabajo, por encima de ella o en el perfil de usuario; vacío = ninguna (las partes "
-        "fallan)."
+        "La lista de partes se hace con esta plantilla; vacío = sin plantilla, entonces la lista "
+        "falla. Una ruta relativa se busca en la carpeta de trabajo, por encima de ella y en el "
+        "perfil de usuario; `{{tag}}` = etiqueta de la empresa."
     ),
     "config.features.parties.case_genitive": (
         "Palabra para el caso en la tarea de IA, tal como se lee tras «del» (por defecto `case`)."
     ),
     "config.features.parties.fields": (
-        "Campos por parte en la lista; el rol es el primer campo del tipo values."
-        " Por defecto: del archivo de idioma."
+        "La lista contiene estos datos de cada parte; el rol es el primer campo del tipo values. "
+        "Por defecto: del archivo de idioma."
     ),
     "config.features.facts.appointment_types": "Tipos de cita permitidos; vacío = todos.",
     "config.features.facts.roles": "Roles permitidos; vacío = todos.",
     "config.features.facts.document_type": "Tipos de documento permitidos; vacío = todos.",
     "config.features.facts.amount_type": "Tipos de importe permitidos; vacío = todos.",
-    "config.features.facts.single_role": "Roles que solo puede tener una empresa.",
+    "config.features.facts.single_role": (
+        "Si los documentos nombran varias empresas para uno de estos roles, cuenta como "
+        "contradicción."
+    ),
     "config.features.facts.own_roles": (
-        "Roles que designan a tu propia empresa. Por defecto: del archivo de idioma."
+        "Las empresas con estos roles cuentan como la propia empresa y no figuran en la lista de "
+        "datos. Por defecto: del archivo de idioma."
     ),
     "config.features.facts.legal_forms": (
         "Palabras que no cuentan al comparar nombres de empresa. Por defecto: del archivo de "
@@ -1788,15 +1855,15 @@ TEXTS: dict[str, str] = {
         "A partir de este valor, dos nombres de empresa cuentan como la misma empresa."
     ),
     "config.features.facts.without_fingerprint": (
-        "Tipos cuyos datos no cambian la huella de la lista de datos. Por defecto: del archivo de "
-        "idioma."
+        "Si solo cambian datos de documentos de estos tipos o citas de estos tipos, el expediente "
+        "no se renueva. Por defecto: del archivo de idioma."
     ),
     "config.features.facts.case": (
         "Palabra para el caso en la tarea de IA, tal como se lee tras «del» (por defecto `case of "
         "a company`)."
     ),
     "config.features.facts.reference": (
-        "Lo que la IA indica para cada hecho en el campo `reference`; vacío = sin referencia."
+        "Indica a la IA qué debe anotar como referencia de cada documento; vacío = sin referencia."
     ),
     "config.features.facts.hints": (
         "Indicaciones adicionales para la IA al leer los datos de los documentos y los datos clave."
@@ -1805,8 +1872,8 @@ TEXTS: dict[str, str] = {
         "Indicaciones adicionales para la IA en la tarea del expediente."
     ),
     "config.features.facts.keywords": (
-        "Palabras alrededor de las cuales se toman extractos para la IA. Por defecto: del archivo "
-        "de idioma."
+        "De los documentos largos, la IA solo recibe el principio, el final y extractos alrededor "
+        "de estas palabras. Por defecto: del archivo de idioma."
     ),
     "config.features.facts.total_from": (
         "Tipos de documento cuyo total se vuelve a buscar cuando falta. Por defecto: del archivo "
@@ -1822,34 +1889,45 @@ TEXTS: dict[str, str] = {
         "archivo de idioma."
     ),
     "config.features.quote_search.enabled": (
-        "Para un caso del tipo `to`, buscar el antecesor del tipo `from` y enlazarlo."
+        "Para un sucesor, por ejemplo un pedido, el equipo de escaneo busca el antecesor, por "
+        "ejemplo la oferta, y anota el enlace en los expedientes. Para ello deben estar indicados "
+        "los dos tipos de caso."
     ),
     "config.features.quote_search.from": "Tipo de caso del antecesor.",
     "config.features.quote_search.to": "Tipo de caso del sucesor.",
     "config.features.quote_search.coverage": (
-        "Cobertura mínima (0–1) de archivos compartidos para un antecesor."
+        "Esta proporción de los archivos del antecesor debe estar también en el sucesor (0–1)."
     ),
     "config.features.quote_search.min_rarely": (
-        "Número mínimo de archivos compartidos poco comunes."
+        "Esta cantidad de los archivos comunes debe ser poco frecuente, para que no basten los "
+        "archivos que están en muchos casos; 0 = no hace falta ninguno."
     ),
     "config.features.quote_search.rarely_limit": (
-        "Los archivos presentes en tantos casos o más son archivos comunes; 0 = todos."
+        "Si un archivo está en más casos que este valor, cuenta como archivo frecuente; 0 = todos "
+        "son archivos frecuentes."
     ),
     "config.features.notices.enabled": (
-        "Respuesta a las peticiones en la ventana de avisos de los puestos de trabajo."
+        "Para cada petición, el equipo de escaneo escribe una respuesta que la IA del puesto de "
+        "trabajo puede leer."
     ),
-    "config.features.notices.folder": "Carpeta de la ventana de avisos; vacío = dentro del buzón.",
+    "config.features.notices.folder": (
+        "Aquí se guardan las respuestas para los puestos de trabajo; vacío = en el buzón."
+    ),
     "config.features.notices.sender": (
-        "Nombre del remitente de las entradas. Vacío = el texto del idioma configurado."
+        "Nombre del remitente de las respuestas. Vacío = el texto en el idioma configurado."
     ),
     "config.features.notices.retain_days": (
-        "Durante tantos días los resultados permanecen en la ventana de avisos."
+        "Las respuestas se borran pasados estos días. Lo que aún está en espera se queda mientras "
+        "exista la petición."
     ),
     "config.features.alert.enabled": (
-        "Enviar por correo a los destinatarios los fallos del equipo de escaneo."
+        "Las averías del equipo de escaneo llegan a los destinatarios por correo. Si está "
+        "desactivado, no sale ningún aviso de avería por correo; la página de inicio muestra las "
+        "averías de todos modos."
     ),
-    "config.features.alert.recipient": "Direcciones de correo de los destinatarios.",
-    "config.features.alert.logout": "Avisar de inmediato de «IA desconectada».",
+    "config.features.alert.recipient": (
+        "Cada aviso de avería va a todas estas direcciones de correo; vacío = sin correo."
+    ),
     "config.features.alert.halted_starting_at_h": (
         "Avisar de «IA detenida» solo cuando la IA lleve tantas horas seguidas inactiva; 0 = nunca."
     ),
@@ -1858,15 +1936,15 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.alert.quota": "Avisar de inmediato de «calculadora de cuota averiada».",
     "config.features.alert.precheck_starting_at_min": (
-        "Avisar de una comprobación de inicio fallida solo cuando lleve tantos minutos seguidos "
-        "(un reinicio del almacén de archivos no avisa)."
+        "Una comprobación inicial fallida solo se notifica cuando dura estos minutos seguidos; 0 = "
+        "de inmediato. Así, un reinicio del servidor de archivos no genera ningún aviso."
     ),
     "config.features.alert.retry_h": (
-        "Recordatorio cada tantas horas mientras dure el fallo; 0 = solo una vez."
+        "Recordatorio cada tantas horas mientras dure la avería; 0 = solo una vez."
     ),
-    "config.features.alert.all_clear": "Correo «resuelto: …» cuando termina un fallo comunicado.",
+    "config.features.alert.all_clear": "Correo «resuelto: …» cuando termina una avería comunicada.",
     "config.features.alert.smtp.host": (
-        "Servidor de correo para el envío; obligatorio si está activo."
+        "Los avisos de avería salen por este servidor de correo; sin él no se envía ninguno."
     ),
     "config.features.alert.smtp.port": "Puerto del servidor de correo.",
     "config.features.alert.smtp.encryption": (
@@ -1874,50 +1952,64 @@ TEXTS: dict[str, str] = {
         "conecta y luego se cifra, normalmente puerto 587)."
     ),
     "config.features.alert.smtp.user": (
-        "Nombre de usuario en el servidor de correo; obligatorio si está activo. La contraseña "
-        "solo está en el archivo de secretos (STOERMELDUNG_SMTP_PASS)."
+        "El equipo de escaneo inicia sesión en el servidor de correo con este nombre de usuario; "
+        "sin él no se envía ningún aviso de avería. La contraseña está solo en el archivo con "
+        "contraseñas."
     ),
     "config.features.alert.smtp.sender": (
         "Dirección del remitente de los correos; vacío = el nombre de usuario."
     ),
-    "config.features.alert.smtp.deadline_s": "Límite de tiempo por envío, en segundos.",
+    "config.features.alert.smtp.deadline_s": (
+        "Si el servidor de correo no responde durante estos segundos, el envío cuenta como fallido "
+        "y se repite más tarde."
+    ),
     "config.features.addons": (
-        "Nombres de los complementos activados sobre el núcleo; vacío = ninguno."
+        "Junto al núcleo, el conector de IA y el cálculo de la cuota solo funcionan estos "
+        "complementos; vacío = ninguno."
     ),
     "config.features.addon_paths": (
-        "Otras carpetas absolutas donde se buscan complementos; vacío = solo los incluidos."
+        "El equipo de escaneo busca complementos también aquí (rutas completas); vacío = solo los "
+        "incluidos en el programa."
     ),
     "config.supplement.read.always_ingest": (
-        "Términos añadidos, se agregan a `read.always_ingest` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Carpetas que siempre se leen "
+        "archivo por archivo»; los duplicados cuentan una vez."
     ),
     "config.supplement.read.series_folder": (
-        "Términos añadidos, se agregan a `read.series_folder` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Carpetas con datos en masa»; los "
+        "duplicados cuentan una vez."
     ),
     "config.supplement.read.never_series_file_word": (
-        "Términos añadidos, se agregan a `read.never_series_file_word` (los duplicados cuentan una "
-        "vez)."
+        "Estos términos valen además de la lista de la empresa «Nombre de archivo: nunca una "
+        "serie»; los duplicados cuentan una vez."
     ),
     "config.supplement.read.series_file_word": (
-        "Términos añadidos, se agregan a `read.series_file_word` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Nombre de archivo: serie»; los "
+        "duplicados cuentan una vez."
     ),
     "config.supplement.read.core_documents": (
-        "Términos añadidos, se agregan a `read.core_documents` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Documentos clave»; los duplicados "
+        "cuentan una vez."
     ),
     "config.supplement.read.protocol_folder": (
-        "Términos añadidos, se agregan a `read.protocol_folder` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Carpetas con protocolos»; los "
+        "duplicados cuentan una vez."
     ),
     "config.supplement.read.image_folder": (
-        "Términos añadidos, se agregan a `read.image_folder` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Carpetas de imágenes»; los "
+        "duplicados cuentan una vez."
     ),
     "config.supplement.read.own_tasks_extensions": (
-        "Términos añadidos, se agregan a `read.own_tasks_extensions` (los duplicados cuentan una "
-        "vez)."
+        "Estos términos valen además de la lista de la empresa «Extensiones de productos propios»; "
+        "los duplicados cuentan una vez."
     ),
     "config.supplement.read.mail_extensions": (
-        "Términos añadidos, se agregan a `read.mail_extensions` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Extensiones de correos»; los "
+        "duplicados cuentan una vez."
     ),
     "config.supplement.read.ignore_file_names": (
-        "Términos añadidos, se agregan a `read.ignore_file_names` (los duplicados cuentan una vez)."
+        "Estos términos valen además de la lista de la empresa «Archivos que nunca se registran»; "
+        "los duplicados cuentan una vez."
     ),
     "config.part.volume.type": "Tipo de caso cuyas carpetas están en esta unidad.",
     "config.part.volume.path": "Raíz de la unidad en este equipo.",
@@ -1947,12 +2039,12 @@ TEXTS: dict[str, str] = {
     ),
     "config.part.source.order": "Rango al listar y al asignar sin tipo.",
     "config.part.source.without_number": (
-        "Carpetas sin número: omit (solo las comunica la conciliación), as_case (caso con el "
-        "nombre completo) o general (a las carpetas sin caso)."
+        "Carpetas sin número: `omit` (solo las comunica la conciliación), `as_case` (caso con el "
+        "nombre completo) o `general` (a las carpetas sin caso)."
     ),
     "config.part.source.only_text": (
         "Cada carpeta de primer nivel es una unidad sin expediente, registrada solo como texto; "
-        "como máximo un origen así."
+        "como máximo una fuente así."
     ),
     "config.part.source.exclude": (
         "Carpetas que nunca se leen: rutas desde la raíz, `*` para exactamente un nombre de "
@@ -1960,19 +2052,21 @@ TEXTS: dict[str, str] = {
         "Personal, a cualquier profundidad)."
     ),
     "config.part.source.collection_folder": (
-        "Reglas para carpetas cuyas subcarpetas son los casos (como archivos anuales)."
+        "Reglas para carpetas cuyas subcarpetas son los casos (por ejemplo, una carpeta por año)."
     ),
     "config.part.collection_folder.pattern": (
-        "Patrón de nombre de la carpeta colectiva; grupo `year` para `starting_at_year`."
+        "Reconoce la carpeta colectiva por el comienzo de su nombre; el grupo `year` da el año "
+        "para «A partir del año»."
     ),
     "config.part.collection_folder.depth": (
         "Los casos están tantos niveles por debajo de la carpeta colectiva."
     ),
     "config.part.collection_folder.only_known": (
-        "Por sí sola, lee solo casos ya conocidos (fecha límite frente a casos antiguos)."
+        "Por sí solo se leen únicamente los casos que el equipo de escaneo ya conoce; los demás, "
+        "solo a petición."
     ),
     "config.part.collection_folder.starting_at_year": (
-        "No leer por sí solas las carpetas colectivas más antiguas; 0 = todos los años."
+        "Las carpetas colectivas de años anteriores solo se leen a petición; 0 = todos los años."
     ),
     "config.part.lock.type": "Tipo de caso de la unidad en la que está la carpeta bloqueada.",
     "config.part.lock.rel_path": "Ruta de la carpeta bloqueada desde la raíz de la unidad.",
@@ -1980,39 +2074,50 @@ TEXTS: dict[str, str] = {
         "Identificador de carpeta del sistema de archivos; así el bloqueo se mantiene aunque se "
         "renombre."
     ),
-    "config.part.phase.abbreviation": "Abreviatura de la fase en el inventario de archivos.",
+    "config.part.phase.abbreviation": (
+        "Esta abreviatura aparece junto al archivo en el índice de documentos."
+    ),
     "config.part.phase.words": "Partes de palabra en la ruta que marcan esta fase.",
     "config.part.section.title": "Título de la sección en la página del caso.",
-    "config.part.section.source": "Origen: ai, facts, script o fixed.",
-    "config.part.section.snippet": (
-        "Fragmentos para ai y facts, un archivo de las partes por fragmento. Un fragmento "
-        "nuevo se recarga en los expedientes terminados."
+    "config.part.section.source": (
+        "ai = escrita por la IA, facts = rellenada por la IA con los datos de los documentos, "
+        "script = rellenada por el programa, fixed = texto fijo."
     ),
-    "config.part.section.script": "Bloque de programa para script: inventory, further o edit.",
-    "config.part.section.text": "Texto fijo para el origen fixed.",
+    "config.part.section.snippet": (
+        "Para el origen ai y facts: las partes del expediente que forman la sección. Una parte "
+        "nueva se añade más tarde en los expedientes ya terminados."
+    ),
+    "config.part.section.script": "Para el origen script: inventory, further o edit.",
+    "config.part.section.text": "Para el origen fixed: este texto aparece en la sección.",
     "config.part.section.links": (
         "Los enlaces del expediente van debajo de esta sección (exactamente una)."
     ),
     "config.part.snippet.part": (
-        "Nombre de archivo del fragmento sin extensión; letras, dígitos, _ y -."
+        "Nombre de archivo de esta parte del expediente, sin extensión; se permiten letras, "
+        "cifras, _ y -."
     ),
     "config.part.snippet.instruction": (
-        "Una o dos frases para la IA sobre qué corresponde a este fragmento."
+        "Una o dos frases a la IA sobre lo que va en esta parte del expediente."
     ),
     "config.part.snippet.update": (
         "Reescribir en las actualizaciones; desactivado = solo en la primera redacción."
     ),
     "config.part.snippet.fields": (
-        "Campos del fragmento. Pon un dato nuevo para expedientes terminados en un "
-        "fragmento nuevo: solo se recarga un fragmento que falta."
+        "Campos de esta parte del expediente. Para los expedientes ya terminados, pon un dato "
+        "nuevo en una parte nueva: solo se añade más tarde una parte que falta."
     ),
     "config.part.field.name": "Nombre del campo.",
-    "config.part.field.type": "text, texts, date, period, value, values, case o entries.",
-    "config.part.field.value_list": "Nombre de la lista de valores para los tipos value y values.",
+    "config.part.field.type": (
+        "text, texts, date, period, value, values, case o entries; en la cabecera del expediente, "
+        "solo text, value o date."
+    ),
+    "config.part.field.value_list": (
+        "Para los tipos value y values: nombre de la lista de valores con los términos permitidos."
+    ),
     "config.part.field.instruction": "Instrucción para la IA sobre este campo.",
     "config.part.field.caption": "Título del campo en la página; vacío = ninguno.",
     "config.part.field.header": "El campo aparece también en la cabecera del expediente.",
-    "config.part.field.subfields": "Campos por entrada para el tipo entries.",
+    "config.part.field.subfields": "Para el tipo entries: los campos por entrada.",
     "config.part.value_list.name": "Nombre de la lista de valores a la que se refieren los campos.",
     "config.part.value_list.values": (
         "Términos permitidos; cualquier otro hace fallar la sesión de IA."
@@ -2022,4 +2127,1196 @@ TEXTS: dict[str, str] = {
     "config.part.list_column.field": "Campo de cabecera del expediente que muestra la columna.",
     "config.part.list_column.title": "Título de la columna en la lista web.",
     "config.part.list_column.filter": "Columna con filtro de casilla; como máximo una.",
+    # --- Admin interface: pages, sections, names, units ----------------------------------------
+    # Groups
+    "admin.group.operation": "Funcionamiento",
+    "admin.group.reading": "Lectura",
+    "admin.group.dossiers": "Expedientes",
+    "admin.group.on_the_road": "Desde fuera",
+    "admin.group.support": "Soporte",
+    "admin.group.system": "Sistema",
+    # Page times
+    "admin.page.times.title": "Horarios de funcionamiento",
+    "admin.page.times.intro": (
+        "El equipo de escaneo hace dos clases de trabajo: las tareas pequeñas, como peticiones y "
+        "documentos nuevos, se hacen a cualquier hora. El trabajo pesado, como escribir los "
+        "expedientes, se deja para las horas tranquilas. Aquí fijas cuáles son y si el equipo "
+        "puede dormir entretanto."
+    ),
+    "admin.section.times.mode.title": "Modo de funcionamiento",
+    "admin.section.times.mode.text": (
+        "La decisión más importante de esta página. De ella depende lo que hacen los horarios de "
+        "más abajo."
+    ),
+    "admin.section.times.week.title": "Cómo es la semana",
+    "admin.section.times.week.text": (
+        "La ventana de reposo, el horario de los casos archivados y, en el modo de ahorro de "
+        "energía, las horas de despertar que resultan de los ajustes."
+    ),
+    "admin.section.times.quiet_window.title": "Ventana de reposo",
+    "admin.section.times.quiet_window.text": (
+        "Las horas tranquilas, casi siempre de noche y en fin de semana. En funcionamiento "
+        "continuo se hace entonces el trabajo pesado: la pasada completa por el servidor de "
+        "archivos, el texto completo y la escritura de los expedientes. En el modo de ahorro de "
+        "energía, el equipo trabaja en cuanto está despierto; ahí la ventana de reposo solo fija "
+        "cuándo se despierta de noche, y solo si los casos archivados no tienen horario propio."
+    ),
+    "admin.label.times.quiet_window_start": "Empieza a las",
+    "admin.unit.times.quiet_window_start": "h",
+    "admin.label.times.quiet_window_end": "Termina a las",
+    "admin.unit.times.quiet_window_end": "h",
+    "admin.label.times.rest_days": "Todo el día en estos días",
+    "admin.label.times.holiday": "Festivos adicionales",
+    "admin.section.times.archive_hours.title": "Horario de los casos archivados",
+    "admin.section.times.archive_hours.text": (
+        "Los casos archivados son casos en los que no ha cambiado nada desde hace algún tiempo. La "
+        "IA también escribe expedientes para ellos, pero con menos prioridad. Aquí le das un "
+        "horario propio para ellos. Si el inicio y el final son iguales, no hay tal horario y vale "
+        "la ventana de reposo."
+    ),
+    "admin.label.times.legacy_window_start": "Empieza a las",
+    "admin.unit.times.legacy_window_start": "h",
+    "admin.label.times.legacy_window_end": "Termina a las",
+    "admin.unit.times.legacy_window_end": "h",
+    "admin.label.times.legacy_rest_days": "Días libres en los que vale las 24 horas",
+    "admin.section.times.tick.title": "Intervalos",
+    "admin.section.times.tick.text": (
+        "Cada cuánto comprueba el equipo de escaneo si hay algo que hacer. Con intervalos más "
+        "cortos reacciona antes, pero accede más al servidor de archivos."
+    ),
+    "admin.label.times.tick_s": "Intervalo entre dos rondas",
+    "admin.unit.times.tick_s": "segundos",
+    "admin.label.times.daemon_s": "Intervalo de los servicios de los complementos",
+    "admin.unit.times.daemon_s": "segundos",
+    "admin.label.times.daemon_stuck_min": "El servicio cuenta como atascado después de",
+    "admin.unit.times.daemon_stuck_min": "minutos",
+    # Page waking
+    "admin.page.waking.title": "Despertar y dormir",
+    "admin.page.waking.intro": (
+        "En el modo de ahorro de energía, el equipo duerme y se despierta según un plan fijo. Cada "
+        "vez que se despierta, busca documentos nuevos y peticiones, hace lo que toca y después "
+        "puede volver a dormir. Mientras duerme, también esperan las peticiones del personal."
+    ),
+    "admin.section.waking.plan.title": "Cómo es la semana",
+    "admin.section.waking.plan.text": (
+        "Cuándo se despierta el equipo, según las horas de esta página y los horarios de "
+        "funcionamiento. Solo se despierta en el modo de ahorro de energía. Ese modo lo eliges en "
+        "los horarios de funcionamiento, en «Modo de funcionamiento»."
+    ),
+    "admin.section.waking.day.title": "De día",
+    "admin.section.waking.day.text": (
+        "Cuanto más corto es el intervalo, antes se atienden las peticiones del personal y más a "
+        "menudo funciona el equipo. Se despierta desde la primera hora, con el intervalo fijado."
+    ),
+    "admin.label.times.wake_window_start": "Primer despertar a las",
+    "admin.unit.times.wake_window_start": "h",
+    "admin.label.times.wake_window_end": "No despertar más desde las",
+    "admin.unit.times.wake_window_end": "h",
+    "admin.label.times.wake_every_h": "En días laborables, cada",
+    "admin.unit.times.wake_every_h": "horas",
+    "admin.label.times.wake_free_day_every_h": "En días libres, cada",
+    "admin.unit.times.wake_free_day_every_h": "horas",
+    "admin.section.waking.night.title": "De noche",
+    "admin.section.waking.night.text": (
+        "De noche se trata del trabajo pesado y de los casos archivados. La noche es el horario de "
+        "los casos archivados o, si no hay tal horario, la ventana de reposo."
+    ),
+    "admin.label.times.wake_night_every_h": "De noche, cada",
+    "admin.unit.times.wake_night_every_h": "horas",
+    "admin.section.waking.sleep.title": "Volver a dormir",
+    "admin.section.waking.sleep.text": (
+        "Es el sistema operativo el que pone el equipo a dormir, no este programa. En el modo de "
+        "ahorro de energía, el programa solo lo mantiene despierto mientras hay trabajo. Aquí "
+        "añades algo de tiempo tras el trabajo de un complemento, por ejemplo para que una "
+        "pregunta de seguimiento a la IA no espere hasta el próximo despertar. Sin complementos de "
+        "este tipo, el valor no cambia nada."
+    ),
+    "admin.label.times.afterglow_min": "Seguir despierto tras el trabajo de un complemento durante",
+    "admin.unit.times.afterglow_min": "minutos",
+    # Page ai
+    "admin.page.ai.title": "Conector de IA",
+    "admin.page.ai.intro": (
+        "La IA lee los documentos y escribe con ellos los expedientes. Aquí eliges qué IA lo hace "
+        "y con qué detalle trabaja. Cuánto puede consumir se fija en «Cuota»."
+    ),
+    "admin.section.ai.connector.title": "Conector",
+    "admin.section.ai.connector.text": (
+        "El programa a través del cual el equipo de escaneo accede a la IA. Sin IA sigue leyendo y "
+        "la búsqueda funciona, pero no se crean expedientes escritos."
+    ),
+    "admin.label.ai.connector": "Conector de IA",
+    "admin.section.ai.sessions.title": "Sesiones",
+    "admin.section.ai.sessions.text": (
+        "La IA trabaja en sesiones sueltas, por ejemplo una por expediente. Aquí están los límites "
+        "de una sesión y si prepara por sí sola los casos archivados que aún no tienen un "
+        "expediente escrito."
+    ),
+    "admin.label.ai.legacy_prepare": "Preparar por sí sola los casos archivados sin expediente",
+    "admin.label.ai.deadline_s": "Plazo máximo por sesión",
+    "admin.unit.ai.deadline_s": "segundos",
+    "admin.label.ai.core_document_max_kb": "Extractos de los documentos clave por sesión",
+    "admin.unit.ai.core_document_max_kb": "KB",
+    "admin.label.ai.new_check_min": "Tras una negativa, volver a preguntar en",
+    "admin.unit.ai.new_check_min": "minutos",
+    "admin.label.ai.skill_initial_fill": "Skill para la primera redacción",
+    "admin.label.ai.skill_refresh": "Skill para la actualización",
+    # Page quota
+    "admin.page.quota.title": "Cuota",
+    "admin.page.quota.intro": (
+        "La IA no está disponible sin límite: según el proveedor hay límites fijos o cada sesión "
+        "cuesta dinero. Aquí fijas cuánto de ello toma el equipo de escaneo. Las peticiones del "
+        "personal van siempre primero, luego los casos activos y al final los casos archivados."
+    ),
+    "admin.section.quota.calculator.title": "Cálculo",
+    "admin.section.quota.calculator.text": (
+        "Lo que decide si una sesión de IA puede empezar ahora. Qué cálculo conviene depende de "
+        "cómo cobra tu proveedor."
+    ),
+    "admin.label.ai.quota": "Cálculo",
+    # Page faults
+    "admin.page.faults.title": "Avisos de avería",
+    "admin.page.faults.intro": (
+        "El equipo de escaneo se vigila a sí mismo: si accede al servidor de archivos, si la IA "
+        "trabaja, si algo está atascado. La página de inicio lo muestra siempre. Aquí fijas quién "
+        "recibe además un correo, y cuándo."
+    ),
+    "admin.section.faults.mail.title": "Aviso de avería por correo",
+    "admin.section.faults.mail.text": (
+        "Sin destinatario no sale ningún correo. Indica a alguien que también pueda ocuparse de "
+        "ello."
+    ),
+    "admin.label.features.alert.enabled": "Avisar de averías por correo",
+    "admin.label.features.alert.recipient": "Destinatarios",
+    "admin.section.faults.reported.title": "De qué se avisa",
+    "admin.section.faults.reported.text": (
+        "Los cortes breves suelen resolverse solos. Con los tiempos de espera evitas que cada uno "
+        "provoque un correo. De algunas cosas se avisa siempre de inmediato, por ejemplo cuando la "
+        "IA tiene la sesión cerrada o hay sospecha de cifrado."
+    ),
+    "admin.label.features.alert.ai_from": "IA desactivada tras tres expedientes fallidos",
+    "admin.label.features.alert.quota": "Calculadora de cuota averiada",
+    "admin.label.features.alert.all_clear": "Aviso de resolución cuando se arregla",
+    "admin.label.features.alert.halted_starting_at_h": "Avisar de IA detenida después de",
+    "admin.unit.features.alert.halted_starting_at_h": "horas",
+    "admin.label.features.alert.precheck_starting_at_min": (
+        "Avisar de comprobación inicial fallida después de"
+    ),
+    "admin.unit.features.alert.precheck_starting_at_min": "minutos",
+    "admin.label.features.alert.retry_h": "Recordar cada",
+    "admin.unit.features.alert.retry_h": "horas",
+    "admin.section.faults.mail_server.title": "Servidor de correo",
+    "admin.section.faults.mail_server.text": (
+        "El buzón de correo desde el que se envían los avisos de avería. Solo sirve para esto."
+    ),
+    "admin.label.features.alert.smtp.host": "Servidor",
+    "admin.label.features.alert.smtp.port": "Puerto",
+    "admin.label.features.alert.smtp.encryption": "Cifrado",
+    "admin.label.features.alert.smtp.user": "Nombre de usuario",
+    "admin.label.features.alert.smtp.sender": "Remitente",
+    "admin.label.features.alert.smtp.deadline_s": "Plazo máximo por envío",
+    "admin.unit.features.alert.smtp.deadline_s": "segundos",
+    "admin.secret.stoermeldung_smtp_pass": "Contraseña",
+    "admin.section.faults.encryption.title": "Sospecha de cifrado (ransomware)",
+    "admin.section.faults.encryption.text": (
+        "El ransomware hace ilegibles los archivos. Si fallan más intentos de lectura de lo "
+        "normal, el equipo de escaneo da la alarma de inmediato. Es solo un indicio y no sustituye "
+        "a la protección antivirus: los archivos que reciben una extensión desconocida al cifrarse "
+        "no se detectan aquí. Un valor bajo avisa antes; uno demasiado bajo avisa también por unos "
+        "pocos archivos dañados."
+    ),
+    "admin.label.suspicion.last": "Comprueba los últimos",
+    "admin.unit.suspicion.last": "intentos de lectura",
+    "admin.label.suspicion.share_percent": "Alarma si han fallado más del",
+    "admin.unit.suspicion.share_percent": "%",
+    # Page sources
+    "admin.page.sources.title": "Fuentes de datos",
+    "admin.page.sources.intro": (
+        "Aquí le dices al equipo de escaneo dónde están tus documentos y cómo reconoce un caso. "
+        "Sin una fuente no lee nada. No cambia nada en los originales del servidor de archivos."
+    ),
+    "admin.section.sources.case_types.title": "Tipos de caso",
+    "admin.section.sources.case_types.text": (
+        "Un tipo de caso es, por ejemplo, «Proyecto» u «Oferta». Para cada uno se indica aquí cómo "
+        "se reconoce la carpeta de un caso, casi siempre por un número al principio de su nombre, "
+        "y en qué lugar de la memoria está su expediente."
+    ),
+    "admin.label.storage.sources": "Fuentes",
+    "admin.label.storage.sources.type": "Tipo de caso",
+    "admin.label.storage.sources.dossier_folder": "Carpeta de los expedientes",
+    "admin.label.storage.sources.page": "Página web",
+    "admin.label.storage.sources.icon": "Icono",
+    "admin.label.storage.sources.number_pattern": "Patrón de búsqueda del número",
+    "admin.label.storage.sources.name_underscores": "Guiones bajos como espacios",
+    "admin.label.storage.sources.key_prefix": "Prefijo",
+    "admin.label.storage.sources.order": "Orden",
+    "admin.label.storage.sources.without_number": "Carpetas sin número",
+    "admin.label.storage.sources.only_text": "Solo texto, sin expediente",
+    "admin.label.storage.sources.exclude": "Carpetas excluidas",
+    "admin.label.storage.sources.collection_folder": "Carpetas colectivas",
+    "admin.label.storage.sources.collection_folder.pattern": "Patrón de búsqueda del nombre",
+    "admin.label.storage.sources.collection_folder.depth": "Niveles hasta el caso",
+    "admin.label.storage.sources.collection_folder.only_known": "Solo casos conocidos",
+    "admin.label.storage.sources.collection_folder.starting_at_year": "A partir del año",
+    "admin.section.sources.volumes.title": "Unidades en este equipo",
+    "admin.section.sources.volumes.text": (
+        "Une cada tipo de caso con la carpeta donde lo encuentra este equipo. Si el servidor de "
+        "archivos se traslada, la ruta se cambia aquí. Antes, pon al día la lista de bloqueo: el "
+        "equipo de escaneo no reconoce en el nuevo lugar las carpetas que se renombraron o "
+        "movieron después de bloquearlas, ni las que solo están indicadas con su identificador, y "
+        "las leería."
+    ),
+    "admin.label.machine.volumes": "Unidades",
+    "admin.label.machine.volumes.type": "Tipo de caso",
+    "admin.label.machine.volumes.path": "Ruta",
+    "admin.label.machine.volumes.name": "Nombre",
+    "admin.section.sources.blocklist.title": "Lista de bloqueo",
+    "admin.section.sources.blocklist.text": (
+        "Para todo lo que no debe estar en la memoria de la empresa, como los expedientes de "
+        "personal. Lo que hay en una carpeta bloqueada no se lee nunca."
+    ),
+    "admin.label.storage.blocklist": "Carpetas bloqueadas",
+    "admin.label.storage.blocklist.type": "Tipo de caso",
+    "admin.label.storage.blocklist.rel_path": "Carpeta",
+    "admin.label.storage.blocklist.identifier": "Identificador de carpeta",
+    # Page reading
+    "admin.page.reading.title": "Lectura",
+    "admin.page.reading.intro": (
+        "Al leer, el equipo de escaneo recorre cada archivo de un caso, extrae el texto y "
+        "clasifica: ¿qué es importante y qué son datos en masa? Aquí lo adaptas a las costumbres "
+        "de tu empresa."
+    ),
+    "admin.section.reading.ocr.title": "Reconocimiento de texto",
+    "admin.section.reading.ocr.text": (
+        "Las páginas escaneadas son solo imágenes. El reconocimiento de texto las convierte en "
+        "texto legible. Más páginas por escaneo significa más detalle, pero también más tiempo."
+    ),
+    "admin.label.read.ocr_language": "Idiomas",
+    "admin.label.read.ocr_pages": "Páginas por escaneo",
+    "admin.unit.read.ocr_pages": "páginas",
+    "admin.label.read.ocr_max_edge_inch": "Omitir como plano si un borde mide más de",
+    "admin.unit.read.ocr_max_edge_inch": "pulgadas",
+    "admin.label.read.scan_threshold_char": "Cuenta como escaneo por debajo de",
+    "admin.unit.read.scan_threshold_char": "caracteres por página",
+    "admin.section.reading.word_lists.title": "Listas de palabras de la empresa",
+    "admin.section.reading.word_lists.text": (
+        "Cada empresa llama a sus carpetas y archivos de otra manera. Con estas palabras, el "
+        "equipo de escaneo aprende tus nombres, por ejemplo qué documentos son los más importantes "
+        "de un caso. La primera columna la mantiene la empresa. La segunda la rellena la "
+        "calibración: la IA mira un caso de ejemplo y propone palabras. No lo hace para las "
+        "extensiones ni para los archivos que nunca se registran."
+    ),
+    "admin.row.reading.word_lists.always_ingest": (
+        "Carpetas que siempre se leen archivo por archivo"
+    ),
+    "admin.row.reading.word_lists.series_folder": "Carpetas con datos en masa",
+    "admin.row.reading.word_lists.never_series_file_word": "Nombre de archivo: nunca una serie",
+    "admin.row.reading.word_lists.series_file_word": "Nombre de archivo: serie",
+    "admin.row.reading.word_lists.core_documents": "Documentos clave",
+    "admin.row.reading.word_lists.protocol_folder": "Carpetas con protocolos",
+    "admin.row.reading.word_lists.image_folder": "Carpetas de imágenes",
+    "admin.row.reading.word_lists.own_tasks_extensions": "Extensiones de productos propios",
+    "admin.row.reading.word_lists.mail_extensions": "Extensiones de correos",
+    "admin.row.reading.word_lists.ignore_file_names": "Archivos que nunca se registran",
+    "admin.column.reading.word_lists.read": "Empresa",
+    "admin.column.reading.word_lists.supplement": "Añadido por la calibración",
+    "admin.column.reading.word_lists.example": "Ejemplos para la IA",
+    "admin.section.reading.own_products.title": "Productos propios",
+    "admin.section.reading.own_products.text": (
+        "Documentos que escribe tu propia empresa. Quedan fuera de la búsqueda de partes; si no, "
+        "tu empresa aparecería en todos los sitios."
+    ),
+    "admin.label.read.own_tasks_folder": "El nombre de la carpeta empieza por",
+    "admin.label.read.own_tasks_files": "El nombre del archivo empieza por",
+    "admin.label.read.phases": "Fases en el índice de documentos",
+    "admin.label.read.phases.abbreviation": "Abreviatura",
+    "admin.label.read.phases.words": "Palabras",
+    "admin.section.reading.series.title": "Series",
+    "admin.section.reading.series.text": (
+        "Nadie necesita ver en el expediente cien protocolos de medición iguales, uno por uno. A "
+        "partir de la cantidad fijada, el equipo de escaneo agrupa los archivos del mismo tipo en "
+        "una serie y, al importarlos, lee solo una muestra."
+    ),
+    "admin.label.read.threshold_series": "Serie a partir de",
+    "admin.unit.read.threshold_series": "archivos",
+    "admin.label.read.threshold_series_folder": "En una carpeta de series, ya a partir de",
+    "admin.unit.read.threshold_series_folder": "archivos",
+    "admin.label.read.series_sample": "Muestra por serie",
+    "admin.unit.read.series_sample": "archivos",
+    "admin.label.read.series_similar": "Similitud mínima",
+    "admin.unit.read.series_similar": "(de 0 a 1)",
+    "admin.label.read.series_outlier_share": (
+        "Un archivo suelto cuenta como atípico si la proporción de series supera"
+    ),
+    "admin.unit.read.series_outlier_share": "(de 0 a 1)",
+    "admin.section.reading.limits.title": "Límites",
+    "admin.section.reading.limits.text": (
+        "Protege de archivos sueltos enormes o dañados que, si no, lo retrasarían todo. Los dos "
+        "últimos valores solo acortan lo que muestra el índice de documentos. Normalmente no hace "
+        "falta cambiar nada aquí."
+    ),
+    "admin.label.read.text_truncate": "Texto por documento al leer",
+    "admin.unit.read.text_truncate": "caracteres",
+    "admin.label.read.depth_truncate": "Texto por documento en el texto completo",
+    "admin.unit.read.depth_truncate": "caracteres",
+    "admin.label.read.xlsx_max_lines": "Hojas de cálculo de hasta",
+    "admin.unit.read.xlsx_max_lines": "filas",
+    "admin.label.read.plain_text_max_bytes": "De archivos de texto sin formato, como máximo",
+    "admin.unit.read.plain_text_max_bytes": "bytes",
+    "admin.label.read.deadline_text_s": "Plazo máximo por extracto de PDF o página reconocida",
+    "admin.unit.read.deadline_text_s": "segundos",
+    "admin.label.read.deadline_soffice_s": "Plazo máximo por archivo antiguo de Word",
+    "admin.unit.read.deadline_soffice_s": "segundos",
+    "admin.label.read.index_group_starting_at": "Agrupar en el índice de documentos a partir de",
+    "admin.unit.read.index_group_starting_at": "archivos",
+    "admin.label.read.index_group_names": "Nombres por grupo",
+    "admin.unit.read.index_group_names": "elementos",
+    # Page deep_scan
+    "admin.page.deep_scan.title": "Escaneo profundo y archivos comprimidos",
+    "admin.page.deep_scan.intro": (
+        "Después de leer, el equipo de escaneo solo conoce el principio de los documentos largos y "
+        "solo una muestra de cada serie. El escaneo profundo los lee por completo, palabra por "
+        "palabra. Tarda más, pero después la IA encuentra también detalles en mitad de un "
+        "documento."
+    ),
+    "admin.section.deep_scan.on_request.title": "Escaneo profundo",
+    "admin.section.deep_scan.on_request.text": (
+        "Una persona del personal puede pedir el texto completo de un caso. Esto va antes que el "
+        "resto del trabajo."
+    ),
+    "admin.label.features.deep_scan.enabled": "Texto completo de un caso a petición",
+    "admin.label.features.deep_scan.extensions": "Tipos de archivo",
+    "admin.section.deep_scan.full_text.title": "Texto completo por adelantado",
+    "admin.section.deep_scan.full_text.text": (
+        "Para que nadie tenga que esperar, el equipo de escaneo lee por sí solo, poco a poco, el "
+        "texto completo de todos los casos en la ventana de reposo. Los minutos fijan cuánto "
+        "tiempo seguido lee antes de volver a buscar documentos nuevos."
+    ),
+    "admin.label.features.full_text.enabled": "Leer por adelantado en la ventana de reposo",
+    "admin.label.features.full_text.budget_min": "Como máximo por ronda",
+    "admin.unit.features.full_text.budget_min": "minutos",
+    "admin.label.features.full_text.precedence": "Carpetas sin caso: primero estas",
+    "admin.section.deep_scan.packed_files.title": "Archivos comprimidos",
+    "admin.section.deep_scan.packed_files.text": (
+        "Algunas cosas están dentro de archivos ZIP o de adjuntos de correo. Si está activado, el "
+        "equipo de escaneo lee también su contenido."
+    ),
+    "admin.label.features.archives.enabled": "Mirar dentro de ZIP, RAR, 7z y adjuntos de correo",
+    "admin.label.features.archives.depth": "Anidados hasta",
+    "admin.unit.features.archives.depth": "niveles",
+    "admin.label.features.archives.deadline_s": "Plazo máximo por archivo comprimido",
+    "admin.unit.features.archives.deadline_s": "segundos",
+    "admin.section.deep_scan.folder_directory.title": "Directorio de carpetas",
+    "admin.section.deep_scan.folder_directory.text": (
+        "Una lista de las carpetas del servidor de archivos, hasta llegar a cada caso; las "
+        "carpetas bloqueadas no figuran en ella. Si la IA del puesto de trabajo no encuentra un "
+        "caso por la vía normal, sigue buscando ahí."
+    ),
+    "admin.label.features.folder_directory.enabled": (
+        "Escribir un directorio de las carpetas con cada pasada completa"
+    ),
+    "admin.label.features.folder_directory.depth": (
+        "Profundidad de las carpetas no asignadas a un caso"
+    ),
+    "admin.unit.features.folder_directory.depth": "niveles",
+    "admin.section.deep_scan.sidecar.title": "Lista de protocolos e imágenes",
+    "admin.section.deep_scan.sidecar.text": (
+        "A menudo hay demasiados protocolos y fotos para nombrarlos uno por uno en el expediente. "
+        "Si quieres, cada caso recibe una lista aparte para ellos, solo con los nombres y sin "
+        "contenido."
+    ),
+    "admin.label.features.sidecar.enabled": "Crear una lista por caso",
+    "admin.label.features.sidecar.file_name": "Nombre de archivo",
+    "admin.label.features.sidecar.title": "Título",
+    "admin.label.features.sidecar.name_logs": "Título para los protocolos",
+    "admin.label.features.sidecar.name_images": "Título para las imágenes",
+    "admin.label.features.sidecar.group_folder": "Agrupar en la carpeta",
+    "admin.label.features.sidecar.identifier_pattern": "Patrón de búsqueda del identificador",
+    "admin.label.features.sidecar.name_identifier": "Palabra para archivos sin identificador",
+    # Page dossier
+    "admin.page.dossier.title": "Expediente y página del caso",
+    "admin.page.dossier.intro": (
+        "Para cada caso, la IA escribe un expediente: de qué trata, quién participa, qué ha pasado "
+        "últimamente. Con él se hace la página del caso que lee tu personal. Aquí fijas lo que "
+        "contiene."
+    ),
+    "admin.section.dossier.page.title": "Página del caso",
+    "admin.section.dossier.page.text": (
+        "Las secciones de la página, de arriba abajo. Algunas las escribe la IA, las demás las "
+        "rellena el programa."
+    ),
+    "admin.label.dossier.page": "Secciones de la página",
+    "admin.label.dossier.page.title": "Título",
+    "admin.label.dossier.page.source": "Origen",
+    "admin.label.dossier.page.snippet": "Contenido de la IA",
+    "admin.label.dossier.page.snippet.part": "Nombre de archivo",
+    "admin.label.dossier.page.snippet.instruction": "Instrucción a la IA",
+    "admin.label.dossier.page.snippet.update": "Reescribir al actualizar",
+    "admin.label.dossier.page.snippet.fields": "Campos",
+    "admin.label.dossier.page.snippet.fields.name": "Nombre",
+    "admin.label.dossier.page.snippet.fields.type": "Tipo",
+    "admin.label.dossier.page.snippet.fields.value_list": "Lista de valores",
+    "admin.label.dossier.page.snippet.fields.instruction": "Instrucción a la IA",
+    "admin.label.dossier.page.snippet.fields.caption": "Rótulo",
+    "admin.label.dossier.page.snippet.fields.header": "También en la cabecera del expediente",
+    "admin.label.dossier.page.snippet.fields.subfields": "Subcampos",
+    "admin.label.dossier.page.script": "Bloque del programa",
+    "admin.label.dossier.page.text": "Texto fijo",
+    "admin.label.dossier.page.links": "Enlaces debajo",
+    "admin.label.dossier.list_columns": "Columnas adicionales en las listas",
+    "admin.label.dossier.list_columns.field": "Campo de cabecera",
+    "admin.label.dossier.list_columns.title": "Título",
+    "admin.label.dossier.list_columns.filter": "Con filtro",
+    "admin.section.dossier.header.title": "Datos en la cabecera del expediente",
+    "admin.section.dossier.header.text": (
+        "Datos fijos que debería tener cada expediente, como la persona de contacto o el importe "
+        "del pedido. Si además son una columna en las listas, los casos se pueden ordenar por "
+        "ellos y filtrar por una de las columnas. Una lista de valores permite solo ciertos "
+        "términos, para que cada expediente no lo llame de otra manera."
+    ),
+    "admin.label.dossier.header_fields": "Campos de cabecera",
+    "admin.label.dossier.header_fields.name": "Nombre",
+    "admin.label.dossier.header_fields.type": "Tipo",
+    "admin.label.dossier.header_fields.value_list": "Lista de valores",
+    "admin.label.dossier.header_fields.instruction": "Instrucción a la IA",
+    "admin.label.dossier.header_fields.caption": "Rótulo",
+    "admin.label.dossier.header_fields.header": "También en la cabecera del expediente",
+    "admin.label.dossier.header_fields.subfields": "Subcampos",
+    "admin.label.dossier.value_lists": "Listas de valores",
+    "admin.label.dossier.value_lists.name": "Nombre",
+    "admin.label.dossier.value_lists.values": "Términos",
+    "admin.label.dossier.required_facts": "Datos obligatorios por tipo de caso",
+    "admin.label.dossier.required_facts.type": "Tipo de caso",
+    "admin.label.dossier.required_facts.facts": "Datos",
+    "admin.label.dossier.tags": "Etiquetas",
+    "admin.section.dossier.misc.title": "Campo Varios",
+    "admin.section.dossier.misc.text": (
+        "Un campo adicional en cada parte del expediente que rellena la IA, pensado para cosas "
+        "importantes que no encajan en ningún otro campo."
+    ),
+    "admin.label.dossier.misc_caption": "Rótulo",
+    "admin.label.dossier.misc": "Nombre del campo",
+    "admin.section.dossier.start_page.title": "Página de inicio",
+    "admin.section.dossier.start_page.text": (
+        "Lo que muestra la página de inicio para el personal. Ten cuidado con el primer valor: "
+        "también decide qué caso cuenta como activo. La IA trabaja en los casos activos antes que "
+        "en los archivados."
+    ),
+    "admin.label.times.active_days": "Un caso cuenta como activo tras un cambio en los últimos",
+    "admin.unit.times.active_days": "días",
+    "admin.label.times.overview_days": "El registro de actividad muestra",
+    "admin.unit.times.overview_days": "días",
+    "admin.label.times.incident_days": "Las incidencias resueltas siguen en verde durante",
+    "admin.unit.times.incident_days": "días",
+    "admin.section.dossier.technical.title": "Aspectos técnicos",
+    "admin.section.dossier.technical.text": (
+        "Nombres de los que dependen otras partes. Cámbialos solo junto con tu soporte."
+    ),
+    "admin.label.dossier.web_folder": "Carpeta de las páginas web",
+    "admin.label.dossier.field_type": "Campo de cabecera del tipo de caso",
+    # Page facts
+    "admin.page.facts.title": "Datos y partes",
+    "admin.page.facts.intro": (
+        "La IA extrae de los documentos los datos más importantes: citas, importes, empresas y sus "
+        "roles. Aquí le das términos y le dices en qué debe fijarse."
+    ),
+    "admin.section.facts.terms.title": "Términos permitidos",
+    "admin.section.facts.terms.text": (
+        "Sin indicaciones, la IA elige sus propios términos, y lo mismo se llama «cliente» en un "
+        "sitio y «comprador» en otro. Con una lista usa solo esos términos. Si una de las cuatro "
+        "primeras listas queda vacía, ahí se permite todo."
+    ),
+    "admin.label.features.facts.appointment_types": "Tipos de citas",
+    "admin.label.features.facts.document_type": "Tipos de documento",
+    "admin.label.features.facts.amount_type": "Tipos de importes",
+    "admin.label.features.facts.roles": "Roles",
+    "admin.label.features.facts.single_role": "Roles con una sola empresa",
+    "admin.label.features.facts.own_roles": "Roles de tu propia empresa",
+    "admin.section.facts.hints.title": "Indicaciones a la IA",
+    "admin.section.facts.hints.text": (
+        "Frases que recibe la IA al leer los documentos o al escribir el expediente. Útiles para "
+        "particularidades de tu empresa que no puede conocer."
+    ),
+    "admin.label.features.facts.hints": "Al leer los documentos",
+    "admin.label.features.facts.hint_dossier": "Al escribir el expediente",
+    "admin.label.features.facts.reference": "Referencia por documento",
+    "admin.section.facts.parties.title": "Partes",
+    "admin.section.facts.parties.text": (
+        "Reúne de los documentos de un caso quién participa y con qué rol. Con ello se hace la "
+        "lista de partes del expediente. Los campos fijan qué datos contiene de cada una."
+    ),
+    "admin.label.features.parties.enabled": "Reunir pasajes que pueden nombrar partes",
+    "admin.label.features.parties.fields": "Campos por parte",
+    "admin.label.features.parties.fields.name": "Nombre",
+    "admin.label.features.parties.fields.type": "Tipo",
+    "admin.label.features.parties.fields.value_list": "Lista de valores",
+    "admin.label.features.parties.fields.instruction": "Instrucción a la IA",
+    "admin.label.features.parties.fields.caption": "Rótulo",
+    "admin.label.features.parties.fields.header": "También en la cabecera del expediente",
+    "admin.label.features.parties.fields.subfields": "Subcampos",
+    "admin.label.features.parties.template": "Plantilla de la lista de partes",
+    "admin.label.features.parties.context_char": "Texto alrededor de un pasaje encontrado",
+    "admin.unit.features.parties.context_char": "caracteres",
+    "admin.label.features.parties.postal_code_pattern": "Patrón de búsqueda del código postal",
+    "admin.label.features.parties.case_genitive": "Palabra para el caso",
+    "admin.section.facts.predecessor.title": "Encontrar el antecesor",
+    "admin.section.facts.predecessor.text": (
+        "De una oferta sale a menudo un pedido con número propio. El equipo de escaneo lo reconoce "
+        "por los archivos comunes y enlaza el uno con el otro."
+    ),
+    "admin.label.features.quote_search.enabled": "Buscar el antecesor",
+    "admin.label.features.quote_search.from": "Tipo del antecesor",
+    "admin.label.features.quote_search.to": "Tipo del sucesor",
+    "admin.label.features.quote_search.coverage": "Archivos comunes, como mínimo",
+    "admin.unit.features.quote_search.coverage": "(de 0 a 1)",
+    "admin.label.features.quote_search.min_rarely": "Archivos comunes poco frecuentes, como mínimo",
+    "admin.unit.features.quote_search.min_rarely": "elementos",
+    "admin.label.features.quote_search.rarely_limit": (
+        "Un archivo cuenta como poco frecuente si está como máximo en"
+    ),
+    "admin.unit.features.quote_search.rarely_limit": "casos",
+    "admin.section.facts.recognition.title": "Reconocimiento",
+    "admin.section.facts.recognition.text": (
+        "Ajustes finos para reconocer fechas, nombres de empresas y totales. Los valores por "
+        "defecto encajan con el idioma fijado."
+    ),
+    "admin.label.features.facts.keywords": "Extractos alrededor de estas palabras",
+    "admin.label.features.facts.total_from": "Buscar el total en",
+    "admin.label.features.facts.legal_forms": "Formas jurídicas que se ignoran al comparar",
+    "admin.label.features.facts.similar": "Misma empresa a partir de una similitud de",
+    "admin.unit.features.facts.similar": "(de 0 a 1)",
+    "admin.label.features.facts.without_fingerprint": (
+        "Tipos de documento y de cita que no renuevan el expediente"
+    ),
+    "admin.label.features.facts.case": "Palabra para el caso",
+    "admin.label.features.facts.months": "Nombres de los meses",
+    "admin.label.features.facts.date_patterns": "Formas de fecha",
+    # Page notices
+    "admin.page.notices.title": "Respuesta a las peticiones",
+    "admin.page.notices.intro": (
+        "El equipo de escaneo puede comunicar al puesto de trabajo qué ha pasado con una petición, "
+        "por ejemplo que ha terminado un escaneo profundo solicitado. Cuando el personal pregunta "
+        "a su IA por el escaneo profundo, ella lee esta respuesta."
+    ),
+    "admin.section.notices.window.title": "Respuesta a las peticiones",
+    "admin.section.notices.window.text": (
+        "Si está desactivado, no hay respuesta. El puesto de trabajo no muestra entonces por qué "
+        "ha fallado una petición."
+    ),
+    "admin.label.features.notices.enabled": "Escribir respuestas",
+    "admin.label.features.notices.sender": "Nombre del remitente",
+    "admin.label.features.notices.retain_days": "Los resultados se conservan durante",
+    "admin.unit.features.notices.retain_days": "días",
+    "admin.label.features.notices.folder": "Carpeta",
+    # Page company
+    "admin.page.company.title": "Empresa e idioma",
+    "admin.page.company.intro": (
+        "Datos básicos que aparecen en muchos sitios: en los expedientes, en las páginas web y en "
+        "los encargos a la IA."
+    ),
+    "admin.section.company.company.title": "Empresa",
+    "admin.section.company.company.text": (
+        "El nombre de la empresa le dice a la IA quiénes somos «nosotros», para que no tome tu "
+        "propio membrete por el cliente. El nombre, la etiqueta y el idioma se fijan una vez en la "
+        "instalación."
+    ),
+    "admin.label.company.name": "Nombre de la empresa",
+    "admin.label.company.page_title": "Título de la página de inicio",
+    "admin.label.company.tag": "Etiqueta de la empresa",
+    "admin.label.language": "Idioma",
+    # Page machine
+    "admin.page.machine.title": "Equipo y carpetas",
+    "admin.page.machine.intro": (
+        "Dónde guarda sus datos el equipo de escaneo y qué programas auxiliares usa. Se fija en la "
+        "instalación y después cambia pocas veces."
+    ),
+    "admin.section.machine.locations.title": "Ubicaciones",
+    "admin.section.machine.locations.text": (
+        "Tres ubicaciones sin las que no funciona nada: la memoria con los expedientes, la carpeta "
+        "de trabajo para datos intermedios y el libro de registro. Una ruta incorrecta lo detiene "
+        "todo; por eso solo las cambia la instalación."
+    ),
+    "admin.label.machine.memory": "Memoria",
+    "admin.label.machine.work_dir": "Carpeta de trabajo",
+    "admin.label.machine.log_folder": "Libro de registro y registros",
+    "admin.section.machine.more_locations.title": "Otras ubicaciones",
+    "admin.section.machine.more_locations.text": (
+        "Si los campos quedan vacíos, el equipo de escaneo usa sus ubicaciones habituales. Solo el "
+        "archivo con contraseñas necesita una entrada propia."
+    ),
+    "admin.label.machine.exchange": "Buzón",
+    "admin.label.machine.secrets_file": "Archivo con contraseñas",
+    "admin.label.machine.log_archive": "Registros antiguos",
+    "admin.label.machine.log_max_mb": "Empezar un registro nuevo a partir de",
+    "admin.unit.machine.log_max_mb": "MB",
+    "admin.section.machine.performance.title": "Rendimiento",
+    "admin.section.machine.performance.text": (
+        "Leer varios archivos a la vez es más rápido, pero carga el equipo. Limítalo si alguien "
+        "más trabaja en el mismo equipo."
+    ),
+    "admin.label.machine.worker": "Lectores en paralelo al leer",
+    "admin.unit.machine.worker": "(0 = todos los núcleos)",
+    "admin.label.machine.worker_depth": "Lectores en paralelo en el escaneo profundo",
+    "admin.unit.machine.worker_depth": "(0 = como arriba)",
+    "admin.section.machine.programs.title": "Programas auxiliares",
+    "admin.section.machine.programs.text": (
+        "Programas que sacan texto de escaneos, PDF y archivos antiguos de Word y abren archivos "
+        "comprimidos como RAR y 7z. Si falta uno, esos archivos quedan sin leer."
+    ),
+    "admin.label.machine.tesseract": "Reconocimiento de texto",
+    "admin.label.machine.tessdata": "Datos de idioma del reconocimiento de texto",
+    "admin.label.machine.pdftotext": "Texto de los PDF",
+    "admin.label.machine.soffice": "Archivos antiguos de Word",
+    "admin.label.machine.tar": "Abrir archivos comprimidos",
+    "admin.section.machine.reconcile.title": "Conciliación nocturna",
+    "admin.section.machine.reconcile.text": (
+        "Cada noche, el equipo de escaneo compara si el servidor de archivos y los expedientes "
+        "siguen coincidiendo, y escribe un informe sobre ello."
+    ),
+    "admin.label.reconcile.report_keep": "Informes que se conservan",
+    "admin.unit.reconcile.report_keep": "elementos",
+    "admin.label.reconcile.old_starting_at_days": "Plegar los hallazgos después de",
+    "admin.unit.reconcile.old_starting_at_days": "días",
+    "admin.section.machine.admin.title": "Administración",
+    "admin.section.machine.admin.text": (
+        "Esta interfaz solo funciona mientras hace falta. Si ya no la usa nadie, se cierra pasado "
+        "el tiempo fijado."
+    ),
+    "admin.label.machine.admin_idle_min": "La administración se cierra después de",
+    "admin.unit.machine.admin_idle_min": "minutos",
+    # Page modules
+    "admin.page.modules.title": "Complementos",
+    "admin.page.modules.intro": (
+        "El núcleo lee documentos y escribe expedientes. De las tareas adicionales se encargan "
+        "complementos que activas y desactivas uno por uno. Si un complemento está desactivado, el "
+        "resto sigue funcionando igual."
+    ),
+    "admin.section.modules.modules.title": "Complementos",
+    "admin.section.modules.modules.text": "Lo que está activado además del núcleo.",
+    "admin.label.features.addons": "Complementos activados",
+    "admin.section.modules.folders.title": "Otras carpetas con complementos",
+    "admin.section.modules.folders.text": "Para complementos que no vienen con el programa.",
+    "admin.label.features.addon_paths": "Carpetas",
+    # Page backups
+    "admin.page.backups.title": "Copias de seguridad",
+    "admin.page.backups.intro": (
+        "Aquí guardas el estado actual de los ajustes y recuperas uno anterior. Con un comentario "
+        "sabrás también más adelante por qué cambiaste algo."
+    ),
+    "admin.section.backups.backups.title": "Hacer copia de seguridad de los ajustes",
+    "admin.section.backups.backups.text": (
+        "Una copia de seguridad es una copia del archivo con los ajustes. Si este se basa en un "
+        "segundo archivo de la misma carpeta, también se incluye. Otros archivos, las contraseñas, "
+        "los expedientes y los documentos no forman parte de ella; también se quedan como están "
+        "cuando se restaura una copia de seguridad."
+    ),
+    # The interface itself; double brackets: the page fills them, not the catalog
+    "admin.ui.brand": "Base de conocimiento",
+    "admin.ui.title": "Administración del equipo de escaneo",
+    "admin.ui.navigation": "Áreas",
+    "admin.ui.skip": "Saltar al contenido",
+    "admin.ui.close": "Cerrar",
+    "admin.ui.reload": "Recargar",
+    "admin.ui.quoted": "«{{name}}»",
+    "admin.ui.nav.open": "{{n}} sin guardar",
+    "admin.ui.nav.off": "desactivado",
+    "admin.ui.start.title": "Vista general",
+    "admin.ui.start.intro": "Qué hace el equipo de escaneo en este momento y dónde se ajusta.",
+    "admin.ui.plan.loading": "Se está calculando el plan.",
+    "admin.ui.plan.refused": "Con estos valores no se puede calcular ningún plan.",
+    "admin.ui.plan.failed": "El plan no se ha podido calcular en este momento.",
+    "admin.ui.plan.outdated": "Abajo sigue el último plan válido; está desfasado.",
+    "admin.ui.plan.continuous": "El equipo funciona todo el tiempo y no hay que despertarlo.",
+    "admin.ui.plan.never": (
+        "No hay ninguna hora de despertar fijada. El equipo no se despierta nunca."
+    ),
+    "admin.ui.plan.not_set_up": (
+        "El despertar no está instalado en este equipo, por eso no se despierta. El plan muestra "
+        "lo que prevén los ajustes."
+    ),
+    "admin.ui.plan.once": "El equipo se despierta una vez por semana.",
+    "admin.ui.plan.times": "El equipo se despierta {{n}} veces por semana.",
+    "admin.ui.plan.next": "La próxima vez: {{time}}.",
+    "admin.ui.plan.saving": (
+        "En el modo de ahorro de energía, cada día entero cuenta como día de reposo. De la ventana "
+        "de reposo solo se muestran aquí las horas fijadas."
+    ),
+    "admin.ui.plan.archive_off": (
+        "«{{name}}» está desactivado, por eso no se dibuja aquí el horario de los casos "
+        "archivados. En esas horas, la IA sigue poniendo al día los casos archivados que ya tienen "
+        "un expediente escrito."
+    ),
+    "admin.ui.plan.holiday": (
+        "Los festivos adicionales no se dibujan. En ellos, la ventana de reposo y el horario de "
+        "los casos archivados valen todo el día; el despertar sigue como siempre."
+    ),
+    "admin.ui.plan.picture": "Imagen de la semana, hora por hora. Lo mismo está abajo como texto.",
+    "admin.ui.plan.quiet": "Ventana de reposo",
+    "admin.ui.plan.archive": "Horario de los casos archivados",
+    "admin.ui.plan.wake": "Despertar",
+    "admin.ui.plan.now": "Ahora",
+    "admin.ui.plan.day": "Día",
+    "admin.ui.plan.as_text": "Plan de la semana como texto, horas de 0 a 24",
+    "admin.ui.plan.none": "ninguna",
+    "admin.ui.plan.all_day": "todo el día",
+    "admin.ui.waking.continuous": (
+        "El despertar solo existe en el modo de ahorro de energía. Ahora está elegido el "
+        "funcionamiento continuo."
+    ),
+    "admin.ui.waking.change": "Cambiar el modo de funcionamiento",
+    "admin.ui.waking.free_days": (
+        "Para el despertar solo cuentan como libres los días de la semana que eliges como días "
+        "libres en el horario de los casos archivados, aunque estos no tengan horario propio. Los "
+        "días de reposo y los festivos no cuentan aquí."
+    ),
+    "admin.ui.waking.free_days_change": "Cambiar los días libres",
+    "admin.ui.overview.loading": "La vista general se está cargando.",
+    "admin.ui.overview.as_of": "Datos de: {{time}}.",
+    "admin.ui.overview.renews": "La vista general se actualiza sola.",
+    "admin.ui.overview.not_renewed": (
+        "La vista general no se ha podido actualizar; abajo está el último estado. Se sigue "
+        "intentando."
+    ),
+    "admin.ui.overview.none": "La vista general no se ha podido leer. Se sigue intentando.",
+    "admin.ui.overview.saved": (
+        "Aquí se muestra lo que está guardado. Tus cambios pendientes aún no están incluidos."
+    ),
+    "admin.ui.overview.problem.config_unusable": (
+        "No se puede leer porque algo falla en la configuración."
+    ),
+    "admin.ui.overview.problem.memory_missing": (
+        "No se puede acceder a la carpeta con los datos de la base de conocimiento."
+    ),
+    "admin.ui.overview.problem.pulse_missing": (
+        "El equipo de escaneo aún no ha escrito ninguna señal de vida. Probablemente el servicio "
+        "nunca ha funcionado aquí."
+    ),
+    "admin.ui.overview.problem.pulse_unreadable": (
+        "La señal de vida del equipo de escaneo no se puede leer."
+    ),
+    "admin.ui.overview.problem.ledger_missing": (
+        "Aún no hay libro de registro. El servicio lo crea cuando arranca por primera vez."
+    ),
+    "admin.ui.overview.problem.ledger_unreadable": (
+        "El libro de registro no se puede leer en este momento. Puede estar bloqueado, incompleto "
+        "o dañado."
+    ),
+    "admin.ui.overview.problem.ai_not_loaded": (
+        "Hay un conector de IA elegido, pero no funciona, o no funciona su cálculo. El comando "
+        "vbkb check dice por qué."
+    ),
+    "admin.ui.overview.problem.failed": "Esta parte no se ha podido leer.",
+    "admin.ui.overview.problem.other": "Esta parte no está disponible por ahora.",
+    "admin.ui.overview.condition.title": "Estado",
+    "admin.ui.overview.condition.text": (
+        "Si el equipo de escaneo trabaja. Para ello, el servicio escribe una señal de vida en cada "
+        "ronda."
+    ),
+    "admin.ui.overview.alive.fine": "Funciona sin averías",
+    "admin.ui.overview.alive.yes": "Está funcionando",
+    "admin.ui.overview.alive.was": "Funcionaba la última vez",
+    "admin.ui.overview.alive.see": "Algo no está en orden o no se puede leer; mira en: {{names}}.",
+    "admin.ui.overview.alive.ai_not": (
+        "El proceso de IA no está funcionando. Es normal poco después de arrancar el equipo. Si "
+        "sigue así, comprueba si se ha iniciado."
+    ),
+    "admin.ui.overview.alive.no": "Sin señal de vida desde {{time}}",
+    "admin.ui.overview.alive.no_text": (
+        "Más de {{minutes}} minutos sin señal de vida cuentan como una caída; el tiempo de sueño "
+        "previsto ya está incluido. Comprueba que el equipo está encendido y el servicio está "
+        "funcionando."
+    ),
+    "admin.ui.overview.alive.last": "Última señal de vida",
+    "admin.ui.overview.mode": "Modo de funcionamiento",
+    "admin.ui.overview.waking.next": "Próximo despertar",
+    "admin.ui.overview.waking.continuous": (
+        "ninguno; en funcionamiento continuo, el equipo funciona todo el tiempo"
+    ),
+    "admin.ui.overview.waking.not_set_up": "ninguno; el despertar no está instalado en este equipo",
+    "admin.ui.overview.waking.no_wake_time": "ninguno; no hay ninguna hora de despertar fijada",
+    "admin.ui.overview.waking.other": "ninguno previsto",
+    "admin.ui.overview.faults.title": "Averías",
+    "admin.ui.overview.faults.text": (
+        "Lo que no funciona en este momento y aún no se ha resuelto: primero las averías, luego "
+        "los casos fallidos, siempre con lo más reciente delante."
+    ),
+    "admin.ui.overview.faults.none": "Ninguna avería abierta.",
+    "admin.ui.overview.faults.last_sign": (
+        "Esto es lo que se sabía con la última señal de vida. Lo que vino después no se conoce."
+    ),
+    "admin.ui.overview.faults.no_sign": (
+        "No se sabe si el equipo trabaja en este momento. Por eso, esto puede estar desfasado."
+    ),
+    "admin.ui.overview.faults.begun": "Empezado: {{what}}, {{time}}. No se sabe si ha terminado.",
+    "admin.ui.overview.faults.failed": "{{folder}}: no importado, falló dos veces, desde {{time}}.",
+    "admin.ui.overview.faults.running": "En marcha ahora: {{what}}, desde {{time}}.",
+    "admin.ui.overview.run.case": "importación de casos sueltos",
+    "admin.ui.overview.run.poll": "búsqueda de documentos nuevos y modificados",
+    "admin.ui.overview.run.sweep": "pasada completa por todos los casos",
+    "admin.ui.overview.run.deep_scan": "escaneo profundo",
+    "admin.ui.overview.run.full_text": "texto completo por adelantado",
+    "admin.ui.overview.quota.title": "Cuota de la IA",
+    "admin.ui.overview.quota.text": (
+        "Cuánto se ha consumido de lo que permite tu proveedor o tu presupuesto. De ello depende "
+        "que la IA empiece una sesión nueva."
+    ),
+    "admin.ui.overview.quota.off": "No hay ninguna IA conectada, por eso no se consume nada.",
+    "admin.ui.overview.quota.empty": "Aún no hay ninguna medición.",
+    "admin.ui.overview.quota.used": "{{percent}} %",
+    "admin.ui.overview.quota.limit": "Límite de los casos archivados: {{percent}} %.",
+    "admin.ui.overview.quota.until": "Empieza de nuevo: {{time}}.",
+    "admin.ui.overview.quota.mark": (
+        "La línea muestra el límite de los casos archivados; la barra, el consumo comunicado. Los "
+        "casos archivados también pueden esperar antes de llegar a la línea, por ejemplo porque "
+        "también cuentan las sesiones en marcha."
+    ),
+    "admin.ui.overview.quota.as_text": "Cálculo como texto",
+    "admin.ui.overview.quota.change": "Ajustar la cuota",
+    "admin.ui.overview.ai.title": "Trabajo de la IA",
+    "admin.ui.overview.ai.text": (
+        "En qué trabaja la IA y qué viene después. Las peticiones del personal van antes que todo "
+        "lo demás; los casos archivados, al final."
+    ),
+    "admin.ui.overview.ai.ok": "El proceso de IA está funcionando.",
+    "admin.ui.overview.ai.running_not": (
+        "El proceso de IA no está funcionando. No se prepara nada hasta que vuelva a funcionar."
+    ),
+    "admin.ui.overview.ai.disabled": "La IA está desactivada.",
+    "admin.ui.overview.ai.logout": "La IA tiene la sesión cerrada.",
+    "admin.ui.overview.ai.halted": "La IA está detenida.",
+    "admin.ui.overview.ai.other": "No se conoce el estado de la IA.",
+    "admin.ui.overview.ai.none": (
+        "No hay ningún conector de IA elegido. La lectura y la búsqueda funcionan de todos modos."
+    ),
+    "admin.ui.overview.ai.since": "desde {{time}}",
+    "admin.ui.overview.ai.sessions": "Sesiones en marcha",
+    "admin.ui.overview.ai.no_dossier": "sin expediente",
+    "admin.ui.overview.ai.requests": "Peticiones en cola",
+    "admin.ui.overview.ai.waits": "en espera:",
+    "admin.ui.overview.ai.waits_until": "en espera hasta {{time}}:",
+    "admin.ui.overview.ai.maintenance": "Casos activos",
+    "admin.ui.overview.ai.parties": "Expedientes con partes pendientes de actualizar",
+    "admin.ui.overview.ai.archives": "Casos archivados",
+    "admin.ui.overview.ai.archives_of": "{{filled}} preparados, {{open}} abiertos",
+    "admin.ui.overview.ai.archives_off": (
+        "los casos archivados sin expediente no se preparan por sí solos"
+    ),
+    "admin.ui.overview.ai.change": "Ajustar la IA",
+    "admin.ui.overview.modules.title": "Módulos",
+    "admin.ui.overview.modules.text": "Lo que está activado además del núcleo.",
+    "admin.ui.overview.modules.on": "activado",
+    "admin.ui.overview.modules.off": "desactivado",
+    "admin.ui.overview.changes.title": "Últimos cambios en los ajustes",
+    "admin.ui.overview.changes.text": (
+        "Lo que se ha cambiado aquí o con un comando, con lo más reciente delante. Los cambios "
+        "hechos a mano en el archivo no figuran."
+    ),
+    "admin.ui.overview.changes.none": "Aún no se ha cambiado nada.",
+    "admin.ui.overview.changes.when": "Cuándo",
+    "admin.ui.overview.changes.reason": "Motivo",
+    "admin.ui.search.label": "Buscar un ajuste",
+    "admin.ui.search.placeholder": "Buscar un ajuste, por ejemplo festivos",
+    "admin.ui.search.one": "1 resultado para «{{query}}»",
+    "admin.ui.search.many": "{{n}} resultados para «{{query}}»",
+    "admin.ui.search.hint": "Un clic lleva al ajuste.",
+    "admin.ui.search.nothing": (
+        "Prueba con otra palabra, por ejemplo despertar, idioma o archivados."
+    ),
+    "admin.ui.advanced.switch": "Avanzado",
+    "admin.ui.advanced.one": "Mostrar 1 ajuste avanzado",
+    "admin.ui.advanced.many": "Mostrar {{n}} ajustes avanzados",
+    "admin.ui.section.needs": "Solo tiene efecto si «{{name}}» está activado.",
+    "admin.ui.section.setup_again": (
+        "Después de un cambio, vuelve a ejecutar la instalación; si no, el equipo no se despierta "
+        "o se despierta según el plan anterior."
+    ),
+    "admin.ui.field.differs": "Distinto del valor por defecto",
+    "admin.ui.field.reset": "volver al valor por defecto",
+    "admin.ui.field.reset_of": "{{name}}: volver al valor por defecto",
+    "admin.ui.field.default": "Por defecto: {{value}}",
+    "admin.ui.field.add": "añadir",
+    "admin.ui.field.add_to": "{{name}}: añadir",
+    "admin.ui.field.remove": "Quitar {{name}}",
+    "admin.ui.field.other_value": "Otro valor …",
+    "admin.ui.field.no_number": "Aquí solo se puede poner un número.",
+    "admin.ui.field.no_whole_number": "Aquí solo se puede poner un número entero.",
+    "admin.ui.field.between": "Permitido: de {{smallest}} a {{largest}}.",
+    "admin.ui.field.at_least": "Permitido: {{smallest}} o más.",
+    "admin.ui.field.at_most": "Permitido: {{largest}} como máximo.",
+    "admin.ui.field.also": "También permitido: {{values}}.",
+    "admin.ui.field.kept": "Se mantiene el valor: {{value}}.",
+    "admin.ui.field.two_readings": (
+        "«{{value}}» se puede leer de dos maneras. Escribe los miles sin separador y, si hay tres "
+        "decimales, añade un cero detrás."
+    ),
+    "admin.ui.field.as_above": "como arriba",
+    "admin.ui.value.on": "activado",
+    "admin.ui.value.off": "desactivado",
+    "admin.ui.value.empty": "vacío",
+    "admin.ui.value.entry": "1 entrada",
+    "admin.ui.value.entries": "{{n}} entradas",
+    "admin.ui.day.monday": "Lun",
+    "admin.ui.day.tuesday": "Mar",
+    "admin.ui.day.wednesday": "Mié",
+    "admin.ui.day.thursday": "Jue",
+    "admin.ui.day.friday": "Vie",
+    "admin.ui.day.saturday": "Sáb",
+    "admin.ui.day.sunday": "Dom",
+    "admin.ui.option.de": "Alemán",
+    "admin.ui.option.en": "Inglés (EE. UU.)",
+    "admin.ui.option.en_gb": "Inglés (Reino Unido)",
+    "admin.ui.option.es": "Español",
+    "admin.ui.option.ssl": "cifrado desde el principio (SSL)",
+    "admin.ui.option.starttls": "STARTTLS",
+    "admin.ui.option.low": "bajo",
+    "admin.ui.option.medium": "medio",
+    "admin.ui.option.high": "alto",
+    "admin.ui.option.omit": "omitir y avisar",
+    "admin.ui.option.as_case": "mantener como caso",
+    "admin.ui.option.general": "leer solo como texto",
+    "admin.ui.entry.add": "Añadir entrada",
+    "admin.ui.entry.add_to": "{{name}}: añadir entrada",
+    "admin.ui.entry.new": "Entrada nueva",
+    "admin.ui.entry.up": "subir",
+    "admin.ui.entry.down": "bajar",
+    "admin.ui.entry.remove": "Quitar entrada",
+    "admin.ui.entry.added": "{{name}}: nuevo",
+    "admin.ui.entry.removed": "{{name}}: eliminado",
+    "admin.ui.entry.order": "Entradas en este orden: {{names}}",
+    "admin.ui.mode.continuous.title": "Funcionamiento continuo",
+    "admin.ui.mode.continuous.text": (
+        "El equipo está siempre encendido. Necesario si las preguntas deben responderse de "
+        "inmediato."
+    ),
+    "admin.ui.mode.saving.title": "Modo de ahorro de energía",
+    "admin.ui.mode.saving.text": (
+        "El equipo duerme y se despierta a horas fijas. Las preguntas esperan hasta el próximo "
+        "despertar."
+    ),
+    "admin.ui.connector.none": "Sin IA",
+    "admin.ui.connector.none_text": "Solo leer y buscar",
+    "admin.ui.connector.suits": "Adecuado para {{name}}.",
+    "admin.ui.connector.suggest": (
+        "Para {{connector}} es adecuado el cálculo «{{name}}». Ahora vale «{{current}}»."
+    ),
+    "admin.ui.connector.take": "Cambiar a «{{name}}»",
+    "admin.ui.module.on": "{{name}}: activado",
+    "admin.ui.module.off": "{{name}}: desactivado",
+    "admin.ui.module.switch": "Activar {{name}}",
+    "admin.ui.module.shared": "Parte compartida. Se activa sola con {{names}}.",
+    "admin.ui.module.stopped": "Activado, pero ahora no funciona:",
+    "admin.ui.module.unusable": (
+        "Esto no se puede usar por ahora. Si el motivo nombra un valor incorrecto, corrígelo en el "
+        "archivo de configuración:"
+    ),
+    "admin.ui.secret.set": "establecido",
+    "admin.ui.secret.missing": "sin establecer",
+    "admin.ui.secret.unknown": "se desconoce; el archivo de secretos no se puede leer",
+    "admin.ui.secret.placeholder": "establecer de nuevo",
+    "admin.ui.secret.label": "{{name}}: establecer de nuevo",
+    "admin.ui.secret.send": "Establecer",
+    "admin.ui.secret.send_of": "Establecer {{name}}",
+    "admin.ui.secret.hint": (
+        "No se muestra nunca, solo se sustituye. «Establecer» lo guarda de inmediato, sin pasar "
+        "por «Revisar y guardar»."
+    ),
+    "admin.ui.secret.no_file": (
+        "Aún no se pueden establecer contraseñas porque no hay ningún archivo indicado para ellas. "
+        "Primero indica uno y guarda."
+    ),
+    "admin.ui.secret.file_unsaved": (
+        "El archivo con contraseñas está rellenado, pero aún no se ha guardado. Guarda primero; "
+        "después se pueden establecer contraseñas."
+    ),
+    "admin.ui.secret.to_file": "Ir a «{{name}}» en la página «{{page}}»",
+    "admin.ui.secret.waiting": (
+        "Escrito, pero aún sin establecer: {{names}}. Para eso está el botón «Establecer» junto al "
+        "campo."
+    ),
+    "admin.ui.secret.no_answer": (
+        "La administración no ha respondido. No se sabe si el valor se ha establecido; escríbelo "
+        "de nuevo."
+    ),
+    "admin.ui.action.check": "Comprobar conexión",
+    "admin.ui.action.read_pointer": "Crear puntero de lectura",
+    "admin.ui.action.read_pointer_new": "Volver a crear el puntero de lectura",
+    "admin.ui.action.yes": "Sí",
+    "admin.ui.action.cancel": "Cancelar",
+    "admin.ui.action.running": "En marcha. Puede tardar un minuto.",
+    "admin.ui.action.unsaved": "Valen los valores guardados. Tus cambios aún no se han guardado.",
+    "admin.ui.action.no_answer": "La administración no ha respondido. No se sabe si ha funcionado.",
+    "admin.ui.senders.title": "Remitentes desconocidos",
+    "admin.ui.senders.none": "Ningún remitente desconocido.",
+    "admin.ui.senders.identifier": "Identificador",
+    "admin.ui.senders.name": "Nombre",
+    "admin.ui.senders.name_of": "Nombre para {{identifier}}",
+    "admin.ui.senders.last": "Visto por última vez",
+    "admin.ui.senders.look_up": "Consultar en {{name}}",
+    "admin.ui.senders.release": "Autorizar",
+    "admin.ui.senders.release_of": "Autorizar {{identifier}}",
+    "admin.ui.senders.no_name": "Escribe un nombre.",
+    "admin.ui.senders.waiting": "Nombres escritos, pero aún sin autorizar: {{names}}.",
+    "admin.ui.foot.one": "1 cambio aún sin guardar.",
+    "admin.ui.foot.many": "{{n}} cambios aún sin guardar.",
+    "admin.ui.foot.discard": "Descartar",
+    "admin.ui.foot.review": "Revisar y guardar",
+    "admin.ui.review.title": "Revisar los cambios",
+    "admin.ui.review.setting": "Ajuste",
+    "admin.ui.review.before": "Antes",
+    "admin.ui.review.after": "Nuevo",
+    "admin.ui.review.effect": "Tiene efecto a partir de la próxima ronda del equipo de escaneo.",
+    "admin.ui.review.setup": (
+        "Después hay que ejecutar una vez la instalación; si no, el equipo sigue despertándose "
+        "según el plan anterior."
+    ),
+    "admin.ui.review.why": "Motivo del cambio; queda en el registro de cambios",
+    "admin.ui.review.back": "Atrás",
+    "admin.ui.review.save": "Guardar",
+    "admin.ui.review.keep": "Recargar y conservar mis cambios",
+    "admin.ui.review.lost": (
+        "Estos cambios se han descartado porque el ajuste ya no existe: {{names}}."
+    ),
+    "admin.ui.review.nothing_left": (
+        "Recargado. No queda nada por guardar; tus valores ya están en la configuración."
+    ),
+    "admin.ui.review.not_reloaded": (
+        "No se ha podido recargar. Tus cambios siguen aquí; inténtalo de nuevo dentro de un "
+        "momento."
+    ),
+    "admin.ui.review.unsure": (
+        "No se sabe si se ha guardado algo. Recarga la página y compruébalo antes de volver a "
+        "intentarlo."
+    ),
+    "admin.ui.saved": (
+        "Guardado. Los cambios tienen efecto a partir de la próxima ronda del equipo de escaneo."
+    ),
+    "admin.ui.saved_setup": (
+        "Ejecuta ahora una vez la instalación; si no, el equipo sigue despertándose según el plan "
+        "anterior."
+    ),
+    "admin.ui.problem.title": "La configuración no se puede leer",
+    "admin.ui.problem.text": (
+        "El equipo de escaneo tampoco trabaja con ella. Corrige en el archivo el valor que se "
+        "nombra abajo y luego recarga."
+    ),
+    "admin.ui.problem.kept": (
+        "Tus cambios aún sin guardar ({{n}}) se conservan mientras esta página esté abierta."
+    ),
+    "admin.ui.gone.text": (
+        "La administración no responde; probablemente ha terminado. Lo que has escrito sigue "
+        "visible aquí, pero no está guardado. Abre de nuevo la administración y escríbelo allí."
+    ),
+    "admin.ui.gone.retry": "Intentar de nuevo",
+    "admin.ui.gone.saving": (
+        "La administración no ha respondido. No se sabe si se ha guardado algo. Abre de nuevo la "
+        "administración y compruébalo allí."
+    ),
+    "admin.ui.stop.button": "Cerrar la administración",
+    "admin.ui.stop.anyway": "Cerrar de todos modos",
+    "admin.ui.stop.done": "La administración está cerrada",
+    "admin.ui.stop.close": "Ya puedes cerrar esta página. El equipo de escaneo sigue trabajando.",
+    "admin.ui.error.changed_meanwhile": (
+        "La configuración ha cambiado entretanto. No se ha guardado nada."
+    ),
+    "admin.ui.error.no_reason": "Escribe un motivo.",
+    "admin.ui.error.invalid": "No se ha guardado nada:",
+    "admin.ui.error.invalid_value": "Este valor no es posible.",
+    "admin.ui.error.read_only": "Este ajuste solo se muestra aquí.",
+    "admin.ui.error.unknown_setting": "Este ajuste ya no existe.",
+    "admin.ui.error.set_and_removed": "Este ajuste se iba a cambiar y restablecer a la vez.",
+    "admin.ui.error.module_unusable": "Esto no podría funcionar después.",
+    "admin.ui.error.config_unusable": (
+        "La configuración no se podría leer después, o ya no se puede leer ahora."
+    ),
+    "admin.ui.error.aborted": "Se ha producido un error. Inténtalo de nuevo.",
+    "admin.ui.error.bad_request": (
+        "La administración no ha entendido la petición. Recarga la página."
+    ),
+    "admin.ui.error.too_large": "Es demasiado de una vez. Guarda en pasos más pequeños.",
+    "admin.ui.error.no_access": (
+        "Esta página pertenece a una administración que ya ha terminado. Ábrela de nuevo."
+    ),
+    "admin.ui.error.unknown_secret": "La administración no conoce esta contraseña.",
+    "admin.ui.error.secret_refused": "El valor no se ha establecido.",
+    "admin.ui.error.not_running": (
+        "El complemento no está funcionando. Actívalo y guarda; después continúa aquí."
+    ),
+    "admin.ui.error.action_running": (
+        "Ya hay otra acción en marcha. Inténtalo de nuevo cuando haya terminado."
+    ),
+    "admin.ui.error.unknown_action": "Esta acción no existe.",
+    "admin.ui.error.bad_arguments": "Falta algo para esto.",
+    "admin.ui.error.no_output": "No ha funcionado. El complemento no ha dado ningún motivo.",
+    "admin.ui.backup.comment": "Comentario (opcional)",
+    "admin.ui.backup.example": "Por ejemplo: más margen, porque por la noche sobraba demasiado",
+    "admin.ui.backup.create": "Crear copia de seguridad",
+    "admin.ui.backup.created": "Se ha creado la copia de seguridad.",
+    "admin.ui.backup.unsaved": (
+        "Solo se copia lo que está guardado. Tus cambios aún no se han guardado."
+    ),
+    "admin.ui.backup.reading": "Se están leyendo las copias de seguridad.",
+    "admin.ui.backup.none": "Aún no hay ninguna copia de seguridad.",
+    "admin.ui.backup.when": "Fecha y hora",
+    "admin.ui.backup.note": "Comentario",
+    "admin.ui.backup.comment_of": "Comentario de la copia de seguridad del {{time}}",
+    "admin.ui.backup.comment_save": "Guardar comentario",
+    "admin.ui.backup.comment_save_of": (
+        "Guardar el comentario de la copia de seguridad del {{time}}"
+    ),
+    "admin.ui.backup.comment_saved": "El comentario está guardado.",
+    "admin.ui.backup.waiting": (
+        "Hay un comentario sin guardar, escrito para una copia de seguridad."
+    ),
+    "admin.ui.backup.folder": (
+        "Las copias de seguridad están en la carpeta `{{folder}}`. La administración no borra "
+        "ninguna; quita tú allí las que ya no necesites."
+    ),
+    "admin.ui.backup.base": (
+        "Una parte de los ajustes está en el archivo `{{file}}`. Está en otra carpeta y puede "
+        "servir para varios equipos. Por eso no se incluye en la copia de seguridad ni se restaura."
+    ),
+    "admin.ui.backup.restore": "Restaurar",
+    "admin.ui.backup.restore_of": "Restaurar la copia de seguridad del {{time}}",
+    "admin.ui.backup.first": "Tienes cambios sin guardar. Primero guárdalos o descártalos.",
+    "admin.ui.backup.same": (
+        "Esta copia de seguridad coincide con el estado actual. No hay nada que restaurar."
+    ),
+    "admin.ui.backup.no_value": (
+        "Ningún ajuste recibe con esto otro valor. Solo cambia lo demás que hay en los archivos."
+    ),
+    "admin.ui.backup.files": "Se sustituyen estos archivos: {{names}}.",
+    "admin.ui.backup.before": (
+        "Antes se hace automáticamente una copia de seguridad de los ajustes que valen ahora."
+    ),
+    "admin.ui.backup.not_running": (
+        "Después de restaurar, no funcionará todo lo que está activado en esta copia de seguridad. "
+        "Puedes restaurarla de todos modos. El motivo:"
+    ),
+    "admin.ui.backup.restart": (
+        "También cambia una ubicación. Solo vale cuando se haya reiniciado el servicio en el "
+        "equipo de escaneo."
+    ),
+    "admin.ui.backup.refused": "No se ha restaurado nada:",
+    "admin.ui.backup.unusable": "Esta copia de seguridad no se puede restaurar:",
+    "admin.ui.backup.meanwhile": (
+        "Los ajustes han cambiado entretanto. No se ha restaurado nada. Abajo está la comparación "
+        "con el nuevo estado."
+    ),
+    "admin.ui.backup.unsure": (
+        "No se sabe si se ha restaurado todo. Recarga la página y compruébalo antes de volver a "
+        "intentarlo."
+    ),
+    "admin.ui.backup.gone": (
+        "La administración no ha respondido. No se sabe si se ha restaurado algo. Abre de nuevo la "
+        "administración y compruébalo allí."
+    ),
+    "admin.ui.backup.done": (
+        "Se ha restaurado la copia de seguridad del {{time}}. Tiene efecto a partir de la próxima "
+        "ronda del equipo de escaneo."
+    ),
+    "admin.ui.error.unknown_backup": "Esta copia de seguridad ya no existe.",
+    "admin.ui.error.backup_unusable": "La copia de seguridad está dañada o incompleta.",
+    "admin.ui.error.backup_failed": (
+        "Se ha producido un error al leer o escribir las copias de seguridad."
+    ),
+    "admin.ui.error.restore_failed": "Se ha producido un error al restaurar.",
 }

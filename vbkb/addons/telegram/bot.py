@@ -17,11 +17,14 @@ If a call fails (network, time limit, answer with HTTP error, `ok: false`, no re
 answer), it is a `TelegramError`, an environment with the HTTP status (`None` without answer).
 How a status is to be judged (when sending 400/403 permanent, when fetching everything
 environment) is decided by the channel. The message names call, error type and reason, **never
-the key of the bot**: it is in every address and is erased from every text.
+the key of the bot**, which is in every address: a key with a sign that no key has is not sent at
+all, because Python would write it differently in its message, and every piece of the key from
+`PART` signs on is taken out of every text.
 """
 
 import http.client
 import json
+import re
 import ssl
 import urllib.error
 import urllib.request
@@ -35,6 +38,11 @@ BASE_ADDRESS = "https://api.telegram.org"
 AT_MOST = 100
 PIECE = 4096
 ERASE = "***"
+# From this length on a piece of the key is taken out of every message.
+PART = 6
+# The signs of a key at Telegram; except for the colon none of them is written differently in an
+# address or in a message of Python.
+KEY_SIGNS = re.compile(r"[A-Za-z0-9:_-]*")
 
 
 class TelegramError(domain.Environment):
@@ -179,6 +187,11 @@ class Bot:
         return answer.get("result")
 
     def _query(self, method: str, query: urllib.request.Request) -> bytes:
+        if not KEY_SIGNS.fullmatch(self._key):
+            raise TelegramError(
+                f"Telegram {method}: the key of the bot contains a sign that no key has (such as a "
+                "space or a tab); copy it again"
+            )
         try:
             with urllib.request.urlopen(
                 query, timeout=self._deadline_s, context=self._context
@@ -186,7 +199,7 @@ class Bot:
                 return answer.read()
         except urllib.error.HTTPError as error:
             raise TelegramError(self._http_text(method, error), error.code) from None
-        except (OSError, http.client.HTTPException) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             raise TelegramError(self._text(method, error)) from None
 
     def _http_text(self, method: str, error: urllib.error.HTTPError) -> str:
@@ -205,5 +218,17 @@ class Bot:
         return self._erase(f"Telegram {method}: {type(error).__name__}: {reason}")
 
     def _erase(self, text: str) -> str:
-        """The text without the key of the bot."""
-        return text.replace(self._key, ERASE) if self._key else text
+        """The text without the key of the bot and without any part of it, upper and lower case
+        alike."""
+        if not self._key:
+            return text
+        key, low = self._key.lower(), "".join(sign.lower()[0] for sign in text)
+        size = min(PART, len(key))
+        parts = {key[i : i + size] for i in range(len(key) - size + 1)}
+        found, end = [], 0  # up to `end` the text is copied or replaced
+        for place in range(len(text) - size + 1):
+            if low[place : place + size] in parts:
+                if place > end or not found:
+                    found += [text[end:place], ERASE]
+                end = place + size
+        return "".join([*found, text[end:]])

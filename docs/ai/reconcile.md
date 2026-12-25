@@ -67,7 +67,7 @@ Steps (`vbkb/flows/reconcile.py`):
 6. `_Night.stock` (timed → `duration_dossiers`), builds `reconcile_rule.Stock`:
    - `manifests`: `manifest.stock(work_dir)`; `OSError` → every source without `dossier_folder` goes to `not_check` (`reconcile.report.manifests`).
    - `dossiers`: per distinct `source.dossier_folder` (skipped if type already in `not_check`), `dossier_key.dossiers_of_type`. `OSError` → type in `not_check` (`reconcile.report.dossier_folder`).
-   - `dossier`: key state from `dossier_key`; `NOT_OPENED` → header line for `IDENTIFIER_KEY` (`NL-09`), no hit. Present key → `dossier_parts.state_read` (fields `num`, `folder_path`, `excluded`, `folder_delete`); failure → line for `IDENTIFIER_STATE` (`NL-04`, `NL-05`) and the dossier counts as `NOT_OPENED`. Then `from_manifest`: series (`Row`) and archives (`Archive`; `readable=False` if in `without_result` or its warning starts with `archives.not_readable_prefix()`); failure → line for `IDENTIFIER_MANIFEST` (`NL-13`, `NL-18`, `NL-19`). Header line key: `reconcile.report.failed`.
+   - `dossier`: key state from `dossier_key`; `NOT_OPENED` → header line for `IDENTIFIER_KEY` (`NL-09`), no hit. Present key → `dossier_parts.state_read` (fields `num`, `folder_path`, `excluded`, `folder_delete`); failure → line for `IDENTIFIER_STATE` (`NL-04`, `NL-05`) and the dossier counts as `NOT_OPENED`. Then `from_manifest`: series (`Row`) and packed files (`Archive`; `readable=False` if in `without_result` or its warning starts with one of `archives.not_readable_prefix()`: the current words of the language and the former ones, because a stored warning keeps its words until the file is read again); failure → line for `IDENTIFIER_MANIFEST` (`NL-13`, `NL-18`, `NL-19`). Header line key: `reconcile.report.failed`.
    - `units`: manifest entries whose `header.dossier is None` (free folders, i.e. units of the `only_text` source).
    - `failures`: `ledger.open_ledger(log_folder)`, `ledger.attempts(types=[AttemptType.CASE])`, `ledger.once_more_lines`, then `tally_rule.failures` → twice-failed cases. `domain.Environment` → `not_check["Logbuch"]` (`reconcile_report.LEDGER`), `failures=None`.
 7. `reconcile_rule.check(stock, today=..., word_according_to=wording.text)` → sorted `Hit`s.
@@ -102,8 +102,8 @@ Matching dossier → server folder (`_Check.slot_of_dossier`): folder at the dos
 | NL-12 | important | `folder_time_impossible` | folder time before 1970-01-01 (`IMPOSSIBLE_BEFORE`) | `server` |
 | NL-13 | hint | `row_without_text` | document series counted only (`without_text`) | `from_manifest` |
 | NL-17 | hint | `two_bereiche` | same case/free-folder path present in several types | `server` |
-| NL-18 | important | `archive_duplicate` | archive with duplicate entry paths | `from_manifest` |
-| NL-19 | important | `archive_unreadable` | archive not readable at ingest | `from_manifest` |
+| NL-18 | important | `archive_duplicate` | packed file with duplicate entry paths | `from_manifest` |
+| NL-19 | important | `archive_unreadable` | packed file not readable at ingest | `from_manifest` |
 | NL-20 | important | `free_folder_without_folder` | unit in memory without a shared server folder at its path (first missing prefix reported) | `units` |
 
 Dedup: `notify` ignores repeats of `(identifier, type, topic, extra)`. Sort: important before hint, then identifier.

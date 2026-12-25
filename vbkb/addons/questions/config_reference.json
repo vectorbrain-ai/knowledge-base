@@ -1,33 +1,33 @@
 {
   "_config_reference": "Settings of the addon questions with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
   "questions": {
-    "_job": "Text. Job for the AI per question; {question}, {company} (company.name), {memory} (machine.memory) and {language} (the sentence naming the answer language) are filled in. The answer format does not belong in it, the program appends it itself.",
+    "_job": "Text. Job for the AI for every question; for {question}, {company}, {memory} and {language} the program fills in the question, the company name, the folder of the memory and the language of the answer. The answer format does not belong in it, the program appends it itself.",
     "job": "An employee of the company {company} asks ONE question while on the road. Answer it BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n\nIf the employee explicitly asks for a document, name its file as it follows from the dossier. If several files qualify (for example a draft and the signed version), name all of them; do not guess. Otherwise name no file.\n\n{language}\n\nThe question:\n{question}",
-    "_answer_time_s": "Whole number (at least 1). Computing time of the AI per question in seconds, then the notice “too complex”.",
+    "_answer_time_s": "Whole number (at least 1). The AI may work on an answer for this many seconds, after that the employee is told that it took too long. For an upload from the road the time applies to the search for the matching folder.",
     "answer_time_s": 180,
-    "_deadline_ai_min": "Whole number (at least 1). Minutes during which a message is retried from its first failure while the AI is not reachable; after that “not answerable”.",
+    "_deadline_ai_min": "Whole number (at least 1). For this many minutes from the first failure a message is tried again while the AI is not reachable. After that the employee is told that the question could not be answered.",
     "deadline_ai_min": 5,
-    "_deadline_drive_min": "Whole number (at least 1). Minutes during which a message is retried from its first failure while the data server or drive is not reachable; after that the fixed notice that the drive is not available.",
+    "_deadline_drive_min": "Whole number (at least 1). Applies when an answer is to include original files and the data server is not reachable: it is tried again for this many minutes from the first failure. After that the employee is told that the drive is not available.",
     "deadline_drive_min": 5,
-    "_deadline_blockade_min": "Whole number (at least 1). Minutes during which a message is retried from its first failure when sending is stuck (mail or Telegram not reachable), the message cannot be fetched or any other error occurs; after that “not answerable” or skipped. The AI and the drive have their own deadlines.",
+    "_deadline_blockade_min": "Whole number (at least 1). For this many minutes from the first failure a message is tried again when sending is stuck, it cannot be fetched or another error occurs. After that it is skipped; the employee is only told if it could not be fetched or a voice message could not be turned into text.",
     "deadline_blockade_min": 60,
     "texts": {
-      "_timeout": "Text. Answer when the AI exceeds the answer time; {minutes} = answer time in minutes. Empty = the text in the configured language.",
+      "_timeout": "Text. Answer when the AI takes longer than allowed; {minutes} = allowed computing time in minutes. Empty = the text in the configured language.",
       "timeout": "",
-      "_not_answerable": "Text. Answer when a message could not be answered within the deadline. Empty = the text in the configured language.",
+      "_not_answerable": "Text. Answer when a question could not be answered, for example because the AI was not reachable for too long. Empty = the text in the configured language.",
       "not_answerable": "",
       "_too_long": "Text. Answer to a voice message that is too long. Empty = the text in the configured language.",
       "too_long": "",
       "_nothing_understood": "Text. Answer to a voice message in which nothing was recognized. Empty = the text in the configured language.",
       "nothing_understood": "",
-      "_not_retrievable": "Text. Answer to a message (voice message or file) that could not be retrieved. Empty = the text in the configured language.",
+      "_not_retrievable": "Text. Answer to a voice message or file that could not be fetched from Telegram. Empty = the text in the configured language.",
       "not_retrievable": "",
       "_understood": "Text. Line before every answer to a voice message; {text} = the recognized text. Empty = the text in the configured language.",
       "understood": "",
-      "_forwarding_not_store": "Text. Line below the storage answer when a mail was forwarded normally (not as an attachment): only its attachments are stored, not the mail itself. Empty = the text in the configured language.",
+      "_forwarding_not_store": "Text. Line below the answer to an upload when only the attachments of a forwarded mail are stored and not the mail itself. Empty = the text in the configured language.",
       "forwarding_not_store": ""
     },
-    "_citation_pattern": "List of texts. Regular expressions, each for one line: from the first line one of them matches, the rest of the message counts as a citation and is cut off; [] = cut off nothing. The default (from the language file) recognizes German and English headers (“Am … schrieb …:”, “-- Ursprüngliche …”, “On … wrote:”, “-----Original Message-----”, “>”), whatever language the installation uses.",
+    "_citation_pattern": "List of texts. Regular expressions, each for one line: from the first line that one of them matches, the rest of the message counts as a quotation and is cut off. Empty list ([]) = cut off nothing; the default recognizes German and English mails.",
     "citation_pattern": [
       "^\\s*Am\\s.*\\sschrieb\\s.*:\\s*$",
       "^\\s*-{2,}\\s*Ursprüngliche",
@@ -36,14 +36,12 @@
       "^\\s*>"
     ],
     "send": {
-      "_enabled": "Switch (true or false). Send originals from the file store to the person asking on request; off = text only.",
+      "_enabled": "Switch (true or false). On = whoever asks for a document gets the original file from the data server with the answer. Off = text only.",
       "enabled": true,
-      "_per_day": "Whole number (at least 0). At most this many sent files per identifier and day.",
+      "_per_day": "Whole number (at least 0). A person gets at most this many files per calendar day, counted separately for mail and Telegram; 0 = none.",
       "per_day": 20,
-      "_selection_min": "Whole number (at least 1). Minutes during which an answer with the number from a list of several hits sends that file.",
+      "_selection_min": "Whole number (at least 1). If several files match, the employee gets a numbered list. For this many minutes the number is then enough as an answer to get the file.",
       "selection_min": 30
-    },
-    "_admin_idle_min": "Whole number (at least 1). Minutes without use after which the administration page (vbkb admin) closes.",
-    "admin_idle_min": 30
+    }
   }
 }

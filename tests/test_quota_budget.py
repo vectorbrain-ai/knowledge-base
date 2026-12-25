@@ -11,6 +11,7 @@ no network.
 import dataclasses
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -180,19 +181,19 @@ def test_legacy_outside_the_time_window_waits_for_its_start(world):
 
 
 _FREE_DAYS = {
-    "de": ("an Ruhetagen", "an den freien Tagen des Altbestands"),
-    "en": ("on rest days", "on the free days of legacy cases"),
-    "en_gb": ("on rest days", "on the free days of legacy cases"),
-    "es": ("en días de descanso", "en los días libres del fondo existente"),
+    "de": ("an Ruhetagen", "an den freien Tagen der Archivzeit"),
+    "en": ("on rest days", "on the free days set for archived cases"),
+    "en_gb": ("on rest days", "on the free days set for archived cases"),
+    "es": ("en días de reposo", "en los días libres de los casos archivados"),
 }
 
 
 @pytest.mark.parametrize(
     ("language", "days"),
     [
-        ("de", "an seinen freien Tagen"),
-        ("en", "on their free days"),
-        ("en_gb", "on their free days"),
+        ("de", "an den freien Tagen der Archivzeit"),
+        ("en", "on the free days set for archived cases"),
+        ("en_gb", "on the free days set for archived cases"),
         ("es", "en sus días libres"),
     ],
 )
@@ -221,7 +222,7 @@ def test_the_reason_names_the_days_that_apply(world, language, own):
     catalog.use(language)
     try:
         reason = _may(world, CATEGORY.LEGACY).reason
-        assert reason.endswith(_FREE_DAYS[language][own])
+        assert _FREE_DAYS[language][own] in reason
         assert ("20:00" if own else "22:00") in reason
         assert reason in quota_budget.display(world.settings)
     finally:
@@ -502,7 +503,8 @@ def test_texts_in_all_four_languages():
     keys = {lang: set(wording.CATALOG.keys(lang)) for lang in LANGUAGES}
     assert "quota_budget.display.title" in keys["en"]
     assert all(keys[lang] == keys["en"] for lang in LANGUAGES)
-    assert all(key.startswith(("quota_budget.", "config.quota_budget.")) for key in keys["en"])
+    own = re.compile(r"((config|admin\.\w+)\.)?quota_budget\.")
+    assert all(own.match(key) for key in keys["en"])
 
 
 @pytest.mark.parametrize(
@@ -518,3 +520,46 @@ def test_no_text_names_the_initial_fill(language, initial_fill):
     """Only resting cases run as `legacy`; the initial fill of an active case is not held back."""
     texts = wording.CATALOG.per_language[language]
     assert [key for key, text in texts.items() if initial_fill in text.lower()] == []
+
+
+# --- Levels ---------------------------------------------------------------------------------
+
+
+def test_levels_of_the_budget(world):
+    """Day and month as bars with the mark at which legacy stops; without a limit no bar."""
+    _spend(world, 0.5)
+    assert quota_budget.levels(world.settings) == (
+        domain.QuotaLevel(
+            label="Today: $0.50 of $2.00",
+            percent=25.0,
+            legacy_mark=50.0,
+            until=datetime(2026, 12, 17, 22, 0),
+        ),
+        domain.QuotaLevel(
+            label="This month: $0.50 of $20.00",
+            percent=2.5,
+            legacy_mark=80.0,
+            until=datetime(2027, 1, 1),
+        ),
+    )
+
+    world.settings.values[defaults.DAY_USD] = -1.0
+    assert [level.percent for level in quota_budget.levels(world.settings)] == [2.5]
+    world.settings.values[defaults.MONTH_USD] = -1.0
+    assert quota_budget.levels(world.settings) == ()
+
+
+def test_refusal_of_the_budget(world):
+    """The provider's word is not known here; what stops every session is a budget used up."""
+    _spend(world, 1.5)
+    assert quota_budget.refusal(world.settings) == ""  # stops legacy only
+    _spend(world, 0.5)
+    release = quota_budget.may_launch(world.settings, domain.AiCategory.REQUEST, 0, None)
+    assert not release.allowed and release.reason
+    assert quota_budget.refusal(world.settings) == release.reason
+
+
+def test_a_budget_of_zero_is_a_full_bar_without_a_time(world):
+    world.settings.values[defaults.DAY_USD] = 0.0
+    day, _ = quota_budget.levels(world.settings)
+    assert (day.percent, day.until) == (100.0, None)

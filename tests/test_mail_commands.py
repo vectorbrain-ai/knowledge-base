@@ -78,7 +78,9 @@ def test_existing_read_pointer_stays_without_new(world, caplog):
     caplog.clear()
     assert _command(cli.read_pointer, world) == 0
     assert _read_pointer(world).mark.startswith("4:")
-    assert "besteht schon" in _lines(caplog)[0] and "--new" in _lines(caplog)[0]
+    exists, how = _lines(caplog)
+    assert "besteht schon" in exists and "--new" not in exists
+    assert "vbkb mail-read-pointer --new" in how
     assert _command(cli.read_pointer, world, "--new") == 0
     assert _read_pointer(world).mark == f"5:555:{T0 + 5}"
 

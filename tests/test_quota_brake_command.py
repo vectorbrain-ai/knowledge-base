@@ -110,10 +110,10 @@ _INITIAL_FILL = {
     "es": "carga inicial",
 }
 _LEGACY = {
-    "de": "altbestand",
-    "en": "legacy cases",
-    "en_gb": "legacy cases",
-    "es": "fondo existente",
+    "de": "archiv",
+    "en": "archived cases",
+    "en_gb": "archived cases",
+    "es": "casos archivados",
 }
 _NEW_ALWAYS = {
     "de": ("neues läuft immer", "neue arbeit läuft immer"),
@@ -138,6 +138,9 @@ _LEGACY_KEYS = (
     "quota_brake.display.legacy_runs",
     "quota_brake.display.legacy_stops",
     "quota_brake.display.legacy_stops_until",
+)
+# The explanations stand on the admin page, which calls them archives ("Archive", "archived cases").
+_ARCHIVE_KEYS = (
     "config.quota_brake.legacy_share_5h",
     "config.quota_brake.legacy_share_day",
     "config.quota_brake.legacy_week_limit",
@@ -151,6 +154,7 @@ def test_brake_texts_name_legacy_and_not_the_initial_fill(language):
     texts = wording.CATALOG.per_language[language]
     missing = [key for key in _LEGACY_KEYS if _LEGACY[language] not in texts[key].lower()]
     assert missing == []
+    assert [key for key in _ARCHIVE_KEYS if "archiv" not in texts[key].lower()] == []
     assert [key for key, text in texts.items() if _INITIAL_FILL[language] in text.lower()] == []
     stale = [
         key for key, text in texts.items() for old in _NEW_ALWAYS[language] if old in text.lower()

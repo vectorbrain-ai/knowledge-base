@@ -27,6 +27,7 @@ from typing import Any, NamedTuple, TypeVar
 
 from vbkb import domain
 from vbkb.base import log
+from vbkb.cli.admin import logic, server
 from vbkb.config import config_reference, load, locations, module_directory, settings, write
 from vbkb.flows import ai_round, reconcile, run, service
 from vbkb.render import wording
@@ -868,6 +869,57 @@ def _agent_choice(
         say(wording.text("cli.ai_agent.invalid", names=names))
 
 
+# --- vbkb admin ----------------------------------------------------------------------------
+
+
+def admin_launch(arguments: list[str]) -> int:
+    """`vbkb admin [--no-browser] [--port N]`: the admin interface in the browser, until it is
+    closed. 0 after closing; 1 if there is no config; 2 on an argument error or if the port cannot
+    be used. With an unusable config it starts too: the page shows the reason, and the language and
+    the time without use are those that can still be read."""
+    _start_part()
+    reader = _arguments(
+        "vbkb admin",
+        "Admin interface in the browser, reachable only on this computer: overview, settings, "
+        "passwords. Not a service: it runs until the button on the page, Ctrl+C here or the time "
+        f"without use ({server.IDLE}). From another computer: start it with --no-browser "
+        "--port 8765 and forward the port over SSH (ssh -L 8765:127.0.0.1:8765 ...).",
+    )
+    reader.add_argument(
+        "--no-browser", action="store_true", help="do not open a browser, only show the address"
+    )
+    reader.add_argument(
+        "--port",
+        type=int,
+        metavar="N",
+        default=0,
+        help="listen on this port (default: a free one); for forwarding over SSH",
+    )
+    _config_argument(reader)
+    values = _execute(reader, arguments)
+    if isinstance(values, int):
+        return values
+    config, explicit = _config(values)
+    _, impossible = _attempt(lambda: module_directory.read(settings.start(config)))
+    if impossible is not None:
+        if not config.is_file():
+            print(_notice(config, explicit, True, impossible))
+            return 1
+        wording.use(logic.readable(config, "language"))
+        print(impossible, flush=True)
+    minutes = logic.readable(config, server.IDLE)
+    try:
+        page = server.Server(config, values.port, idle_min=minutes)
+    except (OSError, OverflowError) as error:
+        return _argument_error(
+            reader, f"port {values.port} cannot be used: {log.error_text(error)}"
+        )
+    print(wording.text("cli.admin.running", address=page.address), flush=True)
+    print(wording.text("cli.admin.end_hint", minutes=minutes), flush=True)
+    server.run(page, browser=not values.no_browser)
+    return 0
+
+
 # --- Load AI connector --------------------------------------------------------------------
 
 
@@ -923,6 +975,7 @@ COMMANDS: dict[str, Command] = {
     "calibration": Command(target=calibration_launch, preamble=(), help="cli.calibration.help"),
     "docs": Command(target=docs_store, preamble=(), help="cli.docs.help"),
     "ai-agent": Command(target=ai_agent, preamble=(), help="cli.ai_agent.help"),
+    "admin": Command(target=admin_launch, preamble=(), help="cli.admin.help"),
 }
 
 

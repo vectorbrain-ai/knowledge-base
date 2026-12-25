@@ -1,7 +1,7 @@
 {
   "_config_reference": "Settings of the addon mobile_upload with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
   "mobile_upload": {
-    "_file_type": "List of texts. File types (extensions without dot) that may be stored from mobile. Office files with macros and executables are never accepted, even if listed here; ZIP is never unpacked.",
+    "_file_type": "List of texts. File types that may be stored from the road, as extensions without a dot. Known program types and Office files with macros are refused even if they are listed here; ZIP files are not unpacked, programs inside them go unnoticed.",
     "file_type": [
       "pdf",
       "doc",
@@ -25,11 +25,11 @@
       "eml",
       "msg"
     ],
-    "_max_mb": "Whole number (at least 1). Largest file in MB that is stored from mobile.",
+    "_max_mb": "Whole number (at least 1). Largest file in MB that is stored from the road.",
     "max_mb": 50,
-    "_per_day": "Whole number (at least 0). At most this many uploads per identifier and calendar day (0: none).",
+    "_per_day": "Whole number (at least 0). A person may store at most this many files per calendar day, counted separately for mail and Telegram; 0 = none.",
     "per_day": 50,
-    "_locked": "List of texts. Identifiers whose attachments are never stored (for example after a lost phone); `vbkb storage-take-back` adds them.",
+    "_locked": "List of texts. Mail addresses and Telegram identifiers from which nothing is stored any more. Taking back what a person stored also locks that person, who then appears here too.",
     "locked": []
   }
 }

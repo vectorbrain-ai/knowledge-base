@@ -59,8 +59,8 @@ def _cuts(pattern: list[str], line: str) -> bool:
 
 def test_registers_only_settings_and_check(tmp_path):
     """`questions` brings keys and check and, as its only table, `questions_dispatch`,
-    and the command `admin` (the administration page), but no addon type, no service (the
-    watcher runs in the channel addons), no dependency and no acceptance of attachments."""
+    but no command, no addon type, no service (the watcher runs in the channel addons), no
+    dependency and no acceptance of attachments."""
     directory = module_directory.directory([questions.ADDON], "", "brake", tmp_path)
     assert directory.findings == ()
     [addon] = directory.addons
@@ -69,7 +69,7 @@ def test_registers_only_settings_and_check(tmp_path):
     assert addon.check is questions.check
     assert questions.DISPATCH.name == "questions_dispatch"
     assert (addon.addon_types, addon.tables, addon.daemons) == ((), (questions.DISPATCH,), ())
-    assert [command.name for command in addon.commands] == ["admin"]
+    assert addon.commands == ()
     assert addon.need == () and addon.attachments is None
 
 
@@ -118,7 +118,6 @@ def test_questions_defaults(tmp_path):
         "questions.send.enabled": True,
         "questions.send.per_day": 20,
         "questions.send.selection_min": 30,
-        "questions.admin_idle_min": 30,
     }
     names = {e.key for e in questions.SETTINGS}
     assert all(n.startswith("questions.") for n in names)
@@ -151,14 +150,12 @@ def test_questions_kinds_and_limits():
         "send.enabled": "switch",
         "send.per_day": "figure",
         "send.selection_min": "figure",
-        "admin_idle_min": "figure",
     }
     assert own["answer_time_s"].smallest == 1
     assert own["deadline_blockade_min"].smallest == 1
     assert own["deadline_drive_min"].smallest == 1
     assert own["deadline_ai_min"].smallest == 1
     assert own["send.selection_min"].smallest == 1
-    assert own["admin_idle_min"].smallest == 1
     assert own["send.per_day"].smallest == 0
     accept = registry.entries(questions.SETTINGS)
     assert {e.key for e in questions.SETTINGS} <= set(accept)

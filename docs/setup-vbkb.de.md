@@ -129,7 +129,7 @@ tragen Sie den vollen Pfad des Programms in `ai_opencode.program` ein.
 heißt: nichts ausgeben, die KI steht. Es zählt, was opencode nach jedem Lauf meldet; ein Lauf kann
 es also überschreiten, und ein bezahltes Modell, dessen Preis opencode nicht kennt, zählt als 0.
 **Setzen Sie bei einem bezahlten API-Schlüssel zusätzlich ein Guthaben im Voraus oder ein
-Monatslimit bei Ihrem Anbieter.** Meldet die letzte KI-Sitzung keine Kosten, ruht der Altbestand
+Monatslimit bei Ihrem Anbieter.** Meldet die letzte KI-Sitzung keine Kosten, ruhen die Archive
 (Vorgänge ohne neue Dateien in den letzten sieben Tagen), und `vbkb check` meldet eine Störung.
 Kostet Ihr Modell nichts, stellen Sie darum beide Grenzen auf `-1`. Einzelheiten:
 [KI-Budget](tinkerers-guide.md#ai-budget).
@@ -137,8 +137,8 @@ Kostet Ihr Modell nichts, stellen Sie darum beide Grenzen auf `-1`. Einzelheiten
 ### Claude Code mit Claude-Abo
 
 Installieren Sie Claude Code und melden Sie sich auf dem Scan-Rechner mit Ihrem Abo an. Bei der
-Einrichtung wählen Sie dann „Claude Code — mit Claude-Abo“. Die Bremse hält den Altbestand zurück,
-damit er nur einen Teil Ihres Abos verbraucht; Anforderungen und laufende Vorgänge dürfen es ganz
+Einrichtung wählen Sie dann „Claude Code — mit Claude-Abo“. Die Bremse hält die Archive zurück,
+damit sie nur einen Teil Ihres Abos verbrauchen; Anforderungen und laufende Vorgänge dürfen es ganz
 aufbrauchen ([KI-Kontingent](tinkerers-guide.md#ai-quota-the-brake)).
 
 ## Einrichten lassen
@@ -248,6 +248,33 @@ Soll der Rechner nachts schlafen, lesen Sie in Teil 3 „Dauerbetrieb, Energiesp
 
 # Teil 3 – Im Betrieb
 
+## Die Verwaltung im Browser
+
+Auf der Verwaltungsseite sehen Sie, ob der Scan-Rechner läuft, und ändern fast alle Einstellungen selbst,
+jede mit einer kurzen Erklärung. Sie müssen die Seite nicht benutzen: Ihr KI-Agent kann dasselbe für
+Sie einstellen.
+
+**Öffnen:** Starten Sie am Scan-Rechner im Code-Ordner `vbkb_admin.sh` (Linux) oder doppelklicken Sie
+auf `vbkb_admin.cmd` (Windows). Die Seite ist nur an diesem Rechner erreichbar. Sie schließt sich mit
+„Verwaltung beenden“ oder nach 30 Minuten ohne Nutzung (voreingestellt); der Scan-Rechner arbeitet
+weiter. Hat er keinen Bildschirm, hilft der Anhang („Verwaltung ohne Bildschirm am Scan-Rechner“).
+
+**Ändern und speichern:** Ändern Sie, was Sie brauchen, und drücken Sie „Prüfen und speichern“. Sie
+sehen jeden alten und neuen Wert, tragen einen Grund ein und drücken „Speichern“. Die Änderung gilt ab
+der nächsten Runde des Scan-Rechners. Passwörter speichern Sie einzeln mit „Setzen“; angezeigt werden
+sie nie. Seltene Einstellungen erscheinen, wenn Sie „Erweitert“ einschalten.
+
+**Sicherungen:** Auf der Seite „Sicherungen“ halten Sie mit „Sicherung anlegen“ den Stand der
+Einstellungen fest und holen ihn mit „Zurückspielen“ wieder; vorher sehen Sie, was sich ändert.
+Passwörter, Akten und Dokumente sind nicht dabei. Beim Speichern entsteht keine Sicherung von selbst,
+vor dem Zurückspielen schon.
+
+**Wecken und Schlafen:** Ob der Rechner schlafen darf, wählen Sie auf der Seite „Betriebszeiten“ unter
+„Betriebsart“, die Weckzeiten auf der Seite „Wecken und Schlafen“. Beide zeigen, wie die Woche dann
+aussieht. Verlangt die Seite nach dem Speichern die Einrichtung, starten Sie sie erneut; sonst weckt
+noch der alte Plan. Wie das geht, steht unter
+[Auf Energiesparmodus umstellen](#auf-energiesparmodus-umstellen).
+
 ## Eine Datenquelle dazunehmen
 
 Sagen Sie es dem KI-Agenten auf dem Scan-Rechner, etwa „nimm den Angebotsordner auch auf“. Er trägt
@@ -257,8 +284,15 @@ die Quelle ein und veröffentlicht die Skills neu. Sagen Sie danach an jedem Arb
 ## Ordner ausschließen
 
 Personalakten, Lohn und andere private Ordner sollten nie gelesen werden. Sagen Sie dem KI-Agenten
-auf dem Scan-Rechner, welche Ordner draußen bleiben, etwa „lies den Ordner Personal nie“. Die Regeln
-dahinter stehen im Anhang („Ordner ausschließen: die Regeln“).
+auf dem Scan-Rechner, welche Ordner draußen bleiben, etwa „lies den Ordner Personal nie“. Dateien aus
+diesen Ordnern werden auch nicht per Mail oder Telegram verschickt.
+
+Schließen Sie solche Ordner aus, bevor der Scan-Rechner sie liest. Sperren Sie einen Vorgang erst später,
+bleiben seine Akte, die Notizen und die Beteiligten im Gedächtnis stehen.
+
+**Achtung:** Eine Sperre gilt nicht für einen Ordner darunter, den Sie als eigene Datenquelle
+eingetragen haben. Er braucht eine eigene Sperre. Die Regeln dahinter stehen im Anhang („Ordner
+ausschließen: die Regeln“).
 
 ## Dauerbetrieb, Energiesparmodus
 
@@ -272,7 +306,7 @@ KI-Agenten auf dem Scan-Rechner „stell auf Energiesparmodus um“ oder „stel
 | Anforderungen und Fragen von unterwegs | jederzeit | sobald der Rechner wach ist |
 
 Gebremst wird die KI im Energiesparmodus nur noch vom Budget oder vom Abo und, falls Sie welche
-eingestellt haben, von eigenen Stunden für den Altbestand. Mit einem Claude-Abo bedenken Sie: Der
+eingestellt haben, von eigenen Stunden für Archive. Mit einem Claude-Abo bedenken Sie: Der
 Scan-Rechner und Sie selbst teilen sich die Fenster des Abos, und seine Arbeit fällt dann in Ihre
 Arbeitszeit. Bei einem sehr großen Bestand mit sehr viel täglichem Zuwachs bleiben Sie beim
 Dauerbetrieb. Wie viel noch offen ist, zeigt `vbkb ai-run --quota-report`:
@@ -281,7 +315,7 @@ Dauerbetrieb. Wie viel noch offen ist, zeigt `vbkb ai-run --quota-report`:
 |---|---|
 | „Laufend, noch nicht aufbereitet“ | Vorgänge mit Änderungen in den letzten sieben Tagen, die die KI noch nie gefüllt hat, und wie viel Text das ist; sie kommen zuerst |
 | „Nachzufüllen“ | Akten, in denen nach dem ersten Füllen noch Teile fehlen |
-| „Altbestand“ | ruhende Vorgänge, also ohne Änderung in den letzten sieben Tagen: befüllt, offen und wann er in etwa fertig ist; „nichts offen“ heißt: alle sind einmal gefüllt |
+| „Archive“ | ruhende Vorgänge, also ohne Änderung in den letzten sieben Tagen: befüllt, offen und wann sie in etwa fertig sind; „nichts offen“ heißt: alle sind einmal gefüllt |
 
 ### Auf Energiesparmodus umstellen
 
@@ -328,7 +362,7 @@ Drei Abstände in Stunden bestimmen, wie oft vbkb den Rechner weckt. `0` heißt:
 |---|---|---|
 | `times.wake_every_h` | 2 | an Arbeitstagen, ab `times.wake_window_start` (8 Uhr) bis vor `times.wake_window_end` (20 Uhr) |
 | `times.wake_free_day_every_h` | 2 | an den freien Tagen `times.legacy_rest_days` (Samstag und Sonntag), in denselben Stunden |
-| `times.wake_night_every_h` | 6 | jede Nacht im Ruhefenster, ab 22 Uhr; hat der Altbestand eigene Stunden (`times.legacy_window_start`, `times.legacy_window_end`), dann in diesen |
+| `times.wake_night_every_h` | 6 | jede Nacht im Ruhefenster, ab 22 Uhr; haben die Archive eigene Stunden (`times.legacy_window_start`, `times.legacy_window_end`), dann in diesen |
 
 Einen Abstand ändern Sie zum Beispiel mit `vbkb set times.wake_every_h 4 --reason "Weckzeiten"`. Soll
 vbkb den Rechner gar nicht wecken, setzen Sie alle drei auf `0`. Starten Sie danach die Einrichtung
@@ -375,8 +409,10 @@ das automatische Schlafen des Systems aus. Unter Windows hält vbkb den Rechner 
 
 ## KI-Agent wechseln
 
-Nur mit `vbkb ai-agent`. Der Befehl stellt die passende Kostenkontrolle gleich mit um;
-`vbkb set ai.connector …` ändert nur den KI-Agenten und lässt die falsche Kostenkontrolle stehen.
+Am besten mit `vbkb ai-agent`. Der Befehl stellt die passende Kostenkontrolle gleich mit um;
+`vbkb set ai.connector …` ändert nur den KI-Agenten und lässt die falsche Kostenkontrolle stehen. In
+der Verwaltung geht es auf der Seite „KI-Anschluss“: Schlägt sie eine andere Rechenweise vor, stellen
+Sie auch die um.
 
 ## Aktualisieren
 
@@ -477,6 +513,7 @@ Zum Schluss erneuern Sie die Skills wie oben.
 
 | Befehl | Was er tut |
 |---|---|
+| `vbkb admin` | Die Verwaltung im Browser öffnen |
 | `vbkb check` | Prüft Anpassung, Zusatzmodule, KI-Anschluss, Programme und Orte; ändert nichts |
 | `vbkb run --case <nr>` / `--sweep` / `--poll` | Von Hand einlesen: einen Vorgang, alle, oder nur neue und geänderte |
 | `vbkb ai-run --once` / `--quota-report` | Eine KI-Runde / das Budget oder Kontingent anzeigen |
@@ -505,7 +542,7 @@ Widersprüche sind absichtlich eingebaut (Postleitzahl, Hausnummer, Auftragswert
 Projektnummer, ein falsch geschriebener Name); die Akte sollte sie finden. Alle Firmen, Personen,
 Nummern und Adressen sind erfunden.
 
-> **Neue Daten kosten Geld.** Vorgänge mit Änderungen in den letzten sieben Tagen füllt die KI im Ruhefenster, bis Budget oder Abo aufgebraucht sind. Nur ruhende Vorgänge, der Altbestand, haben eigene, engere Grenzen. Für die Vorführdaten genügt ein kostenloses Modell.
+> **Neue Daten kosten Geld.** Vorgänge mit Änderungen in den letzten sieben Tagen füllt die KI im Ruhefenster, bis Budget oder Abo aufgebraucht sind. Nur ruhende Vorgänge, die Archive, haben eigene, engere Grenzen. Für die Vorführdaten genügt ein kostenloses Modell.
 
 **1. Programme und KI-Agent installieren** wie in Teil 1.
 
@@ -578,6 +615,25 @@ vbkb set times.rest_days '[0,1,2,3,4,5,6]' --reason "Probe"
 **5. Dauerbetrieb** wie in Teil 1. Ohne `-Setup` bzw. `--setup` zeigt das Skript nur, was es tun
 würde.
 
+## Verwaltung ohne Bildschirm am Scan-Rechner
+
+Hat der Scan-Rechner keinen Bildschirm oder keinen Browser, öffnen Sie die Verwaltung über SSH an Ihrem
+eigenen Rechner. Melden Sie sich von dort mit einer Weiterleitung an:
+
+```sh
+ssh -L 8765:127.0.0.1:8765 <benutzer>@<scan-rechner>
+```
+
+Starten Sie in dieser Sitzung die Verwaltung, unter Windows im Code-Ordner und mit `.\vbkb.cmd` statt
+`vbkb`:
+
+```sh
+vbkb admin --no-browser --port 8765
+```
+
+Der Befehl zeigt eine Adresse. Öffnen Sie sie vollständig im Browser Ihres eigenen Rechners; sie enthält
+einen Schlüssel, der nur bis zum Beenden gilt.
+
 ## Ordner ausschließen: die Regeln
 
 Je Quelle in der Anpassung:
@@ -593,7 +649,12 @@ Die Pfade gehen von der Wurzel des Laufwerks aus; `*` steht für genau einen Ord
 beliebig viele Ebenen; Groß- und Kleinschreibung ist egal; alles unter einem ausgeschlossenen Ordner
 ist mit ausgeschlossen. `vbkb check` meldet einen Eintrag, der auf keinen Ordner trifft. Für einzelne
 Ordner gibt es außerdem `storage.blocklist`; ein Ordner darin bleibt auch nach dem Umbenennen
-gesperrt.
+gesperrt. In der Verwaltung steht beides auf der Seite „Datenquellen“ („Ausgenommene Ordner“ und
+„Sperrliste“).
+
+Beides gilt für das Einlesen und für das Verschicken von Originalen. Wer nach einer gesperrten Datei
+fragt, bekommt dieselbe Antwort, als gäbe es sie nicht. Ist ein Ordner unterhalb einer Sperre als eigene
+Quelle eingetragen, gilt die Sperre dort nicht; tragen Sie sie bei dieser Quelle noch einmal ein.
 
 ## Windows-Freigabe unter Linux einhängen
 

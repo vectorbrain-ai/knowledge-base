@@ -1,7 +1,7 @@
 """Britisch-englische Anzeigetexte des Pakets `questions`: `TEXTS` und `DEFAULTS`, kein Code."""
 
 # Default of the citation pattern, one expression per line, German and English
-# together (mixed mail is recognized): "Am … schrieb …:" and "On … wrote:" (on a single line
+# together (mixed mail is recognised): "Am … schrieb …:" and "On … wrote:" (on a single line
 # only), "-- Ursprüngliche …", "-----Original Message-----", ">".
 DEFAULTS: dict[str, object] = {
     "questions.citation_pattern": [
@@ -14,6 +14,8 @@ DEFAULTS: dict[str, object] = {
 }
 
 TEXTS: dict[str, str] = {
+    # Gap of the setup
+    "questions.missing": "missing: {setting}",
     # Datum für Menschen
     "questions.date": "{time:%Y-%m-%d}",
     # Verschicken von Originalen: Antworten an den Absender
@@ -76,142 +78,124 @@ TEXTS: dict[str, str] = {
     ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.questions.job": (
-        "Job for the AI per question; {{question}}, {{company}} (company.name), {{memory}} "
-        "(machine.memory) and {{language}} (the sentence naming the answer language) are filled "
-        "in. The answer format does not belong in it, the program appends it itself."
+        "Job for the AI for every question; for {{question}}, {{company}}, {{memory}} and "
+        "{{language}} the program fills in the question, the company name, the folder of the "
+        "memory and the language of the answer. The answer format does not belong in it, the "
+        "program appends it itself."
     ),
     "config.questions.answer_time_s": (
-        "Computing time of the AI per question in seconds, then the notice “too complex”."
+        "The AI may work on an answer for this many seconds, after that the employee is told "
+        "that it took too long. For an upload from the road the time applies to the search for "
+        "the matching folder."
     ),
     "config.questions.deadline_ai_min": (
-        "Minutes during which a message is retried from its first failure while the AI is not "
-        "reachable; after that “not answerable”."
+        "For this many minutes from the first failure a message is tried again while the AI is "
+        "not reachable. After that the employee is told that the question could not be answered."
     ),
     "config.questions.deadline_drive_min": (
-        "Minutes during which a message is retried from its first failure while the data server "
-        "or drive is not reachable; after that the fixed notice that the drive is not available."
+        "Applies when an answer is to include original files and the data server is not "
+        "reachable: it is tried again for this many minutes from the first failure. After that "
+        "the employee is told that the drive is not available."
     ),
     "config.questions.deadline_blockade_min": (
-        "Minutes during which a message is retried from its first failure when sending is stuck "
-        "(mail or Telegram not reachable), the message cannot be fetched or any other error "
-        "occurs; after that “not answerable” or skipped. The AI and the drive have their own "
-        "deadlines."
+        "For this many minutes from the first failure a message is tried again when sending is "
+        "stuck, it cannot be fetched or another error occurs. After that it is skipped; the "
+        "employee is only told if it could not be fetched or a voice message could not be turned "
+        "into text."
     ),
     "config.questions.texts.timeout": (
-        "Answer when the AI exceeds the answer time; {{minutes}} = answer time in minutes. "
-        "Empty = the text in the configured language."
+        "Answer when the AI takes longer than allowed; {{minutes}} = allowed computing time in "
+        "minutes. Empty = the text in the configured language."
     ),
     "config.questions.texts.not_answerable": (
-        "Answer when a message could not be answered within the deadline. Empty = the text in "
-        "the configured language."
+        "Answer when a question could not be answered, for example because the AI was not "
+        "reachable for too long. Empty = the text in the configured language."
     ),
     "config.questions.texts.too_long": (
         "Answer to a voice message that is too long. Empty = the text in the configured language."
     ),
     "config.questions.texts.nothing_understood": (
-        "Answer to a voice message in which nothing was recognized. Empty = the text in the "
+        "Answer to a voice message in which nothing was recognised. Empty = the text in the "
         "configured language."
     ),
     "config.questions.texts.not_retrievable": (
-        "Answer to a message (voice message or file) that could not be retrieved. Empty = the "
+        "Answer to a voice message or file that could not be fetched from Telegram. Empty = the "
         "text in the configured language."
     ),
     "config.questions.texts.understood": (
-        "Line before every answer to a voice message; {{text}} = the recognized text. Empty = "
+        "Line before every answer to a voice message; {{text}} = the recognised text. Empty = "
         "the text in the configured language."
     ),
     "config.questions.texts.forwarding_not_store": (
-        "Line below the storage answer when a mail was forwarded normally (not as an attachment):"
-        " only its attachments are stored, not the mail itself. Empty = the text in the "
-        "configured language."
+        "Line below the answer to an upload when only the attachments of a forwarded mail are "
+        "stored and not the mail itself. Empty = the text in the configured language."
     ),
     "config.questions.citation_pattern": (
-        "Regular expressions, each for one line: from the first line one of them matches, the "
-        "rest of the message counts as a citation and is cut off; [] = cut off nothing. The "
-        "default (from the language file) recognizes German and English headers "
-        "(“Am … schrieb …:”, “-- Ursprüngliche …”, “On … wrote:”, “-----Original Message-----”, "
-        "“>”), whatever language the installation uses."
+        "Regular expressions, each for one line: from the first line that one of them matches, "
+        "the rest of the message counts as a quotation and is cut off. Empty list ([]) = cut off "
+        "nothing; the default recognises German and English mails."
     ),
     "config.questions.send.enabled": (
-        "Send originals from the file store to the person asking on request; off = text only."
+        "On = whoever asks for a document gets the original file from the data server with the "
+        "answer. Off = text only."
     ),
-    "config.questions.send.per_day": "At most this many sent files per identifier and day.",
+    "config.questions.send.per_day": (
+        "A person gets at most this many files per calendar day, counted separately for mail and "
+        "Telegram; 0 = none."
+    ),
     "config.questions.send.selection_min": (
-        "Minutes during which an answer with the number from a list of several hits sends that "
-        "file."
+        "If several files match, the employee gets a numbered list. For this many minutes the "
+        "number is then enough as an answer to get the file."
     ),
-    # Administration page (vbkb admin)
-    "config.questions.admin_idle_min": (
-        "Minutes without use after which the administration page (vbkb admin) closes."
+    # Page of the admin interface
+    "admin.page.questions.title": "Questions and answers",
+    "admin.page.questions.intro": (
+        "Employees can send a question from the road, and the AI answers from the company "
+        "memory. Here is what applies to mail and Telegram alike. You set up the accounts on the "
+        "pages Mail and Telegram."
     ),
-    "questions.cli.admin.help": (
-        "Open the administration page of the channels in the browser (only on this computer)."
+    "admin.section.questions.answers.title": "Answers",
+    "admin.section.questions.answers.text": (
+        "How long the AI may work on an answer and whether it also sends the original file on "
+        "request."
     ),
-    "questions.cli.admin.no_browser": "Do not open a browser, only show the address.",
-    "questions.cli.admin.port": (
-        "Listen on this port (default: a free one); for forwarding over SSH."
+    "admin.section.questions.unreachable.title": "When something is not reachable",
+    "admin.section.questions.unreachable.text": (
+        "If something fails for a short time, the scan computer tries again instead of giving up "
+        "at once. After the time set here the employee is told, except when sending is stuck or "
+        "another error occurs. While a message is waiting, the later ones of the same channel "
+        "wait too."
     ),
-    "questions.cli.admin.config": "Use the config at this location instead of the usual one.",
-    "questions.cli.admin.show_help": "Show this help.",
-    "questions.admin.title": "Administration — questions from on the road",
-    "questions.admin.only_here": (
-        "Only reachable on this computer. Closes after {minutes} minutes without use."
+    "admin.section.questions.texts.title": "Your own answer texts",
+    "admin.section.questions.texts.text": (
+        "Sentences that employees get in special cases, mostly when a question could not be "
+        "answered. Empty means: the supplied text is used."
     ),
-    "questions.admin.no_channel": (
-        "No channel is switched on (features.addons: mail or telegram, together with questions)."
+    "admin.section.questions.technical.title": "Technical",
+    "admin.section.questions.technical.text": (
+        "The job with which the AI answers every question, and how quotations from old mails are "
+        "recognised. Change with care only."
     ),
-    "questions.admin.stop": "Close administration",
-    "questions.admin.stopped": "The administration is closed. This window can be closed.",
-    "questions.admin.settings": "Settings",
-    "questions.admin.save": "Save",
-    "questions.admin.remove": "remove",
-    "questions.admin.secrets": "Passwords and keys",
-    "questions.admin.secret_note": "Values are only written, never shown.",
-    "questions.admin.secret_set": "set",
-    "questions.admin.secret_missing": "not set",
-    "questions.admin.secret_button": "Set",
-    "questions.admin.actions": "Actions",
-    "questions.admin.check": "Check connection",
-    "questions.admin.read_pointer": "Create read pointer",
-    "questions.admin.read_pointer_confirm": (
-        "Everything received until now stays unanswered. Create the read pointer?"
-    ),
-    "questions.admin.read_pointer_new": "also if there is one already (create anew)",
-    "questions.admin.yes": "Yes, create",
-    "questions.admin.cancel": "Cancel",
-    "questions.admin.look_up": "Look up unknown senders",
-    "questions.admin.unknown": "Unknown senders",
-    "questions.admin.unknown_none": "No unknown senders remembered.",
-    "questions.admin.identifier": "Identifier",
-    "questions.admin.name": "Name",
-    "questions.admin.last": "Last seen",
-    "questions.admin.count": "Messages",
-    "questions.admin.release": "Release",
-    "questions.admin.not_a_number": "{setting}: not a number: {value}",
-    "questions.admin.idle_end": "No use for {minutes} minutes — administration closed.",
-    "questions.admin.no_secrets_file": (
-        "No secrets file is set in the config ({setting}) — passwords cannot be set."
-    ),
-    "questions.admin.no_access": "No access. Open the administration with vbkb admin.",
-    "questions.admin.not_found": "Not found.",
-    "questions.admin.not_readable": "The config cannot be read: {reason}",
-    "questions.admin.aborted": "Action aborted: {reason}. Please check and try again.",
-    "questions.admin.unknown_channel": "Unknown channel: {channel}",
-    "questions.admin.changed_meanwhile": (
-        "Nothing saved: the config was changed in the meantime. The page now shows the new state "
-        "— please enter the changes again."
-    ),
-    "questions.admin.not_saved": "Nothing saved: {reason}",
-    "questions.admin.reason": "administration page",
-    "questions.admin.unchanged": "No change.",
-    "questions.admin.saved": "Saved: {keys}.",
-    "questions.admin.secret_unknown": "{name} does not belong to this channel — nothing set.",
-    "questions.admin.secret_done": "{name} set.",
-    "questions.admin.no_output": "Finished with code {code}, without a message.",
-    "questions.admin.running": (
-        "Administration running — only reachable on this computer: {address}"
-    ),
-    "questions.admin.end_hint": (
-        "Close: button on the page, Ctrl+C here or {minutes} minutes without use."
-    ),
+    "admin.label.questions.answer_time_s": "Computing time per question",
+    "admin.unit.questions.answer_time_s": "seconds",
+    "admin.label.questions.send.enabled": "Send original files on request",
+    "admin.label.questions.send.per_day": "Files per person and day",
+    "admin.unit.questions.send.per_day": "files",
+    "admin.label.questions.send.selection_min": "Choice from a list is valid for",
+    "admin.unit.questions.send.selection_min": "minutes",
+    "admin.label.questions.deadline_ai_min": "AI not reachable",
+    "admin.unit.questions.deadline_ai_min": "minutes",
+    "admin.label.questions.deadline_drive_min": "Data server not reachable",
+    "admin.unit.questions.deadline_drive_min": "minutes",
+    "admin.label.questions.deadline_blockade_min": "Sending stuck or another error",
+    "admin.unit.questions.deadline_blockade_min": "minutes",
+    "admin.label.questions.texts.timeout": "Time exceeded",
+    "admin.label.questions.texts.not_answerable": "Cannot be answered",
+    "admin.label.questions.texts.too_long": "Voice message too long",
+    "admin.label.questions.texts.nothing_understood": "Nothing understood",
+    "admin.label.questions.texts.not_retrievable": "Cannot be fetched",
+    "admin.label.questions.texts.understood": "Line before the answer to a voice message",
+    "admin.label.questions.texts.forwarding_not_store": "Note on a forwarded mail",
+    "admin.label.questions.job": "Job for the AI",
+    "admin.label.questions.citation_pattern": "Search patterns for quotations",
 }

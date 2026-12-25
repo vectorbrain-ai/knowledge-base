@@ -48,50 +48,101 @@ TEXTS: dict[str, str] = {
     "ai_claude.reason.no_answer_notice": "no answer (exit code {return_value}): {notice}",
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.ai_claude.initial_fill.model": (
-        "Model for the initial fill of a dossier (also refill and “Hello”)."
+        "Model for writing a dossier for the first time, also for missing parts and for the test "
+        "question whether the AI answers again."
     ),
     "config.ai_claude.initial_fill.effort": (
-        "Effort for the initial fill of a dossier (also refill and “Hello”) (low, medium, high)."
+        "Effort (for example low, medium or high) for writing a dossier for the first time, also "
+        "for missing parts and for the test question whether the AI answers again."
     ),
-    "config.ai_claude.update.model": "Model for the update of a dossier.",
-    "config.ai_claude.update.effort": "Effort for the update of a dossier (low, medium, high).",
-    "config.ai_claude.key_facts.model": "Model for the key facts from the facts of the documents.",
+    "config.ai_claude.update.model": "Model for updating an existing dossier.",
+    "config.ai_claude.update.effort": (
+        "Effort (for example low, medium or high) for updating an existing dossier."
+    ),
+    "config.ai_claude.key_facts.model": (
+        "Model for the key facts of a dossier from the facts of the documents."
+    ),
     "config.ai_claude.key_facts.effort": (
-        "Effort for the key facts from the facts of the documents (low, medium, high)."
+        "Effort (for example low, medium or high) for the key facts of a dossier from the facts "
+        "of the documents."
     ),
-    "config.ai_claude.parties.model": "Model for the parties from the occurrences.",
+    "config.ai_claude.parties.model": "Model for the parties of a case from the occurrences.",
     "config.ai_claude.parties.effort": (
-        "Effort for the parties from the occurrences (low, medium, high)."
+        "Effort (for example low, medium or high) for the parties of a case from the occurrences."
     ),
-    "config.ai_claude.calibration.model": "Model for the calibration.",
-    "config.ai_claude.calibration.effort": "Effort for the calibration (low, medium, high).",
+    "config.ai_claude.calibration.model": (
+        "Model for the calibration, that is the proposals for the word lists."
+    ),
+    "config.ai_claude.calibration.effort": (
+        "Effort (for example low, medium or high) for the calibration, that is the proposals for "
+        "the word lists."
+    ),
     "config.ai_claude.documents.model": "Model for the keywords and facts per document.",
     "config.ai_claude.documents.effort": (
-        "Effort for the keywords and facts per document (low, medium, high)."
+        "Effort (for example low, medium or high) for the keywords and facts per document."
     ),
-    "config.ai_claude.check.model": "Model for the check of a third-party text (without tools).",
+    "config.ai_claude.check.model": "Model for checking a third-party text; only add-ons use this.",
     "config.ai_claude.check.effort": (
-        "Effort for the check of a third-party text (without tools) (low, medium, high)."
+        "Effort (for example low, medium or high) for checking a third-party text; only add-ons "
+        "use this."
     ),
-    "config.ai_claude.inquiry.model": "Model for the inquiry from the memory (read only).",
+    "config.ai_claude.inquiry.model": (
+        "Model for answers from the dossiers, for which the AI only reads; only add-ons use this."
+    ),
     "config.ai_claude.inquiry.effort": (
-        "Effort for the inquiry from the memory (read only) (low, medium, high)."
+        "Effort (for example low, medium or high) for answers from the dossiers, for which the AI "
+        "only reads; only add-ons use this."
     ),
     "config.ai_claude.token_create": (
         "Day of the AI login on this computer (YYYY-MM-DD); empty = no early warning."
     ),
     "config.ai_claude.token_valid_days": "The AI login is valid for this many days.",
     "config.ai_claude.token_early_warning_days": (
-        "A warning comes this many days before the login expires."
+        "A warning comes this many days before the login expires; 0 = no warning beforehand."
     ),
     "config.ai_claude.login_account": (
-        "Email address of the AI account that an expired login names; empty = none."
+        "Email address of the AI account; the messages about the login name it, so that it is "
+        "clear which account is meant. Empty = the messages name no account."
     ),
     "config.ai_claude.program": (
         "The program Claude Code: a name is searched in the search path, a path must exist as a "
         "file."
     ),
     "config.ai_claude.folder": (
-        "Folder with the Claude settings and login file of the user the service runs under."
+        "In this folder the scan computer looks for the login file of Claude Code. It belongs to "
+        "the user under whom the scan computer works."
     ),
+    # Page of the admin interface
+    "admin.page.ai_claude.title": "Claude Code",
+    "admin.page.ai_claude.intro": "Works with a Claude subscription.",
+    "admin.section.ai_claude.models.title": "Model and effort per task",
+    "admin.section.ai_claude.models.text": (
+        "Not every task needs the strongest model. Stronger models and higher effort work more "
+        "thoroughly but use more of the quota. The defaults are our recommendation. For writing a "
+        "dossier for the first time, the key facts, the parties and the keywords per document, "
+        "each default is the most economical setting that gave a correct result in our test cases."
+    ),
+    "admin.row.ai_claude.models.initial_fill": "Write a dossier for the first time",
+    "admin.row.ai_claude.models.update": "Update a dossier",
+    "admin.row.ai_claude.models.key_facts": "Key facts",
+    "admin.row.ai_claude.models.parties": "Parties",
+    "admin.row.ai_claude.models.documents": "Keywords and facts per document",
+    "admin.row.ai_claude.models.calibration": "Calibration",
+    "admin.row.ai_claude.models.check": "Check a third-party text",
+    "admin.row.ai_claude.models.inquiry": "Answers from the dossiers",
+    "admin.column.ai_claude.models.model": "Model",
+    "admin.column.ai_claude.models.effort": "Effort",
+    "admin.section.ai_claude.login.title": "Login",
+    "admin.section.ai_claude.login.text": (
+        "The AI is logged in with an account, and this login expires at some point. With the "
+        "date, the scan computer can warn in good time before the AI stops."
+    ),
+    "admin.label.ai_claude.login_account": "Account",
+    "admin.label.ai_claude.token_create": "Logged in on",
+    "admin.label.ai_claude.token_valid_days": "Login is valid for",
+    "admin.unit.ai_claude.token_valid_days": "days",
+    "admin.label.ai_claude.token_early_warning_days": "Warn beforehand",
+    "admin.unit.ai_claude.token_early_warning_days": "days",
+    "admin.label.ai_claude.program": "Program Claude Code",
+    "admin.label.ai_claude.folder": "User's Claude folder",
 }

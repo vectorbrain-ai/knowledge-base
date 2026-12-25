@@ -127,8 +127,10 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     # Its texts: the catalog of the display texts per language.
     "addons.quota_brake.wording": frozenset({"base.catalog"}),
     # The quota calculator `budget`: terms of the extension point, its command at the module
-    # directory, the time of the round.
-    "addons.quota_budget": frozenset({"domain", "config.module_directory", "base.clock"}),
+    # directory, the time of the round; for its levels when the next day starts.
+    "addons.quota_budget": frozenset(
+        {"domain", "config.module_directory", "base.clock", "rules.time_rule"}
+    ),
     # Its rules and state: the state file in the working folder (written atomically under a short
     # lock), a warning when it is unreadable, the time window and the day of the round.
     "addons.quota_budget.budget": frozenset(
@@ -185,23 +187,6 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     ),
     # Its texts: the catalog of the display texts per language.
     "addons.questions.wording": frozenset({"base.catalog"}),
-    # The administration page: read the config like a round (module directory, usual location,
-    # secrets file), write only through `config.write` and `config.secret_store`, the
-    # fingerprint of the config file, its log; the watch list through the state.
-    "addons.questions.admin": frozenset(
-        {
-            "config.settings",
-            "config.module_directory",
-            "config.locations",
-            "config.secret_store",
-            "config.write",
-            "base.files",
-            "base.log",
-            "addons.questions.state",
-        }
-    ),
-    # Its HTML and form values: the terms of the extension point (keys of the add-ons).
-    "addons.questions.admin_page": frozenset({"domain"}),
     # Sending originals: files only read through the file store, the volumes from the
     # locations, what is blocked from the name rule (the checker of reading in), foreign paths
     # through `rel_path_text`, `fragen_versand` in the ledger (checksum, log.
@@ -749,7 +734,7 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
     ("catch", "vbkb/tasks/circuit_breakers.py"): (
         1,
         "`geschuetzt`: Scheitert die Rechnung des Kontingentrechners im Anschluss, startet eine "
-        "Anforderung trotzdem, Pflege und Altbestand warten, und die Störung "
+        "Anforderung trotzdem, Pflege und Archive warten, und die Störung "
         "„Kontingentrechner gestört“ ist offen. "
         "Basisausnahmen gehen durch.",
     ),
@@ -858,6 +843,44 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "Arbeit unmöglich (Anpassung fehlt oder kaputt), wird `LaufUnmoeglich` an dieser einen "
         "Stelle über den Abläufen zu Ausgabe und Rückgabewert, statt als Traceback zu enden.",
     ),
+    ("legacy", "vbkb/cli/admin/pages.py"): (
+        4,
+        "`PAGES`: Die Seiten nennen die Einstellungen beim Schlüssel; vier heißen nach ruhenden "
+        "Vorgängen (`times.legacy_window_start`, `times.legacy_window_end`, "
+        "`times.legacy_rest_days`, `ai.legacy_prepare`). Kein Wandler und kein altes Format.",
+    ),
+    ("catch", "vbkb/cli/admin/overview.py"): (
+        1,
+        "`_attempt`: every part of the overview stands on its own; whatever keeps one from being "
+        "read (config broken, ledger locked, memory gone, a calculator that raises) is the reason "
+        "shown in its place, and the other parts still appear. Nothing lies above it that could "
+        "report `RunImpossible`: the page is the output.",
+    ),
+    ("catch", "vbkb/cli/admin/logic.py"): (
+        2,
+        "`_attempt`: a config that cannot be read or a missing location is the reason the page "
+        "shows; nothing lies above it that could report `RunImpossible`. `_foreign`: an add-on "
+        "that is switched off and has a wrong value in the config, or a badly built page, must "
+        "not keep the other pages from appearing.",
+    ),
+    ("catch", "vbkb/cli/admin/server.py"): (
+        2,
+        "`_Request._run`: whatever fails behind a request is an answer with its reason, never a "
+        "traceback and never a request without an answer; nothing lies above it that could report "
+        "`RunImpossible`. `Server._basis`: a config that cannot be read is a state like any other, "
+        "the overview itself says why.",
+    ),
+    ("file_name", "vbkb/cli/admin/server.py"): (
+        2,
+        "`FILES`: `index.html` and `app.js` lie next to the module in the program and are only "
+        "read; they are neither memory nor state, so no module of the storage owns them.",
+    ),
+    ("legacy", "vbkb/cli/admin/logic.py"): (
+        4,
+        "`ARCHIVE` and `Admin.plan`: four settings are named after resting cases "
+        "(`ai.legacy_prepare`, `times.legacy_window_start`, `times.legacy_window_end`, "
+        "`times.legacy_rest_days`). No converter and no old format.",
+    ),
     ("addon_load", "vbkb/config/module_directory.py"): (
         2,
         "`_modul`: Das Modulverzeichnis lädt die eingeschalteten Pakete als `vbkb.module.<name>` "
@@ -872,24 +895,28 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "Prüfmeldung ins Verzeichnis. Basisausnahmen gehen durch.",
     ),
     ("claude", "vbkb/addons/ai_claude/texts/de.py"): (
-        1,
-        "`ai_claude.agent_label`: die Beschriftung des Anschlusses in der Auswahl von "
-        "`vbkb ai-agent` beginnt mit dem Produktnamen „Claude Code“; sie startet nichts.",
+        2,
+        "`ai_claude.agent_label` und `admin.page.ai_claude.title`: die Beschriftung des "
+        "Anschlusses in der Auswahl von `vbkb ai-agent` und in der Admin-Oberfläche beginnt mit "
+        "dem Produktnamen „Claude Code“; sie startet nichts.",
     ),
     ("claude", "vbkb/addons/ai_claude/texts/en.py"): (
-        1,
-        "`ai_claude.agent_label`: die Beschriftung des Anschlusses in der Auswahl von "
-        "`vbkb ai-agent` beginnt mit dem Produktnamen „Claude Code“; sie startet nichts.",
+        2,
+        "`ai_claude.agent_label` und `admin.page.ai_claude.title`: die Beschriftung des "
+        "Anschlusses in der Auswahl von `vbkb ai-agent` und in der Admin-Oberfläche beginnt mit "
+        "dem Produktnamen „Claude Code“; sie startet nichts.",
     ),
     ("claude", "vbkb/addons/ai_claude/texts/en_gb.py"): (
-        1,
-        "`ai_claude.agent_label`: die Beschriftung des Anschlusses in der Auswahl von "
-        "`vbkb ai-agent` beginnt mit dem Produktnamen „Claude Code“; sie startet nichts.",
+        2,
+        "`ai_claude.agent_label` und `admin.page.ai_claude.title`: die Beschriftung des "
+        "Anschlusses in der Auswahl von `vbkb ai-agent` und in der Admin-Oberfläche beginnt mit "
+        "dem Produktnamen „Claude Code“; sie startet nichts.",
     ),
     ("claude", "vbkb/addons/ai_claude/texts/es.py"): (
-        1,
-        "`ai_claude.agent_label`: die Beschriftung des Anschlusses in der Auswahl von "
-        "`vbkb ai-agent` beginnt mit dem Produktnamen „Claude Code“; sie startet nichts.",
+        2,
+        "`ai_claude.agent_label` und `admin.page.ai_claude.title`: die Beschriftung des "
+        "Anschlusses in der Auswahl von `vbkb ai-agent` und in der Admin-Oberfläche beginnt mit "
+        "dem Produktnamen „Claude Code“; sie startet nichts.",
     ),
     ("claude", "vbkb/addons/ai_claude/defaults.py"): (
         2,

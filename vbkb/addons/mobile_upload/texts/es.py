@@ -2,12 +2,12 @@
 
 TEXTS: dict[str, str] = {
     # Antworten an den Absender
-    "mobile_upload.store": "Archivado: {path}",
-    "mobile_upload.not_store": "No archivado: {name} — {reason}",
+    "mobile_upload.store": "Guardado: {path}",
+    "mobile_upload.not_store": "No guardado: {name} — {reason}",
     "mobile_upload.locked": (
-        "Este identificador está bloqueado para archivar; no se ha archivado nada."
+        "Este identificador está bloqueado para guardar; no se ha guardado nada."
     ),
-    # Motivos por los que un archivo no se archiva
+    # Motivos por los que un archivo no se guarda
     "mobile_upload.reason.macro": "documento de Office con macros, nunca se acepta",
     "mobile_upload.reason.executable": "archivo ejecutable, nunca se acepta",
     "mobile_upload.reason.extension": "el tipo de archivo «{extension}» no está permitido",
@@ -33,7 +33,7 @@ TEXTS: dict[str, str] = {
     # Befehle: Kurztext in der Befehlsliste
     "mobile_upload.cli.storage_take_back.help": (
         "Bloquear un identificador para el envío desde el móvil y poner en cuarentena lo que ha "
-        "archivado desde un momento dado (lo no modificado se retira, lo editado solo se lista)."
+        "guardado desde un momento dado (lo no modificado se retira, lo editado solo se lista)."
     ),
     # Commands: messages in the terminal
     "mobile_upload.cli.identifier_empty": (
@@ -43,14 +43,14 @@ TEXTS: dict[str, str] = {
     "mobile_upload.cli.not_enabled": "El envío desde el móvil no está activado ({setting}).",
     "mobile_upload.cli.not_written": "Bloqueo no guardado, no se ha retirado nada: {reason}",
     "mobile_upload.cli.locked_new": (
-        "Identificador {identifier} bloqueado para archivar ({setting})."
+        "Identificador {identifier} bloqueado para guardar ({setting})."
     ),
     "mobile_upload.cli.already_locked": (
         "El identificador {identifier} ya está bloqueado ({setting})."
     ),
     "mobile_upload.cli.remove": "CUARENTENA {path} → {new}",
     "mobile_upload.cli.change": (
-        "MODIFICADO {path}: editado después de archivarlo, se queda donde está — revisar a mano"
+        "MODIFICADO {path}: editado después de guardarlo, se queda donde está — revisar a mano"
     ),
     "mobile_upload.cli.missing": "FALTA {path}: ya no está en el servidor de datos",
     "mobile_upload.cli.summary": (
@@ -59,16 +59,42 @@ TEXTS: dict[str, str] = {
     ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.mobile_upload.file_type": (
-        "Tipos de archivo (extensiones sin punto) que se pueden archivar desde el móvil. Los "
-        "archivos de Office con macros y los ejecutables nunca se aceptan, aunque figuren aquí; "
-        "los ZIP nunca se descomprimen."
+        "Tipos de archivo que se pueden guardar desde fuera, como extensiones sin punto. Los tipos "
+        "de programa conocidos y los archivos de Office con macros se rechazan aunque estén en "
+        "esta lista; los archivos comprimidos (ZIP) no se descomprimen, y los programas que "
+        "contengan pasan inadvertidos."
     ),
-    "config.mobile_upload.max_mb": "Tamaño máximo en MB de un archivo enviado desde el móvil.",
+    "config.mobile_upload.max_mb": "Archivo más grande, en MB, que se guarda desde fuera.",
     "config.mobile_upload.per_day": (
-        "Como máximo este número de envíos por identificador y día natural (0: ninguno)."
+        "Una persona puede guardar como máximo este número de archivos por día natural, contados "
+        "por separado para correo y Telegram; 0 = ninguno."
     ),
     "config.mobile_upload.locked": (
-        "Identificadores cuyos adjuntos nunca se archivan (por ejemplo, tras perder el móvil); "
-        "`vbkb storage-take-back` los añade."
+        "Direcciones de correo e identificadores de Telegram de los que ya no se guarda nada. Al "
+        "retirar lo que guardó una persona, también se bloquea a esa persona, que entonces también "
+        "aparece aquí."
     ),
+    # Página de la interfaz de administración
+    "admin.page.mobile_upload.title": "Envío desde el móvil",
+    "admin.page.mobile_upload.intro": (
+        "El personal puede enviar fotos y documentos por correo o Telegram y hacer que se guarden "
+        "en un caso. Aquí limitas lo que se acepta."
+    ),
+    "admin.section.mobile_upload.limits.title": "Límites",
+    "admin.section.mobile_upload.limits.text": (
+        "Limita lo que llega al servidor de datos: tamaño, número y tipo de los archivos. No es un "
+        "control de virus."
+    ),
+    "admin.section.mobile_upload.locked.title": "Personas bloqueadas",
+    "admin.section.mobile_upload.locked.text": (
+        "Por ejemplo, tras perder un teléfono: de estas personas ya no se guarda nada. Una entrada "
+        "hecha a mano no retira lo que ya está guardado. Si todavía pueden hacer preguntas lo "
+        "decide la lista de las páginas «Correo» y «Telegram»."
+    ),
+    "admin.label.mobile_upload.max_mb": "Archivo más grande",
+    "admin.unit.mobile_upload.max_mb": "MB",
+    "admin.label.mobile_upload.per_day": "Archivos por persona y día",
+    "admin.unit.mobile_upload.per_day": "archivos",
+    "admin.label.mobile_upload.file_type": "Tipos de archivo permitidos",
+    "admin.label.mobile_upload.locked": "Identificadores bloqueados",
 }

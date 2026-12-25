@@ -14,6 +14,7 @@ says so. At the extension point it brings along under the fixed names:
 - `ATTACHMENTS`: `intake.accept`, which the watcher calls for every message of an authorized
   sender with attachments;
 - `COMMANDS`: `vbkb storage-take-back <identifier> --since <time>` (`cli`);
+- `ADMIN_PAGE`: its page in the admin interface; the command is not offered there;
 - `WORDING`: the catalog of the display texts (`wording.CATALOG`, keys `mobile_upload.…`).
 
 No daemons (the acceptance runs in the channel's watcher), no check of its own. Loading has no
@@ -47,6 +48,28 @@ SETTINGS = (
     _setting(key.MAX_MB, "figure", 50, smallest=1),
     _setting(key.PER_DAY, "figure", 50, smallest=0),
     _setting(key.LOCKED, "list", [], private=True),
+)
+
+# Its sections only count while the add-on is on.
+_ON = ("features.addons", ADDON)
+ADMIN_PAGE = domain.AdminPage(
+    name=ADDON,
+    group="on_the_road",
+    order=40,
+    sections=(
+        domain.AdminSection(
+            name="limits",
+            fields=(
+                domain.AdminField(key=key.MAX_MB),
+                domain.AdminField(key=key.PER_DAY),
+                domain.AdminField(key=key.FILE_TYPE),
+            ),
+            condition=_ON,
+        ),
+        domain.AdminSection(
+            name="locked", fields=(domain.AdminField(key=key.LOCKED),), condition=_ON
+        ),
+    ),
 )
 
 

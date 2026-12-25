@@ -19,33 +19,27 @@ What the employees do with it is described in [user-guide-telegram.de.md](user-g
   If you installed vbkb without it, `vbkb check` reports a fault ("speech recognition not installed"). Text messages work regardless; voice messages then stay unanswered until the deadline (`questions.deadline_blockade_min`) and the sender gets the "could not be answered" notice. The model (`telegram.language.model`) is loaded the first time a voice message arrives in a run, not at start; whether it has to be fetched from the internet first is decided by the library, not by vbkb.
 - **The secrets file** (`machine.secrets_file`) for the token, see [Secrets](tinkerers-guide.md).
 
-## Way 1: administration page
+## Way 1: admin interface
 
-The administration page needs no command line. It only shows add-ons that are already switched on, so the first step is done in the config file.
+The admin interface covers everything in this guide except the take-back after a lost phone. The labels are in the language of the installation; the English ones are used below. More on it: [admin-interface.md](ai/admin-interface.md).
 
-1. **Switch the add-on on** in the config (`_Config/pipeline/config.json`): `features.addons` has to contain `"questions"` and `"telegram"`.
+1. **Start it:** `vbkb admin`, on Windows a double-click on `vbkb_admin.cmd`. It opens in the browser, is reachable only on the scan computer itself and closes with its button ("Close the administration"), with Ctrl+C in its window, or after `machine.admin_idle_min` minutes without use (default 30). On a server without a browser: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then `vbkb admin --no-browser --port 8765` there and open the address it prints on your own computer.
+2. **Enter the file for the passwords** if there is none yet: page "Computer and folders", section "Further locations", field "File with passwords" (`machine.secrets_file`), a path outside the config folder. Without a saved entry the token cannot be set.
+3. **Switch the add-on on:** open the page "Telegram" (area "On the road") and use the switch at its top. "Questions and answers" (`questions`) switches itself on with it. Adjust the other values if you need to (see [Settings](#settings)); some appear only with the switch "Advanced".
+4. **Save:** "Review and save" shows old and new values and asks for a reason; then "Save". If the config has changed in the meantime, nothing is saved; "Reload and keep my changes" takes your entries along.
+5. **Set the token:** section "Connection", field "Key of the bot" (`TELEGRAM_TOKEN`), then "Set". That saves at once, without "Review and save". The value is only written to the secrets file and never shown; the page then says "set".
+6. **Check the connection:** press "Check connection" in the section "Check and start". It asks the bot for its name and reads nothing. A rejected token is reported as such.
+7. **Release the first person** (at least one has to be on the list before the read pointer can be created):
+   1. The person opens the bot and sends it a **text message** (nothing else is noticed from unknown senders).
+   2. In the section "Who may ask" press "Look in Telegram". "Unknown senders" lists each sender with identifier, name and when it was last seen. The look-up only reads; it never answers and confirms nothing.
+   3. Check the name against the person, then press "Release" in that row. The name field is prefilled with the Telegram name; change it if you like (it is for people only). The sender is on the whitelist ("People allowed") from the next run and removed from the table.
+8. **Create the read pointer:** press "Create read pointer" and confirm the question with "Yes". Everything that reached the bot before this moment is **never answered**; the service only handles what comes after the pointer. Without a pointer nothing is fetched (`vbkb check` reports it). If one exists already, nothing happens. "Create read pointer anew" starts again at the newest message, so questions received since the last run stay unanswered.
 
-   ```json
-   "features": { "addons": ["questions", "telegram"] }
-   ```
-
-   The page cannot do this for you.
-2. **Start the page:** `vbkb admin`, on Windows a double-click on `vbkb_admin.cmd`. It opens in the browser, is reachable only on the scan computer itself and closes with its button ("Close administration"), with Ctrl+C in its window, or after `questions.admin_idle_min` minutes without use. On a server without a browser: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then `vbkb admin --no-browser --port 8765` there and open the address it prints on your own computer.
-3. **Open the tab "telegram".** It has the sections "Settings", "Passwords and keys" and "Actions".
-4. **Passwords and keys:** enter the bot token under `TELEGRAM_TOKEN` and press "Set". The value is only written to the secrets file and never shown again; the page then says "set". If the config names no secrets file (`machine.secrets_file`), the page says so and cannot set anything.
-5. **Settings:** adjust the values you need (see [Settings](#settings)) and press "Save". The entries of the whitelist table are also edited here; a row is removed with its "remove" box.
-6. **Check the connection:** press "Check connection". It asks the bot for its name and reads nothing. A rejected token is reported as such.
-7. **Create the read pointer:** press "Create read pointer" and confirm ("Yes, create"). Everything that reached the bot before this moment is **never answered**; the service only handles what comes after the pointer. Without a pointer the service does not run (`vbkb check` reports it). If one exists already, nothing happens unless you tick "also if there is one already (create anew)": that starts again at the newest message, so questions received since the last run stay unanswered.
-8. **Onboard an employee:**
-   1. The employee opens the bot and sends it a **text message** (nothing else is noticed from unknown senders).
-   2. Press "Look up unknown senders". The page lists, in the table "Unknown senders", each sender with identifier, name, last seen and number of messages. The look-up only reads; it never answers and confirms nothing.
-   3. Check the name against the person, then press "Release" in that row. The row carries the identifier and a name field prefilled with the Telegram name; change the name if you like (it is for people only) and press the button. The sender is on the whitelist from the next run and removed from the table.
-
-The service answers with a delay: it starts the watcher at most once per `times.daemon_s` (default 60 seconds). A new release or a question therefore takes about a minute to take effect.
+Everyone else is released later as in step 7. The service answers with a delay: it starts the watcher at most once per `times.daemon_s` (default 60 seconds). A new release or a question therefore takes about a minute to take effect.
 
 ## Way 2: settings file and commands
 
-The same without the page. Switch the add-on on and release the first person in the config:
+The same without the admin interface. Switch the add-on on and release the first person in the config:
 
 ```json
 "features": { "addons": ["questions", "telegram"] },
@@ -72,7 +66,7 @@ Afterwards run `vbkb check`; it names what is still missing (a whitelist entry w
 
 ## Settings
 
-All keys sit in the config; the page offers the same fields. Explanations of every key are in `vbkb/addons/telegram/config_reference.json`.
+All keys sit in the config; the admin interface offers them on the page "Telegram", those common to all channels on the page "Questions and answers". Explanations of every key are in `vbkb/addons/telegram/config_reference.json`.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -93,6 +87,8 @@ Sending originals is common to all channels:
 | `questions.send.per_day` | 20 | Files per person and day |
 | `questions.send.selection_min` | 30 | Minutes during which answering with a number picks a file from a list of hits |
 
+**Not sent** is what is excluded from reading in: files in folders under `exclude` of a source or on the blocklist (`storage.blocklist`), and file names in `read.ignore_file_names`. The answer is the same as for a file that does not exist; only the log says `PATH REFUSED … : blocked`. A new block applies from the next run of the watcher on. **A block does not reach into a folder below it that is entered as a source of its own:** there the block has to be entered again.
+
 Waiting times when something is unreachable (`questions.deadline_ai_min`, `questions.deadline_drive_min`, `questions.deadline_blockade_min`) and the fixed reply texts (`questions.texts.*`, empty = text of the configured language) are described in the questions reference. `questions.answer_time_s` (default 180) limits the AI time per question, after which the sender is told to ask more narrowly.
 
 ## Testing end to end
@@ -107,15 +103,15 @@ What silence means: a sender who is not on the whitelist gets **no reply, ever**
 
 ## Removing an employee
 
-Delete the entry from `telegram.whitelist` — in the config file, or on the page with the row's "remove" box and "Save". From the next run on the person gets no reply. The code has no separate command for this; `vbkb release` only adds.
+Delete the entry from `telegram.whitelist` — in the admin interface on the page "Telegram" under "People allowed" ("Remove entry", then "Review and save"), or in the config file. From the next run on the person gets no reply. The code has no separate command for this; `vbkb release` only adds.
 
 ## Filing from the road (`mobile_upload`)
 
 With `mobile_upload` switched on, released senders can send a document or photo with a caption saying where it belongs ("file this as a contract under order P-2026-014"); the AI picks an existing folder of the file store and the file goes there. It is the only part of vbkb that writes into the file store.
 
 1. **Write permission.** The account the scan computer runs under needs write permission on the file server. Without it, the sender is told "no write permission in the data server" and nothing is stored.
-2. **Switch it on:** add `"mobile_upload"` to `features.addons` (it needs `questions` and a channel). If it is off, the watcher ignores attachments silently and treats the message as a plain question.
-3. **Settings:**
+2. **Switch it on:** in the admin interface at the top of the page "Upload from the road", or add `"mobile_upload"` to `features.addons` (it needs `questions` and a channel). If it is off, the watcher ignores attachments silently and treats the message as a plain question.
+3. **Settings** (in the admin interface on the page "Upload from the road"):
 
    | Key | Default | Meaning |
    |---|---|---|
@@ -131,6 +127,6 @@ With `mobile_upload` switched on, released senders can send a document or photo 
    vbkb storage-take-back <identifier> --since 2026-12-01
    ```
 
-   `--since` is a date (from midnight) or `YYYY-MM-DDThh:mm[:ss]`. The command first enters the identifier into `mobile_upload.locked` (so nothing more is filed from it), then goes through everything that identifier stored since then, on all channels: files still unchanged are moved out of the file store into the **quarantine folder** `<log folder>\mobile_upload\quarantine\<date_time>\` (on a name clash into a subfolder named after the attempt); files that were edited since are only listed ("changed", stay where they are, check by hand); files no longer there are listed as missing. The summary line gives the counts and the quarantine folder.
+   `--since` is a date (from midnight) or `YYYY-MM-DDThh:mm[:ss]`. The command first enters the identifier into `mobile_upload.locked` (so nothing more is filed from it), then goes through everything that identifier stored since then, on all channels: files still unchanged are moved out of the file store into the **quarantine folder** `<log folder>\mobile_upload\quarantine\<date_time>\` (on a name clash into a subfolder named after the attempt); files that were edited since are only listed ("changed", stay where they are, check by hand); files no longer there are listed as missing. The summary line gives the counts and the quarantine folder. To unlock someone later, remove the identifier from `mobile_upload.locked`, in the admin interface under "Locked people" on the page "Upload from the road". An entry made there by hand only locks; it takes nothing back.
 
 For Telegram, the identifier to give is the **chat id** (digits) as in the whitelist.

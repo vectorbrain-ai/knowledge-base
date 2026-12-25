@@ -13,6 +13,10 @@ be opened, the ledger is not readable (`NotReadable`); nothing is changed then.
 A process holds one connection per file, which its threads share; between processes
 SQLite orders the writing.
 
+Whoever only looks (`open_read_only`) gets a connection of its own that SQLite opens read-only: it
+creates and fills in nothing, waits only briefly for a lock and is closed by the caller. It can
+also read registered tables without an attempt; one that does not exist yet has no lines.
+
 Extension point: packages above the core register their attempt types (`domain.AddonType`)
 on opening; each gets its own table `addon_<type>`, one column per field. Likewise packages
 and AI connectors register tables without an attempt (`domain.AddonTable`, `addon_<name>`: `id`
@@ -27,17 +31,24 @@ import os
 import re
 import sqlite3
 import threading
-from collections.abc import Iterable, Iterator, Mapping
+import urllib.parse
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TypeVar
 
 from vbkb import domain
 from vbkb.base import clock
 
 FILE_NAME = "ledger.sqlite"
 WAIT_S = 30.0
+# How long a read-only connection waits for locks, over all its queries together; when that is used
+# up, each further query still waits the least time, enough for a write of the service to pass.
+READ_WAIT_S = 2.0
+READ_WAIT_LEAST_S = 0.05
+READ_AGAIN_S = 0.02
 
 _TABLES = {
     "sequence": "id INTEGER PRIMARY KEY",
@@ -96,6 +107,8 @@ _ATTEMPT_CONNECTION = (
     "LEFT JOIN attempt_ai AS k ON k.attempt_id = v.id"
 )
 
+_T = TypeVar("_T")
+
 _open: dict[str, "Ledger"] = {}
 _open_lock = threading.Lock()
 
@@ -117,6 +130,10 @@ class Ledger:
         self._lock = threading.RLock()
         self.addons: dict[str, domain.AddonType] = {}
         self.tables: dict[str, domain.AddonTable] = {}
+        # Registered tables without an attempt that a read-only connection did not find
+        self._absent: frozenset[str] = frozenset()
+        # What is left of the wait of a read-only connection; none: the wait of the connection
+        self._wait_left_s: float | None = None
 
 
 # --- Opening and structure ------------------------------------------------------------------
@@ -151,6 +168,84 @@ def open_ledger(
         else:
             _login_and_check(book, new, new_tables)
     return book
+
+
+def open_read_only(
+    log_folder: Path | str,
+    *,
+    tables: Iterable[domain.AddonTable] = (),
+    incomplete: bool = False,
+    wait_s: float | None = None,
+) -> Ledger:
+    """The ledger in the log folder only for reading, on a connection of its own; the caller closes
+    it (`close`). Nothing is created: a missing file, a missing table of the core and an empty file
+    are `NotReadable`, and writing through it is too. It waits at most `wait_s` (default
+    `READ_WAIT_S`) for locks, all queries together.
+
+    `tables`: tables without an attempt to be read as well, checked as in `open_ledger`. One that is
+    not there yet (its package was only just switched on) has no lines until the next opening.
+    `incomplete`: missing tables of the core and an empty file are no obstacle, for whoever reads
+    only `tables`; a query of a missing core table is `NotReadable`.
+    """
+    registered = _addon_table_check(tables, {})
+    path = Path(log_folder).resolve() / FILE_NAME
+    left = READ_WAIT_S if wait_s is None else wait_s
+    with _access(path):
+        connection = sqlite3.connect(
+            _read_only_uri(path),
+            uri=True,
+            timeout=0,
+            isolation_level=None,
+            check_same_thread=False,
+        )
+    book = Ledger(path, connection)
+    book.tables = registered
+    book._wait_left_s = left
+    succeeded = False
+    try:
+        with book._lock, _access(path):
+            missing = _waiting(book, lambda: _missing_tables(connection, path, _tables(book)))
+        book._absent = frozenset(name for name in registered if ADDON_PREFIX + name in missing)
+        of_the_core = [name for name in missing if name in _TABLES]
+        if of_the_core and not incomplete:
+            raise NotReadable(
+                f"Ledger unreadable: {path} (missing tables: {', '.join(of_the_core)})"
+            )
+        succeeded = True
+    finally:
+        if not succeeded:
+            connection.close()
+    return book
+
+
+def _read_only_uri(path: Path) -> str:
+    """The file as SQLite takes it with `mode=ro`; a network path keeps its two slashes behind the
+    empty host (`file:////server/…`)."""
+    text = path.as_posix()
+    slash = "" if text.startswith("/") else "/"
+    return f"file://{slash}{urllib.parse.quote(text, safe='/:')}?mode=ro"
+
+
+def _waiting(book: Ledger, query: Callable[[], _T]) -> _T:
+    """The result of the query. A read-only connection tries again while the file is locked, only as
+    long as something of its wait is left, and what the query took is deducted. SQLite's own wait
+    is not used for that: under Windows it lasts half as long again and more. Any other connection
+    just asks."""
+    if book._wait_left_s is None:
+        return query()
+    begin = clock.monotonic()
+    limit = begin + max(book._wait_left_s, READ_WAIT_LEAST_S)
+    try:
+        while True:
+            try:
+                return query()
+            except sqlite3.OperationalError as error:
+                locked = error.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY
+                if not locked or clock.monotonic() >= limit:
+                    raise
+            clock.sleep(READ_AGAIN_S)
+    finally:
+        book._wait_left_s -= clock.monotonic() - begin
 
 
 def _login_and_check(
@@ -363,8 +458,9 @@ def _write(book: Ledger) -> Iterator[sqlite3.Connection]:
 
 
 def _read(book: Ledger, sql: str, values: Iterable[object] = ()) -> list[tuple]:
+    fixed = tuple(values)
     with book._lock, _access(book.path):
-        return book._connection.execute(sql, tuple(values)).fetchall()
+        return _waiting(book, lambda: book._connection.execute(sql, fixed).fetchall())
 
 
 def _new_id(connection: sqlite3.Connection) -> int:
@@ -684,6 +780,8 @@ def addon_lines(
     """The lines of a registered table without an attempt in the order of the sequence,
     optionally only with `id` after `to`."""
     table = _addon_table(book, table)
+    if table.name in book._absent:
+        return []
     criteria: list[str] = []
     values: list[object] = []
     if to is not None:
@@ -705,6 +803,8 @@ def last_addon_line(book: Ledger, table: domain.AddonTable | str) -> domain.Addo
     """The latest line (highest `id`) of a registered table without an attempt; `None` if it is
     empty. For tables in which the last line counts (such as a read pointer)."""
     table = _addon_table(book, table)
+    if table.name in book._absent:
+        return None
     lines = _read(
         book,
         f"SELECT id, {', '.join(map(_column, table.columns))} FROM {ADDON_PREFIX}{table.name}"

@@ -12,7 +12,9 @@ impossible.
 The base (`"base": "<file>"`) is loaded first, a name without path applies next to the
 config; exactly one level. Objects are mixed key by key, lists replace those of the base
 completely, the mixed state is checked. At the end the supplemented terms
-(`supplement.read.<list>`) are appended to their list, duplicates (case-insensitive) once.
+(`supplement.read.<list>`) are appended to their list, duplicates (case-insensitive) once;
+`supplement=False` leaves the lists as they stand, for whoever shows or writes them; likewise
+`expand=False` the paths, with their `%NAME%`.
 """
 
 import datetime
@@ -63,15 +65,40 @@ class Check:
     warnings: tuple[str, ...]
 
 
-def load(file: str | os.PathLike[str], *, addons: Iterable[domain.AddonSettings] = ()) -> Loaded:
+def load(
+    file: str | os.PathLike[str],
+    *,
+    addons: Iterable[domain.AddonSettings] = (),
+    supplement: bool = True,
+    expand: bool = True,
+) -> Loaded:
     """Reads the config together with its base; every key of the registry then has a value.
 
     `addons`: the keys brought along by switched-on add-ons and the chosen AI connector; they
     are checked like those of the core. Keys of add-ons not passed are unknown.
+    `supplement=False`: `read.<list>` without the supplemented terms; those stay available under
+    `supplement.read.<list>`.
+    `expand=False`: paths as they are written, environment variables (`%NAME%`) not resolved.
     """
-    entries = registry.entries(addons)
     file = Path(file)
     raw = _read(file, "The config is missing", "The config is not readable")
+    return evaluate(file, raw, addons=addons, supplement=supplement, expand=expand)
+
+
+def evaluate(
+    file: Path,
+    raw: Mapping[str, Any],
+    *,
+    addons: Iterable[domain.AddonSettings] = (),
+    supplement: bool = True,
+    expand: bool = True,
+) -> Loaded:
+    """Like `load`, but with `raw` as the content of `file`, for example before it is written.
+
+    The base is read from disk; `raw` stays unchanged.
+    """
+    entries = registry.entries(addons)
+    raw = dict(raw)
     warnings: list[str] = []
     origin = str(file)
     base_name = raw.pop(BASE, "")
@@ -89,7 +116,7 @@ def load(file: str | os.PathLike[str], *, addons: Iterable[domain.AddonSettings]
         origin = f"{file} with base {base_file}"
     values: dict[str, Any] = {}
     error: list[str] = []
-    _section(raw, "", values, error, warnings, entries)
+    _section(raw, "", values, error, warnings, entries, expand)
     language = values.get("language", entries["language"].default)
     for name, entry in entries.items():
         if name in values or (entry.language_defaults and error):
@@ -99,23 +126,25 @@ def load(file: str | os.PathLike[str], *, addons: Iterable[domain.AddonSettings]
         except LookupError as missing:
             error.append(str(missing))
             continue
-        values[name] = _value(name, entry, default, error, warnings)
+        values[name] = _value(name, entry, default, error, warnings, expand)
     if error:
         raise domain.RunImpossible(
             f"Invalid values in config {origin}: "
             + "; ".join(error)
             + " — correct them and verify with `vbkb check`."
         )
-    _supplement(values)
+    if supplement:
+        _supplement(values)
     return Loaded(values=values, warnings=tuple(warnings))
 
 
-def value_check(name: str, entry: registry.Entry, value: Any) -> Check:
+def value_check(name: str, entry: registry.Entry, value: Any, *, expand: bool = True) -> Check:
     """Checks a value against its entry; object lists field by field, missing fields with their
-    default. Paths come back with resolved environment variables (`%NAME%`)."""
+    default. Paths come back with resolved environment variables (`%NAME%`), with `expand=False`
+    as written."""
     error: list[str] = []
     warnings: list[str] = []
-    result = _value(name, entry, value, error, warnings)
+    result = _value(name, entry, value, error, warnings, expand)
     return Check(value=result, error=tuple(error), warnings=tuple(warnings))
 
 
@@ -132,6 +161,17 @@ def _read(path: Path, missing: str, broken: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise domain.RunImpossible(f"{broken}: {path} (not a JSON object)")
     return value
+
+
+def base_file(file: Path) -> Path | None:
+    """The base the config names, where `load` looks for it; none without one or if the config is
+    not readable. Whether the base itself is there and usable, only `load` says."""
+    try:
+        raw = files.read_json(file)
+    except OSError:
+        return None
+    name = raw.get(BASE) if isinstance(raw, dict) else None
+    return _base_location(file, name) if name and isinstance(name, str) else None
 
 
 def _base_location(file: Path, name: str) -> Path:
@@ -166,6 +206,7 @@ def _section(
     error: list[str],
     warnings: list[str],
     entries: Mapping[str, registry.Entry],
+    expand: bool,
 ) -> None:
     for key, value in raw.items():
         if key.startswith("_"):
@@ -173,10 +214,10 @@ def _section(
         name = prefix + key
         entry = entries.get(name)
         if entry is not None:
-            values[name] = _value(name, entry, value, error, warnings)
+            values[name] = _value(name, entry, value, error, warnings, expand)
         elif _is_section(name, entries):
             if isinstance(value, Mapping):
-                _section(value, name + ".", values, error, warnings, entries)
+                _section(value, name + ".", values, error, warnings, entries, expand)
             else:
                 error.append(f"{name}: wrong type (expected a section with keys)")
         else:
@@ -184,7 +225,12 @@ def _section(
 
 
 def _value(
-    name: str, entry: registry.Entry, value: Any, error: list[str], warnings: list[str]
+    name: str,
+    entry: registry.Entry,
+    value: Any,
+    error: list[str],
+    warnings: list[str],
+    expand: bool,
 ) -> Any:
     kind = entry.type
     if kind in (
@@ -196,7 +242,7 @@ def _value(
         if not isinstance(value, str):
             return _wrong(name, kind, value, error)
         if kind is registry.Type.PATH:
-            return variables.expand(value)
+            return variables.expand(value) if expand else value
         if kind is registry.Type.PATTERN and value:
             try:
                 re.compile(value)
@@ -247,7 +293,7 @@ def _value(
             if reason:
                 error.append(f"{name}[{number}]: {reason}")
         return list(value)
-    return _object(name, entry, value, error, warnings)
+    return _object(name, entry, value, error, warnings, expand)
 
 
 def _limits(name: str, entry: registry.Entry, figure: float, error: list[str]) -> None:
@@ -289,7 +335,12 @@ def _is_day(text: str) -> bool:
 
 
 def _object(
-    name: str, entry: registry.Entry, value: Any, error: list[str], warnings: list[str]
+    name: str,
+    entry: registry.Entry,
+    value: Any,
+    error: list[str],
+    warnings: list[str],
+    expand: bool,
 ) -> Any:
     if not isinstance(value, (list, tuple)):
         return _wrong(name, entry.type, value, error)
@@ -309,13 +360,13 @@ def _object(
                 warnings.append(f"unknown key: {location}.{field} (has no effect)")
             else:
                 was_read[field] = _value(
-                    f"{location}.{field}", field_entry, field_value, error, warnings
+                    f"{location}.{field}", field_entry, field_value, error, warnings, expand
                 )
         result.append(
             {
                 field: was_read[field]
                 if field in was_read
-                else _value(f"{location}.{field}", e, e.default, error, warnings)
+                else _value(f"{location}.{field}", e, e.default, error, warnings, expand)
                 for field, e in fields.items()
             }
         )

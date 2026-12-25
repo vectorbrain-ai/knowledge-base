@@ -20,6 +20,7 @@ from vbkb.addons.questions.texts import en as questions_en
 from vbkb.base import catalog, log, processes, variables
 from vbkb.config import config_reference, load, locations, module_directory, registry
 from vbkb.render import wording
+from vbkb.rules import time_rule
 
 
 def _section(slip, name):
@@ -267,7 +268,8 @@ def test_config_reference_explains_every_key():
     slip = json.loads(_core())
     for name in registry.ENTRIES:
         section, last = _section(slip, name)
-        assert wording.CORE.text(f"config.{name}") in section["_" + last], name
+        told = config_reference.explanation(name, wording.CORE)
+        assert told in section["_" + last], name
 
 
 def test_config_reference_explains_the_rest_days():
@@ -277,6 +279,31 @@ def test_config_reference_explains_the_rest_days():
     assert "0 = Montag" in rest_days and "6 = Sonntag" in rest_days
     assert "Liste ganzer Zahlen" in rest_days and "von 0 bis 6" in rest_days
     assert slip["times"]["rest_days"] == [5, 6]
+
+
+def _with_hints(language, *hints):
+    """The settings whose explanation in this language names one of the hints."""
+    texts = wording.CORE.per_language[language]
+    marks = [f"{{{hint}}}" for hint in hints]
+    return {key for key in registry.ENTRIES if any(m in texts[f"config.{key}"] for m in marks)}
+
+
+@pytest.mark.parametrize("language", catalog.languages())
+def test_every_setting_of_the_wake_plan_says_that_the_setup_has_to_run_again(language):
+    """Only as a part of its own, so that a page can say it once for several settings."""
+    assert _with_hints(language, "setup_again", "setup_again_mode") == time_rule.WAKE_KEYS
+    days = {key for key in registry.ENTRIES if key.endswith("rest_days")}
+    assert _with_hints(language, "weekdays") == days
+    before = catalog.language()
+    catalog.use(language)
+    try:
+        for hint in config_reference.HINTS:
+            told = wording.CORE.text(f"config_reference.hint.{hint}")
+            assert told.startswith(" ") and told.strip()
+            for key in _with_hints(language, hint):
+                assert told in config_reference.explanation(key, wording.CORE), key
+    finally:
+        catalog.use(before)
 
 
 def test_config_reference_names_type_choice_and_limits():
@@ -435,7 +462,7 @@ def test_config_reference_of_an_addon_with_catalog():
     slip = json.loads(config_reference.addon("mail", mail.SETTINGS, wording.CORE, mail.WORDING))
 
     assert slip["mail"]["imap"]["_host"] == "Text. " + mail.WORDING.text("config.mail.imap.host")
-    assert slip["mail"]["imap"]["_host"].startswith("Text. Incoming mail (IMAP)")
+    assert slip["mail"]["imap"]["_host"].startswith("Text. Server for incoming mail (IMAP)")
 
 
 def test_reference_without_addon_catalog():

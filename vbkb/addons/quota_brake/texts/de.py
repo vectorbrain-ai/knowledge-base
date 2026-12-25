@@ -15,19 +15,19 @@ TEXTS: dict[str, str] = {
     "quota_brake.rejects": "{title}: Anbieter lehnt ab",
     "quota_brake.full": "{title} voll: {state} belegt, Grenze {limit}",
     "quota_brake.outside_window": (
-        "der Altbestand läuft nur von {start}:00 bis {end}:00 Uhr und an Ruhetagen"
+        "Archive werden nur von {start}:00 bis {end}:00 Uhr und an Ruhetagen bearbeitet"
     ),
     "quota_brake.outside_window_own": (
-        "der Altbestand läuft nur von {start}:00 bis {end}:00 Uhr und an den freien Tagen des "
-        "Altbestands"
+        "Archive werden nur von {start}:00 bis {end}:00 Uhr und an den freien Tagen der Archivzeit "
+        "bearbeitet"
     ),
     "quota_brake.silent": "die letzte KI-Sitzung hat keinen Stand des Kontingents gemeldet",
     "quota_brake.unknown_running": (
         "noch kein Stand der Grenzen bekannt, laufende KI-Sitzungen: {running}"
     ),
-    "quota_brake.week_limit": "{title}: {state} belegt, Grenze für den Altbestand {limit}",
-    "quota_brake.share_5h": "{title}: {state} belegt, Anteil für den Altbestand {limit}",
-    "quota_brake.share_day": "Altbestand heute: {used} der Woche verbraucht, Tagesanteil {limit}",
+    "quota_brake.week_limit": "{title}: {state} belegt, Grenze für Archive {limit}",
+    "quota_brake.share_5h": "{title}: {state} belegt, Anteil für Archive {limit}",
+    "quota_brake.share_day": "Archive heute: {used} der Woche verbraucht, Tagesanteil {limit}",
     # Anzeige (`brake.display`)
     "quota_brake.display.title": "Kontingent-Bremse",
     "quota_brake.display.limits": "Grenzen:",
@@ -38,33 +38,35 @@ TEXTS: dict[str, str] = {
     "quota_brake.display.rejects": "Der Anbieter lehnt ab: keine KI-Sitzung bis {time}",
     "quota_brake.display.expired": "- {title}: zurückgesetzt seit {time}",
     "quota_brake.display.thresholds": (
-        "Grenzen für den Altbestand: {share_5h} im 5-Stunden-Fenster, {share_day} der Woche je "
-        "Tag, Woche bis {week_limit}"
+        "Grenzen für Archive: {share_5h} im 5-Stunden-Fenster, {share_day} der Woche je Tag, Woche "
+        "bis {week_limit}"
     ),
-    "quota_brake.display.day_share": "Altbestand heute: {used} von {limit} der Woche verbraucht",
-    "quota_brake.display.legacy_runs": "Der Altbestand läuft",
-    "quota_brake.display.legacy_stops": "Der Altbestand steht: {reason}",
-    "quota_brake.display.legacy_stops_until": "Der Altbestand steht bis {time}: {reason}",
+    "quota_brake.display.day_share": "Archive heute: {used} von {limit} der Woche verbraucht",
+    "quota_brake.display.legacy_runs": "Archive werden bearbeitet",
+    "quota_brake.display.legacy_stops": "Archive stehen: {reason}",
+    "quota_brake.display.legacy_stops_until": "Archive stehen bis {time}: {reason}",
     # Prüfmeldung (`check`)
     "quota_brake.check.silent": (
         "Die letzte KI-Sitzung hat keinen Stand des Kontingents gemeldet — ohne ihn kann die "
-        "Bremse nicht bremsen, deshalb steht der Altbestand. Mitarbeiterfragen und laufende "
-        "Vorgänge gehen weiter. Sobald eine Sitzung wieder einen Stand meldet, läuft der "
-        "Altbestand von selbst weiter; ist sonst nichts mehr offen, fordern Sie dafür eine Akte an."
+        "Bremse nicht bremsen, deshalb stehen die Archive. Mitarbeiterfragen und laufende Vorgänge "
+        "gehen weiter. Sobald eine Sitzung wieder einen Stand meldet, geht es mit den Archiven von "
+        "selbst weiter; ist sonst nichts mehr offen, fordern Sie dafür eine Akte an."
     ),
     # Einstellungen
     "config.quota_brake.legacy_share_5h": (
-        "Höchster Stand des 5-Stunden-Fensters in Prozent, bis zu dem der Altbestand in seiner "
-        "Zeit startet (times.legacy_window_*, ohne eigene Zeit times.quiet_window_*); "
-        "Mitarbeiterfragen und laufende Vorgänge bremst das nicht."
+        "Sind so viel Prozent des 5-Stunden-Fensters verbraucht, startet bis zu dessen Ende keine "
+        "Sitzung für Archive mehr; es zählt alles, was über das Abo verbraucht wird. 0 = keine "
+        "Sitzungen für Archive, sobald das Abo einen Stand gemeldet hat."
     ),
     "config.quota_brake.legacy_share_day": (
-        "Anteil am Wochenfenster in Prozent, den der Altbestand je 24 Stunden ab Beginn seiner "
-        "Zeit verbrauchen darf; Mitarbeiterfragen und laufende Vorgänge bremst das nicht."
+        "So viel Prozent des Wochenlimits dürfen die Archive je Tag verbrauchen; der Tag beginnt "
+        "mit der Archivzeit, ohne eigene Archivzeit mit dem Ruhefenster. 0 = keine Sitzungen für "
+        "Archive, sobald das Abo einen Stand gemeldet hat."
     ),
     "config.quota_brake.legacy_week_limit": (
-        "Stand des Wochenfensters in Prozent, ab dem der Altbestand ganz steht; Mitarbeiterfragen "
-        "und laufende Vorgänge bremst das nicht."
+        "Sind so viel Prozent des Wochenlimits verbraucht, startet keine Sitzung für Archive "
+        "mehr, bis die neue Woche des Abos beginnt; es zählt alles, was über das Abo verbraucht "
+        "wird. 0 = keine Sitzungen für Archive, sobald das Abo einen Stand gemeldet hat."
     ),
     # Befehl `vbkb ai-quota` (`command`)
     "quota_brake.cli.ai_quota.help": (
@@ -74,13 +76,13 @@ TEXTS: dict[str, str] = {
     "quota_brake.cli.ai_quota.config": (
         "die Anpassung an diesem Ort nehmen statt der im Konfigurationsordner neben dem Programm"
     ),
-    "quota_brake.command.ask_share_5h": "Anteil des Altbestands am 5-Stunden-Fenster, in Prozent",
-    "quota_brake.command.ask_share_day": "Tagesanteil des Altbestands an der Woche, in Prozent",
-    "quota_brake.command.ask_week_limit": "Wochengrenze für den Altbestand, in Prozent",
+    "quota_brake.command.ask_share_5h": "Anteil der Archive am 5-Stunden-Fenster, in Prozent",
+    "quota_brake.command.ask_share_day": "Tagesanteil der Archive an der Woche, in Prozent",
+    "quota_brake.command.ask_week_limit": "Wochengrenze für Archive, in Prozent",
     "quota_brake.command.numbers": (
-        "Drei Zahlen bremsen den Altbestand: sein Anteil am 5-Stunden-Fenster, sein Tagesanteil an"
-        " der Woche und die Wochengrenze, ab der er stehen bleibt. Mitarbeiterfragen und laufende "
-        "Vorgänge bremsen sie nicht."
+        "Drei Zahlen bremsen die Archive: ihr Anteil am 5-Stunden-Fenster, ihr Tagesanteil an der "
+        "Woche und die Wochengrenze, ab der sie stehen bleiben. Für Mitarbeiterfragen und "
+        "laufende Vorgänge gelten diese Zahlen nicht."
     ),
     "quota_brake.command.heavy_work": "Wann soll die schwere Arbeit laufen?",
     "quota_brake.command.ask_start": "Beginn, volle Stunde (0–23)",
@@ -89,7 +91,8 @@ TEXTS: dict[str, str] = {
     "quota_brake.command.valid": "Gültige Werte:",
     "quota_brake.command.window": "Schwere Arbeit läuft von {start}:00 bis {end}:00",
     "quota_brake.command.legacy_window": (
-        "Der Altbestand läuft von {start}:00 bis {end}:00 und an seinen freien Tagen"
+        "Die KI bearbeitet Archive von {start}:00 bis {end}:00 und an den freien Tagen der "
+        "Archivzeit"
     ),
     "quota_brake.command.written": "Gespeichert: {values}",
     "quota_brake.command.unchanged": "Nichts geändert.",
@@ -101,4 +104,18 @@ TEXTS: dict[str, str] = {
         "diese Konfiguration nutzt die Bremse nicht oder sie lässt sich nicht laden — "
         "erst vbkb check"
     ),
+    # Seite der Admin-Oberfläche
+    "admin.page.quota_brake.title": "Bremse",
+    "admin.page.quota_brake.intro": "Feste Grenzen für ein Claude-Abo.",
+    "admin.section.quota_brake.limits.title": "Grenzen für Archive",
+    "admin.section.quota_brake.limits.text": (
+        "Feste Obergrenzen, damit die Archive nur einen Teil Ihres Abos verbrauchen. "
+        "Anforderungen und laufende Vorgänge bremst das nicht."
+    ),
+    "admin.label.quota_brake.legacy_share_5h": "Im 5-Stunden-Fenster bis",
+    "admin.unit.quota_brake.legacy_share_5h": "%",
+    "admin.label.quota_brake.legacy_share_day": "Je Tag höchstens",
+    "admin.unit.quota_brake.legacy_share_day": "% der Woche",
+    "admin.label.quota_brake.legacy_week_limit": "Archive stehen ab",
+    "admin.unit.quota_brake.legacy_week_limit": "% der Woche",
 }

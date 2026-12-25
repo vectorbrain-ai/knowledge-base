@@ -469,7 +469,7 @@ def test_dossier_waits_for_the_quota():
     [
         ("ai.category.request", "Anforderung"),
         ("ai.category.maintenance", "Pflege"),
-        ("ai.category.legacy", "Altbestand"),
+        ("ai.category.legacy", "Archive"),
         ("ai.step.key_facts", "Grundangaben"),
         ("ai.step.initial_fill", "Erstbefüllung"),
         ("ai.step.documents", "Stichwörter und Angaben"),
@@ -488,10 +488,10 @@ def test_every_ai_step_and_class_has_a_wording():
 
 
 def test_core_part_of_the_ai_page():
-    """ "Der Altbestand ruht" instead of "Phase …"."""
+    """ "Archive ruhen" instead of "Phase …"."""
     assert wording.text("web.ai.running_none") == "Gerade läuft keine KI-Sitzung."
     assert wording.text("web.ai.parties", count=2) == "2 Beteiligte nachzuholen"
-    assert wording.text("web.ai.legacy_rests").startswith("Der Altbestand ruht")
+    assert wording.text("web.ai.legacy_rests").startswith("Archive ruhen")
     assert "Phase" not in wording.text("web.ai.legacy_rests")
     assert wording.text("web.ai.wait_until", time="12:00", reason="Anbieter lehnt ab") == (
         "wartet bis 12:00: Anbieter lehnt ab"

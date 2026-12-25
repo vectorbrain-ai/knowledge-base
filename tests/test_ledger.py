@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -704,6 +705,177 @@ def test_only_the_one_file_in_the_log_folder(book):
         text="Laufwerk P fehlt",
     )
     assert sorted(p.name for p in book.path.parent.iterdir()) == ["ledger.sqlite"]
+
+
+# --- Opening read-only -----------------------------------------------------------------------
+
+
+@pytest.fixture
+def filled(log_folder):
+    """A ledger with one attempt that nobody holds open, like after the end of the service."""
+    book = ledger.open_ledger(log_folder)
+    ledger.attempt_begin(book, **_file())
+    ledger.close(book)
+    return log_folder / ledger.FILE_NAME
+
+
+def test_read_only_reads_without_the_service_and_leaves_no_trace(filled):
+    beforehand = filled.read_bytes()
+    book = ledger.open_read_only(filled.parent)
+    assert [attempt.dossier_id for attempt in ledger.attempts(book)] == ["akte-1"]
+    assert [path.name for path in filled.parent.iterdir()] == [ledger.FILE_NAME]
+    ledger.close(book)
+    assert filled.read_bytes() == beforehand
+    filled.rename(filled.with_name("elsewhere"))  # nothing holds the file
+
+
+def test_read_only_never_writes(filled):
+    book = ledger.open_read_only(filled.parent)
+    try:
+        with pytest.raises(ledger.NotReadable, match="readonly"):
+            ledger.attempt_begin(book, **_file())
+    finally:
+        ledger.close(book)
+
+
+def test_read_only_is_a_connection_of_its_own(filled):
+    """The shared connection of the process stays open and writable."""
+    shared = ledger.open_ledger(filled.parent)
+    try:
+        own = ledger.open_read_only(filled.parent)
+        assert own is not shared
+        ledger.close(own)
+        ledger.attempt_begin(shared, **_file())
+    finally:
+        ledger.close(shared)
+
+
+@pytest.mark.parametrize("content", [b"", b"no database" * 90])
+def test_read_only_of_an_empty_or_broken_file_is_not_readable(log_folder, content):
+    path = log_folder / ledger.FILE_NAME
+    path.write_bytes(content)
+    with pytest.raises(ledger.NotReadable):
+        ledger.open_read_only(log_folder)
+    assert path.read_bytes() == content
+
+
+def test_read_only_names_a_missing_table_and_does_not_create_it(filled):
+    _create_raw(filled, "DROP TABLE once_more")
+    beforehand = filled.read_bytes()
+    with pytest.raises(ledger.NotReadable, match="once_more"):
+        ledger.open_read_only(filled.parent)
+    assert filled.read_bytes() == beforehand
+
+
+def test_read_only_does_not_create_a_missing_file(log_folder):
+    with pytest.raises(ledger.NotReadable):
+        ledger.open_read_only(log_folder)
+    assert list(log_folder.iterdir()) == []
+
+
+def test_read_only_finds_a_folder_with_special_characters(tmp_path):
+    folder = tmp_path / "log #1 %41 ü"
+    folder.mkdir()
+    ledger.close(ledger.open_ledger(folder))
+    ledger.close(ledger.open_read_only(folder))
+
+
+def _with_lines(path, *notes):
+    """The ledger with the table `COUNTER` and one line per note."""
+    book = ledger.open_ledger(path.parent, tables=[COUNTER])
+    for note in notes:
+        ledger.addon_line_enter(book, COUNTER, {"note": note})
+    ledger.close(book)
+
+
+def test_read_only_reads_a_registered_table(filled):
+    _with_lines(filled, "a", "b")
+    beforehand = filled.read_bytes()
+    book = ledger.open_read_only(filled.parent, tables=[COUNTER])
+    try:
+        lines = [dict(line.values)["note"] for line in ledger.addon_lines(book, COUNTER)]
+        last = ledger.last_addon_line(book, COUNTER)
+    finally:
+        ledger.close(book)
+    assert lines == ["a", "b"] and dict(last.values)["note"] == "b"
+    assert filled.read_bytes() == beforehand
+
+
+def test_read_only_takes_a_table_that_is_not_there_yet_as_empty(filled):
+    """The package is switched on, but nothing has opened the ledger with it since."""
+    beforehand = filled.read_bytes()
+    book = ledger.open_read_only(filled.parent, tables=[COUNTER])
+    try:
+        assert ledger.addon_lines(book, COUNTER) == []
+        assert ledger.last_addon_line(book, COUNTER) is None
+    finally:
+        ledger.close(book)
+    assert filled.read_bytes() == beforehand
+
+
+def test_read_only_refuses_a_registered_table_of_another_structure(filled):
+    _create_raw(filled, "CREATE TABLE addon_example_counter (id INTEGER PRIMARY KEY, x TEXT)")
+    beforehand = filled.read_bytes()
+    with pytest.raises(ledger.NotReadable, match="addon_example_counter"):
+        ledger.open_read_only(filled.parent, tables=[COUNTER])
+    assert filled.read_bytes() == beforehand
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_read_only_takes_an_incomplete_ledger_only_on_request(filled, empty):
+    """For whoever needs only its own table: missing tables of the core are no obstacle then, and
+    still nothing is created. A table of another structure stays one."""
+    if empty:
+        filled.write_bytes(b"")
+    else:
+        _with_lines(filled, "a")
+        _create_raw(filled, "DROP TABLE once_more")
+    beforehand = filled.read_bytes()
+    with pytest.raises(ledger.NotReadable, match="missing tables"):
+        ledger.open_read_only(filled.parent, tables=[COUNTER])
+    book = ledger.open_read_only(filled.parent, tables=[COUNTER], incomplete=True)
+    try:
+        assert len(ledger.addon_lines(book, COUNTER)) == (0 if empty else 1)
+    finally:
+        ledger.close(book)
+    assert filled.read_bytes() == beforehand
+    _create_raw(filled, "CREATE TABLE once_more (x)")
+    with pytest.raises(ledger.NotReadable, match="different structure"):
+        ledger.open_read_only(filled.parent, tables=[COUNTER], incomplete=True)
+
+
+def test_read_only_refuses_an_invalid_registration(filled):
+    invalid = domain.AddonTable(name="Gross", addon="p", columns=("a",))
+    with pytest.raises(ValueError, match="Gross"):
+        ledger.open_read_only(filled.parent, tables=[invalid])
+
+
+def test_read_only_waits_until_a_short_lock_is_gone(filled, monkeypatch):
+    book = ledger.open_read_only(filled.parent)
+    other = sqlite3.connect(filled, isolation_level=None)
+    monkeypatch.setattr(clock, "sleep", lambda seconds: other.execute("ROLLBACK"))
+    try:
+        other.execute("BEGIN EXCLUSIVE")
+        assert len(ledger.attempts(book)) == 1
+    finally:
+        other.close()
+        ledger.close(book)
+
+
+def test_read_only_waits_only_once_in_total(filled):
+    """The wait holds for all queries together, not anew for each."""
+    book = ledger.open_read_only(filled.parent, wait_s=0.5)
+    other = sqlite3.connect(filled, isolation_level=None)
+    try:
+        other.execute("BEGIN EXCLUSIVE")
+        begin = time.perf_counter()
+        for _ in range(4):
+            with pytest.raises(ledger.NotReadable, match="locked"):
+                ledger.attempts(book)
+        assert 0.3 < time.perf_counter() - begin < 1.2
+    finally:
+        other.close()
+        ledger.close(book)
 
 
 # --- Attempts -------------------------------------------------------------------------------

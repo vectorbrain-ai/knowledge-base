@@ -290,7 +290,7 @@ def ai_page_content(
     """What the page shows: the core part of the heartbeat, per pending request the dossier
     with size and decline, the parties to be caught up, the waiting line of `legacy` (only
     while the task list has an initial fill of a resting case, `task_list.initial_fills`; so
-    only with "Altbestand aufbereiten"), the legacy (only with "Altbestand aufbereiten") and
+    only with `ai.legacy_prepare`), the legacy (only with `ai.legacy_prepare`) and
     the display of the connector."""
     situation = heartbeat.ai_situation(round_, book, ai)
     wait = {w.category: w for w in situation.wait}

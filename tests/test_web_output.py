@@ -922,7 +922,7 @@ def test_request_with_dossier_size_and_decline(world):
 
 def test_parties_to_catch_up_and_old_stock(world):
     """ "1 Beteiligte nachzuholen" (filled dossier, occurrences without list); the
-    old stock with state and forecast only at "Altbestand aufbereiten", otherwise it rests."""
+    archived cases with state and forecast only at `ai.legacy_prepare`, otherwise they rest."""
     world.location.config_change(
         {"features": {"parties": {"enabled": True}}, "ai": {"legacy_prepare": False}}
     )
@@ -937,7 +937,7 @@ def test_parties_to_catch_up_and_old_stock(world):
 
     page = _ai_page(world, _ai(world))
     assert "1 Beteiligte nachzuholen" in page
-    assert "Der Altbestand ruht" in page
+    assert "Archive ruhen" in page
 
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world))
@@ -970,46 +970,46 @@ def _skeleton(world: World, *, active: bool = True) -> dossier_assignment.Assign
 
 def test_initial_fill_line_missing_when_no_initial_fill_is_open(world):
     """The brake refuses `legacy` (outside the window), maintenance runs; without an open
-    initial fill nothing waits → no line "Altbestand wartet", also with a filled dossier."""
+    initial fill nothing waits → no line "Archive warten", also with a filled dossier."""
     world.location.config_change({"ai": {"legacy_prepare": False}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
     assignment = _skeleton(world, active=False)
     dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
     page = _ai_page(world, _ai(world, no))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world, no))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
 
 def test_initial_fill_of_a_resting_case_waits_only_with_preparing_the_legacy(world):
-    """A resting dossier not yet filled gets its initial fill only with "Altbestand
-    aufbereiten" (`task_list.build`); without it nothing waits for the brake → no line."""
+    """A resting dossier not yet filled gets its initial fill only with
+    `ai.legacy_prepare` (`task_list.build`); without it nothing waits for the brake → no line."""
     world.location.config_change({"ai": {"legacy_prepare": False}})
     _skeleton(world, active=False)
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world, no))
-    assert "<p>Altbestand wartet: nur im Zeitfenster</p>" in page
+    assert "<p>Archive warten: nur im Zeitfenster</p>" in page
     assert "0 befüllt, 1 offen" in page
 
 
 def test_initial_fill_line_missing_for_a_dossier_without_documents(world):
     """An empty case folder gets a dossier that stays unfilled, but the task list never
-    plans its initial fill → no line, also with "Altbestand aufbereiten"."""
+    plans its initial fill → no line, also with `ai.legacy_prepare`."""
     world.location.case_create("Projekt", "6223 Ostau", {})
     world.ingest("Projekt", "6223 Ostau")
     world.location.config_change({"ai": {"legacy_prepare": True}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
 
 def test_initial_fill_line_missing_when_the_initial_fill_was_given_up(world):
@@ -1018,7 +1018,7 @@ def test_initial_fill_line_missing_when_the_initial_fill_was_given_up(world):
     assignment = _skeleton(world, active=False)
     world.location.config_change({"ai": {"legacy_prepare": True}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
-    assert "Altbestand wartet" in _ai_page(world, _ai(world, no))
+    assert "Archive warten" in _ai_page(world, _ai(world, no))
 
     listed = task_list.build(world.round, world.book, now=START, switch=task_list.Switch())
     [item] = [
@@ -1035,50 +1035,50 @@ def test_initial_fill_line_missing_when_the_initial_fill_was_given_up(world):
             unit=domain.AttemptAi(step=domain.AiStep.INITIAL_FILL, inputs=item.inputs),
         )
         ledger.attempt_finish(world.book, attempt.id, domain.Result.ERROR, "kaputt")
-    assert "Altbestand wartet" not in _ai_page(world, _ai(world, no))
+    assert "Archive warten" not in _ai_page(world, _ai(world, no))
 
 
 def test_initial_fill_waits_on_its_own_line_when_one_is_open(world):
     """With an open initial fill of a resting case the refusal of `legacy` stands on its own
-    line "Altbestand wartet[ bis …]: <reason>", above the state of the legacy. Maintenance is
+    line "Archive warten[ bis …]: <reason>", above the state of the legacy. Maintenance is
     allowed and shows no wait."""
     _skeleton(world, active=False)
     world.location.config_change({"ai": {"legacy_prepare": True}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "<p>Altbestand wartet: nur im Zeitfenster</p>" in page
-    assert page.index("Altbestand wartet") < page.index("0 befüllt, 1 offen")
+    assert "<p>Archive warten: nur im Zeitfenster</p>" in page
+    assert page.index("Archive warten") < page.index("0 befüllt, 1 offen")
 
     until = START + timedelta(hours=2)
     no = _declining(domain.AiCategory.LEGACY, until=until, reason="Tagesanteil voll")
     page = _ai_page(world, _ai(world, no))
-    assert "<p>Altbestand wartet bis 05:00: Tagesanteil voll</p>" in page
+    assert "<p>Archive warten bis 05:00: Tagesanteil voll</p>" in page
     assert page.count("Tagesanteil voll") == 1
 
     page = _ai_page(world, _ai(world))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
 
 @pytest.mark.parametrize("legacy_prepare", [False, True])
 def test_initial_fill_of_a_running_case_shows_no_waiting_line(world, legacy_prepare):
     """The initial fill of a running case is maintenance: a refused `legacy` does not hold
-    it → no line "Altbestand wartet"."""
+    it → no line "Archive warten"."""
     _skeleton(world)
     world.location.config_change({"ai": {"legacy_prepare": legacy_prepare}})
     no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
     page = _ai_page(world, _ai(world, no))
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
     assert "nur im Zeitfenster" not in page
 
 
 def test_initial_fill_line_missing_when_only_maintenance_is_refused(world):
     """An open initial fill, but only maintenance is refused → the refusal stands with
-    maintenance, no line "Altbestand wartet"."""
+    maintenance, no line "Archive warten"."""
     _skeleton(world)
     no = _declining(domain.AiCategory.MAINTENANCE, reason="Pflegefenster voll")
     page = _ai_page(world, _ai(world, no))
     assert "Pflegefenster voll" in page
-    assert "Altbestand wartet" not in page
+    assert "Archive warten" not in page
 
 
 def test_ai_page_without_connector_says_switched_off(world):

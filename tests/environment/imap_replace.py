@@ -143,6 +143,7 @@ class ImapReplace:
 
             def login(self, user, password):
                 replace.commands.append(("LOGIN", user))
+                f"{user}{password}".encode("ascii")  # like imaplib
                 if replace.reject is not None:
                     raise imaplib.IMAP4.error(replace.reject)
                 self.connection.login = (user, password)

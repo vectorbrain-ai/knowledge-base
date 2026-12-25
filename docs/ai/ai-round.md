@@ -6,9 +6,9 @@ The AI process is a long-running process of its own that does all pending AI wor
 
 AI work types (`domain.AiStep`): `initial_fill`, `update`, `refill` (dossier session), `key_facts`, `documents` (keywords + facts per document), `parties`, `calibration` (manual only). Categories (`domain.AiCategory`, precedence order): `request` > `maintenance` > `legacy`.
 
-What decides the category of work without a request is whether the case is **running** (changed within `times.active_days`, default 7) or **resting**, not the kind of work: running → `maintenance`, resting → `legacy` (exceptions under "Task list" below).
+What decides the category of work without a request is whether the case is **running** (changed within `times.active_days`, default 7) or **resting**, not the kind of work: running → `maintenance`, resting → `legacy` ("archived cases" in every text people read; exceptions under "Task list" below).
 
-> **New data costs quota.** The `initial_fill` of a running case is `maintenance`: it runs in the quiet window unless a limit or budget is used up, like updates. The legacy limits of the quota calculator (with the brake all three limits, with the budget the legacy shares of day and month) hold back only resting cases. They also stop, without a time, when the last successful session reported no usage (no limit with a level to the brake, no cost above 0 to the budget unless both budgets are -1), because then nothing would hold them back; requests and running cases go on. The numbers can be adjusted any day: `vbkb ai-quota` or `vbkb set quota_<name>.<key> <value> --reason "…"` (see [quota-budget.md](quota-budget.md) and [ai-connector-claude.md](ai-connector-claude.md), "Quota brake").
+> **New data costs quota.** The `initial_fill` of a running case is `maintenance`: it runs in the quiet window unless a limit or budget is used up, like updates. The limits for archived cases in the quota calculator (with the brake all three limits, with the budget their shares of day and month) hold back only resting cases. They also stop, without a time, when the last successful session reported no usage (no limit with a level to the brake, no cost above 0 to the budget unless both budgets are -1), because then nothing would hold them back; requests and running cases go on. The numbers can be adjusted any day: `vbkb ai-quota` or `vbkb set quota_<name>.<key> <value> --reason "…"` (see [quota-budget.md](quota-budget.md) and [ai-connector-claude.md](ai-connector-claude.md), "Quota brake").
 
 ## Entry points
 
@@ -63,16 +63,16 @@ flowchart TD
     N -->|"quiet window, no dossier request in inbox"| M["maintenance_wait: may_launch(MAINTENANCE, 1 KB)"]
     M -->|no| W3["End.WAIT (maintenance), no list"]
     M -->|yes| TL
-    N -->|"only legacy window, no dossier request in inbox"| ML["maintenance_wait: may_launch(LEGACY, 1 KB)"]
+    N -->|"only hours for archived cases, no dossier request in inbox"| ML["maintenance_wait: may_launch(LEGACY, 1 KB)"]
     ML -->|yes| TL
-    ML -->|no| TLO["task_list.build without legacy"]
+    ML -->|no| TLO["task_list.build without archived cases"]
     TLO --> S
     N -->|otherwise| TL["task_list.build"]
     TL --> S{"quota calculator brings agents?"}
     S -->|yes| P["_SideBySide.run: groups of items, one thread each"]
     P --> PE["End.FINISHED / WAIT / CIRCUIT_BREAKER / FAILED"]
     S -->|no| L{"next item"}
-    L -->|none left| F["End.FINISHED, or End.WAIT (legacy) if legacy was refused before the list"]
+    L -->|none left| F["End.FINISHED, or End.WAIT (legacy) if archived cases were refused before the list"]
     L -->|"non-request item: list older than 1 h, or a request waits"| F
     L -->|"time of the category is over: skip"| L
     L -->|"category locked"| W4["End.WAIT (category)"]
@@ -88,7 +88,7 @@ Steps (`_Round.expire` → `_Round.work` → `_Agent.item`):
 3. **Ledger** `ledger.open_ledger(log_folder, tables=connector.tables)`.
 4. **Circuit breakers** `circuit_breakers.situation(round, book, observe)` (see below). DISABLED, LOGOUT/WAIT without hello, or unanswered hello end the round.
 5. **Work.** `run = run.run_identifier("ai_round")`; `features(round)` builds `Features` (switches and values for all steps, once per round). If `REQUEST` is locked → `End.WAIT`.
-6. **Time gate.** `task_list.open_categories(round, now)` says whose time it is: `request` always, `maintenance` in the quiet window, `legacy` in the quiet window or in the legacy window (see "Hours" below). If no `RequestType.HUB` request lies in the inbox, `maintenance_wait` asks before any dossier is read: for `maintenance` in the quiet window, for `legacy` if only the legacy window is open. It first honours a running lock time, then asks `may_launch(round, category, PRELIMINARY_QUESTION_KB=1, None)` through `circuit_breakers.protected`. Without a task type a calculator may answer more strictly than for the real session. A "no" locks the category like any refusal; for `maintenance` it ends the round (`End.WAIT`) before `task_list.build`; a "no" for `legacy` builds the list without legacy, and the round ends as `End.WAIT` (legacy) after its items. With a pending request nothing is asked, but in the legacy window a known `legacy` lock also leaves legacy out.
+6. **Time gate.** `task_list.open_categories(round, now)` says whose time it is: `request` always, `maintenance` in the quiet window, `legacy` in the quiet window or in the hours for archived cases (see "Hours" below). If no `RequestType.HUB` request lies in the inbox, `maintenance_wait` asks before any dossier is read: for `maintenance` in the quiet window, for `legacy` if only the hours for archived cases are open. It first honours a running lock time, then asks `may_launch(round, category, PRELIMINARY_QUESTION_KB=1, None)` through `circuit_breakers.protected`. Without a task type a calculator may answer more strictly than for the real session. A "no" locks the category like any refusal; for `maintenance` it ends the round (`End.WAIT`) before `task_list.build`; a "no" for `legacy` builds the list without archived cases, and the round ends as `End.WAIT` (legacy) after its items. With a pending request nothing is asked, but in the hours for archived cases a known `legacy` lock also leaves these out.
 7. **Task list** `task_list.build(round, book, now=, switch=, run=, legacy=)`, see "Task list" below. Dossiers in `List.errors` get their `errors.md` aligned (see "Given-up documents"), those in `List.not_possible` their line "Nicht möglich: …" (`_Round.line_align`, see "Classification" below).
 8. **Per item**, with one agent (with several see "Several agents side by side"):
    - Before a non-request item: if the list is older than `LIST_AGE` = 1 hour, the round ends and the next one builds it anew; if the time of the category is over (`has_time`), the item is skipped, because items behind it may still have time; if a dossier request waits in the inbox, the round ends (`End.FINISHED`, log `A request is waiting`).
@@ -124,7 +124,7 @@ What the agents share (lock times, requests, results, reasons to close) lies in 
 | 2 | running: documents, key facts, update, parties; of a resting case only what is raised | `maintenance` | quiet window |
 | 3 | running: refill | `maintenance` | quiet window |
 | 4 | running: initial fill | `maintenance` | quiet window |
-| 5 | resting, already prepared (had its initial fill): all steps | `legacy` | quiet or legacy window |
+| 5 | resting, already prepared (had its initial fill): all steps | `legacy` | quiet window or hours for archived cases |
 | 6 | resting, never prepared: initial fill | `legacy` | same, only with `ai.legacy_prepare` |
 | 7 | resting, never prepared: documents, key facts | `legacy` | same, only with `ai.legacy_prepare` |
 
@@ -133,7 +133,7 @@ Raised to level 2 are documents and key facts as long as a note is not yet read 
 ### Hours
 
 - **Quiet window**: `times.quiet_window_start` to `times.quiet_window_end`, all day on `times.rest_days` and `times.holiday`.
-- **Legacy window** (`time_rule.legacy_rest`): `times.legacy_window_start` to `times.legacy_window_end`, all day on `times.legacy_rest_days` and `times.holiday`. Start equal to end (default) = no hours of its own, the quiet window applies with its rest days. Running cases always keep to the quiet window; resting ones may start in either. The task list only opens the levels; the calculator also refuses `legacy` outside the legacy window.
+- **Hours for archived cases** (`time_rule.legacy_rest`): `times.legacy_window_start` to `times.legacy_window_end`, all day on `times.legacy_rest_days` and `times.holiday`. Start equal to end (default) = no hours of their own, the quiet window applies with its rest days. Running cases always keep to the quiet window; resting ones may start in either. The task list only opens the levels; the calculator also refuses `legacy` outside them.
 - The time also counts before every session (`_Agent._may_launch`): if it is over, no further session begins. A running session is finished, what it stored stays, the rest waits for the next window. No failure, no fault, no lock, and the round goes on with the next item.
 
 ### Step dispatch (`_Agent.execute`)
@@ -324,7 +324,7 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 | `times.tick_s` | pause between rounds (default 300) |
 | `times.daemon_s` | step width of the pause (default 60) |
 | `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | quiet window (`deep_scan_trace.rest`); all seven rest days = energy saving mode |
-| `times.legacy_window_start`, `times.legacy_window_end`, `times.legacy_rest_days` | legacy window (defaults 0, 0, Saturday and Sunday: no hours of its own) |
+| `times.legacy_window_start`, `times.legacy_window_end`, `times.legacy_rest_days` | hours for archived cases (defaults 0, 0, Saturday and Sunday: no hours of their own) |
 | `times.active_days` | running vs. resting case (levels 2–4 vs. 5–7, default 7) |
 | `features.deep_scan.enabled` | keywords switch (`Switch.keywords`) |
 | page shape section with source `facts` | facts / key facts switch |
@@ -335,14 +335,14 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 
 ## Quota report (`quota_report`)
 
-Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions with dossier, category, task and start (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (both without cases that have no documents), resting cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
+Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions with dossier, category and task by name (`ai.category.*`, `ai.step.*`) and start (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (both without cases that have no documents), archived cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
 
 ## Failure behavior
 
 - Config/locations missing at round start → `End.QUIET`; start check findings → `End.QUIET`.
 - Program error in an item → that item `Result.ERROR` (logged with traceback); the round continues.
 - `ledger.NotReadable` or any error outside an item → `End.FAILED`, with several agents only once nobody works any more; requests reset to "wartet". The process continues with the next tick.
-- Refusal, unless other agents work (then see "Several agents side by side") → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`. A refusal of `legacy` before the list only leaves legacy out.
+- Refusal, unless other agents work (then see "Several agents side by side") → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`. A refusal of `legacy` before the list only leaves archived cases out.
 - Time of the category over → no refusal: nothing locked or counted, remaining work waits for the next window.
 - `errors.md` or a missing line "Nicht möglich: …" cannot be written → warning; the next list names the dossier again.
 - Keeping the machine awake fails → in the loop (`Awake`) and on Linux a warning, the work goes on; on Windows in `_Round.hold_take` an `OSError` that ends the round as `End.FAILED`.
@@ -356,7 +356,7 @@ Reads config, ledger, inbox and all dossiers; prints: connector name, open AI fa
 | `vbkb/flows/ai_round.py` | process loop, awake hold (`Awake`), round control (`_Round`), work on the items (`_Agent`), several agents (`_SideBySide`), category locks, request feedback, quota report, re-enable |
 | `vbkb/flows/ai_agents.py` | threads side by side, one per dossier (`Pool`); knows neither AI nor round |
 | `vbkb/tasks/task_list.py` | what is due, levels, ordering, `open_categories`, `still_open`, `given_up`, `documents_given_up`, `not_possible_lines`, `look_up_due`, `initial_fills` (count for the AI page) |
-| `vbkb/rules/time_rule.py` | quiet window, legacy window, energy saving mode, `stay_awake` |
+| `vbkb/rules/time_rule.py` | quiet window, hours for archived cases, energy saving mode, `stay_awake` |
 | `vbkb/rules/answer_lines.py` | form of the answers: section of the job and reader |
 | `vbkb/tasks/document_errors.py` | `errors.md` for given-up documents |
 | `vbkb/config/module_directory.py` | loads connector (`ai_<name>`) and calculator (`quota_<name>`), `compose` |

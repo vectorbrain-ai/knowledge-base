@@ -11,9 +11,13 @@ The module directory loads it as `CALCULATOR` and puts it together with the chos
 - `check`: a fault while legacy is halted because the last successful session reported no limit
   with a level.
 - `display`: the limits, the thresholds, the daily share and whether legacy runs (`brake.display`).
+- `levels`: every measured limit as a number, with the threshold at which legacy stops.
+- `refusal`: the sentence of the display while the provider rejects a limit (`brake.refusal`).
 - `commands`: `vbkb ai-quota` (`command`).
 
-Its texts are in the catalog `wording.CATALOG` per language, handed over at the extension point.
+Its texts are in the catalog `wording.CATALOG` per language, handed over at the extension point;
+also the name and the sentence of the choice in the admin interface and the texts of its page
+(`ADMIN_PAGE`).
 """
 
 from datetime import datetime
@@ -77,14 +81,69 @@ def display(settings) -> str:
     )
 
 
+def levels(settings) -> tuple[domain.QuotaLevel, ...]:
+    """Every measured limit, shortest first: an expired one is empty, a rejected one without a
+    reported level full. The mark is the share of the shortest limit or the limit of the longest
+    (a single limit: the lower of both)."""
+    state = brake.read(settings.start.work_dir)
+    now = clock.now()
+    thresholds = brake.thresholds(settings)
+    result = []
+    for name in sorted(state.limits, key=lambda n: (state.limits[n].length, n)):
+        limit = state.limits[name]
+        if limit.used is None and not limit.rejected:
+            continue
+        marks = []
+        if name == brake.shortest(state):
+            marks.append(thresholds.share_5h)
+        if name == brake.longest(state):
+            marks.append(thresholds.week_limit)
+        expired = brake.expired(limit, now)
+        used = brake.FULL if limit.used is None else limit.used
+        result.append(
+            domain.QuotaLevel(
+                label=wording.text("quota_brake.limit", name=name),
+                percent=0.0 if expired else used,
+                legacy_mark=min(marks, default=None),
+                until=None if expired else brake.limit_end(limit),
+            )
+        )
+    return tuple(result)
+
+
+def refusal(settings) -> str:
+    """Until when the provider declines every session, or empty."""
+    return brake.refusal(brake.read(settings.start.work_dir), clock.now())
+
+
+ADMIN_PAGE = domain.AdminPage(
+    name=defaults.ADDON,
+    into="quota",
+    order=20,
+    sections=(
+        domain.AdminSection(
+            name="limits",
+            fields=(
+                domain.AdminField(key=defaults.LEGACY_SHARE_5H),
+                domain.AdminField(key=defaults.LEGACY_SHARE_DAY),
+                domain.AdminField(key=defaults.LEGACY_WEEK_LIMIT),
+            ),
+            condition=("ai.quota", defaults.NAME),
+        ),
+    ),
+)
+
 CALCULATOR = domain.QuotaCalculator(
     name=defaults.NAME,
     may_launch=may_launch,
     record=record,
     display=display,
+    levels=levels,
+    refusal=refusal,
     check=check,
     settings=defaults.SETTINGS,
     wording=wording.CATALOG,
+    admin_page=ADMIN_PAGE,
     commands=(
         module_directory.AddonCommand(
             name=command.COMMAND,

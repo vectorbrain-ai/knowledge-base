@@ -13,19 +13,21 @@ found under fixed names in its module, each optional: `ADDON_TYPES` (`domain.Add
 and `COMMANDS` (command name → pair of function and help text; the function gets the arguments
 after the name like a core command and returns the return value), `NEED` (names of the add-ons
 it requires), `ATTACHMENTS` (the function that accepts incoming attachments), `SECRETS` (secret
-name → key of its purpose in the catalog; read by the administration page, which sets them
-without showing them) and `WORDING` (the `Catalog` of its display texts, keys begin with
-`<addon>.`; without it none). Every entry
+name → key of its purpose in the catalog; read by the admin interface, which sets them
+without showing them), `WORDING` (the `Catalog` of its display texts, keys begin with
+`<addon>.`; without it none) and `ADMIN_PAGE` (`domain.AdminPage`, the layout of its settings in
+the admin interface; its text keys: `config.admin_shape`). Every entry
 belongs to the add-on itself (`addon` = its name). A command name is lowercase, with digits
 and `-`; it may belong neither to a core command (`CORE_COMMAND`) nor to an add-on already
 accepted. At most one add-on accepts attachments; the directory hands out its function.
 
 **Connector and calculator put together:** the connector starts sessions, the calculator
 decides whether one may start and keeps the quota. The directory hands the rest of the core
-only the composed connector (`compose`): `may_launch`, `display` and `agents` of the calculator,
-`launch` of the connector followed by `record` of the calculator, `check` of both. Without a
-connector the calculator is not loaded. If there is a connector but the calculator is empty,
-not loadable or does not fit, the AI is switched off, with a message.
+only the composed connector (`compose`): `may_launch`, `display`, `levels`, `refusal` and
+`agents` of the calculator, `launch` of the connector followed by `record` of the calculator,
+`check` of both.
+Without a connector the calculator is not loaded. If there is a connector but the calculator is
+empty, not loadable or does not fit, the AI is switched off, with a message.
 
 **Commands of the calculator:** the calculator brings its commands in
 `QuotaCalculator.commands` (already as `AddonCommand`, `addon` = its package name
@@ -61,6 +63,16 @@ from it is forgotten, so it no longer runs.
 the search path and loads each connector only for this question (`vbkb ai-agent`); one that does not
 load or does not fit stays in the list with its reason and cannot be chosen.
 
+**Everything in the add-on folders:** `offers` lists every add-on, connector and calculator in
+the folders of the search path with what it brings, whether the config switches it on or not, for
+the admin interface; one that does not load or does not fit stays in the list with its reason.
+
+**Admin page:** an add-on with settings but without a page gets the simple one
+(`admin_shape.fallback`). So does one whose page is wrong (`admin_shape.problems`, in every
+language of its catalog), with a line in the log; a wrong page never stops an add-on. Connector and
+calculator bring theirs as `admin_page`. All of this happens only in `offers`: reading a round
+passes a page on unchecked and says nothing about it.
+
 **An add-on that does not run does not hold up the others:** not loadable, an entry malformed,
 the daemon list raises, a key, a table name or a command name does not fit what is already
 registered — then exactly this add-on drops out, the reason goes to the log and, as a check
@@ -80,7 +92,7 @@ from typing import Any
 
 from vbkb import domain
 from vbkb.base import catalog, clock, files, log
-from vbkb.config import load, registry, secret_store, settings
+from vbkb.config import admin_shape, load, registry, secret_store, settings
 
 ENABLED = "features.addons"
 ADDON_PATHS = "features.addon_paths"
@@ -104,6 +116,7 @@ NEED = "NEED"
 ATTACHMENTS = "ATTACHMENTS"
 SECRETS = "SECRETS"
 WORDING = "WORDING"
+ADMIN_PAGE = "ADMIN_PAGE"
 COMMAND_NAME = re.compile(r"[a-z][a-z0-9-]*\Z")
 # The core commands (table in `vbkb.cli`, which lies above this layer); an add-on
 # must not bring any of them.
@@ -122,6 +135,7 @@ CORE_COMMAND = frozenset(
         "calibration",
         "docs",
         "ai-agent",
+        "admin",
     }
 )
 # Where the shipped add-ons lie: always first in the search path of `vbkb.addons`.
@@ -154,7 +168,8 @@ class AddonCommand:
 
 @_fixed
 class Addon:
-    """A loaded, switched-on add-on and what it brings to the extension point."""
+    """A loaded add-on and what it brings to the extension point. `admin_page` is what stands in
+    the module, unchecked; the checked one is in its `Offer`."""
 
     name: str
     addon_types: tuple[domain.AddonType, ...] = ()
@@ -167,6 +182,7 @@ class Addon:
     attachments: Callable[..., Any] | None = None
     secrets: tuple[tuple[str, str], ...] = ()
     wording: catalog.Catalog | None = None
+    admin_page: domain.AdminPage | None = None
 
 
 @_fixed
@@ -177,6 +193,28 @@ class ConnectorOffer:
     name: str
     connector: domain.AiConnector | None = None
     reason: str | None = None
+
+
+@_fixed
+class Offer:
+    """What lies in an add-on folder, switched on or not, and what it brings (`offers`).
+
+    `kind` is "addon", "connector" or "calculator"; `name` the value that chooses it in
+    `features.addons`, `ai.connector` or `ai.quota`. `reason` says why it cannot be loaded; it
+    then brings nothing. `admin_page` is empty only if there are no settings to show. `quota` is
+    the calculator a connector recommends (a value of `ai.quota`), empty for none.
+    """
+
+    name: str
+    kind: str
+    settings: tuple[domain.AddonSettings, ...]
+    secrets: tuple[tuple[str, str], ...]
+    wording: catalog.Catalog | None
+    need: tuple[str, ...]
+    commands: tuple[AddonCommand, ...]
+    admin_page: domain.AdminPage | None
+    reason: str = ""
+    quota: str = ""
 
 
 @_fixed
@@ -516,10 +554,10 @@ def alone(package: str) -> tuple[domain.AiConnector | domain.QuotaCalculator | N
 def compose(
     connector_: domain.AiConnector, calculator_: domain.QuotaCalculator
 ) -> domain.AiConnector:
-    """The connector as the rest of the core gets it: `may_launch`, `display` and `agents` of the
-    calculator; `launch` notes the time, starts the session at the connector and then hands the
-    answer to `record` of the calculator — if `record` raises, a warning goes to the log and the
-    answer still comes back; `check` brings the messages of both."""
+    """The connector as the rest of the core gets it: `may_launch`, `display`, `levels`, `refusal`
+    and `agents` of the calculator; `launch` notes the time, starts the session at the connector and
+    then hands the answer to `record` of the calculator — if `record` raises, a warning goes to the
+    log and the answer still comes back; `check` brings the messages of both."""
 
     def launch(settings_: Any, job: domain.AiJob) -> domain.AiAnswer:
         begin = clock.now()
@@ -541,6 +579,8 @@ def compose(
         connector_,
         may_launch=calculator_.may_launch,
         display=calculator_.display,
+        levels=calculator_.levels,
+        refusal=calculator_.refusal,
         agents=calculator_.agents,
         launch=launch,
         check=check,
@@ -653,18 +693,116 @@ def connectors() -> tuple[ConnectorOffer, ...]:
 def _offer(name: str) -> ConnectorOffer:
     if not NAME.match(name):
         return ConnectorOffer(name=name, reason="not the name of a connector")
-    short = CONNECTOR_PREFIX + name
-    find, reason = _attempt(lambda: getattr(_module(short), "CONNECTOR", None))
+    find, reason = _brought(CONNECTOR_PREFIX + name, "CONNECTOR", domain.AiConnector)
+    return ConnectorOffer(name=name, connector=find, reason=reason)
+
+
+def _brought(short: str, field: str, kind: type) -> tuple[Any, str | None]:
+    """The connector or calculator under `field` in `vbkb.addons.<short>`, checked on its own, or
+    none and the reason."""
+    find, reason = _attempt(lambda: getattr(_module(short), field, None))
     if reason is not None:
-        return ConnectorOffer(name=name, reason=reason)
-    if not isinstance(find, domain.AiConnector):
-        return ConnectorOffer(name=name, reason=f"vbkb.addons.{short} offers no CONNECTOR")
+        return None, reason
+    if not isinstance(find, kind):
+        return None, f"vbkb.addons.{short} offers no {field}"
     unfit, failed = _attempt(
-        lambda: _contradiction(find.settings, find.tables, Directory(), new_wording=find.wording)
+        lambda: _contradiction(
+            find.settings,
+            find.tables,
+            Directory(),
+            new_commands=getattr(find, "commands", ()),
+            new_wording=find.wording,
+        )
     )
-    if failed or unfit:
-        return ConnectorOffer(name=name, reason=failed or unfit)
-    return ConnectorOffer(name=name, connector=find)
+    reason = failed or unfit
+    return (find, None) if reason is None else (None, reason)
+
+
+def offers(work_dir: Path) -> tuple[Offer, ...]:
+    """Every package in `OWN_FOLDER` and the further folders of the search path, sorted by its
+    folder name, each loaded and checked on its own, whatever the config switches on. One that
+    cannot be loaded, does not fit or lies in more than one folder has only the reason; nothing
+    crashes. A folder that cannot be listed counts as empty, with a line in the log. Whether two of
+    them get along is decided only when both are switched on."""
+    search = (OWN_FOLDER, *extra_folders())
+    packages = sorted({name for folder in search for name in _packages_in(folder)})
+    twins = _twins(packages, search)
+    return tuple(_any_offer(package, twins.get(package), Path(work_dir)) for package in packages)
+
+
+def _packages_in(folder: Path) -> set[str]:
+    """The names of the packages in an add-on folder; none if it cannot be listed."""
+    try:
+        return {place.name for place in folder.iterdir() if (place / "__init__.py").is_file()}
+    except OSError as error:
+        _log.warning("Add-on folder %s cannot be listed (%s)", folder, log.error_text(error))
+        return set()
+
+
+def _any_offer(package: str, twin: str | None, work_dir: Path) -> Offer:
+    """The offer of one package; `twin` is the message if it lies in more than one folder."""
+    if package.startswith(CONNECTOR_PREFIX):
+        kind, name = "connector", package.removeprefix(CONNECTOR_PREFIX)
+    elif package.startswith(QUOTA_PREFIX):
+        kind, name = "calculator", package.removeprefix(QUOTA_PREFIX)
+    else:
+        kind, name = "addon", package
+    find, reason = None, twin
+    if reason is None and not NAME.match(name):
+        reason = f"not an add-on name: {package!r} (lowercase, digits, _)"
+    if reason is None:
+        try:
+            if kind == "connector":
+                find, reason = _brought(package, "CONNECTOR", domain.AiConnector)
+            elif kind == "calculator":
+                find, reason = _brought(package, "CALCULATOR", domain.QuotaCalculator)
+            else:
+                find, reason = _addon_alone(package, work_dir)
+        except SystemExit as end:  # a switched-off package must not end the admin interface
+            reason = f"vbkb.addons.{package} cannot be loaded (SystemExit: {end.code})"
+    if reason is not None:
+        return Offer(
+            name=name,
+            kind=kind,
+            settings=(),
+            secrets=(),
+            wording=None,
+            need=(),
+            commands=(),
+            admin_page=None,
+            reason=reason,
+        )
+    return Offer(
+        name=name,
+        kind=kind,
+        settings=find.settings,
+        secrets=getattr(find, "secrets", ()),
+        wording=find.wording,
+        need=getattr(find, "need", ()),
+        commands=getattr(find, "commands", ()),
+        admin_page=_admin_page(package, find.admin_page, find.settings, find.wording),
+        quota=getattr(find, "quota", ""),
+    )
+
+
+def _addon_alone(name: str, work_dir: Path) -> tuple[Addon | None, str | None]:
+    """The add-on checked on its own, without what it needs, or none and the reason."""
+    addon, reason = _attempt(lambda: _addon(name, work_dir))
+    if reason is None and isinstance(addon, str):
+        reason = addon
+    if reason is None:
+        unfit, failed = _attempt(
+            lambda: _contradiction(
+                addon.settings,
+                addon.tables,
+                Directory(),
+                addon.addon_types,
+                addon.commands,
+                new_wording=addon.wording,
+            )
+        )
+        reason = failed or unfit
+    return (addon, None) if reason is None else (None, reason)
 
 
 # --- Loading by name --------------------------------------------------------------------------
@@ -776,6 +914,7 @@ def _addon(name: str, work_dir: Path) -> Addon | str:
         attachments=attachments,
         secrets=secrets,
         wording=wording,
+        admin_page=raw[ADMIN_PAGE],
     )
 
 
@@ -789,7 +928,50 @@ def _supply(module: Any) -> dict[str, Any]:
     raw[ATTACHMENTS] = getattr(module, ATTACHMENTS, None)
     raw[SECRETS] = getattr(module, SECRETS, {})
     raw[WORDING] = getattr(module, WORDING, None)
+    raw[ADMIN_PAGE] = getattr(module, ADMIN_PAGE, None)
     return raw
+
+
+def _admin_page(
+    package: str,
+    page: Any,
+    own: tuple[domain.AddonSettings, ...],
+    wording: catalog.Catalog | None,
+) -> domain.AdminPage | None:
+    """The page that `package` brings for its settings `own`. Without one, or with a wrong one
+    (a line in the log with the first problem), the simple page; none if there are no settings
+    to show."""
+    if page is not None:
+        wrong, failed = _attempt(lambda: _page_problems(page, own, wording))
+        if not failed and not wrong:
+            return page
+        first, others = (failed, 0) if failed else (wrong[0], len(wrong) - 1)
+        _log.warning(
+            "vbkb.addons.%s: %s is wrong, a simple page is shown instead (%s%s)",
+            package,
+            ADMIN_PAGE,
+            first,
+            f"; {others} more" if others else "",
+        )
+    if not own:
+        return None
+    return _attempt(lambda: admin_shape.fallback(package, own))[0]
+
+
+def _page_problems(
+    page: Any, own: tuple[domain.AddonSettings, ...], wording: catalog.Catalog | None
+) -> list[str]:
+    """What is wrong with the page, for each language of the catalog; a badly built page may
+    raise."""
+    if not isinstance(page, domain.AdminPage):
+        return [f"{type(page).__name__} instead of AdminPage"]
+    if wording is None:
+        return list(admin_shape.problems([page], own, {}))
+    return [
+        f"{language}: {problem}"
+        for language, texts in wording.per_language.items()
+        for problem in admin_shape.problems([page], own, texts)
+    ]
 
 
 def _secrets(raw: Any, wording: catalog.Catalog | None) -> tuple[tuple[str, str], ...] | str:

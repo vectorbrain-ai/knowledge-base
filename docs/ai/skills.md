@@ -24,7 +24,7 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 
 | Skill | Used on | Does | Writes |
 |---|---|---|---|
-| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, questions about a setting | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), dossier requests in `<inbox>/hub/` for the test case and, if wanted, for recently changed cases (3.2) |
+| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, questions about a setting (also names the admin interface, `vbkb admin`, for changing it by hand: [admin-interface.md](admin-interface.md)) | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), dossier requests in `<inbox>/hub/` for the test case and, if wanted, for recently changed cases (3.2) |
 | `vbkb-navigation` | workstation | find cases, documents, folders | nothing |
 | `vbkb-case-notes` | workstation | team notes and corrections of the case page | `_Notes.md` of a case |
 | `vbkb-deep-scan` | workstation | request a deep scan; on request say how it stands | one request file in the inbox |
@@ -95,7 +95,7 @@ complete) → locks (`exclude`,
 `storage.blocklist` with `type`, `rel_path`, `identifier` = inode via `os.stat`) → programs and
 `read.ocr_language` → features (table in `tinkerers-guide.md`; `features.folder_directory` stays
 on) → **AI agent of the program** (step 8: the skill explains, among it that running cases
-(`times.active_days`) come first and the old stock is held back, and that a model that costs nothing
+(`times.active_days`) come first and the archived cases are held back, and that a model that costs nothing
 needs both budget limits `-1` ([quota-budget.md](quota-budget.md)); then the administrator runs
 `vbkb ai-agent` and `vbkb ai-quota` in a terminal; both ask themselves; the skill goes on at "done"
 and shows the values with `--show`; reads first "Installing the AI agent" in `setup-vbkb.md` and
@@ -114,7 +114,7 @@ Then the first run (step 9; without AI only the first and third point):
 1. **Read in:** `vbkb run --sweep`, waited for to its end (the numbers below are wrong before).
 2. **How much the AI starts with:** `vbkb ai-run --quota-report`, line "Running, not yet prepared"
    (cases and text). The administrator agrees or lowers `times.active_days`; what then falls out
-   counts as old stock. All files dated today (just copied): the rest of step 9 waits for the next
+   counts as archived. All files dated today (just copied): the rest of step 9 waits for the next
    day, step 10 goes on.
 3. **Continuous operation** by the administrator in a terminal (`vbkb_setup.ps1 -Setup` /
    `vbkb_setup.sh --setup`): shows AI agent and quota (`--show`, asks nothing), sets up the tasks,
@@ -124,8 +124,8 @@ Then the first run (step 9; without AI only the first and third point):
    the file is in `hub/_done` **and** the line "Not prepared yet …" is gone from `_Project.md`;
    else `vbkb ai-run --quota-report` ("Abandoned dossiers"; `--ai-reenable` after a repair) and
    `vbkb check`.
-5. **`vbkb check`:** if the last AI session reported no quota level or no cost, the old stock does
-   not run by itself; a free model gets both limits `-1`, else the skill offers to request the
+5. **`vbkb check`:** if the last AI session reported no quota level or no cost, the archived cases
+   do not run by themselves; a free model gets both limits `-1`, else the skill offers to request the
    recently changed cases by hand, one file each.
 
 Then **one question:** does the computer run all the time or sometimes sleep? It runs: nothing
@@ -477,6 +477,7 @@ A change here changes what the skills find; check the skill in the same step.
 
 - [overview.md](overview.md) — processes and where to look
 - [config-and-addons.md](config-and-addons.md) — `vbkb set`, config reference, CLI
+- [admin-interface.md](admin-interface.md) — `vbkb admin`
 - [ai-connector-claude.md](ai-connector-claude.md) — how the scan machine calls `claude`
 - [ai-connector-opencode.md](ai-connector-opencode.md) — how the scan machine calls `opencode`
 - [../memory-interface.md](../memory-interface.md) — places and formats in the memory

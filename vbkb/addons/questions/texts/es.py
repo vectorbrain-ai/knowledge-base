@@ -17,6 +17,8 @@ DEFAULTS: dict[str, object] = {
 }
 
 TEXTS: dict[str, str] = {
+    # Gap of the setup
+    "questions.missing": "falta: {setting}",
     # Datum für Menschen
     "questions.date": "{time:%d/%m/%Y}",
     # Verschicken von Originalen: Antworten an den Absender
@@ -68,7 +70,7 @@ TEXTS: dict[str, str] = {
     ),
     "questions.texts.understood": "Entendido: «{text}»",
     "questions.texts.forwarding_not_store": (
-        "El correo reenviado en sí no se archiva, solo sus adjuntos. Para incluirlo en el "
+        "El correo reenviado en sí no se guarda, solo sus adjuntos. Para incluirlo en el "
         "expediente, reenvíalo de nuevo con «Reenviar como datos adjuntos»."
     ),
     # Prüfung (`vbkb check`)
@@ -82,36 +84,39 @@ TEXTS: dict[str, str] = {
     ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.questions.job": (
-        "Encargo para la IA por pregunta; se rellenan {{question}}, {{company}} (company.name), "
-        "{{memory}} (machine.memory) y {{language}} (la frase que indica el idioma de la "
-        "respuesta). No incluyas el formato de respuesta: el programa lo añade por sí mismo."
+        "Encargo para la IA en cada pregunta; en {{question}}, {{company}}, {{memory}} y "
+        "{{language}} el programa pone la pregunta, el nombre de la empresa, la carpeta de la "
+        "memoria y el idioma de la respuesta. El formato de respuesta no va aquí: lo añade el "
+        "propio programa."
     ),
     "config.questions.answer_time_s": (
-        "Tiempo de cálculo de la IA por pregunta, en segundos; después, el aviso «demasiado "
-        "compleja»."
+        "La IA puede trabajar este número de segundos en una respuesta; después se comunica a la "
+        "persona que ha tardado demasiado. En un envío desde el móvil, el tiempo vale para la "
+        "búsqueda de la carpeta adecuada."
     ),
     "config.questions.deadline_ai_min": (
-        "Minutos durante los que se reintenta un mensaje desde su primer fallo mientras la IA "
-        "no esté accesible; después, «no se puede responder»."
+        "Durante este número de minutos desde el primer fallo se vuelve a intentar un mensaje "
+        "mientras no se puede acceder a la IA. Después se comunica a la persona que no se ha "
+        "podido responder a la pregunta."
     ),
     "config.questions.deadline_drive_min": (
-        "Minutos durante los que se reintenta un mensaje desde su primer fallo mientras el "
-        "servidor de datos o la unidad no estén accesibles; después, el aviso fijo de que la "
-        "unidad no está disponible."
+        "Se aplica cuando una respuesta debe llevar archivos originales y no se puede acceder al "
+        "servidor de datos: se vuelve a intentar durante este número de minutos desde el primer "
+        "fallo. Después se comunica a la persona que la unidad no está disponible."
     ),
     "config.questions.deadline_blockade_min": (
-        "Minutos durante los que se reintenta un mensaje desde su primer fallo cuando el envío "
-        "queda atascado (correo o Telegram no accesibles), el mensaje no se puede recuperar o se "
-        "produce otro error; después, «no se puede responder» u omitido. La IA y la unidad tienen "
-        "sus propios plazos."
+        "Durante este número de minutos desde el primer fallo se vuelve a intentar un mensaje "
+        "cuando el envío se atasca, no se puede recoger el mensaje o se produce otro error. "
+        "Después se omite; a la persona solo se le comunica si no se pudo recoger o si un mensaje "
+        "de voz no se pudo convertir en texto."
     ),
     "config.questions.texts.timeout": (
-        "Respuesta cuando la IA supera el tiempo de respuesta; {{minutes}} = tiempo de respuesta "
-        "en minutos. Vacío = el texto en el idioma configurado."
+        "Respuesta cuando la IA tarda más de lo permitido; {{minutes}} = tiempo de cálculo "
+        "permitido en minutos. Vacío = el texto en el idioma configurado."
     ),
     "config.questions.texts.not_answerable": (
-        "Respuesta cuando no se ha podido responder a un mensaje dentro del plazo. Vacío = el "
-        "texto en el idioma configurado."
+        "Respuesta cuando no se ha podido responder a una pregunta, por ejemplo porque no se pudo "
+        "acceder a la IA durante demasiado tiempo. Vacío = el texto en el idioma configurado."
     ),
     "config.questions.texts.too_long": (
         "Respuesta a un mensaje de voz demasiado largo. Vacío = el texto en el idioma configurado."
@@ -121,110 +126,83 @@ TEXTS: dict[str, str] = {
         "idioma configurado."
     ),
     "config.questions.texts.not_retrievable": (
-        "Respuesta a un mensaje (mensaje de voz o archivo) que no se ha podido recuperar. Vacío = "
-        "el texto en el idioma configurado."
+        "Respuesta a un mensaje de voz o archivo que no se pudo recoger de Telegram. Vacío = el "
+        "texto en el idioma configurado."
     ),
     "config.questions.texts.understood": (
         "Línea antes de cada respuesta a un mensaje de voz; {{text}} = el texto reconocido. Vacío "
         "= el texto en el idioma configurado."
     ),
     "config.questions.texts.forwarding_not_store": (
-        "Línea bajo la respuesta de archivo cuando un correo se reenvió de forma normal (no como "
-        "adjunto): solo se archivan sus adjuntos, no el correo en sí. Vacío = el texto en el "
-        "idioma configurado."
+        "Línea debajo de la respuesta a un envío cuando solo se guardan los adjuntos de un correo "
+        "reenviado y no el propio correo. Vacío = el texto en el idioma configurado."
     ),
     "config.questions.citation_pattern": (
-        "Expresiones regulares, cada una para una línea: a partir de la primera línea en la que "
-        "coincide una de ellas, el resto del mensaje cuenta como cita y se corta; [] = no cortar "
-        "nada. La configuración por defecto (del archivo de idioma) reconoce encabezados en "
-        "español, alemán e inglés («El … escribió:», «-----Mensaje original-----», «De:», "
-        "«Enviado:», «Am … schrieb …:», «-- Ursprüngliche …», «On … wrote:», «-----Original "
-        "Message-----», «>»), sea cual sea el idioma de la instalación."
+        "Expresiones regulares, cada una para una línea: desde la primera línea que coincide con "
+        "una de ellas, el resto del mensaje cuenta como cita y se corta. Lista vacía ([]) = no "
+        "cortar nada; el valor por defecto reconoce correos en alemán y en inglés."
     ),
     "config.questions.send.enabled": (
-        "Enviar a quien pregunta, si lo pide, originales del archivo de documentos; desactivado = "
-        "solo texto."
+        "Activado = quien pide un documento recibe con la respuesta el archivo original del "
+        "servidor de datos. Desactivado = solo texto."
     ),
     "config.questions.send.per_day": (
-        "Como máximo este número de archivos enviados por identificador y día."
+        "Una persona recibe como máximo este número de archivos por día natural, contados por "
+        "separado para correo y Telegram; 0 = ninguno."
     ),
     "config.questions.send.selection_min": (
-        "Minutos durante los que una respuesta con el número de una lista de varios resultados "
-        "envía ese archivo."
+        "Si coinciden varios archivos, la persona recibe una lista numerada. Durante este número "
+        "de minutos basta con responder con el número para recibir el archivo."
     ),
-    # Página de administración (vbkb admin)
-    "config.questions.admin_idle_min": (
-        "Minutos sin uso tras los que se cierra la administración (vbkb admin)."
+    # Página de la interfaz de administración
+    "admin.page.questions.title": "Preguntas y respuestas",
+    "admin.page.questions.intro": (
+        "El personal puede enviar una pregunta desde fuera, y la IA responde a partir de la "
+        "memoria de la empresa. Aquí está lo que vale tanto para correo como para Telegram. Las "
+        "cuentas se configuran en las páginas «Correo» y «Telegram»."
     ),
-    "questions.cli.admin.help": (
-        "Abrir la administración de los canales en el navegador (solo en este ordenador)."
+    "admin.section.questions.answers.title": "Respuestas",
+    "admin.section.questions.answers.text": (
+        "Cuánto tiempo puede trabajar la IA en una respuesta y si, a petición, envía también el "
+        "archivo original."
     ),
-    "questions.cli.admin.no_browser": "No abrir ningún navegador, solo mostrar la dirección.",
-    "questions.cli.admin.port": (
-        "Escuchar en este puerto (por defecto: uno libre); para el reenvío por SSH."
+    "admin.section.questions.unreachable.title": "Cuando algo no está accesible",
+    "admin.section.questions.unreachable.text": (
+        "Si algo falla por poco tiempo, el equipo de escaneo vuelve a intentarlo en vez de "
+        "rendirse enseguida. Pasado el tiempo fijado aquí, se comunica a la persona, salvo si el "
+        "envío se atasca o se produce otro error. Mientras un mensaje espera, los posteriores del "
+        "mismo canal también esperan."
     ),
-    "questions.cli.admin.config": "Usar la configuración de este lugar en vez de la habitual.",
-    "questions.cli.admin.show_help": "Mostrar esta ayuda.",
-    "questions.admin.title": "Administración — preguntas desde fuera",
-    "questions.admin.only_here": (
-        "Solo accesible en este ordenador. Se cierra tras {minutes} minutos sin uso."
+    "admin.section.questions.texts.title": "Textos de respuesta propios",
+    "admin.section.questions.texts.text": (
+        "Frases que recibe el personal en casos especiales, sobre todo cuando no se ha podido "
+        "responder a una pregunta. Vacío significa que se usa el texto incluido."
     ),
-    "questions.admin.no_channel": (
-        "No hay ningún canal activado (features.addons: mail o telegram, junto con questions)."
+    "admin.section.questions.technical.title": "Técnico",
+    "admin.section.questions.technical.text": (
+        "El encargo con el que la IA responde a cada pregunta y cómo se reconocen las citas de "
+        "correos anteriores. Cámbialo solo con cuidado."
     ),
-    "questions.admin.stop": "Cerrar administración",
-    "questions.admin.stopped": "La administración está cerrada. Puedes cerrar esta ventana.",
-    "questions.admin.settings": "Ajustes",
-    "questions.admin.save": "Guardar",
-    "questions.admin.remove": "quitar",
-    "questions.admin.secrets": "Contraseñas y claves",
-    "questions.admin.secret_note": "Los valores solo se escriben, nunca se muestran.",
-    "questions.admin.secret_set": "definida",
-    "questions.admin.secret_missing": "sin definir",
-    "questions.admin.secret_button": "Definir",
-    "questions.admin.actions": "Acciones",
-    "questions.admin.check": "Comprobar conexión",
-    "questions.admin.read_pointer": "Crear puntero de lectura",
-    "questions.admin.read_pointer_confirm": (
-        "Todo lo recibido hasta ahora queda sin responder. ¿Crear el puntero de lectura?"
-    ),
-    "questions.admin.read_pointer_new": "también si ya existe uno (crear de nuevo)",
-    "questions.admin.yes": "Sí, crear",
-    "questions.admin.cancel": "Cancelar",
-    "questions.admin.look_up": "Consultar remitentes desconocidos",
-    "questions.admin.unknown": "Remitentes desconocidos",
-    "questions.admin.unknown_none": "No hay remitentes desconocidos anotados.",
-    "questions.admin.identifier": "Identificador",
-    "questions.admin.name": "Nombre",
-    "questions.admin.last": "Visto por última vez",
-    "questions.admin.count": "Mensajes",
-    "questions.admin.release": "Autorizar",
-    "questions.admin.not_a_number": "{setting}: no es un número: {value}",
-    "questions.admin.idle_end": "Sin uso desde hace {minutes} minutos — administración cerrada.",
-    "questions.admin.no_secrets_file": (
-        "La configuración no indica un archivo de secretos ({setting}) — no se pueden definir "
-        "contraseñas."
-    ),
-    "questions.admin.no_access": "Sin acceso. Abre la administración con vbkb admin.",
-    "questions.admin.not_found": "No encontrado.",
-    "questions.admin.not_readable": "No se puede leer la configuración: {reason}",
-    "questions.admin.aborted": "Acción cancelada: {reason}. Compruébalo e inténtalo de nuevo.",
-    "questions.admin.unknown_channel": "Canal desconocido: {channel}",
-    "questions.admin.changed_meanwhile": (
-        "No se ha guardado nada: la configuración ha cambiado entretanto. La página muestra ahora "
-        "el estado nuevo — vuelve a introducir los cambios."
-    ),
-    "questions.admin.not_saved": "No se ha guardado nada: {reason}",
-    "questions.admin.reason": "página de administración",
-    "questions.admin.unchanged": "Sin cambios.",
-    "questions.admin.saved": "Guardado: {keys}.",
-    "questions.admin.secret_unknown": "{name} no pertenece a este canal — no se ha definido nada.",
-    "questions.admin.secret_done": "{name} definida.",
-    "questions.admin.no_output": "Terminado con código {code}, sin mensaje.",
-    "questions.admin.running": (
-        "Administración en marcha — solo accesible en este ordenador: {address}"
-    ),
-    "questions.admin.end_hint": (
-        "Cerrar: botón en la página, Ctrl+C aquí o {minutes} minutos sin uso."
-    ),
+    "admin.label.questions.answer_time_s": "Tiempo de cálculo por pregunta",
+    "admin.unit.questions.answer_time_s": "segundos",
+    "admin.label.questions.send.enabled": "Enviar archivos originales a petición",
+    "admin.label.questions.send.per_day": "Archivos por persona y día",
+    "admin.unit.questions.send.per_day": "archivos",
+    "admin.label.questions.send.selection_min": "La elección de una lista es válida durante",
+    "admin.unit.questions.send.selection_min": "minutos",
+    "admin.label.questions.deadline_ai_min": "IA no accesible",
+    "admin.unit.questions.deadline_ai_min": "minutos",
+    "admin.label.questions.deadline_drive_min": "Servidor de datos no accesible",
+    "admin.unit.questions.deadline_drive_min": "minutos",
+    "admin.label.questions.deadline_blockade_min": "Envío atascado u otro error",
+    "admin.unit.questions.deadline_blockade_min": "minutos",
+    "admin.label.questions.texts.timeout": "Tiempo superado",
+    "admin.label.questions.texts.not_answerable": "No se puede responder",
+    "admin.label.questions.texts.too_long": "Mensaje de voz demasiado largo",
+    "admin.label.questions.texts.nothing_understood": "No se ha entendido nada",
+    "admin.label.questions.texts.not_retrievable": "No se puede recoger",
+    "admin.label.questions.texts.understood": "Línea antes de la respuesta a un mensaje de voz",
+    "admin.label.questions.texts.forwarding_not_store": "Nota sobre un correo reenviado",
+    "admin.label.questions.job": "Encargo para la IA",
+    "admin.label.questions.citation_pattern": "Patrones de búsqueda para citas",
 }

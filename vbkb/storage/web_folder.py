@@ -6,9 +6,10 @@ The web folder holds the pages (`index.html`, the lists, `Allgemein.html`, `Acti
 reconcile, the start page file `_reconcile.js` together with the reports
 `Reconcile\\Reconcile_<YYYY-MM-DD>.md`; at the top of the memory `_Dossier_Structure.json`,
 `_Customization.md` and `_Folder_Directory.txt`. Here only location, form and writing are
-defined — other modules compute the content and pass it in. Writing is atomic and always whole;
-what stays unchanged is not rewritten (except `_state.js`, whose time changes, and the files of
-the reconcile, which are created anew every night).
+defined, for `_state.js` and `_reconcile.js` also reading — other modules compute the content and
+pass it in. Writing is atomic and always whole; what stays unchanged is not rewritten (except
+`_state.js`, whose time changes, and the files of the reconcile, which are created anew every
+night).
 
 This module never creates the folder of the memory: if it is missing, it is a
 `FileNotFoundError` (otherwise the next start check would take a removed memory for
@@ -97,6 +98,19 @@ def state_write(web: Path, content: Mapping[str, Any]) -> None:
         raw = raw.replace(char, replace)
     raw = _SINGLE_REPLACE_CHAR.sub(lambda t: f"\\u{ord(t[0]):04x}", raw)
     files.write_text(Path(web) / STATE, f"window.{STATE_VARIABLE} = {raw};\n")
+
+
+def state_read(web: Path) -> dict[str, Any] | None:
+    """The content of `_state.js` as `state_write` got it; none if the file does not exist. A file
+    that does not look as `state_write` leaves it is a `ValueError`."""
+    text = files.read_text(Path(web) / STATE)
+    if text is None:
+        return None
+    raw = text.strip().removeprefix(f"window.{STATE_VARIABLE} = ").removesuffix(";")
+    content = json.loads(raw)
+    if not isinstance(content, dict):
+        raise ValueError(f"no object in {STATE}")
+    return content
 
 
 # --- Nightly reconcile ----------------------------------------------------------------------

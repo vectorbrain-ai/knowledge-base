@@ -215,8 +215,9 @@ def test_missing_mail_password_is_english_under_en(tmp_path):
     wording.use("en")
     file = tmp_path / "secret" / "geheimnisse.txt"
     assert _texts(_check(_locations(tmp_path, raw))) == [
-        f"Secret STOERMELDUNG_SMTP_PASS is missing from the secrets file {file} (sending fault "
-        "alerts) — add the line `STOERMELDUNG_SMTP_PASS=…` there."
+        "Secret STOERMELDUNG_SMTP_PASS is missing (sending fault alerts) — set it in the "
+        "administration with “Set”, or add the line `STOERMELDUNG_SMTP_PASS=…` to the file "
+        f"{file}."
     ]
     raw["machine"]["secrets_file"] = ""
     assert _texts(_check(_locations(tmp_path / "ohne", raw))) == [

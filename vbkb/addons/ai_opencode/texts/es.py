@@ -77,38 +77,66 @@ TEXTS: dict[str, str] = {
     ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.ai_opencode.model": (
-        "Modelo para todos los tipos de tarea, tal como lo nombra opencode (proveedor/modelo); "
-        "vacío = no se inicia ninguna sesión de IA."
+        "Modelo para todas las tareas, tal como lo nombra opencode (proveedor/modelo); vacío = "
+        "solo empiezan las tareas con un modelo propio."
     ),
     "config.ai_opencode.initial_fill.model": (
-        "Modelo para la carga inicial de un expediente (también recarga y «Hola»); vacío = "
-        "ai_opencode.model."
+        "Modelo para escribir un expediente por primera vez, también para partes que faltan y para "
+        "la pregunta de prueba de si la IA vuelve a responder. Vacío = el modelo para todas las "
+        "tareas."
     ),
     "config.ai_opencode.update.model": (
-        "Modelo para la actualización de un expediente; vacío = ai_opencode.model."
+        "Modelo para actualizar un expediente existente. Vacío = el modelo para todas las tareas."
     ),
     "config.ai_opencode.key_facts.model": (
-        "Modelo para los datos clave a partir de los datos de los documentos; vacío = "
-        "ai_opencode.model."
+        "Modelo para los datos clave de un expediente a partir de los datos de los documentos. "
+        "Vacío = el modelo para todas las tareas."
     ),
     "config.ai_opencode.parties.model": (
-        "Modelo para los partes a partir de las menciones; vacío = ai_opencode.model."
+        "Modelo para las partes de un caso a partir de las menciones. Vacío = el modelo para todas "
+        "las tareas."
     ),
     "config.ai_opencode.calibration.model": (
-        "Modelo para la calibración; vacío = ai_opencode.model."
+        "Modelo para la calibración, es decir, las propuestas para las listas de palabras. Vacío = "
+        "el modelo para todas las tareas."
     ),
     "config.ai_opencode.documents.model": (
-        "Modelo para las palabras clave y los datos de cada documento; vacío = ai_opencode.model."
+        "Modelo para las palabras clave y los datos de cada documento. Vacío = el modelo para "
+        "todas las tareas."
     ),
     "config.ai_opencode.check.model": (
-        "Modelo para la comprobación de un texto de terceros (sin herramientas); vacío = "
-        "ai_opencode.model."
+        "Modelo para comprobar un texto ajeno; solo lo usan los complementos. Vacío = el modelo "
+        "para todas las tareas."
     ),
     "config.ai_opencode.inquiry.model": (
-        "Modelo para la consulta a la memoria (solo lectura); vacío = ai_opencode.model."
+        "Modelo para las respuestas a partir de los expedientes, en las que la IA solo lee; solo "
+        "lo usan los complementos. Vacío = el modelo para todas las tareas."
     ),
     "config.ai_opencode.program": (
         "El programa opencode: un nombre se busca en la ruta de búsqueda, una ruta debe existir "
         "como archivo."
     ),
+    # Page of the admin interface
+    "admin.page.ai_opencode.title": "opencode",
+    "admin.page.ai_opencode.intro": "Para otros proveedores y modelos propios.",
+    "admin.section.ai_opencode.model.title": "Modelo",
+    "admin.section.ai_opencode.model.text": (
+        "Un modelo basta para todo. Mientras no se haya introducido ninguno, la IA no trabaja."
+    ),
+    "admin.label.ai_opencode.model": "Modelo para todas las tareas",
+    "admin.label.ai_opencode.program": "Programa opencode",
+    "admin.section.ai_opencode.tasks.title": "Modelo por tarea",
+    "admin.section.ai_opencode.tasks.text": (
+        "Solo si una tarea necesita otro modelo, introdúcelo en su fila. Si la fila queda vacía, "
+        "se aplica el modelo para todas las tareas."
+    ),
+    "admin.row.ai_opencode.tasks.initial_fill": "Escribir un expediente por primera vez",
+    "admin.row.ai_opencode.tasks.update": "Actualizar un expediente",
+    "admin.row.ai_opencode.tasks.key_facts": "Datos clave",
+    "admin.row.ai_opencode.tasks.parties": "Partes",
+    "admin.row.ai_opencode.tasks.documents": "Palabras clave y datos de cada documento",
+    "admin.row.ai_opencode.tasks.calibration": "Calibración",
+    "admin.row.ai_opencode.tasks.check": "Comprobar un texto ajeno",
+    "admin.row.ai_opencode.tasks.inquiry": "Respuestas a partir de los expedientes",
+    "admin.column.ai_opencode.tasks.model": "Modelo",
 }

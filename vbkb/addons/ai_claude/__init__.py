@@ -18,7 +18,8 @@ fills the display. The connector itself knows only two calls:
 It recommends the quota calculator `brake` (`quota`); `vbkb ai-agent` sets it when this
 connector is chosen. Its display texts (label in that choice, check notices) are in the
 catalog `wording.CATALOG` per language, which it hands over at the extension point
-(`wording=`).
+(`wording=`). There are also the name and the sentence of the choice in the admin interface and
+the texts of its page (`ADMIN_PAGE`).
 """
 
 import dataclasses
@@ -82,6 +83,54 @@ def text_quantity_kb(settings, job: domain.AiJob, dossier_id: str | None) -> int
     return -(-size // KB)
 
 
+# The rows of the table on the page, in the order shown
+_TASKS = (
+    defaults.INITIAL_FILL,
+    defaults.UPDATE,
+    defaults.KEY_FACTS,
+    defaults.PARTIES,
+    defaults.DOCUMENTS,
+    defaults.CALIBRATION,
+    defaults.CHECK,
+    defaults.INQUIRY,
+)
+# The usual levels, suggested on the page; the setting takes any text
+_EFFORTS = ("low", "medium", "high")
+_CHOSEN = ("ai.connector", defaults.NAME)
+ADMIN_PAGE = domain.AdminPage(
+    name=defaults.ADDON,
+    into="ai",
+    order=10,
+    sections=(
+        domain.AdminSection(
+            name="models",
+            fields=tuple(
+                field
+                for task in _TASKS
+                for field in (
+                    domain.AdminField(key=defaults.model_key(task)),
+                    domain.AdminField(key=defaults.effort_key(task), suggestions=_EFFORTS),
+                )
+            ),
+            rows=_TASKS,
+            columns=("model", "effort"),
+            condition=_CHOSEN,
+        ),
+        domain.AdminSection(
+            name="login",
+            fields=(
+                domain.AdminField(key=defaults.LOGIN_ACCOUNT),
+                domain.AdminField(key=defaults.TOKEN_CREATE),
+                domain.AdminField(key=defaults.TOKEN_VALID_DAYS),
+                domain.AdminField(key=defaults.TOKEN_EARLY_WARNING_DAYS),
+                domain.AdminField(key=defaults.PROGRAM, advanced=True),
+                domain.AdminField(key=check.FOLDER, advanced=True),
+            ),
+            condition=_CHOSEN,
+        ),
+    ),
+)
+
 CONNECTOR = domain.AiConnector(
     name=defaults.NAME,
     launch=launch,
@@ -89,4 +138,5 @@ CONNECTOR = domain.AiConnector(
     settings=(*defaults.SETTINGS, *check.SETTINGS),
     wording=wording.CATALOG,
     quota="brake",
+    admin_page=ADMIN_PAGE,
 )

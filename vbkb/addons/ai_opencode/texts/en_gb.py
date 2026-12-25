@@ -71,35 +71,63 @@ TEXTS: dict[str, str] = {
     "ai_opencode.reason.no_answer_notice": "no answer (exit code {return_value}): {notice}",
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.ai_opencode.model": (
-        "Model for all task types, as opencode names it (provider/model); empty = no AI session "
-        "starts."
+        "Model for all tasks, as opencode names it (provider/model); empty = only tasks with a "
+        "model of their own start."
     ),
     "config.ai_opencode.initial_fill.model": (
-        "Model for the initial fill of a dossier (also refill and “Hello”); empty = "
-        "ai_opencode.model."
+        "Model for writing a dossier for the first time, also for missing parts and for the test "
+        "question whether the AI answers again. Empty = the model for all tasks."
     ),
     "config.ai_opencode.update.model": (
-        "Model for the update of a dossier; empty = ai_opencode.model."
+        "Model for updating an existing dossier. Empty = the model for all tasks."
     ),
     "config.ai_opencode.key_facts.model": (
-        "Model for the key facts from the facts of the documents; empty = ai_opencode.model."
+        "Model for the key facts of a dossier from the facts of the documents. Empty = the model "
+        "for all tasks."
     ),
     "config.ai_opencode.parties.model": (
-        "Model for the parties from the occurrences; empty = ai_opencode.model."
+        "Model for the parties of a case from the occurrences. Empty = the model for all tasks."
     ),
     "config.ai_opencode.calibration.model": (
-        "Model for the calibration; empty = ai_opencode.model."
+        "Model for the calibration, that is the proposals for the word lists. Empty = the model "
+        "for all tasks."
     ),
     "config.ai_opencode.documents.model": (
-        "Model for the keywords and facts per document; empty = ai_opencode.model."
+        "Model for the keywords and facts per document. Empty = the model for all tasks."
     ),
     "config.ai_opencode.check.model": (
-        "Model for the check of a third-party text (without tools); empty = ai_opencode.model."
+        "Model for checking a third-party text; only add-ons use this. Empty = the model for all "
+        "tasks."
     ),
     "config.ai_opencode.inquiry.model": (
-        "Model for the inquiry from the memory (read only); empty = ai_opencode.model."
+        "Model for answers from the dossiers, for which the AI only reads; only add-ons use this. "
+        "Empty = the model for all tasks."
     ),
     "config.ai_opencode.program": (
         "The program opencode: a name is searched in the search path, a path must exist as a file."
     ),
+    # Page of the admin interface
+    "admin.page.ai_opencode.title": "opencode",
+    "admin.page.ai_opencode.intro": "For other providers and your own models.",
+    "admin.section.ai_opencode.model.title": "Model",
+    "admin.section.ai_opencode.model.text": (
+        "One model is enough for everything. As long as none at all is entered, the AI "
+        "does not work."
+    ),
+    "admin.label.ai_opencode.model": "Model for all tasks",
+    "admin.label.ai_opencode.program": "Program opencode",
+    "admin.section.ai_opencode.tasks.title": "Model per task",
+    "admin.section.ai_opencode.tasks.text": (
+        "Only if a task needs a different model, enter it in its row. If the row stays empty, the "
+        "model for all tasks applies."
+    ),
+    "admin.row.ai_opencode.tasks.initial_fill": "Write a dossier for the first time",
+    "admin.row.ai_opencode.tasks.update": "Update a dossier",
+    "admin.row.ai_opencode.tasks.key_facts": "Key facts",
+    "admin.row.ai_opencode.tasks.parties": "Parties",
+    "admin.row.ai_opencode.tasks.documents": "Keywords and facts per document",
+    "admin.row.ai_opencode.tasks.calibration": "Calibration",
+    "admin.row.ai_opencode.tasks.check": "Check a third-party text",
+    "admin.row.ai_opencode.tasks.inquiry": "Answers from the dossiers",
+    "admin.column.ai_opencode.tasks.model": "Model",
 }

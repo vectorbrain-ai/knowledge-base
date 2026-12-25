@@ -13,6 +13,8 @@ also be set from the command line, with a reason that goes into the log:
 vbkb set features.parties.enabled true --reason "try the parties list"
 ```
 
+Or change it in the browser, in the [admin interface](#admin-interface).
+
 None of this is supported by VectorBrain. You are on your own machine, at your own risk — and
 reports of what breaks are welcome.
 
@@ -53,11 +55,32 @@ The fault report needs an SMTP account (`features.alert.smtp.*`, recipients in
 `features.alert.recipient`) and the password as `STOERMELDUNG_SMTP_PASS` in the secrets file.
 `vbkb test-mail` sends a test to all recipients, even while the report is off.
 
+## Admin interface
+
+`vbkb admin` (on Windows also a double-click on `vbkb_admin.cmd`, on Linux `vbkb_admin.sh`) opens the
+administration in the browser: an overview of what the scan machine is doing, every setting of the
+core and the add-ons with its explanation, passwords, and backups of the settings.
+
+- **Saving:** changes collect until you press "Review and save"; it shows old and new values and asks
+  for a reason. They take effect with the next round. Rarely used settings appear with "Advanced".
+- **Passwords and keys** are saved one by one with "Set" and never shown.
+- **Channels:** on the pages "Mail" and "Telegram" you switch the add-on on, edit who may ask, check
+  the connection and create the read pointer; on "Telegram" you also look up and release new people.
+- **Backups:** the page "Backups" keeps a copy of the settings, without passwords, and restores it.
+  Before a restore the present state is backed up by itself; saving creates no backup.
+- **Reach:** only on the scan machine itself. It is not a service: it ends with "Close the
+  administration" or after `machine.admin_idle_min` minutes without use (default 30).
+- **On a server without a browser,** forward a port: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then
+  `vbkb admin --no-browser --port 8765` there and open the shown address on your own computer.
+
+How it works inside: [admin-interface.md](ai/admin-interface.md).
+
 ## Secrets
 
 Passwords and keys never go into the config. They live in a secrets file whose path is
 `machine.secrets_file` — outside the config folder, never in the memory, never in the
-repository. One line per secret, UTF-8:
+repository. Set them in the [admin interface](#admin-interface) or by hand, one line per secret,
+UTF-8:
 
 ```
 # vbkb secrets
@@ -123,16 +146,6 @@ with `vbkb telegram-look-up` and release it with `vbkb release`. Speech recognit
 (faster-whisper); set its language in `telegram.language.language` and the longest voice message
 in `telegram.language.max_duration_s`.
 
-### Administration page
-
-Everything above also works in the browser: `vbkb admin` (on Windows a double-click on
-`vbkb_admin.cmd`) opens a page for the switched-on channels — senders on the list, passwords and
-keys (only set, never shown), check the connection, create the read pointer, look up and release
-new Telegram users. It is reachable only on the scan computer itself and is not a service: it
-ends with its button or after `questions.admin_idle_min` minutes without use. On a server without
-a browser, forward a port: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then
-`vbkb admin --no-browser --port 8765` there and open the shown address on your own computer.
-
 ### Sending originals
 
 With a channel on, the AI can send the original file instead of just quoting it ("send me the
@@ -145,8 +158,9 @@ delivery note of P-2026-014"). On by default with `questions`:
 | `questions.send.selection_min` | 30 | minutes in which "2" picks file 2 from a list of hits |
 | `mail.attachment_mb` / `telegram.attachment_mb` | 20 / 50 | larger files are not sent |
 
-Sending only needs read access: whatever the scan machine can read, a whitelisted person can
-receive. Choose the whitelist with that in mind.
+Sending only needs read access: whatever the scan machine reads in, a whitelisted person can
+receive. Choose the whitelist with that in mind. Files from [excluded folders](#excluding-folders)
+are not sent; the answer is the same as for a file that does not exist.
 
 ### Filing from the road
 
@@ -182,7 +196,10 @@ likely to touch:
 ## Excluding folders
 
 See the setup guide, [Excluding folders](setup-vbkb.md#excluding-folders): `exclude` per source with `*` and `**`, and
-`storage.blocklist` for single folders that stay locked even after renaming.
+`storage.blocklist` for single folders that stay locked even after renaming. Both also keep the
+originals from being sent by mail or Telegram. A block does not reach into a folder below it that is
+entered as a source of its own; enter the block for that source again. Block before the first read:
+of a case that is blocked later, the dossier, notes and parties stay in the memory.
 
 ## The web pages on your own web server
 
@@ -235,7 +252,7 @@ The wake times come from three intervals in hours; 0 = never wake then:
 |---|---|---|
 | `times.wake_every_h` | 2 | Working days, from `times.wake_window_start` (8) until before `times.wake_window_end` (20) |
 | `times.wake_free_day_every_h` | 2 | Free days (`times.legacy_rest_days`, default Saturday and Sunday), same hours |
-| `times.wake_night_every_h` | 6 | Every night, in the quiet window, or in the hours of their own for legacy cases if they are set ([below](#ai-budget)) |
+| `times.wake_night_every_h` | 6 | Every night, in the quiet window, or in the hours of their own for archived cases if they are set ([below](#ai-budget)) |
 
 `vbkb wake-times` shows the times for each weekday. The operating system does the waking, with the
 times of the last setup: after a change of the mode, the intervals or the hours behind them, run
@@ -261,8 +278,8 @@ resting, not what is done to it. A case is active if something in it changed wit
 
 - **Up to the full budget** run requests (staff questions, dossier requests, fresh deep scans), at
   any hour, and all work on active cases, the initial fill included, in the quiet window.
-- **Held back** is the work on resting cases, the old stock (category `legacy`, on the pages
-  "legacy cases"). It comes after the active cases and stops earlier, at the two shares below.
+- **Held back** is the work on resting cases, the archived cases (`legacy` in the names of the
+  settings). It comes after the active cases and stops earlier, at the two shares below.
   Resting cases that have never been prepared are taken only with `ai.legacy_prepare` on (the
   default); those already prepared are kept up to date either way. A new note or correction in a
   resting case is worked in like work on an active case.
@@ -275,17 +292,17 @@ To hold back more at the start, set `times.active_days` lower: more cases then c
 |---|---|---|
 | `quota_budget.day_usd` | 2 | Dollars per day for all AI work; -1 = no limit, 0 = spend nothing |
 | `quota_budget.month_usd` | 20 | Dollars per calendar month for all AI work; -1 = no limit, 0 = spend nothing |
-| `quota_budget.legacy_share_day` | 50 | Legacy starts only while less than this share (in percent) of the day's budget is used |
-| `quota_budget.legacy_month_limit` | 80 | From this share (in percent) of the month's budget on, legacy stops |
+| `quota_budget.legacy_share_day` | 50 | Archived cases start only while less than this share (in percent) of the day's budget is used |
+| `quota_budget.legacy_month_limit` | 80 | From this share (in percent) of the month's budget on, archived cases stop |
 
 If one of the two budgets is 0, the AI stands still, staff questions included.
 
-A day is 24 hours from the start of the time window for legacy (by default 22:00), not from
+A day is 24 hours from the start of the time window for archived cases (by default 22:00), not from
 midnight; a month is the calendar month.
 
-**Example** with 2 dollars a day: at night the active cases come first, then the old stock runs
+**Example** with 2 dollars a day: at night the active cases come first, then the archived cases run
 until 1 dollar is used. Questions and active cases go on until 2 dollars; then the AI waits until
-the next day starts at 22:00. When the month reaches 16 dollars (80 %), the old stock stops; at 20
+the next day starts at 22:00. When the month reaches 16 dollars (80 %), the archived cases stop; at 20
 dollars everything waits until the first of the next month.
 
 A question by mail or Telegram does not wait that long: after `questions.deadline_ai_min` minutes
@@ -298,29 +315,29 @@ With a budget of 0 it is the same.
 for the next start of the window; requests ignore it. In
 [energy saving mode](#energy-saving-mode-and-waking) it is always open.
 
-**Hours of their own for legacy.** With `times.legacy_window_start` and `times.legacy_window_end`
-the old stock gets a window of its own, all day on `times.legacy_rest_days` (default Saturday and
-Sunday) and on holidays; `times.rest_days` then does not count for it. Both are 0 by default: equal
+**Hours of their own for archived cases.** With `times.legacy_window_start` and `times.legacy_window_end`
+the archived cases get a window of their own, all day on `times.legacy_rest_days` (default Saturday and
+Sunday) and on holidays; `times.rest_days` then does not count for them. Both are 0 by default: equal
 values mean no hours of their own, and the quiet window applies. Active cases always keep to the
-quiet window. Example, the old stock only from 1 to 5 at night:
+quiet window. Example, archived cases only from 1 to 5 at night:
 
 ```sh
-vbkb set times.legacy_window_start 1 --reason "old stock from 1 to 5"
-vbkb set times.legacy_window_end 5 --reason "old stock from 1 to 5"
+vbkb set times.legacy_window_start 1 --reason "archived cases from 1 to 5"
+vbkb set times.legacy_window_end 5 --reason "archived cases from 1 to 5"
 ```
 
 **How it counts.** After each run opencode reports what the run cost, and the budget adds it to
 the day and the month. So a single run can go past the limit; the next one then waits.
 
 **No cost reported.** If the last successful run reported no cost or 0, the budget cannot hold
-anything back. Legacy then stops, and `vbkb check` reports a fault; staff questions and active
+anything back. Archived cases then stop, and `vbkb check` reports a fault; staff questions and active
 cases go on. Two cases:
 
-- **The model costs nothing** (local or free): set both budgets to -1. The old stock then runs
-  through its whole time window, limited only by the computer. One of the two is not enough.
-- **A paid model whose price opencode does not know:** legacy resumes by itself as soon as a run
-  reports a cost again. If only the old stock is left, request a dossier to trigger a run. With both
-  budgets at -1 it runs too, but then only the limit at your provider protects your money.
+- **The model costs nothing** (local or free): set both budgets to -1. The archived cases then run
+  through their whole time window, limited only by the computer. One of the two is not enough.
+- **A paid model whose price opencode does not know:** archived cases resume by themselves as soon as a run
+  reports a cost again. If only archived cases are left, request a dossier to trigger a run. With both
+  budgets at -1 they run too, but then only the limit at your provider protects your money.
 
 **The limit at your provider.** With a paid API key, also set a prepaid credit or a monthly limit
 with your provider. When it is used up, the provider refuses, and the AI stops and tries again
@@ -328,24 +345,24 @@ later. The first refusal does not count as a failed attempt; if the AI answers i
 same work is refused again, it does.
 
 **Paid, and "compute at night as much as you like".** Set `quota_budget.day_usd` and
-`quota_budget.month_usd` to -1. The time window still limits the old stock, and only the limit at
+`quota_budget.month_usd` to -1. The time window still limits the archived cases, and only the limit at
 your provider protects your money.
 
 **Where to see the state.** The AI page in the memory (`AI-Quota.html`), the heartbeat and
 `vbkb ai-run --quota-report` show today's and the month's dollars against the budget ("no limit"
-for -1) and `Legacy cases run` or `Legacy cases wait: <reason>`. What else the page and the report
+for -1) and `Archived cases run` or `Archived cases wait: <reason>`. What else the page and the report
 show is [below](#what-the-ai-page-and-the-report-show). `vbkb ai-quota --show` prints the values in
 force and changes nothing. The sums are kept in `quota_budget.json` in the work folder
 (`machine.work_dir`); if it cannot be read, vbkb warns and the counting starts afresh.
 
 **Set it up.** `vbkb ai-quota` shows a warning, then asks for the budget per day and per month and
 the hours of the quiet window, with the value in force as default (Enter keeps it). The two shares
-and the hours of their own for legacy are set with `vbkb set`. Run it after `vbkb ai-agent`, before
+and the hours of their own for archived cases are set with `vbkb set` or in the admin interface. Run it after `vbkb ai-agent`, before
 the setup or any time later; the setup script only shows the values. Changes take effect from the
 next AI round:
 
 ```sh
-vbkb set quota_budget.day_usd 5 --reason "more for the old stock this week"
+vbkb set quota_budget.day_usd 5 --reason "more for archived cases this week"
 ```
 
 ## AI quota (the brake)
@@ -358,34 +375,34 @@ The brake keeps the heavy work from eating the quota that people need.
 
 **Two kinds of work**, divided as in the [previous section](#ai-budget): requests and all work on
 active cases, the initial fill included, stop only at a full or rejected window. The brake holds
-back only the work on resting cases, the old stock ("legacy"), by the three numbers below and by
+back only the work on resting cases, the archived cases, by the three numbers below and by
 the time window.
 
 **The three numbers** (config keys `quota_brake.*`, all in percent):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `quota_brake.legacy_share_5h` | 50 | Legacy starts only while the 5-hour window is below this level |
-| `quota_brake.legacy_share_day` | 2 | How much of the week legacy may use per 24 hours |
-| `quota_brake.legacy_week_limit` | 80 | From this level of the week window on, legacy stops completely |
+| `quota_brake.legacy_share_5h` | 50 | Archived cases start only while the 5-hour window is below this level |
+| `quota_brake.legacy_share_day` | 2 | How much of the week archived cases may use per 24 hours |
+| `quota_brake.legacy_week_limit` | 80 | From this level of the week window on, archived cases stop completely |
 
 The brake compares the level the AI reported
 after its last session with the number.
 
-- **`legacy_share_5h`** (50). Example: the 5-hour window stands at 62 % — legacy waits until the
-  window starts afresh; at 30 % it starts. Lower it (say 20) if people also use the subscription
+- **`legacy_share_5h`** (50). Example: the 5-hour window stands at 62 % — archived cases wait until the
+  window starts afresh; at 30 % they start. Lower it (say 20) if people also use the subscription
   by hand and should always find room; raise it if the machine has the subscription to itself.
 - **`legacy_share_day`** (2, decimals allowed). A day is 24 hours from the start of the time
-  window for legacy, not from midnight. With the window 22:00 to 06:00 and a share of 2 %: at 23:30 legacy
-  has used 1.5 % of the week, so at 01:00 only 0.5 % is left — it is still the same day. From
-  22:00 the next evening it has 2 % again. Over a week that is at most 7 × 2 = 14 % of the
-  week window. Raise it to prepare the old stock faster, lower it to go slower.
-- **`legacy_week_limit`** (80). Example: the week window stands at 80 % — legacy stops until the
+  window for archived cases, not from midnight. With the window 22:00 to 06:00 and a share of 2 %: at 23:30 they
+  have used 1.5 % of the week, so at 01:00 only 0.5 % is left — it is still the same day. From
+  22:00 the next evening they have 2 % again. Over a week that is at most 7 × 2 = 14 % of the
+  week window. Raise it to prepare the archived cases faster, lower it to go slower.
+- **`legacy_week_limit`** (80). Example: the week window stands at 80 % — archived cases stop until the
   week resets, whatever the other two numbers say. The remaining 20 % stay for requests, active
   cases and you. Raise it near the end of the week if quota would expire unused (see below).
 
 **Time window.** The same as with the budget: the quiet window, 22 to 6 by default, and hours of
-their own for legacy if you set them ([previous section](#ai-budget)). You can put the window in
+their own for archived cases if you set them ([previous section](#ai-budget)). You can put the window in
 the daytime if that is when the subscription is free.
 
 **Full or rejected window.** When a window reaches 100 %, or the provider refuses, **everything**
@@ -395,19 +412,19 @@ question by mail or Telegram does not wait that long: after `questions.deadline_
 (default 5) the sender is told that it could not be answered, and it is not made up for later.
 
 **First start without a known state.** Until the first session has reported, the brake does not
-know the levels. Legacy then starts only if no other AI session is running; otherwise it waits.
+know the levels. Archived cases then start only if no other AI session is running; otherwise they wait.
 The rest runs as always. After the first session the state is known. The state is kept in
 `quota_brake.json` in the work folder (`machine.work_dir`); if the file is missing or unreadable
 it counts as "unknown" and is written anew.
 
 **No level reported.** If the last successful session reported no level, the brake cannot hold
-anything back. Legacy then stops, and `vbkb check` reports a fault; requests and active cases go
-on. Legacy resumes by itself as soon as a session reports a level again. If only the old stock is
+anything back. Archived cases then stop, and `vbkb check` reports a fault; requests and active cases go
+on. They resume by themselves as soon as a session reports a level again. If only archived cases are
 left, request a dossier to trigger a session.
 
 **Where to see the state.** The AI page in the memory (`AI-Quota.html`), the heartbeat and
 `vbkb ai-run --quota-report` show both windows with their reset, the three numbers, the day's share
-used and `Legacy cases run` or `Legacy cases paused: <reason>`. `vbkb ai-quota --show` prints the
+used and `Archived cases run` or `Archived cases paused: <reason>`. `vbkb ai-quota --show` prints the
 warning and the values in force, and changes nothing.
 
 **Set it up.** `vbkb ai-quota` shows a warning, then asks for the three numbers and the hours of
@@ -434,12 +451,12 @@ says why.
 
 Above the numbers of the budget or the brake, the AI page `AI-Quota.html` shows what the AI is
 doing and what comes next: running sessions, open requests, whether the maintenance (the work on
-active cases) waits, and the state of the old stock.
+active cases) waits, and the state of the archived cases.
 
-- `Legacy waiting: <reason>` or `Legacy waiting until <time>: <reason>` appears while
-  resting cases still need their initial fill and the old stock may not run. Cases without
+- `Archived cases waiting: <reason>` or `Archived cases waiting until <time>: <reason>` appears
+  while archived cases still need their initial fill and may not run. Cases without
   documents and given-up ones do not count. If none is due, the line is missing.
-- `Legacy` shows how many resting cases are filled and open, and in about how many days they
+- `Archived cases` shows how many of them are filled and open, and in about how many days they
   will be done. With `ai.legacy_prepare` off it says instead that resting cases that have never been
   prepared stay as they are.
 
@@ -449,7 +466,7 @@ active cases) waits, and the state of the old stock.
 |---|---|
 | "Running, not yet prepared" | Active cases still waiting for their initial fill, with the amount of text. They come first and may use up the budget or the subscription |
 | "To be refilled" | Dossiers in which parts are still missing |
-| "Legacy stock" | Resting cases filled and open, with the forecast |
+| "Archived cases" | Resting cases filled and open, with the forecast |
 | "Abandoned dossiers" | Dossiers the AI has given up on |
 
 ## Test the model choice on your own cases

@@ -1154,7 +1154,7 @@ def test_broken_archive_is_in_the_warnings(world):
 
     (line,) = result.manifest.files
     assert line.rel_path == "Kaputt.zip"
-    assert line.warning.startswith("Archiv nicht lesbar")
+    assert line.warning.startswith("Gepackte Datei nicht lesbar")
     assert result.manifest.without_result == ()
 
 

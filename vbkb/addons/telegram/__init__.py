@@ -16,6 +16,8 @@ not loaded. At the extension point it brings, under the fixed names:
   `running\\channel_telegram.lock` in the work folder);
 - `COMMANDS`: `vbkb telegram-check`, `vbkb telegram-read-pointer [--new]`, `vbkb telegram-look-up`
   and `vbkb release telegram <identifier> <name>` (`cli`);
+- `ADMIN_PAGE`: its page in the admin interface, which also runs the four commands and shows the
+  remembered unknown senders;
 - `WORDING`: the catalog of the display texts (`wording.CATALOG`, keys `telegram.…`).
 
 Loading and `daemons` have no side effects. `check` reads the read pointer only if the ledger
@@ -40,7 +42,7 @@ NEED = (questions.ADDON,)
 ADDON_TYPES = (state.message_type(ADDON),)
 TABLES = (state.read_pointer_table(ADDON),)
 WORDING = wording.CATALOG
-# The secrets of the channel (name → key of its purpose), for the administration page.
+# The secrets of the channel (name → key of its purpose), for the admin interface.
 SECRETS = dict(channel.SECRETS)
 
 
@@ -66,6 +68,51 @@ SETTINGS = (
     _setting(channel.BEAM, "figure", 5, smallest=1),
     _setting(channel.PAUSE_DETECT, "switch", True),
     _setting(channel.ATTACHMENT_MB, "figure", 50, smallest=1),
+)
+
+
+def _field(key: str, *, advanced: bool = False) -> domain.AdminField:
+    return domain.AdminField(key=key, advanced=advanced)
+
+
+def _senders(log_folder: Path) -> list[state.Unknown]:
+    """Who wrote without being on the list, newest first."""
+    return state.unknown(log_folder, ADDON)
+
+
+# Its sections only count while the add-on is on.
+_ON = ("features.addons", ADDON)
+ADMIN_PAGE = domain.AdminPage(
+    name=ADDON,
+    group="on_the_road",
+    order=30,
+    sections=(
+        domain.AdminSection(
+            name="allowed",
+            fields=(_field(channel.WHITELIST),),
+            condition=_ON,
+            widget="senders",
+        ),
+        domain.AdminSection(
+            name="connection",
+            fields=(_field(channel.DEADLINE, advanced=True), _field(channel.ATTACHMENT_MB)),
+            condition=_ON,
+            secrets=(channel.KEY,),
+        ),
+        domain.AdminSection(
+            name="voice",
+            fields=(
+                _field(channel.MAX_DURATION),
+                _field(channel.LANGUAGE),
+                _field(channel.MODEL, advanced=True),
+                _field(channel.BEAM, advanced=True),
+                _field(channel.PAUSE_DETECT, advanced=True),
+            ),
+            condition=_ON,
+        ),
+        domain.AdminSection(name="actions", condition=_ON, widget="actions"),
+    ),
+    senders=_senders,
 )
 
 COMMANDS = {

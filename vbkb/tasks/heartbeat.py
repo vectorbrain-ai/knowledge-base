@@ -184,7 +184,7 @@ def ai_decline(
 ) -> tuple[web_pages.AiWait, ...]:
     """Per category the decline of the connector for a job of this size, if it says no.
     Legacy is always asked: resting cases that are already prepared run in it even without
-    "Altbestand aufbereiten"."""
+    `ai.legacy_prepare`."""
     categories = (
         domain.AiCategory.REQUEST,
         domain.AiCategory.MAINTENANCE,

@@ -2203,7 +2203,7 @@ def test_second_process_does_not_start(world, capsys, monkeypatch):
 
 def test_quota_report_in_the_ai_process(world, capsys, monkeypatch):
     """`vbkb ai-run --quota-report` prints the report with forecast ("KI-Kontingent — Stand",
-    "Altbestand:"), without a round and without writing anything; below it the display of the
+    "Archive:"), without a round and without writing anything; below it the display of the
     quota calculator. `vbkb run` and `vbkb ingest` do not know the switch."""
     monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
     world.case(3301)
@@ -2214,7 +2214,7 @@ def test_quota_report_in_the_ai_process(world, capsys, monkeypatch):
     assert _ai_run(world, "--quota-report") == 0
 
     text = capsys.readouterr().out
-    assert "KI-Kontingent — Stand" in text and "Altbestand:" in text
+    assert "KI-Kontingent — Stand" in text and "Archive:" in text
     assert "KI-Anschluss: example" in text
     assert quota_example.DISPLAY in text
     afterwards = sorted(p.relative_to(world.location.root) for p in world.location.root.rglob("*"))
@@ -2262,13 +2262,13 @@ def test_quota_report_names_the_task_of_a_running_session(world):
     finally:
         for login in logins:
             ai_ledger.logout(login)
-    assert "(legacy, Grundangaben)" in text
-    assert "(legacy, other_task)" in text
-    assert "(legacy)" in text
+    assert "(Archive, Grundangaben)" in text
+    assert "(Archive, other_task)" in text
+    assert "(Archive)" in text
 
 
 def test_quota_report_backlog_and_forecast(tmp_path, monkeypatch):
-    """Core part: "Altbestand:" with the number of filled and open
+    """Core part: "Archive:" with the number of filled and open
     dormant dossiers and "fertig in etwa" from the successful initial fills of the
     last days; without a connector "KI abgeschaltet"."""
     world = _world(tmp_path, monkeypatch, ai={"legacy_prepare": True})
@@ -2288,7 +2288,7 @@ def test_quota_report_backlog_and_forecast(tmp_path, monkeypatch):
     assert round_.end is END.WAIT and round_.category is CATEGORY.LEGACY
 
     text = ai_round.quota_report(world.location.config, load=world.ai.load).text
-    assert "Altbestand: 1 befüllt, 2 offen; fertig in etwa 14 Tagen" in text
+    assert "Archive: 1 befüllt, 2 offen; fertig in etwa 14 Tagen" in text
     without = ai_round.quota_report(world.location.config, load=lambda name: None).text
     assert "KI-Anschluss: keiner — KI abgeschaltet" in without
 
@@ -2302,7 +2302,7 @@ def test_quota_report_english(world):
 
     assert text.startswith("AI quota — as of 2026-11-23 10:00")
     assert "AI connector: none — AI switched off" in text
-    assert "Legacy stock:" in text and "Abandoned dossiers: none" in text
+    assert "Archived cases:" in text and "Abandoned dossiers: none" in text
     assert "KI" not in text
 
 

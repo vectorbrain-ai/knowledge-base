@@ -13,18 +13,21 @@ Package layout involved:
 | Path | Responsibility |
 |---|---|
 | `vbkb/config/registry.py` | every core setting: type, default, limits, selection; object-list parts (`PARTS`); add-on key validation (`entries`, `explained`) |
-| `vbkb/config/load.py` | strict loading: file + one `base` level, type check, defaults, language defaults, `supplement.read.*` merge |
+| `vbkb/config/load.py` | strict loading: file + one `base` level, type check, defaults, language defaults, `supplement.read.*` merge; `evaluate` does the same with content not written yet |
 | `vbkb/config/settings.py` | `Start` (config path + three locations, fixed per process) and `Settings` (values of one round) |
 | `vbkb/config/locations.py` | default config path; `Locations` derived per round (inbox, volumes, sources, dossier folders) |
-| `vbkb/config/module_directory.py` | extension point: sets the search path of `vbkb.addons` (`features.addon_paths`), loads add-ons (`features.addons`), AI connector (`ai.connector`) and quota calculator (`ai.quota`), validates, builds `Directory`; lists all shipped connectors for `vbkb ai-agent` (`connectors`) |
+| `vbkb/config/module_directory.py` | extension point: sets the search path of `vbkb.addons` (`features.addon_paths`), loads add-ons (`features.addons`), AI connector (`ai.connector`) and quota calculator (`ai.quota`), validates, builds `Directory`; lists all connectors for `vbkb ai-agent` (`connectors`) and everything in the add-on folders for the admin interface (`offers`) |
 | `vbkb/config/secret_store.py` | secrets file (`machine.secrets_file`): read, check, set; never prints a value |
-| `vbkb/config/write.py` | the only writer of the config: `set_values`, `term_add` (backup, change log) |
+| `vbkb/config/write.py` | the only writer of the config: `set_values`, `term_add`, `restore` (`.bak` file, change log); `changes` reads the change log |
+| `vbkb/config/backup.py` | backups of the config with a comment ([admin-interface.md](admin-interface.md#backups)) |
+| `vbkb/config/admin_shape.py` | check of the page descriptions for the admin interface, simple page for an add-on without one |
 | `vbkb/config/config_reference.py` | generates `config_reference.json` (core, per system) and per add-on, and the overview page `docs/configuration.md` (`overview`, `OVERVIEW`) from the same slips; builds the page of the customization (`customization`) |
 | `vbkb/config/self_check.py` | contextual config checks (warnings) for `vbkb check` |
 | `vbkb/config/page_shape.py` | shape of the project page from `dossier.*` (see [rendering.md](rendering.md)) |
 | `vbkb/base/catalog.py` | language files, `Catalog`, the one process-wide language state |
 | `vbkb/render/wording/<code>.py` | core language files: `NAME`, `TEXTS`, `DEFAULTS` |
 | `vbkb/cli/__init__.py` | command table `COMMANDS`, dispatch to add-on commands |
+| `vbkb/cli/admin/` | the admin interface `vbkb admin` ([admin-interface.md](admin-interface.md)) |
 | `vbkb/tasks/docs.py` | `vbkb docs`: copy `docs/` and the docs of hung-in modules into the memory |
 | `vbkb/tasks/overall_check.py` | `vbkb check`: config + programs + locations + connector + add-on checks |
 
@@ -127,6 +130,8 @@ Steps:
   listing every bad key. No silent defaults for wrong values, no last-known-good state.
 - Finally `_supplement`: for every `supplement.read.<list>` the terms are appended to
   `read.<list>`, case-insensitive dedupe.
+- `supplement=False` leaves the lists without the learned terms, `expand=False` the paths with their
+  `%NAME%`: for whoever shows or writes values (`write`, admin interface).
 
 Contextual checks (required values, contradicting sources/volumes, pattern groups, features
 lacking prerequisites, `company.tag`, page shape, work/log folder on a network path) are not in
@@ -167,20 +172,28 @@ value in `DEFAULTS[<key>]` of `vbkb/render/wording/<code>.py`. Current such keys
 `features.facts.date_patterns`.
 
 Explanations are **not** in the registry: core key `config.<key>`, core part field
-`config.part.<part>.<field>`, both in `TEXTS` of every core language file.
+`config.part.<part>.<field>`, both in `TEXTS` of every core language file. Repeated sentences stand
+there as placeholders (`{setup_again}`, `{setup_again_mode}`, `{weekdays}`; `config_reference.HINTS`,
+texts `config_reference.hint.<name>`): read an explanation with `config_reference.explanation`.
 
 ## Writing the config
 
-`write.set_values(file, values, reason, addons=..., test=False)` and
-`write.term_add(file, {"read.<list>": [terms]}, reason, ...)`:
+`write.set_values(file, values, reason, addons=..., remove=..., test=False, before_writing=...)`,
+`write.term_add(file, {"read.<list>": [terms]}, reason, ...)` and
+`write.restore(file, content, values, reason, ...)`:
 
 - Reason required (empty → `ValueError("Reason missing — nothing written")`); unknown key →
   `KeyError`; bad value → `ValueError`; broken file / missing base → `RunImpossible`. All or nothing.
 - A missing config file is created (its folder never). Values that already apply (including via
-  base) are not written.
+  base) are not written. Paths are compared as written: `%NAME%` instead of the same fixed path is a
+  change.
+- `remove` takes keys out of the file, so the base or the default applies again. `before_writing`
+  gets the whole new content immediately before writing and can refuse it (admin interface).
 - Writes only the named file, never its base: backup `<file>.bak` (state before), then atomic
   JSON write (keeps `base`, comments, unknown keys), then one line per change appended to
   `config_changes.log` next to the file: `<time>\t<file name>:<key>\t<JSON value>\t<reason>`.
+- `restore` puts back whole files from a backup, all or none, the config last. `changes(file,
+  at_most)` returns the last lines of the change log, newest first.
 - `term_add` writes learned terms under `supplement.read.<list>`, one log line per term (used by
   `vbkb calibration`).
 
@@ -200,6 +213,7 @@ configuration folder, never backed up, never reported, never written by calibrat
 - No message ever contains a value. Secret names in use: `SMTP_PASS`, `IMAP_PASS`, `GEHEIMCODE`
   (mail add-on), `TELEGRAM_TOKEN` (telegram add-on), alert SMTP password via
   `vbkb/storage/mail_dispatch.py`.
+- Set them by hand in the file or in the admin interface, which shows only whether one is set.
 - Add-on `check(round, secrets_file)` gets the path as entered (`None` if not set); see
   `overall_check._addons`.
 
@@ -233,9 +247,12 @@ with a Claude subscription sets `ai.connector = "claude"` and `ai.quota = "brake
   does not check signatures; a `may_launch` without the parameter `task_type` raises when called.
   In the calls of the AI round (`circuit_breakers.protected`) this opens the fault "quota
   calculator faulty" (see [faults-and-alerts.md](faults-and-alerts.md)): requests begin anyway,
-  maintenance and legacy are refused. The other callers are not guarded: questions by mail or
+  maintenance and archived cases (`legacy`) are refused. The other callers are not guarded: questions by mail or
   Telegram get no AI session, and `_pulse.json` and the AI page are not written. Optional `agents(settings)` → how many sessions may run side by side now; without
-  it, as with both shipped calculators, one runs at a time (see [ai-round.md](ai-round.md)).
+  it, as with both shipped calculators, one runs at a time (see [ai-round.md](ai-round.md)). Optional for
+  the overview of the admin interface: `levels(settings)` → `domain.QuotaLevel`s for the bars,
+  `refusal(settings)` → the sentence while the provider declines every session (own budget: while it is
+  used up), empty if nothing is declined. Without them only the text of `display` stands there.
 
 ### Fixed names an add-on module may define (all optional)
 
@@ -250,7 +267,8 @@ with a Claude subscription sets `ai.connector = "claude"` and `ai.quota = "brake
 | `daemons(work_dir)` | function → tuple of `domain.Daemon(name, addon, module, extra_addon=(), lock=None)` | processes the tick starts (log `_<name>.log`); see [service.md](service.md) |
 | `COMMANDS` | `{command_name: (function, help)}` | `vbkb <command_name>`; `function(list[str]) -> int`; `help` is a catalog key if `WORDING` exists |
 | `ATTACHMENTS` | function | accepts incoming attachments; at most one add-on may define it |
-| `SECRETS` | `{secret_name: catalog_key}` | its secrets (name `[A-Z][A-Z0-9_]*` as in the secrets file, purpose as text key in `WORDING` for every language; without `WORDING` no secrets are possible); read by the administration page `vbkb admin` |
+| `SECRETS` | `{secret_name: catalog_key}` | its secrets (name `[A-Z][A-Z0-9_]*` as in the secrets file, purpose as text key in `WORDING` for every language; without `WORDING` no secrets are possible); set in the admin interface |
+| `ADMIN_PAGE` | `domain.AdminPage` | layout of its settings in the admin interface; without it, or with a wrong one, a simple page ([admin-interface.md](admin-interface.md#a-page-of-an-add-on)) |
 
 Every `ADDON_TYPES`/`TABLES` entry must carry `addon=<own name>`. Loading, `daemons` and `check`
 must be side-effect free (the directory loads add-ons several times per round). Foreign code runs
@@ -291,6 +309,10 @@ names and addresses.
 `Directory` properties consumed by flows: `connector` (already composed with the calculator,
 see below), `calculator`, `addons`, `findings`, `addon_types`, `tables` (connector, calculator,
 then add-ons), `settings` (same order), `daemons`, `commands` (calculator first), `attachments`.
+
+`module_directory.offers(work_dir)` is independent of this: it loads every package in the add-on
+folders on its own, switched on or not, and returns an `Offer` with what it brings or the `reason`
+why not. Only the admin interface uses it; only there `ADMIN_PAGE` is checked.
 
 ### Further add-on folders (`features.addon_paths`)
 
@@ -333,7 +355,7 @@ Add-on packages from another repository hang in without being copied into `vbkb/
 
 | Add-on | NEED | Brings |
 |---|---|---|
-| `questions` | – | `SETTINGS` `questions.*`, `TABLES` `questions_dispatch`, `WORDING`, `check`, `COMMANDS` `admin` |
+| `questions` | – | `SETTINGS` `questions.*`, `TABLES` `questions_dispatch`, `WORDING`, `check` |
 | `mail` | `questions` | `ADDON_TYPES` `mail_message`, `TABLES` `mail_read_pointer`, `SETTINGS` `mail.*`, daemon `channel_mail` (lock `<work_dir>\running\channel_mail.lock`), `COMMANDS` `mail-check`, `mail-read-pointer`, `check`, `SECRETS` |
 | `telegram` | `questions` | `ADDON_TYPES` `telegram_message`, `TABLES` `telegram_read_pointer`, `SETTINGS` `telegram.*`, daemon `channel_telegram`, `COMMANDS` `telegram-check`, `telegram-read-pointer`, `telegram-look-up`, `release`, `check`, `SECRETS` |
 | `mobile_upload` | `questions` | `ADDON_TYPES` `mobile_upload_storage`, `SETTINGS` `mobile_upload.*`, `ATTACHMENTS`, `COMMANDS` `storage-take-back` |
@@ -341,6 +363,9 @@ Add-on packages from another repository hang in without being copied into `vbkb/
 | connector `ai_claude` | – | `CONNECTOR` (name `claude`, `quota` `brake`), settings `ai_claude.*`, wording |
 | calculator `quota_budget` | – | `CALCULATOR` (name `budget`), settings `quota_budget.*`, wording, command `ai-quota` |
 | calculator `quota_brake` | – | `CALCULATOR` (name `brake`), settings `quota_brake.*`, wording, command `ai-quota` |
+
+All of them bring an `ADMIN_PAGE`; connectors and calculators theirs as `admin_page`, as sections of
+the core pages `ai` and `quota`.
 
 Connectors and calculators are not switched on in `features.addons`; they bring their parts in
 the fields of `CONNECTOR`/`CALCULATOR`. Only one calculator is loaded, so `ai-quota` is always the
@@ -395,9 +420,10 @@ sequenceDiagram
 - Connector keys (`CONNECTOR.settings`) and tables (`CONNECTOR.tables`) exist only when it is
   chosen; they are validated before any add-on (`_contradiction` against an empty `Directory`).
 - The core calls only `may_launch(settings, category, size, task_type)`, `launch(settings, job)`,
-  `display(settings)`, `check(settings)` and, if present, `agents(settings)`
+  `display(settings)`, `check(settings)` and, if present, `agents(settings)`, `levels(settings)` and
+  `refusal(settings)`
   (`domain.AiConnector`); `module_directory.compose` builds the connector the core gets:
-  `may_launch`, `display` and `agents` from the quota calculator (`ai.quota`), `launch` =
+  `may_launch`, `display`, `agents`, `levels` and `refusal` from the quota calculator (`ai.quota`), `launch` =
   connector `launch` followed by the calculator's `record` (a failing `record` only logs a
   warning), `check` = both checks. So a connector delivers `AiAnswer.limits` and/or
   `AiAnswer.cost` instead, and may report `AiAnswer.calculated_cost` too. To add a provider: create
@@ -460,9 +486,8 @@ by-product and does not stop the run.
 
 Core table `COMMANDS` in `vbkb/cli/__init__.py`; names mirrored in
 `module_directory.CORE_COMMAND`. Help keys `cli.<command>.help` in the core catalog; argparse help
-text of the core commands is English in code. The add-on commands `admin` (`questions.cli.admin.*`)
-and `ai-quota` (`quota_<name>.cli.ai_quota.*` of the chosen calculator) take description and option help from their add-on
-catalog. Every command accepts `--config FILE` except `check` (positional) and
+text of the core commands is English in code. The command `ai-quota` takes description and option help
+from the catalog of the chosen calculator (`quota_<name>.cli.ai_quota.*`). Every command accepts `--config FILE` except `check` (positional) and
 `config-reference`. Return values: 0 ok, 1 failed/impossible/findings, 2 argument error.
 
 | Command | Function | Does | Return |
@@ -480,6 +505,7 @@ catalog. Every command accepts `--config FILE` except `check` (positional) and
 | `calibration --case NO [--dry]` | `calibration_launch` | AI proposes terms; valid ones → `write.term_add` under `supplement.read.<list>` | 0, 1 |
 | `ai-agent [--show] [--config FILE]` | `ai_agent` | lists the connectors (`module_directory.connectors`), asks "Which AI agent fills the dossiers?" (Enter keeps `ai.connector`; name or number), on a change writes `ai.connector` and the recommended `ai.quota` (reason `vbkb ai-agent`), then the connector's `questions`; `--show` or no console: list and set agent only. The setup scripts call it with `--show`, before `ai-quota --show` | 0 done (or the return of `questions`), 1 nothing written, 2 call |
 | `ai-quota [--show] [--config FILE]` | `command.run` of the chosen calculator (`quota_budget`, `quota_brake`) | warning, then asks and sets the calculator's numbers and the time window (`--show` or no console: only shows); see [quota-budget.md](quota-budget.md), [ai-connector-claude.md](ai-connector-claude.md) | 0 done, 1 nothing written, 2 call |
+| `admin [--no-browser] [--port N] [--config FILE]` | `admin_launch` | the admin interface in the browser until it is closed ([admin-interface.md](admin-interface.md)); starts with an unusable config too and shows the reason | 0 closed, 1 no config, 2 call or port not usable |
 | `docs` | `docs_store` | `tasks.docs.store(memory, mount_folders=…)` with the valid folders of `features.addon_paths` | 0, 1 |
 
 `vbkb` / `vbkb -h`: `command_list` prints core commands, then a heading (`cli.list.addons`) with
@@ -511,7 +537,8 @@ and with the same name in two folders the first of `features.addon_paths` wins.
 | File | Written by |
 |---|---|
 | `<config>` (`config.json`) | `write._write` (atomic) |
-| `<config>.bak` | `write._write`, before each change |
+| `<config>.bak` | `write._keep`, before each change |
+| `_Config_backups/…` beside the config folder | `backup.create`, `backup.comment_write` (admin interface) |
 | `config_changes.log` (next to config) | `write._log`, appended |
 | secrets file (`machine.secrets_file`) | `secret_store.set_value` only |
 | `config_reference*.json`, `docs/configuration.md` | `vbkb config-reference` |
@@ -535,19 +562,20 @@ and with the same name in two folders the first of `features.addon_paths` wins.
 
 | Task | Do this |
 |---|---|
-| Add a core setting | entry in `registry._ENTRIES` (helper with limits); `config.<key>` in `TEXTS` of **every** file in `vbkb/render/wording/`; if contextual validation needed, `self_check.py`; run `vbkb config-reference` (shipped references must match) |
+| Add a core setting | entry in `registry._ENTRIES` (helper with limits); `config.<key>` in `TEXTS` of **every** file in `vbkb/render/wording/`; its place in `cli/admin/pages.py` and `admin.label.<key>` in the same files; if contextual validation needed, `self_check.py`; run `vbkb config-reference` (shipped references must match) |
 | Language-dependent default | `_by_language(Type.X)` in registry + `DEFAULTS["<key>"]` in every core language file |
-| New object-list part | `registry._PARTS["<part>"]`, `_objects("<part>", [])`, explanations `config.part.<part>.<field>` |
-| New add-on | `vbkb/addons/<name>/__init__.py` with the fixed names; `texts/<code>.py` per core language (`TEXTS`, optional `DEFAULTS`); `wording.py` with `CATALOG = catalog.Catalog.of_package(...)`; keys under `<name>.*`; run `vbkb config-reference`; switch on via `vbkb set features.addons '["<name>"]' --reason "…"` |
+| New object-list part | `registry._PARTS["<part>"]`, `_objects("<part>", [])`, explanations `config.part.<part>.<field>`, names `admin.label.<key>.<field>` |
+| New add-on | `vbkb/addons/<name>/__init__.py` with the fixed names; `texts/<code>.py` per core language (`TEXTS`, optional `DEFAULTS`); `wording.py` with `CATALOG = catalog.Catalog.of_package(...)`; keys under `<name>.*`; page in the admin interface: [admin-interface.md](admin-interface.md#a-page-of-an-add-on); run `vbkb config-reference`; switch on via `vbkb set features.addons '["<name>"]' --reason "…"` |
 | New add-on CLI command | `COMMANDS = {"<cmd>": (function, "<addon>.cli.<cmd_underscored>.help")}` + key in every language file of the add-on |
 | New core CLI command | function in `vbkb/cli/__init__.py`, entry in `COMMANDS`, name in `module_directory.CORE_COMMAND`, `cli.<cmd>.help` in every core language file |
 | New AI provider | `vbkb/addons/ai_<name>/` with `CONNECTOR` (contract in [ai-connector-claude.md](ai-connector-claude.md), example [ai-connector-opencode.md](ai-connector-opencode.md)); select via `vbkb ai-agent` or `ai.connector` |
-| New secret | read via `secret_store.value/required`, report via `secret_store.missing` in the owner's `check` |
+| New secret | read via `secret_store.value/required`, report via `secret_store.missing` in the owner's `check`; an add-on names it in `SECRETS`, the core in `secrets` of a section in `cli/admin/pages.py` |
 | Config path / locations | `locations.config_default`, `settings.LOCATIONS`, `locations.compose` |
 
 ## Related docs
 
 - [overview.md](overview.md) — overall flow
+- [admin-interface.md](admin-interface.md) — `vbkb admin`
 - [service.md](service.md) — rounds, tick, add-on daemons
 - [ingest.md](ingest.md), [deep-scan.md](deep-scan.md), [requests.md](requests.md)
 - [ai-round.md](ai-round.md), [ai-connector-opencode.md](ai-connector-opencode.md),

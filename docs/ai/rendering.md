@@ -211,8 +211,8 @@ and contradictions from them.
   open, without facts (`document_index.figure.without_facts`, only if >0), without text. "Without
   facts" counts documents with text whose stored facts are empty; a document without a facts
   entry was not asked and does not count.
-- One `## <folder>` per folder (`""` → `document_index.stem_folder`, sorted last); archive
-  members under `<archive> › <folder in archive>` (`ARCHIVE_SEPARATOR = " › "`).
+- One `## <folder>` per folder (`""` → `document_index.stem_folder`, sorted last); members
+  of packed files under `<packed file> › <folder in it>` (`ARCHIVE_SEPARATOR = " › "`).
 - Per folder: files with text (`- name — kind · date · phase · keywords · remark`), then single
   files without text, then grouped lines per extension when ≥ `read.index_group_starting_at`
   files without text (showing at most `read.index_group_names` names), then series lines
@@ -258,9 +258,9 @@ and contradictions from them.
     (headings, lists, tables, callouts, wikilinks as plain text, `%%…%%` removed, everything
     escaped); the section whose snippet part is `parties` gets `data-part="parties"` and, if
     `_Parties.md` has the contradictions box, a jump button;
-  - files: grouped by first-level folder, one copy per checksum (shortest path; archive members
-    shown as "name in archive" and linking the outer archive), series after them, Office files
-    linked via `ms-excel:ofe|u|…` etc., others via `file:///`; script maps each link to
+  - files: grouped by first-level folder, one copy per checksum (shortest path; members of
+    packed files shown as "name in packed file" and linking the outer packed file), series after
+    them, Office files linked via `ms-excel:ofe|u|…` etc., others via `file:///`; script maps each link to
     `data_rel_path` so that over `http(s)` it resolves to `/daten/<path>` (`DATA_LOCATION`);
     "copy path" button; keywords per file; hint for files still without keywords (not for free
     folders, no AI runs there); if `errors.md` exists, its line stands above the files instead of
@@ -312,9 +312,9 @@ dossiers)`.
 from the inbox with core-document size (capped by `ai.core_document_max_kb`) and connector
 `may_launch` decision, count of dossiers whose parties must catch up, the waiting lines of
 `maintenance` and `legacy` from `situation.wait` (`AiPage.maintenance`, `AiPage.initial_fill` →
-"Legacy waiting: <reason>", only while `task_list.initial_fills` > 0: the initial fills of
+"Archived cases waiting: <reason>", only while `task_list.initial_fills` > 0: the initial fills of
 resting cases the night task list would plan — no dossiers without documents, no given-up ones,
-none without `ai.legacy_prepare`), legacy figures and forecast only with `ai.legacy_prepare`
+none without `ai.legacy_prepare`), figures and forecast of the archived cases only with `ai.legacy_prepare`
 (`FORECAST_DAYS = 7`), otherwise the sentence `web.ai.legacy_rests`. Built without a timestamp, so the
 tick can call it every time. Details of the connector display: [ai-connector-claude.md](ai-connector-claude.md).
 
@@ -351,6 +351,10 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
   add-ons are loaded/checked), with setting `language` (default `en`). `catalog.language_name()`
   gives the language's `NAME` (e.g. `German`) for the AI job. Add-ons bring their own catalogs
   (`Catalog.of_package`).
+- The admin interface takes its texts from the same catalogs: `admin.*` for its pages (add-ons
+  theirs in their own), `admin.ui.*` for the interface itself, whose placeholders are doubled
+  (`{{time}}`) because the browser fills them; the explanations of the settings are the
+  `config.*` keys ([admin-interface.md](admin-interface.md)).
 - `wording.text(key, **values)` = `CORE.text` → `str.format` on the template of the current
   language. Missing key or placeholder → `KeyError`; no fallback language.
 - Key prefixes used here: `case_page.*`, `document_index.*`, `side_sheets.*`, `web.*`
@@ -436,7 +440,7 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
 | `vbkb/storage/dossier_sheets.py` | sheet names, allowed generated sheets, folder creation/rename, front-matter reader |
 | `vbkb/storage/dossier_parts.py` | `_Parts` files, lock, transactional change, state validation |
 | `vbkb/storage/dossier_key.py` | `key.json`, directory of dossiers used for links |
-| `vbkb/storage/web_folder.py` | web folder file names and atomic writes |
+| `vbkb/storage/web_folder.py` | web folder file names and atomic writes; `state_read` reads `_state.js` back for the overview of the admin interface |
 | `vbkb/rules/facts_list.py` | facts list semantics feeding the boxes (via `tasks/key_facts.py`) |
 | `vbkb/config/page_shape.py` | validity of `dossier.page` and field types |
 
@@ -446,4 +450,5 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
 [deep-scan.md](deep-scan.md) · [requests.md](requests.md) · [reconcile.md](reconcile.md) ·
 [service.md](service.md) · [faults-and-alerts.md](faults-and-alerts.md) ·
 [data-and-storage.md](data-and-storage.md) · [config-and-addons.md](config-and-addons.md) ·
+[admin-interface.md](admin-interface.md) ·
 [ai-connector-claude.md](ai-connector-claude.md)

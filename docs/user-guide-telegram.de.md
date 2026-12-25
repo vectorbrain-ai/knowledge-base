@@ -8,7 +8,7 @@ Das Zusatzmodul **„Telegram“** ist mit vbkb schon installiert; Sie müssen e
 
 ### Verwaltungsseite
 
-Ist das Modul eingeschaltet, verwalten Sie freigeschaltete Konten, neue Freischaltungen und den Schlüssel des Bots auf der **Verwaltungsseite** im Browser: Start mit `vbkb_admin.sh` (Linux) oder Doppelklick auf `vbkb_admin.cmd` (Windows). Sie ist nur am Scan-Rechner erreichbar und schließt sich nach 30 Minuten ohne Nutzung (voreingestellt). Dort prüfen Sie auch die Verbindung zum Bot.
+Freigeschaltete Konten, neue Freischaltungen und den Schlüssel des Bots verwalten Sie auf der **Verwaltungsseite** im Browser: Start mit `vbkb_admin.sh` (Linux) oder Doppelklick auf `vbkb_admin.cmd` (Windows). Sie ist nur am Scan-Rechner erreichbar und schließt sich nach 30 Minuten ohne Nutzung (voreingestellt). Alles für Telegram steht dort unter „Unterwegs“ auf der Seite **„Telegram“**; dort schalten Sie das Modul auch ein und aus. Änderungen speichern Sie mit „Prüfen und speichern“, den Schlüssel des Bots einzeln mit „Setzen“. „Verbindung prüfen“ zeigt, ob der Bot antwortet.
 
 ---
 
@@ -35,8 +35,8 @@ und nehmen Ablagen zurück (letzter Abschnitt).
 Der Bot antwortet nur Telegram-Konten, die Sie **freigeschaltet** haben, auch Ihrem eigenen. Das geht so:
 
 1. Öffnen Sie vom Handy aus den **Telegram-Bot** und schicken Sie ihm eine **Textnachricht**, etwa das „Start“, das Telegram beim ersten Öffnen anbietet. Ein Bild oder eine Sprachnachricht reicht dafür nicht: Nur Textnachrichten von Unbekannten werden bemerkt.
-2. Öffnen Sie die **Verwaltungsseite**, Reiter „telegram“, und drücken Sie „Unbekannte Absender nachsehen“. Die Nachricht erscheint in der Liste der Unbekannten, mit dem **Namen bei Telegram** (der @Benutzername, wenn es einen gibt, sonst Vor- und Nachname) und der **Telegram-Kennung** (einer Zahl).
-3. Drücken Sie in der Zeile „Freischalten“. Ein fehlender @Benutzername ist kein Hindernis; dann erkennen Sie den Eintrag am Namen, wie er bei Telegram steht.
+2. Öffnen Sie die **Verwaltungsseite**, Seite „Telegram“, und drücken Sie „Bei Telegram nachsehen“. Das Konto erscheint unter „Unbekannte Absender“, mit dem **Namen bei Telegram** (der @Benutzername, wenn es einen gibt, sonst Vor- und Nachname) und der **Telegram-Kennung** (einer Zahl).
+3. Drücken Sie in der Zeile „Freischalten“. Den Namen können Sie vorher ändern. Ein fehlender @Benutzername ist kein Hindernis; dann erkennen Sie den Eintrag am Namen, wie er bei Telegram steht.
 4. Bis dahin **antwortet der Bot nicht** — auch nicht mit einer Fehlermeldung. Das ist Absicht.
 
 Für jede weitere Person, die den Bot nutzen soll, gehen Sie genauso vor. Die Freischaltung gilt für den **Einzelchat** mit dem Bot. Ändert sich ein Telegram-Zugang (neues Konto), muss es neu freigeschaltet werden.
@@ -102,7 +102,7 @@ Fragen Sie nach der Datei selbst: „Schick mir den Lieferschein von Auftrag P-2
 
 - **Ein sicherer Treffer:** Die Datei hängt an, dazu der Hinweis „Anbei: Name vom Datum“ mit Ordner.
 - **Mehrere Treffer:** Es kommt eine **nummerierte Liste**, nichts hängt an. Antworten Sie nur mit der **Nummer**, etwa „2“, dann kommt diese Datei. Die Liste gilt eine begrenzte Zeit (voreingestellt **30 Minuten**, einstellbar). Danach fragen Sie neu.
-- **Kein Treffer:** Die Antwort sagt, wo gesucht wurde.
+- **Kein Treffer:** Die Antwort sagt, wo gesucht wurde. „Nicht vorhanden“ heißt es auch bei Dateien aus Ordnern, die Sie vom Einlesen ausgeschlossen haben: Sie werden nicht verschickt.
 - **Grenzen:** Dateien über der erlaubten Größe werden nicht verschickt (voreingestellt 50 MB, mehr nimmt Telegram von Bots ohnehin nicht), und je Tag gehen nur so viele Dateien an eine Kennung, wie eingestellt ist (voreingestellt 20). Ist die Grenze erreicht, sagt die Antwort das und hängt nichts an.
 
 Geschickt wird nur an **Ihren freigeschalteten Chat**, nie an andere.

@@ -117,7 +117,7 @@ def deadlines(round_: settings.Settings) -> list[tuple[domain.FaultTrigger, str,
 
     return [
         (trigger.PRECHECK, *figure("precheck_starting_at_min", MINUTES, IMMEDIATELY)),
-        (trigger.LOGOUT, *switch("logout")),
+        (trigger.LOGOUT, IMMEDIATELY, 0),
         (trigger.HALTED, *figure("halted_starting_at_h", HOURS, DISABLED)),
         (trigger.AI_FROM, *switch("ai_from")),
         (trigger.QUOTA, *switch("quota")),

@@ -1,0 +1,316 @@
+"""Tests of the files the browser gets (`cli/admin/static`), read as text: nothing that turns text
+into HTML, no address outside, every text of the interface in every language, and the lists
+that `app.js` repeats from the program.
+
+How the page behaves is checked in a browser, not here.
+"""
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+from vbkb.base import catalog
+from vbkb.cli import admin
+from vbkb.cli.admin import logic, overview, pages
+from vbkb.config import backup, registry, secret_store
+from vbkb.flows import deep_scan_trace, run
+from vbkb.render import web_pages, wording
+from vbkb.rules import time_rule
+
+FOLDER = Path(admin.__file__).parent / "static"
+UI_KEY = re.compile(r"admin\.ui\.\w[\w.]*")
+# A key put together from parts: it could not be compared here
+COMPOSED = re.compile(r"""admin\.ui\.[\w.]*(?:\$\{|["'`]\s*\+)""")
+
+
+def _file(name):
+    return (FOLDER / name).read_text(encoding="utf-8")
+
+
+def _block(name):
+    """What stands between the brackets of a constant in `app.js`."""
+    pattern = rf"^const {name} = (?:new Set\()?[\[{{](.*?)^[\]}}]"
+    found = re.search(pattern, _file("app.js"), re.M | re.S)
+    assert found, name
+    return found[1]
+
+
+# What fetches from outside, runs a text as script or sets a handler or a style by its name.
+FOREIGN = re.compile(
+    r"""https?://|["'`(=]\s*//\w|\burl\(|@import|javascript:"""
+    r"""|setAttribute\(\s*["'`](?:on|style)|\.on[a-z]+\s*=[^=]"""
+    # The same as an attribute of `h(...)`; `on: {...}` and words such as `once` are none.
+    r"""|[{,]\s*["'`]?(?:on(?!(?:ce|e|ly)\b)[a-z]+|style)["'`]?\s*[,:}]"""
+)
+# `element["inner" + "HTML"]` would get past the search for the words.
+COMPOSED_NAME = re.compile(r"""\[\s*["'`][^\]\n]*["'`]\s*\+|\+\s*["'`]\w*["'`]\s*\]""")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'fetch("//x.y/z")',
+        '<link href="//x.y/z.css">',
+        '@import "a.css";',
+        "background: url(//x.y/z.png)",
+        'e.setAttribute("onclick", text)',
+        'e.setAttribute("style", text)',
+        "e.onclick = text",
+        'h("p", { onclick: text })',
+        'h("p", { class: "a", "style": text })',
+        'h("p", {\n  onclick,\n})',
+        '<a href="javascript:x()">',
+    ],
+)
+def test_search_finds_what_comes_from_outside(line):
+    assert FOREIGN.search(line)
+
+
+@pytest.mark.parametrize("line", ['h("p", { on: { click } })', 'h("p", { once: 1, styles: 2 })'])
+def test_search_leaves_other_attributes(line):
+    assert not FOREIGN.search(line)
+
+
+def test_search_finds_a_composed_name():
+    assert COMPOSED_NAME.search('e["inner" + "HTML"] = text')
+    assert not COMPOSED_NAME.search('texts[key] = ["a", "b"]')
+
+
+def _ui_texts(language):
+    texts = wording.CORE.per_language[language]
+    return {key: text for key, text in texts.items() if key.startswith(logic.UI_TEXTS)}
+
+
+def test_static_uses_no_html_strings():
+    script, page = _file("app.js"), _file("index.html")
+    for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval"):
+        assert word not in script, word
+    for word in ("new Function", "DOMParser", "createContextualFragment", "srcdoc", "setHTML"):
+        assert word not in script, word
+    assert not re.search(r"\son\w+\s*=", page)
+    assert not re.search(r"\sstyle\s*=|<style", page)
+    assert re.findall(r"<script[^>]*>(.*?)</script>", page, re.S) == [""]
+    for name in ("app.js", "app.css", "index.html"):
+        assert not FOREIGN.search(_file(name)), (name, FOREIGN.search(_file(name)))
+    assert not COMPOSED_NAME.search(script), COMPOSED_NAME.search(script)
+
+
+@pytest.mark.parametrize("language", catalog.languages())
+def test_every_ui_text_exists(language):
+    named = set(UI_KEY.findall(_file("app.js")))
+    assert named
+    assert not COMPOSED.search(_file("app.js"))
+    assert set(_ui_texts(language)) == named
+
+
+@pytest.mark.parametrize("language", catalog.languages())
+def test_every_ui_text_arrives(language):
+    """A placeholder that the page fills stands in double brackets in the catalog; with single ones
+    the text would arrive empty."""
+    before = catalog.language()
+    catalog.use(language)
+    try:
+        arrived = {key: logic._CORE.get(key) for key in _ui_texts(language)}
+    finally:
+        catalog.use(before)
+    assert arrived
+    assert not {key for key, text in arrived.items() if not text.strip()}
+    english = _ui_texts("en")
+    for key in arrived:
+        places = re.findall(r"{{(\w+)}}", _ui_texts(language)[key])
+        assert sorted(places) == sorted(re.findall(r"{{(\w+)}}", english[key])), key
+
+
+def test_wake_keys_are_those_of_the_time_rule():
+    assert set(re.findall(r'"(times\.\w+)"', _block("WAKE_KEYS"))) == time_rule.WAKE_KEYS
+
+
+def test_energy_saving_is_decided_as_in_the_time_rule():
+    """The page has to switch at once, so it decides itself: at one place, over the same days."""
+    script = _file("app.js")
+    week = set(ast.literal_eval(re.search(r"^const WEEK = (.*);", script, re.M)[1]))
+
+    def saving(days):
+        rest = time_rule.Rest(start=0, end=0, rest_days=frozenset(days), holiday=frozenset())
+        return time_rule.energy_saving(rest)
+
+    assert saving(week) and not any(saving(week - {day}) for day in week)
+    rule = "= (restDays) => WEEK.every((day) => (restDays || []).includes(day));"
+    assert script.count(f"const isEnergySaving {rule}") == 1
+    assert not re.search(r"length\s*[!=<>]=*\s*[67]\b", script)
+    assert len(re.findall(r"\bWEEK\.", script)) == 1
+
+
+def test_missing_secrets_file_is_said_in_the_language_of_the_page():
+    """The page knows the code of the server and leads to the setting."""
+    script = _file("app.js")
+    assert "no_secrets_file" in _block("MESSAGE_TEXTS")
+    key = re.search(r'^const SECRETS_FILE = "([\w.]+)";', script, re.M)
+    assert key and key[1] == secret_store.KEY
+    assert key[1] in {f.key for page in pages.PAGES for s in page.sections for f in s.fields}
+
+
+def test_every_type_has_a_control():
+    controls = set(re.findall(r"^  (\w+)[:,]", _block("CONTROLS"), re.M))
+    assert controls >= {kind.value for kind in registry.Type}
+
+
+def test_every_widget_has_a_view():
+    drawn = set(re.findall(r"^  (\w+):", _block("WIDGETS"), re.M))
+    used = {section.widget for page in pages.PAGES for section in page.sections} - {""}
+    assert {"week_plan", "waking"} <= used
+    assert drawn >= used | {"actions", "senders"}
+
+
+def test_plan_is_asked_anew_for_every_setting_it_reads():
+    named = set(re.findall(r'"([\w.]+)"', _block("PLAN_KEYS")))
+    assert "...WAKE_KEYS" in _block("PLAN_KEYS")
+    assert named | time_rule.WAKE_KEYS == logic.PLAN_KEYS
+
+
+def _overview_codes():
+    """The codes `overview.py` can answer with, collected from its code: for `problem.code` and for
+    `next_wake.without`."""
+    problems, without = set(), set()
+    for node in ast.walk(ast.parse(Path(overview.__file__).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "_Missing":
+            problems.add(node.args[0].value)
+        if isinstance(node, ast.keyword) and node.arg == "impossible":
+            problems.add(node.value.value)
+        if isinstance(node, ast.FunctionDef) and node.name == "_attempt":
+            problems |= {default.value for default in node.args.kw_defaults}
+        if isinstance(node, ast.FunctionDef) and node.name == "_code":
+            returned = [part.value for part in ast.walk(node) if isinstance(part, ast.Return)]
+            problems |= {value.value for value in returned if isinstance(value, ast.Constant)}
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value == "without" and value.value:
+                    without.add(value.value)
+    return problems, without
+
+
+def test_every_code_of_the_overview_has_a_text():
+    problems, without = _overview_codes()
+    # The codes also stand in the description of the module: the search missed none
+    assert problems == set(re.findall(r"`([a-z]+_[a-z_]+|failed)`[,:]", overview.__doc__))
+    assert len(without) == 3
+    for name, codes in (
+        ("OVERVIEW_PROBLEMS", problems),
+        ("WITHOUT_WAKING", without),
+        ("AI_CONDITIONS", {condition.value for condition in web_pages.AiCondition}),
+        ("RUN_TYPES", {run.RUN_TYPE_CASE, run.RUN_TYPE_POLL, time_rule.RUN_TYPE_SWEEP}),
+        ("RUN_TYPES", {deep_scan_trace.RUN_TYPE_DEEP_SCAN, deep_scan_trace.RUN_TYPE_FULL_TEXT}),
+    ):
+        assert codes <= set(re.findall(r'^  (\w+): "admin\.ui\.', _block(name), re.M)), name
+
+
+def test_script_names_no_module():
+    """What a module is called and which others it needs comes from `state.modules`."""
+    folder = Path(admin.__file__).parents[2] / "addons"
+    names = {part.name for part in folder.iterdir() if (part / "__init__.py").exists()}
+    assert names
+    for name in names | {name.partition("_")[2] for name in names} - {""}:
+        assert not re.search(rf"\b{name}\b", _file("app.js"), re.I), name
+
+
+def test_every_entry_of_a_list_has_a_heading():
+    """The closed entry of an object list is named by one of these fields."""
+    headings = set(re.findall(r'"(\w+)"', _block("HEADINGS")))
+
+    def parts(entry, above=()):
+        if entry.type is not registry.Type.OBJECT or entry.part in above:
+            return
+        yield registry.fields(entry)
+        for field in registry.fields(entry).values():
+            yield from parts(field, (*above, entry.part))
+
+    found = [fields for entry in registry.entries(()).values() for fields in parts(entry)]
+    assert found
+    for fields in found:
+        assert headings & set(fields), sorted(fields)
+
+
+def test_choices_are_settings():
+    named = set(re.findall(r'^  "([\w.]+)":', _block("CHOICE_KINDS"), re.M))
+    assert named == {"ai.connector", "ai.quota", "features.addons"} <= set(registry.entries(()))
+
+
+def test_page_says_so_when_no_answer_comes():
+    """Without the first answer there are no texts: one sentence stands in the page itself, where
+    drawing the frame replaces it."""
+    inside = re.search(r'<div id="app">(.*?)</div>', _file("index.html"), re.S)
+    assert inside
+    assert re.search(r"<p[^>]*>[^<]*\w[^<]*</p>", inside[1])
+
+
+def test_comment_of_a_backup_ends_where_the_program_ends_it():
+    assert f"\nconst COMMENT_MAX = {backup.COMMENT_MAX};\n" in _file("app.js")
+
+
+def _function(name):
+    (body,) = re.findall(rf"^async function {name}\(.*?^}}$", _file("app.js"), re.M | re.S)
+    return body
+
+
+def test_nothing_is_restored_beside_unsaved_changes():
+    """They can also arise while the comparison is on its way."""
+    before, after = _function("openRestore").split('ask("/api/backup-compare"')
+    assert "if (drafts.size)" in before
+    assert "if (drafts.size) return openRestore(entry" in after.split("const send")[0]
+    before, _ = _function("restore").split('ask("/api/restore"')
+    assert "if (drafts.size) return openRestore(entry" in before
+
+
+def test_time_of_a_backup_has_seconds():
+    (options,) = re.findall(r"^const backupTime = .*?;$", _file("app.js"), re.M | re.S)
+    assert 'second: "2-digit"' in options
+
+
+def _plain_function(name):
+    (body,) = re.findall(rf"^function {name}\(.*?^}}$", _file("app.js"), re.M | re.S)
+    return body
+
+
+def test_text_of_the_calculator_is_folded_only_beside_bars_and_a_known_refusal():
+    """Without bars, or if the calculator does not say whether the provider declines, the text
+    stays open; what was opened stays open when the overview is drawn anew."""
+    body = _plain_function("quotaTile")
+    assert "part.levels.length > 0 && part.refusal != null" in body
+    assert body.index("folded && part.refusal") < body.index('"details"')
+    assert "open: overview.quotaText" in body and "overview.quotaText = target.open" in body
+
+
+def test_section_says_once_that_the_setup_has_to_run_again():
+    script = _file("app.js")
+    assert script.count("admin.ui.section.setup_again") == 1
+    assert "visible.some((field) => WAKE_KEYS.has(field.key))" in _plain_function("drawSection")
+
+
+def test_page_about_waking_leads_to_the_free_days_that_count():
+    """Those of the archive hours: neither the rest days nor the holidays decide the interval."""
+    body = _plain_function("drawWaking")
+    assert "admin.ui.waking.free_days" in body and "jump(FREE_DAYS)" in body
+    (key,) = re.findall(r'^const FREE_DAYS = "([\w.]+)";', _file("app.js"), re.M)
+    values = {name: entry.default for name, entry in registry.entries(()).items()}
+    values |= {"times.rest_days": [0, 1, 2, 3, 4, 5, 6], "times.holiday": ["2026-12-25"]}
+    assert time_rule.wake_from({**values, key: [2]}.get).free_days == {2}
+
+
+def test_words_of_the_file_appear_with_their_readable_names():
+    """In an explanation the settings and the words of a choice in backticks, in the lines of an
+    action every setting, with its section: "Server" alone would be the incoming or outgoing one."""
+    script = _file("app.js")
+    assert "shape?.selection?.includes(word)" in script and "optionText(word)" in script
+    assert "explained(shape.explanation)" not in script
+    assert 'h("div", {}, reported(line))' in script
+    assert "place?.section.title" in _plain_function("reported")
+    for texts in wording.CORE.per_language.values():
+        words = set(re.findall("`(.+?)`", texts["config.part.source.without_number"]))
+        assert words == set(registry.PARTS["source"]["without_number"].selection)
+
+
+def test_pages_named_in_the_script_exist():
+    known = {page.name for page in pages.PAGES}
+    assert set(re.findall(r"^  (\w+):", _block("SWITCHED_PAGES"), re.M)) <= known

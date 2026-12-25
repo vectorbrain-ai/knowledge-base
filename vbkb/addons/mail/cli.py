@@ -129,6 +129,7 @@ def _read_pointer_create(
             if pointer is None:
                 present = state.read_pointer(book, state.read_pointer_table(channel.CHANNEL))
                 _log.info(wording.text("mail.cli.exists", mark=present.mark if present else ""))
+                _log.info(wording.text("mail.cli.exists_command"), extra={log.COMMAND_LINE: True})
             else:
                 _log.info(wording.text("mail.cli.created", mark=pointer.mark))
         except watcher.Incomplete as error:

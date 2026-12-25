@@ -350,6 +350,67 @@ class AddonSettings:
 
 
 @_fixed
+class AdminField:
+    """A setting on a page of the admin interface: its `key` in the config. `advanced`: only
+    with the advanced view; `read_only`: shown, never changed there; `suggestions`: usual words
+    for a free text, any other text stays allowed. Type, limits and default are not repeated here,
+    they come from the registry."""
+
+    key: str
+    advanced: bool = False
+    read_only: bool = False
+    suggestions: tuple[str, ...] = ()
+
+
+@_fixed
+class AdminSection:
+    """A section of an admin page: its fields in the order shown.
+
+    `condition` is a pair `(key, value)`: the section only counts while the setting has that
+    value (for a list: contains it). `rows` and `columns` together make a table; its fields then
+    stand row by row. `widget` names a view of its own ("mode", "week_plan", "waking",
+    "connector", "quota", "modules", "actions", "senders"), empty is none; "week_plan" shows only
+    the plan of the week, "waking" the same plan and, in continuous operation, above it the hint
+    that waking only happens in energy saving mode; "actions" has the buttons to check the
+    connection of a channel and to create its read pointer, "senders" lists who wrote without being
+    allowed to (`AdminPage.senders`). `secrets`: names of passwords and keys that are entered here,
+    shown behind the fields; their values stand only in the secrets file.
+    """
+
+    name: str
+    fields: tuple[AdminField, ...] = ()
+    advanced: bool = False
+    condition: tuple[str, Any] | None = None
+    rows: tuple[str, ...] = ()
+    columns: tuple[str, ...] = ()
+    widget: str = ""
+    secrets: tuple[str, ...] = ()
+
+
+@_fixed
+class AdminPage:
+    """A page of the admin interface, from the core or from an add-on; pure layout.
+
+    `group` is the part of the navigation, `order` the place in it. With `into` the page is none
+    of its own: its sections go to that core page, those of an AI connector or a quota calculator
+    directly behind the section with the selection, and `group` stays empty. The texts are in the
+    catalog (keys: `config.admin_shape`); `texts` is only for an add-on without one.
+
+    `senders`: only for an add-on that remembers who wrote without being on its list; gets the log
+    folder and returns them, newest first, each with `identifier`, `name` and `last` (time fact).
+    """
+
+    name: str
+    group: str = ""
+    order: int = 0
+    sections: tuple[AdminSection, ...] = ()
+    into: str = ""
+    # Compared, but not hashed (a mapping has no hash).
+    texts: Mapping[str, str] = dataclasses.field(default_factory=dict, hash=False)
+    senders: Callable[[Path], Sequence[Any]] | None = None
+
+
+@_fixed
 class AiRelease:
     """Answer of an AI connector to "may a session start?".
 
@@ -434,6 +495,18 @@ class Console:
 
 
 @_fixed
+class QuotaLevel:
+    """A level of the quota as a number, for a bar: `label` for humans, `percent` used (0 is empty,
+    100 full; may be more), `legacy_mark` the percent at which legacy stops (empty: none) and
+    `until` when the level starts again at 0 (empty: unknown)."""
+
+    label: str
+    percent: float
+    legacy_mark: float | None = None
+    until: datetime | None = None
+
+
+@_fixed
 class AiConnector:
     """An AI connector above the core, chosen via `ai.connector` and passed explicitly.
 
@@ -445,7 +518,8 @@ class AiConnector:
     `display(settings)` → text (filled freely, the core passes it on unread) and
     `agents(settings)` → number (see `QuotaCalculator`) come from the quota calculator: a
     connector brings none of them itself. The module directory puts the two together and hands
-    the rest of the core only connectors with `may_launch` and `display` set.
+    the rest of the core only connectors with `may_launch` and `display` set. `levels` and
+    `refusal` come from the calculator too, if it has them.
     `tables` and `settings`: what it brings to the extension point, `wording` the catalog of
     its display texts (keys begin with its add-on name) or none; its label in the choice of
     `vbkb ai-agent` is the key `<add-on name>.agent_label` there (without it: the name).
@@ -454,6 +528,8 @@ class AiConnector:
     `vbkb ai-agent` after the choice — Enter keeps a value, a wrong input asks again, only what
     changed is written (reason "vbkb ai-agent"); 0 done, otherwise nothing or not all written.
     Without it the connector asks nothing.
+    `admin_page`: the layout of its settings in the admin interface; without it they get a
+    simple page.
     """
 
     name: str
@@ -466,6 +542,9 @@ class AiConnector:
     wording: catalog.Catalog | None = None
     quota: str = ""
     questions: Callable[[Path, Console], int] | None = None
+    admin_page: AdminPage | None = None
+    levels: Callable[[Any], tuple[QuotaLevel, ...]] | None = None
+    refusal: Callable[[Any], str] | None = None
     agents: Callable[[Any], int] | None = None
 
 
@@ -481,12 +560,19 @@ class QuotaCalculator:
     `record(settings, job, answer, begin)` → nothing, after every session with the answer of the
     connector and the time the session began (the calculator remembers what it needs);
     `display(settings)` → text, filled freely, which the core passes on unread;
+    `levels(settings)` → `QuotaLevel`s, the levels as numbers for the bars of the admin interface;
+    without it, or if it returns none, only the text of `display` stands there;
+    `refusal(settings)` → the sentence that stands above the bars while the provider declines every
+    session (for a calculator with a budget of its own: while that is used up), empty if nothing is
+    declined; without it the admin interface does not know and leaves the text of `display` open.
+    Like `levels` it only reads and waits only briefly;
     `check(settings)` → check messages for the overall check, optional like the connector's.
     `tables` and `settings`: what it brings to the extension point, `wording` the catalog of its
     display texts (keys begin with its package name `quota_<name>`) or none. `commands`: the
     commands `vbkb <name>` it brings, of the same type as those of an add-on
     (`config.module_directory.AddonCommand`, which lies above this layer, hence `Any` here);
     the module directory lists them before those of the add-ons and checks their names alike.
+    `admin_page`: like the connector's.
     `agents(settings)` → how many sessions may run side by side now, optional; without it one.
     The core holds the number between 1 and `AGENTS_AT_MOST`.
     """
@@ -500,6 +586,9 @@ class QuotaCalculator:
     settings: tuple[AddonSettings, ...] = ()
     wording: catalog.Catalog | None = None
     commands: tuple[Any, ...] = ()
+    admin_page: AdminPage | None = None
+    levels: Callable[[Any], tuple[QuotaLevel, ...]] | None = None
+    refusal: Callable[[Any], str] | None = None
     agents: Callable[[Any], int] | None = None
 
 

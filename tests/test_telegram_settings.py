@@ -54,9 +54,7 @@ def test_check_in_english(world, monkeypatch):
     world.locations.config_change({"language": "en"})
     texts = _texts(world)
     assert any("(key of the bot for questions by Telegram)" in t for t in texts)
-    assert any(
-        t.startswith("Secret TELEGRAM_TOKEN is missing from the secrets file ") for t in texts
-    )
+    assert any(t.startswith("Secret TELEGRAM_TOKEN is missing (") for t in texts)
     assert any(
         t.startswith("Telegram channel: read pointer missing — create it with: ") for t in texts
     )
@@ -165,7 +163,7 @@ def test_identifiers_are_trimmed_entries_without_identifier_are_named(world):
         {"telegram": {"whitelist": [{"identifier": " 4711 ", "name": "Chef"}, {"name": "Leer"}]}}
     )
     access = channel.access(world.round(), world.secrets_file)
-    assert access.gaps == ("missing: telegram.whitelist[1].identifier",)
+    assert access.gaps == ("fehlt: telegram.whitelist[1].identifier",)
     assert world.round().value(channel.WHITELIST)[0]["identifier"] == " 4711 "
     assert latch.on_list("4711", access.items)
 
@@ -254,7 +252,7 @@ def test_empty_list_and_read_pointer_are_named(tmp_path):
     findings = telegram.check(round_, None)
     texts = [b.text for b in findings]
     assert texts[0].startswith("Geheimnis TELEGRAM_TOKEN fehlt")
-    assert texts[1] == "missing: telegram.whitelist"
+    assert texts[1] == "fehlt: telegram.whitelist"
     assert "vbkb telegram-read-pointer" in texts[2] and len(texts) == 3
     assert {b.severity for b in findings} == {domain.Severity.FAULT}
     assert not (locations.log_folder / ledger.FILE_NAME).exists()

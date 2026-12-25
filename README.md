@@ -20,8 +20,8 @@
 <p align="center"><b>English</b> · <a href="README.de.md">Deutsch</a> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
-  <img src=".github/assets/memories.png" width="900"
-       alt="The memories: workstations read the shared memory, the scan machine reads the files on the server and writes the memory">
+  <img src=".github/assets/admin-overview.png" width="900"
+       alt="The administration in the browser: the scan machine runs without a fault, next waking, use of the AI quota and work of the AI">
 </p>
 
 vbkb is a service you install on any computer — your own PC, a small home server or the file
@@ -78,6 +78,11 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
 
 ## What it does
 
+<p align="center">
+  <img src=".github/assets/memories.png" width="900"
+       alt="The memories: workstations read the shared memory, the scan machine reads the files on the server and writes the memory">
+</p>
+
 - **Reads in place.** Your folders stay where and as they are. No second data store, no
   migration, no upload — your folders remain the truth.
 - **Runs anywhere.** One PC, a home server or the company's file server, Windows or Linux. The same
@@ -93,6 +98,14 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
 - **Runs on its own, within your limits.** A service that looks for changes every few
   minutes, nightly reconcile, heartbeat and fault mail. The AI round runs on the AI agent opencode with the model you choose — your API
   key, a local model or a free one — and stays inside a daily and monthly budget you set.
+- **Settings in the browser.** `vbkb admin` opens the administration on the scan machine: what it is
+  doing right now, every setting with an explanation, passwords and keys, and backups of the
+  settings that you can restore.
+
+<p align="center">
+  <img src=".github/assets/admin-waking.png" width="900"
+       alt="The page Waking and sleeping: a plan of the week with the quiet window, the hours for archived cases and every wake time">
+</p>
 
 <p align="center">
   <img src=".github/assets/questions-from-the-road.png" width="900"
@@ -148,7 +161,7 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
   Claude Code. Other AI agents can read the memory; to fill the dossiers they need a connector of
   their own.
 - **Costs:** the budget counts what opencode reports after each run, so one run can go past it. A
-  model that reports no cost is not held back by it, and vbkb then pauses the work on resting cases
+  model that reports no cost is not held back by it, and vbkb then pauses the work on archived cases
   unless both limits are switched off (`-1`). With a paid API key, also set a prepaid credit or a
   monthly limit with the provider. Free models send your documents to a foreign
   server — use them with test data only.
@@ -170,6 +183,8 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
   pages on your own web server.
 - **[Configuration](docs/configuration.md)** — every setting with its default and explanation,
   core and add-ons, generated from the program.
+- **[Admin interface](docs/ai/admin-interface.md)** — `vbkb admin`: overview, settings, passwords and
+  backups in the browser; technical, written for an AI.
 - **[Adding a language](docs/new-language.md)** — a new language is a set of files, no code.
 - **[Memory interface](docs/memory-interface.md)** — places and formats in the memory, for your
   own monitoring or tools.

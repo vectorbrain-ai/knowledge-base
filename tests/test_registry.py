@@ -13,7 +13,7 @@ from tests import connector_example
 from vbkb import domain
 from vbkb.addons import ai_claude, mail, mobile_upload, questions, telegram
 from vbkb.base import catalog, processes
-from vbkb.config import load, page_shape, registry
+from vbkb.config import config_reference, load, page_shape, registry
 from vbkb.render import wording
 from vbkb.rules import facts_list
 from vbkb.tasks import document_ai, key_facts, parties_ai
@@ -63,7 +63,7 @@ def _explanation_keys():
 
 def _explanation(name: str) -> str:
     """The explanation of a core setting in the configured language."""
-    return wording.CORE.text(f"config.{name}")
+    return config_reference.explanation(name, wording.CORE)
 
 
 def test_every_setting_explained():
@@ -191,6 +191,8 @@ def test_defaults_from_the_configurability_spec():
     default = _defaults()
     assert default["company.page_title"] == ""  # empty = text of the language
     assert default["machine.log_max_mb"] == 20
+    assert default["machine.admin_idle_min"] == 30
+    assert registry.ENTRIES["machine.admin_idle_min"].smallest == 1
     assert default["machine.worker"] == 0 and default["machine.worker_depth"] == 0
     assert default["machine.tesseract"] == "tesseract"
     assert default["machine.pdftotext"] == "pdftotext"
@@ -439,7 +441,6 @@ def test_night_reconcile_with_the_defaults_of_the_configurability_spec():
 ALERT = {
     "enabled": (registry.Type.SWITCH, False),
     "recipient": (registry.Type.ITEMS, ()),
-    "logout": (registry.Type.SWITCH, True),
     "halted_starting_at_h": (registry.Type.FIGURE, 72),
     "ai_from": (registry.Type.SWITCH, True),
     "quota": (registry.Type.SWITCH, True),
@@ -467,7 +468,7 @@ def test_feature_alert_with_the_defaults_of_the_configurability_spec():
     for name in ("halted_starting_at_h", "precheck_starting_at_min", "retry_h"):
         assert own[name].smallest == 0, name
     assert "0 = nie" in _explanation(prefix + "halted_starting_at_h")
-    assert "Geheimnisdatei" in _explanation(prefix + "smtp.user")
+    assert "Datei mit Passwörtern" in _explanation(prefix + "smtp.user")
 
 
 @pytest.mark.parametrize(

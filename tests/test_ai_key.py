@@ -62,7 +62,7 @@ def test_examples_per_term_list_empty_as_list():
 
 
 def test_quota_phase_no_longer_exists():
-    """The yes/no switch "Altbestand aufbereiten" replaces `ai.quota.phase`. No section
+    """The yes/no switch `ai.legacy_prepare` replaces `ai.quota.phase`. No section
     `ai.quota.*` comes back; the single setting `ai.quota` (which calculator applies) is fine."""
     assert "ai.quota" in registry.ENTRIES
     assert not any(n.startswith("ai.quota.") for n in registry.ENTRIES)

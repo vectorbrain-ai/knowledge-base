@@ -177,6 +177,9 @@ def _read_pointer(values: argparse.Namespace) -> None:
             if pointer is None:
                 present = state.read_pointer(book, state.read_pointer_table(channel.CHANNEL))
                 _log.info(wording.text("telegram.cli.exists", mark=present.mark if present else ""))
+                _log.info(
+                    wording.text("telegram.cli.exists_command"), extra={log.COMMAND_LINE: True}
+                )
             else:
                 _log.info(wording.text("telegram.cli.created", mark=pointer.mark))
         except watcher.Incomplete as error:
@@ -241,6 +244,8 @@ def _look_up(values: argparse.Namespace) -> None:
                 )
             )
     _log.info(wording.text("telegram.cli.unknown_figure", figure=len(find)))
+    if find:
+        _log.info(wording.text("telegram.cli.unknown_command"), extra={log.COMMAND_LINE: True})
 
 
 # --- vbkb release telegram <identifier> <name> ---------------------------------------------------

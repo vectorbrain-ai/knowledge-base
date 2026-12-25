@@ -30,6 +30,10 @@ PathLike = str | os.PathLike[str]
 FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 LOG_FILE_VARIABLE = "VBKB_LOG_FILE"
 BY_PRODUCT_AT_MOST = 200
+# Marks a line that only helps at the command line because it names a command to type:
+# `logger.info(text, extra={log.COMMAND_LINE: True})`. The admin interface, which runs the same
+# commands behind its buttons, leaves it out.
+COMMAND_LINE = "command_line"
 
 _ADDON = __name__.split(".")[0]
 _failed: collections.deque[tuple[str, str]] = collections.deque(maxlen=BY_PRODUCT_AT_MOST)

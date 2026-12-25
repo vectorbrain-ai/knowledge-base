@@ -20,19 +20,19 @@ TEXTS: dict[str, str] = {
     "quota_budget.day_full": "presupuesto diario agotado: {spent} de {budget}",
     "quota_budget.silent": "la última sesión de IA no comunicó ningún coste",
     "quota_budget.outside_window": (
-        "el fondo existente solo se procesa de {start}:00 a {end}:00 y en días de descanso"
+        "los casos archivados solo se procesan de {start}:00 a {end}:00 y en días de reposo"
     ),
     "quota_budget.outside_window_own": (
-        "el fondo existente solo se procesa de {start}:00 a {end}:00 y en los días libres del "
-        "fondo existente"
+        "los casos archivados solo se procesan de {start}:00 a {end}:00 y en los días libres de "
+        "los casos archivados"
     ),
     "quota_budget.legacy_day": (
-        "el fondo existente se detiene al {share} del presupuesto diario: hoy {spent} de {budget} "
-        "gastado"
+        "los casos archivados se detienen al {share} del presupuesto diario: gastados hoy {spent} "
+        "de {budget}"
     ),
     "quota_budget.legacy_month": (
-        "el fondo existente se detiene al {share} del presupuesto mensual: este mes {spent} de "
-        "{budget} gastado"
+        "los casos archivados se detienen al {share} del presupuesto mensual: gastados este mes "
+        "{spent} de {budget}"
     ),
     # Indicación (`budget.display`)
     "quota_budget.display.title": "Presupuesto de IA",
@@ -40,39 +40,43 @@ TEXTS: dict[str, str] = {
     "quota_budget.display.today_unlimited": "Hoy: {spent}, sin límite",
     "quota_budget.display.month": "Este mes: {spent} de {budget}",
     "quota_budget.display.month_unlimited": "Este mes: {spent}, sin límite",
-    "quota_budget.display.legacy_runs": "El fondo existente se está procesando",
-    "quota_budget.display.legacy_waits": "El fondo existente espera: {reason}",
-    "quota_budget.display.legacy_waits_until": "El fondo existente espera hasta {time}: {reason}",
+    "quota_budget.display.legacy_runs": "Los casos archivados se están procesando",
+    "quota_budget.display.legacy_waits": "Los casos archivados esperan: {reason}",
+    "quota_budget.display.legacy_waits_until": (
+        "Los casos archivados esperan hasta {time}: {reason}"
+    ),
     # Mensaje de comprobación (`check`)
     "quota_budget.check.silent": (
         "La última sesión de IA no comunicó ningún coste — sin él el presupuesto no puede frenar, "
-        "por eso el fondo existente está en pausa. Las preguntas del personal y los casos activos "
-        "siguen. Si tu modelo no cuesta nada, pon el límite diario y el mensual en -1. Si no, el "
-        "fondo existente continúa por sí solo en cuanto una sesión vuelva a comunicar un coste; si "
-        "solo queda fondo existente, solicita un expediente para que haya una sesión."
+        "por eso los casos archivados están en pausa. Las preguntas del personal y los casos "
+        "activos siguen. Si tu modelo no cuesta nada, pon el límite diario y el mensual en -1. Si "
+        "no, los casos archivados continúan por sí solos en cuanto una sesión vuelva a comunicar "
+        "un coste; si solo quedan casos archivados, solicita un expediente para que haya una "
+        "sesión."
     ),
     # Ajustes
     "config.quota_budget.day_usd": (
-        "Lo que pueden costar las sesiones de IA por día, en dólares estadounidenses; el día dura "
-        "24 horas desde el inicio del horario del fondo existente (times.legacy_window_start, sin "
-        "horario propio times.quiet_window_start). Cuando se agota, no empieza ninguna sesión de "
-        "IA hasta el día siguiente. -1 = sin límite, 0 = no gastar nada, la IA se detiene por "
-        "completo."
+        "Las sesiones de IA pueden costar este número de dólares estadounidenses por día; después "
+        "no empieza ninguna hasta el día siguiente; -1 = sin límite, 0 = no gastar nada, la IA "
+        "está parada. El día empieza con el horario de los casos archivados o, sin horario propio, "
+        "con la ventana de reposo."
     ),
     "config.quota_budget.month_usd": (
-        "Lo que pueden costar las sesiones de IA por mes natural, en dólares estadounidenses. "
-        "Cuando se agota, no empieza ninguna sesión de IA hasta el día 1 del mes siguiente. -1 = "
-        "sin límite, 0 = no gastar nada, la IA se detiene por completo."
+        "Las sesiones de IA pueden costar este número de dólares estadounidenses por mes natural; "
+        "después no empieza ninguna hasta el primer día del mes siguiente; -1 = sin límite, 0 = no "
+        "gastar nada, la IA está parada."
     ),
     "config.quota_budget.legacy_share_day": (
-        "Parte del presupuesto diario, en porcentaje, hasta la que el fondo existente arranca en "
-        "su horario (times.legacy_window_*, sin horario propio times.quiet_window_*); las "
-        "preguntas del personal y los casos activos siguen hasta agotar el presupuesto."
+        "Cuando se ha usado este porcentaje del presupuesto diario, no empieza ninguna sesión para "
+        "casos archivados hasta el día siguiente; 0 = ninguna sesión para casos archivados. Cuenta "
+        "el coste de todas las sesiones de IA; si el presupuesto diario no tiene límite, esto no "
+        "tiene efecto."
     ),
     "config.quota_budget.legacy_month_limit": (
-        "Parte del presupuesto mensual, en porcentaje, a partir de la cual el fondo existente se "
-        "detiene; las preguntas del personal y los casos activos siguen hasta agotar el "
-        "presupuesto."
+        "Cuando se ha usado este porcentaje del presupuesto mensual, no empieza ninguna sesión "
+        "para casos archivados hasta el mes siguiente; 0 = ninguna sesión para casos archivados. "
+        "Cuenta el coste de todas las sesiones de IA; si el presupuesto mensual no tiene límite, "
+        "esto no tiene efecto."
     ),
     # Comando `vbkb ai-quota` (`command`)
     "quota_budget.cli.ai_quota.help": (
@@ -99,7 +103,7 @@ TEXTS: dict[str, str] = {
     "quota_budget.command.valid": "Valores válidos:",
     "quota_budget.command.window": "El trabajo pesado se ejecuta de {start}:00 a {end}:00",
     "quota_budget.command.legacy_window": (
-        "El fondo existente se procesa de {start}:00 a {end}:00 y en sus días libres"
+        "Los casos archivados se procesan de {start}:00 a {end}:00 y en sus días libres"
     ),
     "quota_budget.command.written": "Guardado: {values}",
     "quota_budget.command.unchanged": "No se ha cambiado nada.",
@@ -111,4 +115,20 @@ TEXTS: dict[str, str] = {
     "quota_budget.command.not_chosen": (
         "esta configuración no usa el presupuesto o no se puede cargar — primero vbkb check"
     ),
+    # Page of the admin interface
+    "admin.page.quota_budget.title": "Límite de costes",
+    "admin.page.quota_budget.intro": "Presupuesto fijo en dólares estadounidenses.",
+    "admin.section.quota_budget.budget.title": "Presupuesto",
+    "admin.section.quota_budget.budget.text": (
+        "Esto es lo que puede costar la IA. Cuando el presupuesto se agota, no empieza ninguna "
+        "sesión hasta el día o el mes siguiente, tampoco para peticiones."
+    ),
+    "admin.label.quota_budget.day_usd": "Por día",
+    "admin.unit.quota_budget.day_usd": "dólares estadounidenses",
+    "admin.label.quota_budget.month_usd": "Por mes",
+    "admin.unit.quota_budget.month_usd": "dólares estadounidenses",
+    "admin.label.quota_budget.legacy_share_day": "Casos archivados hasta",
+    "admin.unit.quota_budget.legacy_share_day": "% del presupuesto diario",
+    "admin.label.quota_budget.legacy_month_limit": "Los casos archivados se detienen al",
+    "admin.unit.quota_budget.legacy_month_limit": "% del presupuesto mensual",
 }

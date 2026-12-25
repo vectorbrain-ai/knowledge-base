@@ -750,19 +750,19 @@ def test_the_legacy_window_moves_release_and_day(tmp_path, monkeypatch, own, sta
 
 
 _FREE_DAYS = {
-    "de": ("an Ruhetagen", "an den freien Tagen des Altbestands"),
-    "en": ("on rest days", "on the free days of legacy cases"),
-    "en_gb": ("on rest days", "on the free days of legacy cases"),
-    "es": ("en días de descanso", "en los días libres del fondo existente"),
+    "de": ("an Ruhetagen", "an den freien Tagen der Archivzeit"),
+    "en": ("on rest days", "on the free days set for archived cases"),
+    "en_gb": ("on rest days", "on the free days set for archived cases"),
+    "es": ("en días de reposo", "en los días libres de los casos archivados"),
 }
 
 
 @pytest.mark.parametrize(
     ("language", "days"),
     [
-        ("de", "an seinen freien Tagen"),
-        ("en", "on their free days"),
-        ("en_gb", "on their free days"),
+        ("de", "an den freien Tagen der Archivzeit"),
+        ("en", "on the free days set for archived cases"),
+        ("en_gb", "on the free days set for archived cases"),
         ("es", "en sus días libres"),
     ],
 )
@@ -792,7 +792,7 @@ def test_the_reason_names_the_days_that_apply(tmp_path, monkeypatch, language, o
     catalog.use(language)
     try:
         reason = quota_brake.may_launch(settings, CATEGORY.LEGACY, 10, None).reason
-        assert reason.endswith(_FREE_DAYS[language][own])
+        assert _FREE_DAYS[language][own] in reason
         assert ("20:00" if own else "22:00") in reason
         assert reason in quota_brake.display(settings)
     finally:
@@ -848,3 +848,74 @@ def test_shipped_reference_has_exactly_the_three_numbers():
     slip = json.loads(text)["quota_brake"]
     values = {key: value for key, value in slip.items() if not key.startswith("_")}
     assert values == {"legacy_share_5h": 50, "legacy_share_day": 2.0, "legacy_week_limit": 80}
+
+
+# --- Levels ---------------------------------------------------------------------------------
+
+
+def test_levels_of_the_brake(tmp_path, monkeypatch):
+    """One bar per measured limit, shortest first, with the mark at which legacy stops; an
+    expired one is empty, a rejected one without a level full."""
+    now = WEDNESDAY + 12 * HOUR
+    monkeypatch.setattr(clock, "now", lambda: now)
+    settings = _Settings({}, work_dir=tmp_path)
+    marks = brake.thresholds(settings)
+
+    assert quota_brake.levels(settings) == ()
+
+    brake.write(
+        tmp_path,
+        _state(_short(30.0, now + HOUR, measured=now), _long(61.5, now + DAY, measured=now)),
+    )
+    assert quota_brake.levels(settings) == (
+        domain.QuotaLevel(
+            label="Limit short", percent=30.0, legacy_mark=marks.share_5h, until=now + HOUR
+        ),
+        domain.QuotaLevel(
+            label="Limit long", percent=61.5, legacy_mark=marks.week_limit, until=now + DAY
+        ),
+    )
+
+    brake.write(
+        tmp_path,
+        _state(
+            _short(90.0, now - HOUR, measured=now - 2 * HOUR),
+            _long(None, now + DAY, measured=now, rejected=True),
+        ),
+    )
+    short, long = quota_brake.levels(settings)
+    assert (short.percent, short.until) == (0.0, None)
+    assert (long.percent, long.until) == (100.0, now + DAY)
+
+    brake.write(tmp_path, _state(_short(None, now + HOUR, measured=now)))
+    assert quota_brake.levels(settings) == ()
+
+
+def test_refusal_of_the_brake(tmp_path, monkeypatch):
+    """Only while the provider rejects: neither a full limit nor an expired rejection counts."""
+    now = WEDNESDAY + 12 * HOUR
+    monkeypatch.setattr(clock, "now", lambda: now)
+    settings = _Settings({}, work_dir=tmp_path)
+    assert quota_brake.refusal(settings) == ""
+    old = _long(None, now - HOUR, measured=now - DAY, rejected=True)
+    brake.write(tmp_path, _state(_short(100.0, now + HOUR, measured=now), old))
+    assert quota_brake.refusal(settings) == ""
+    both = (
+        _short(100.0, now + HOUR, measured=now, rejected=True),
+        _long(None, now + 2 * HOUR, measured=now, rejected=True),
+    )
+    brake.write(tmp_path, _state(*both))
+    until = brake.time_fact(now + 2 * HOUR, now)
+    sentence = wording.text("quota_brake.display.rejects", time=until)
+    assert quota_brake.refusal(settings) == sentence
+    assert sentence in quota_brake.display(settings)
+
+
+def test_a_single_limit_carries_the_lower_mark(tmp_path, monkeypatch):
+    now = WEDNESDAY + 12 * HOUR
+    monkeypatch.setattr(clock, "now", lambda: now)
+    settings = _Settings({}, work_dir=tmp_path)
+    marks = brake.thresholds(settings)
+    brake.write(tmp_path, _state(_short(30.0, now + HOUR, measured=now)))
+    (only,) = quota_brake.levels(settings)
+    assert only.legacy_mark == min(marks.share_5h, marks.week_limit)

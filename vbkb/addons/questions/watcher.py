@@ -295,7 +295,7 @@ def _channel_gaps(access: Access) -> list[str]:
     """What the channel lacks: what the channel add-on reports, plus a list without identifier."""
     gaps = list(access.gaps)
     if not latch.identifiers(access.items):
-        gaps.append(wording.MISSING.format(key=f"{access.channel}.{ITEMS}"))
+        gaps.append(wording.text("questions.missing", setting=f"{access.channel}.{ITEMS}"))
     return gaps
 
 

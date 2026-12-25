@@ -224,7 +224,7 @@ def test_broken_archive_only_with_warning(tmp_path):
     entry = archives.content(path, values=values)
     assert entry.kind == "archive"
     assert entry.content == ()
-    assert entry.warning.startswith("Archiv nicht lesbar (")
+    assert entry.warning.startswith("Gepackte Datei nicht lesbar (")
 
 
 # --- TAR ----------------------------------------------------------------------------------
@@ -252,7 +252,7 @@ def test_gz_without_tar_is_not_a_readable_archive(tmp_path):
     path.write_bytes(gzip.compress(b"nur Text, kein tar"))
     entry = archives.content(path, values=values)
     assert entry.content == ()
-    assert entry.warning.startswith("Archiv nicht lesbar (")
+    assert entry.warning.startswith("Gepackte Datei nicht lesbar (")
 
 
 # --- tar (libarchive: tar.exe, bsdtar) ----------------------------------------------------------
@@ -345,7 +345,7 @@ def test_tar_as_program_name_is_found_via_path(tmp_path, monkeypatch):
     entry = archives.content(path, values=values)
     assert Path(calls[0][0]).resolve() == dummy.resolve()
     assert entry.content == ()
-    assert entry.warning == "Archiv nicht lesbar (broken)"
+    assert entry.warning == "Gepackte Datei nicht lesbar (broken)"
 
 
 def test_tar_as_program_name_without_hit_is_an_environment_error(tmp_path, monkeypatch):
@@ -498,7 +498,7 @@ def test_program_content_leaves_out_links_with_hint(tmp_path, monkeypatch, kind)
     path.write_bytes(b"Rar!")
     entry = archives.content(path, values=values)
     assert _rel_paths(entry) == ["real.txt"]
-    hint = "1 Verknüpfung(en) im Archiv, nicht gelesen" if kind == "hardlink" else None
+    hint = "1 Verknüpfung(en) in der gepackten Datei, nicht gelesen" if kind == "hardlink" else None
     assert (entry.warning or None) == hint
     assert checksum.from_bytes(b"password = 1") not in {m.checksum for m in entry.content}
     assert _empty(values)
@@ -530,7 +530,7 @@ def test_program_content_asks_lstat_not_the_link_target(tmp_path, monkeypatch):
     path.write_bytes(b"Rar!")
     entry = archives.content(path, values=values)
     assert _rel_paths(entry) == ["real.txt"]
-    assert entry.warning == "1 Verknüpfung(en) im Archiv, nicht gelesen"
+    assert entry.warning == "1 Verknüpfung(en) in der gepackten Datei, nicht gelesen"
 
 
 @pytest.mark.parametrize("kind", ["symlink", "hardlink"])

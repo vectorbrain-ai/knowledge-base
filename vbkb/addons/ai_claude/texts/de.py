@@ -49,53 +49,108 @@ TEXTS: dict[str, str] = {
     "ai_claude.reason.no_answer_notice": "keine Antwort (Rückgabe {return_value}): {notice}",
     # Erklärungen der Einstellungen (Beipackzettel, `vbkb config-reference`)
     "config.ai_claude.initial_fill.model": (
-        "Modell der Erstbefüllung einer Akte (auch Nachfüllen und „Hallo“)."
+        "Modell für das erste Schreiben einer Akte, auch für fehlende Teile und für die "
+        "Testfrage, ob die KI wieder antwortet."
     ),
     "config.ai_claude.initial_fill.effort": (
-        "Denkstufe der Erstbefüllung einer Akte (auch Nachfüllen und „Hallo“) (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für das erste Schreiben einer Akte, auch für "
+        "fehlende Teile und für die Testfrage, ob die KI wieder antwortet."
     ),
-    "config.ai_claude.update.model": "Modell der Fortschreibung einer Akte.",
+    "config.ai_claude.update.model": "Modell für das Fortschreiben einer bestehenden Akte.",
     "config.ai_claude.update.effort": (
-        "Denkstufe der Fortschreibung einer Akte (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für das Fortschreiben einer bestehenden Akte."
     ),
-    "config.ai_claude.key_facts.model": "Modell der Grundangaben aus den Angaben der Dokumente.",
+    "config.ai_claude.key_facts.model": (
+        "Modell für die Grundangaben einer Akte aus den Angaben der Dokumente."
+    ),
     "config.ai_claude.key_facts.effort": (
-        "Denkstufe der Grundangaben aus den Angaben der Dokumente (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für die Grundangaben einer Akte aus den Angaben "
+        "der Dokumente."
     ),
-    "config.ai_claude.parties.model": "Modell der Beteiligten aus den Fundstellen.",
+    "config.ai_claude.parties.model": (
+        "Modell für die Beteiligten eines Vorgangs aus den Fundstellen."
+    ),
     "config.ai_claude.parties.effort": (
-        "Denkstufe der Beteiligten aus den Fundstellen (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für die Beteiligten eines Vorgangs aus den "
+        "Fundstellen."
     ),
-    "config.ai_claude.calibration.model": "Modell der Kalibrierung.",
-    "config.ai_claude.calibration.effort": "Denkstufe der Kalibrierung (low, medium, high).",
-    "config.ai_claude.documents.model": "Modell der Stichwörter und Angaben je Dokument.",
+    "config.ai_claude.calibration.model": (
+        "Modell für die Kalibrierung, also die Vorschläge für die Wortlisten."
+    ),
+    "config.ai_claude.calibration.effort": (
+        "Denkstufe (etwa low, medium oder high) für die Kalibrierung, also die Vorschläge für die "
+        "Wortlisten."
+    ),
+    "config.ai_claude.documents.model": "Modell für die Stichwörter und Angaben je Dokument.",
     "config.ai_claude.documents.effort": (
-        "Denkstufe der Stichwörter und Angaben je Dokument (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für die Stichwörter und Angaben je Dokument."
     ),
-    "config.ai_claude.check.model": "Modell der Prüfung eines fremden Textes (ohne Werkzeuge).",
+    "config.ai_claude.check.model": (
+        "Modell für das Prüfen eines fremden Textes; das nutzen nur Zusatzmodule."
+    ),
     "config.ai_claude.check.effort": (
-        "Denkstufe der Prüfung eines fremden Textes (ohne Werkzeuge) (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für das Prüfen eines fremden Textes; das nutzen "
+        "nur Zusatzmodule."
     ),
-    "config.ai_claude.inquiry.model": "Modell der Auskunft aus dem Gedächtnis (nur lesend).",
+    "config.ai_claude.inquiry.model": (
+        "Modell für Auskünfte aus den Akten, bei denen die KI nur liest; das nutzen nur "
+        "Zusatzmodule."
+    ),
     "config.ai_claude.inquiry.effort": (
-        "Denkstufe der Auskunft aus dem Gedächtnis (nur lesend) (low, medium, high)."
+        "Denkstufe (etwa low, medium oder high) für Auskünfte aus den Akten, bei denen die KI nur "
+        "liest; das nutzen nur Zusatzmodule."
     ),
     "config.ai_claude.token_create": (
         "Tag der Anmeldung der KI auf diesem Rechner (JJJJ-MM-TT); leer = keine Vorwarnung."
     ),
     "config.ai_claude.token_valid_days": "So viele Tage gilt die Anmeldung der KI.",
     "config.ai_claude.token_early_warning_days": (
-        "So viele Tage vor dem Ablauf der Anmeldung wird gewarnt."
+        "So viele Tage vor dem Ablauf der Anmeldung wird gewarnt; 0 = keine Warnung vorher."
     ),
     "config.ai_claude.login_account": (
-        "Mailadresse des KI-Kontos, die eine abgelaufene Anmeldung nennt; leer = keine."
+        "Mailadresse des KI-Kontos; sie steht in den Meldungen zur Anmeldung, damit klar ist, "
+        "welches Konto gemeint ist. Leer = die Meldungen nennen kein Konto."
     ),
     "config.ai_claude.program": (
         "Das Programm Claude Code: ein Name wird im Suchpfad gesucht, ein Pfad muss als Datei "
         "dastehen."
     ),
     "config.ai_claude.folder": (
-        "Claude-Ordner des Benutzers, unter dem der Dauerbetrieb läuft: seine Einstellungen und "
-        "seine Anmeldedatei."
+        "In diesem Ordner sucht der Scan-Rechner die Anmeldedatei von Claude Code. Er gehört dem "
+        "Benutzer, unter dem der Scan-Rechner arbeitet."
     ),
+    # Seite der Admin-Oberfläche
+    "admin.page.ai_claude.title": "Claude Code",
+    "admin.page.ai_claude.intro": "Arbeitet mit einem Claude-Abo.",
+    "admin.section.ai_claude.models.title": "Modell und Denkstufe je Aufgabe",
+    "admin.section.ai_claude.models.text": (
+        "Nicht jede Aufgabe braucht das stärkste Modell. Stärkere Modelle und höhere Denkstufen "
+        "arbeiten gründlicher, verbrauchen aber mehr vom Kontingent. Die Vorgaben sind unsere "
+        "Empfehlung. Beim ersten Schreiben einer Akte, bei den Grundangaben, den Beteiligten und "
+        "den Stichwörtern je Dokument ist es die sparsamste Einstellung, die in unseren "
+        "Testfällen ein richtiges Ergebnis brachte."
+    ),
+    "admin.row.ai_claude.models.initial_fill": "Akte erstmals schreiben",
+    "admin.row.ai_claude.models.update": "Akte fortschreiben",
+    "admin.row.ai_claude.models.key_facts": "Grundangaben",
+    "admin.row.ai_claude.models.parties": "Beteiligte",
+    "admin.row.ai_claude.models.documents": "Stichwörter und Angaben je Dokument",
+    "admin.row.ai_claude.models.calibration": "Kalibrierung",
+    "admin.row.ai_claude.models.check": "Fremden Text prüfen",
+    "admin.row.ai_claude.models.inquiry": "Auskunft aus den Akten",
+    "admin.column.ai_claude.models.model": "Modell",
+    "admin.column.ai_claude.models.effort": "Denkstufe",
+    "admin.section.ai_claude.login.title": "Anmeldung",
+    "admin.section.ai_claude.login.text": (
+        "Die KI ist mit einem Konto angemeldet, und diese Anmeldung läuft irgendwann ab. Mit dem "
+        "Datum kann der Scan-Rechner rechtzeitig vorher warnen, bevor die KI stehen bleibt."
+    ),
+    "admin.label.ai_claude.login_account": "Konto",
+    "admin.label.ai_claude.token_create": "Angemeldet am",
+    "admin.label.ai_claude.token_valid_days": "Anmeldung gilt",
+    "admin.unit.ai_claude.token_valid_days": "Tage",
+    "admin.label.ai_claude.token_early_warning_days": "Vorher warnen",
+    "admin.unit.ai_claude.token_early_warning_days": "Tage",
+    "admin.label.ai_claude.program": "Programm Claude Code",
+    "admin.label.ai_claude.folder": "Claude-Ordner des Benutzers",
 }

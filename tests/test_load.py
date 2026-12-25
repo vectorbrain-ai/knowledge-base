@@ -265,6 +265,20 @@ def test_path_in_object_list_resolves_environment_variables(tmp_path, monkeypatc
     assert loaded.values["storage.sources"][0]["type"] == "%VBKB_TEST_ORT%"
 
 
+def test_paths_as_written_on_request(tmp_path, monkeypatch):
+    """Also in the base and in an object list; the place of the base itself is resolved."""
+    monkeypatch.setenv("VBKB_TEST_ORT", str(tmp_path))
+    volumes = [{"type": "A", "path": "%VBKB_TEST_ORT%/a"}]
+    base = tmp_path / "base.json"
+    base.write_text(json.dumps({"machine": {"volumes": volumes}}), encoding="utf-8")
+    values = {"base": "%VBKB_TEST_ORT%/base.json", "machine": {"exchange": "%VBKB_TEST_ORT%/in"}}
+    file = _config(tmp_path, values)
+    written = load.load(file, expand=False).values
+    assert written["machine.exchange"] == "%VBKB_TEST_ORT%/in"
+    assert written["machine.volumes"][0]["path"] == "%VBKB_TEST_ORT%/a"
+    assert load.load(file).values["machine.exchange"] == f"{tmp_path}/in"
+
+
 # --- file missing or broken ------------------------------------------------------------------
 
 
@@ -338,6 +352,22 @@ def test_base_and_computer_values(tmp_path):
     assert load.load(file).values["company.name"] == "Neu"
 
 
+def test_base_file_is_the_one_load_reads(tmp_path, monkeypatch):
+    file = _with_base(tmp_path, {}, {})
+    assert load.base_file(file) == file.parent / "config.company.json"
+    monkeypatch.setenv("VBKB_TEST_ORT", str(tmp_path))
+    _write(file, {"base": "%VBKB_TEST_ORT%/base.json"})
+    assert load.base_file(file) == tmp_path / "base.json"
+
+
+@pytest.mark.parametrize("text", [None, "{", "[]", "{}", '{"base": ""}', '{"base": 1}'])
+def test_no_base_file_without_a_usable_name(tmp_path, text):
+    file = tmp_path / "config.json"
+    if text is not None:
+        file.write_text(text, encoding="utf-8")
+    assert load.base_file(file) is None
+
+
 def test_base_addition_arrives_despite_a_learned_term(tmp_path):
     base = {"read": {"core_documents": ["A", "B"]}}
     computer = {"supplement": {"read": {"core_documents": ["C"]}}}
@@ -360,6 +390,18 @@ def test_addition_not_doubled_when_the_base_catches_up(tmp_path):
 def test_addition_is_also_appended_to_the_default(tmp_path):
     file = _config(tmp_path, {"supplement": {"read": {"mail_extensions": ["EML", "mbox"]}}})
     assert load.load(file).values["read.mail_extensions"] == ["msg", "eml", "mbox"]
+
+
+def test_load_without_supplement_keeps_the_own_list(tmp_path):
+    values = {
+        "read": {"core_documents": ["A"]},
+        "supplement": {"read": {"core_documents": ["B"]}},
+    }
+    file = _config(tmp_path, values)
+    own = load.load(file, supplement=False).values
+    assert own["read.core_documents"] == ["A"]
+    assert own["supplement.read.core_documents"] == ["B"]
+    assert load.load(file).values["read.core_documents"] == ["A", "B"]
 
 
 def test_old_computer_file_with_full_list_loads_unchanged(tmp_path):

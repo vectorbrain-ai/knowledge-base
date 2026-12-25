@@ -268,6 +268,7 @@ _ENTRIES: dict[str, Entry] = {
     "machine.tar": _path(processes.DEFAULT_TAR),
     "machine.worker": _figure(0),
     "machine.worker_depth": _figure(0),
+    "machine.admin_idle_min": _figure(30, smallest=1),
     # 3 Storage
     "storage.sources": _objects("source", []),
     "storage.blocklist": _e(Type.OBJECT, [], part="lock", private=True),
@@ -405,7 +406,6 @@ _ENTRIES: dict[str, Entry] = {
     # Alert: mail faults of the scan machine to recipients
     "features.alert.enabled": _switch(False),
     "features.alert.recipient": _e(Type.ITEMS, [], private=True),
-    "features.alert.logout": _switch(True),
     "features.alert.halted_starting_at_h": _figure(72, smallest=0),
     "features.alert.ai_from": _switch(True),
     "features.alert.quota": _switch(True),

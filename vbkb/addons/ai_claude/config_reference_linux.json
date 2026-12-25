@@ -2,64 +2,64 @@
   "_config_reference": "Settings of the addon ai_claude with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
   "ai_claude": {
     "initial_fill": {
-      "_model": "Text. Model for the initial fill of a dossier (also refill and “Hello”).",
+      "_model": "Text. Model for writing a dossier for the first time, also for missing parts and for the test question whether the AI answers again.",
       "model": "sonnet",
-      "_effort": "Text. Effort for the initial fill of a dossier (also refill and “Hello”) (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for writing a dossier for the first time, also for missing parts and for the test question whether the AI answers again.",
       "effort": "low"
     },
     "update": {
-      "_model": "Text. Model for the update of a dossier.",
+      "_model": "Text. Model for updating an existing dossier.",
       "model": "opus",
-      "_effort": "Text. Effort for the update of a dossier (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for updating an existing dossier.",
       "effort": "high"
     },
     "key_facts": {
-      "_model": "Text. Model for the key facts from the facts of the documents.",
+      "_model": "Text. Model for the key facts of a dossier from the facts of the documents.",
       "model": "sonnet",
-      "_effort": "Text. Effort for the key facts from the facts of the documents (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for the key facts of a dossier from the facts of the documents.",
       "effort": "medium"
     },
     "parties": {
-      "_model": "Text. Model for the parties from the occurrences.",
+      "_model": "Text. Model for the parties of a case from the occurrences.",
       "model": "sonnet",
-      "_effort": "Text. Effort for the parties from the occurrences (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for the parties of a case from the occurrences.",
       "effort": "medium"
     },
     "calibration": {
-      "_model": "Text. Model for the calibration.",
+      "_model": "Text. Model for the calibration, that is the proposals for the word lists.",
       "model": "sonnet",
-      "_effort": "Text. Effort for the calibration (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for the calibration, that is the proposals for the word lists.",
       "effort": "medium"
     },
     "documents": {
       "_model": "Text. Model for the keywords and facts per document.",
       "model": "claude-haiku-5-5",
-      "_effort": "Text. Effort for the keywords and facts per document (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for the keywords and facts per document.",
       "effort": "low"
     },
     "check": {
-      "_model": "Text. Model for the check of a third-party text (without tools).",
+      "_model": "Text. Model for checking a third-party text; only add-ons use this.",
       "model": "opus",
-      "_effort": "Text. Effort for the check of a third-party text (without tools) (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for checking a third-party text; only add-ons use this.",
       "effort": "medium"
     },
     "inquiry": {
-      "_model": "Text. Model for the inquiry from the memory (read only).",
+      "_model": "Text. Model for answers from the dossiers, for which the AI only reads; only add-ons use this.",
       "model": "sonnet",
-      "_effort": "Text. Effort for the inquiry from the memory (read only) (low, medium, high).",
+      "_effort": "Text. Effort (for example low, medium or high) for answers from the dossiers, for which the AI only reads; only add-ons use this.",
       "effort": "medium"
     },
     "_token_create": "Text. Day of the AI login on this computer (YYYY-MM-DD); empty = no early warning.",
     "token_create": "",
     "_token_valid_days": "Whole number (at least 1). The AI login is valid for this many days.",
     "token_valid_days": 365,
-    "_token_early_warning_days": "Whole number (at least 0). A warning comes this many days before the login expires.",
+    "_token_early_warning_days": "Whole number (at least 0). A warning comes this many days before the login expires; 0 = no warning beforehand.",
     "token_early_warning_days": 30,
-    "_login_account": "Text. Email address of the AI account that an expired login names; empty = none.",
+    "_login_account": "Text. Email address of the AI account; the messages about the login name it, so that it is clear which account is meant. Empty = the messages name no account.",
     "login_account": "",
     "_program": "Path (environment variables like %NAME% are resolved). The program Claude Code: a name is searched in the search path, a path must exist as a file.",
     "program": "%HOME%/.local/bin/claude",
-    "_folder": "Path (environment variables like %NAME% are resolved). Folder with the Claude settings and login file of the user the service runs under.",
+    "_folder": "Path (environment variables like %NAME% are resolved). In this folder the scan computer looks for the login file of Claude Code. It belongs to the user under whom the scan computer works.",
     "folder": "%HOME%/.claude"
   }
 }

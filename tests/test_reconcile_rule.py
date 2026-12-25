@@ -185,7 +185,7 @@ SENTENCES = {
     "NL-19": (
         IMPORTANT,
         {"dossier": "A", "archive": "Z"},
-        "Der Inhalt von Z fehlt in der Akte A — das Archiv war beim Einlesen nicht lesbar.",
+        "Der Inhalt von Z fehlt in der Akte A — die gepackte Datei war beim Einlesen nicht lesbar.",
     ),
     "NL-20": (
         IMPORTANT,

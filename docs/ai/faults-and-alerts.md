@@ -41,7 +41,7 @@ The basic rules:
 | `round` | sweep/poll failed or program error in round | `notify`/`close` | `_Round.read`: open on `Outcome.FAILED`/`IMPOSSIBLE`, close on `Outcome.FINISHED` |
 | `encryption` | suspicion of encryption | `notify`/`close` | `faults.suspicion_check` |
 | `daemon` | an add-on daemon crashed or is stuck (one fault for all; when that counts: [service.md](service.md#outage-detection-like-systemd-daemon_runoutage)) | `notify`/`close` | `flows/tick.py` `_outage_notify`, checked every `times.daemon_s` |
-| `logout` | AI logged out | `ai_notify`/`ai_close` (`AI_TRIGGERS`) | closed by `circuit_breakers.ai_answer`; **nothing opens it yet**: the connectors recognise a login problem but report it as `environment` (`AiErrorType` has no type of its own), so a failed session opens `halted` (mail only after `features.alert.halted_starting_at_h`), and a login the Claude connector's `check()` finds missing or expired opens `connector` (mail immediately). `features.alert.logout` therefore has no effect. Otherwise only read by `situation`, heartbeat, alert |
+| `logout` | AI logged out | `ai_notify`/`ai_close` (`AI_TRIGGERS`) | closed by `circuit_breakers.ai_answer`; **nothing opens it yet**: the connectors recognise a login problem but report it as `environment` (`AiErrorType` has no type of its own), so a failed session opens `halted` (mail only after `features.alert.halted_starting_at_h`), and a login the Claude connector's `check()` finds missing or expired opens `connector` (mail immediately). Otherwise only read by `situation`, heartbeat, alert |
 | `halted` | AI halted (circuit breaker 1) | `ai_notify`/`ai_close` | opened by `circuit_breakers.halted` (from `ai_session`, text names the dossier), closed by `ai_answer`. While it is open its first text stays: `halted` reports nothing more, even if several sessions fail at the same time |
 | `ai_from` | AI switched off (circuit breaker 2) | `ai_notify`/`ai_close` | opened by `circuit_breakers.sequence_check` (3 different dossiers failed in a row at dossier steps), closed only by `again_enabled` (`Process.HAND`) |
 | `quota` | quota calculator faulty: `may_launch` raised, for example because it does not accept `task_type`. An `agents` that raises or returns no whole number is only a log warning (one agent) | `ai_notify`/`ai_close` | `circuit_breakers.protected`, around the calls of the AI round; closed by a maintenance or legacy call that succeeds |
@@ -138,11 +138,10 @@ flowchart TD
 | Trigger | Setting | Mapping |
 |---|---|---|
 | `precheck` | `features.alert.precheck_starting_at_min` (default 60) | N>0: N minutes; 0: immediately |
-| `logout` | `features.alert.logout` (bool, default true) | immediately / disabled |
 | `halted` | `features.alert.halted_starting_at_h` (default 72) | N>0: N hours; 0: disabled |
 | `ai_from` | `features.alert.ai_from` (bool) | immediately / disabled |
 | `quota` | `features.alert.quota` (bool) | immediately / disabled |
-| `connector`, `encryption`, `daemon` | — | always immediately |
+| `logout`, `connector`, `encryption`, `daemon` | — | always immediately |
 
 The deadline is counted from the fault's first detection (`since`), not from the last change.
 
@@ -155,7 +154,7 @@ Subject and body come from `wording.mail_subject`, `wording.mail_title` and `wor
 - If one dispatch fails, the loop breaks: nothing more is tried in this round. `mail` is opened with the reason. Within the same round, `mail` closes again as soon as a send succeeds.
 - `run_round` itself never raises for `NotSend`. An unreadable ledger raises out of `open_ledger`. The callers (`_Round.alert`, `_Night.alert`) catch `(Exception, RunImpossible)` and log `"Alert skipped: ..."` / `"[Reconcile] Alert skipped: ..."`. So no mail goes out without a readable ledger.
 - The alert runs even after a failed start check, as long as the config is readable.
-- `mail` is excluded from `_pulse.json` (`heartbeat.NOT_IN_PULSE`). It still appears in `_state.js` incidents.
+- `mail` is excluded from `_pulse.json` (`heartbeat.NOT_IN_PULSE`). It still appears in `_state.js` incidents and in the overview of the admin interface, which shows every open fault ([admin-interface.md](admin-interface.md)).
 
 ### Test mail
 
@@ -306,7 +305,7 @@ Where tallies decide:
 | Key | Used by |
 |---|---|
 | `features.alert.enabled` (default false), `.recipient` (list, default empty), `.retry_h` (default 24; 0 = no reminders), `.all_clear` (default true) | `alert.rules` |
-| `features.alert.precheck_starting_at_min`, `.logout`, `.halted_starting_at_h`, `.ai_from`, `.quota` | `alert.deadlines` |
+| `features.alert.precheck_starting_at_min`, `.halted_starting_at_h`, `.ai_from`, `.quota` | `alert.deadlines` |
 | `features.alert.smtp.host/.port/.encryption/.user/.sender/.deadline_s` (defaults: empty, 465, `ssl`, empty, empty, 30 s); secret `STOERMELDUNG_SMTP_PASS` | `mail_dispatch.account` |
 | `company.name` | mail subject |
 | `suspicion.last` (default 1000), `suspicion.share_percent` (default 2.0) | `faults.suspicion_check` |
@@ -356,7 +355,7 @@ To add a fault trigger, you need to:
 
 1. extend `domain.FaultTrigger`;
 2. add it to the right trigger set in `faults.py`;
-3. add a deadline in `alert.deadlines` (or leave it out to mean never mailed), plus a config key and reference entry;
+3. add a deadline in `alert.deadlines` (or leave it out to mean never mailed), plus a config key, its reference entry and its field on the page "Fault alerts" of the admin interface (`vbkb/cli/admin/pages.py`), if it is to be adjustable;
 4. add the `alert.text.<trigger>` wording in every language;
 5. optionally add it to `WITH_DISPLAY` or `NOT_IN_PULSE`.
 
@@ -372,4 +371,5 @@ To add a fault trigger, you need to:
 - [data-and-storage.md](data-and-storage.md): ledger schema
 - [rendering.md](rendering.md): mail and incident wording, `_state.js`
 - [config-and-addons.md](config-and-addons.md): settings
+- [admin-interface.md](admin-interface.md): overview with the open faults, page "Fault alerts"
 - [questions-on-the-road.md](questions-on-the-road.md): `answer_send`, `login_check`

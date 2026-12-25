@@ -21,6 +21,11 @@ DOSSIER_ID = "0123456789ab"
 def _example() -> dict[type, object]:
     """One valid example per data type; a new type without an example is flagged."""
     file = domain.AttemptFile(rel_path="Vertrag/Bauvertrag.pdf", checksum=TOTAL)
+    section = domain.AdminSection(
+        name="limits",
+        fields=(domain.AdminField(key="example_addon.limit"),),
+        secrets=("EXAMPLE_PASS",),
+    )
     return {
         domain.Case: domain.Case(
             type="Projekt",
@@ -61,10 +66,20 @@ def _example() -> dict[type, object]:
             explanation="Eine Grenze des Beispielpakets.",
             smallest=1,
         ),
+        domain.AdminField: domain.AdminField(
+            key="example_addon.effort", advanced=True, suggestions=("low", "high")
+        ),
+        domain.AdminSection: section,
+        domain.AdminPage: domain.AdminPage(
+            name="example_addon", group="system", order=10, sections=(section,)
+        ),
         domain.AiRelease: domain.AiRelease(allowed=False, until=TIME, reason="wait"),
         domain.AiJob: domain.AiJob(task_type="key_facts", text="Lies das."),
         domain.AiLimit: domain.AiLimit(
             name="short", used=40.0, reset=TIME, rejected=False, length=timedelta(hours=1)
+        ),
+        domain.QuotaLevel: domain.QuotaLevel(
+            label="Day", percent=40.0, legacy_mark=80.0, until=TIME
         ),
         domain.AiAnswer: domain.AiAnswer(text="Antwort"),
         domain.CheckFinding: domain.CheckFinding(
@@ -366,6 +381,9 @@ def test_ai_connector_with_four_calls_tables_and_settings():
         "wording",
         "quota",
         "questions",
+        "admin_page",
+        "levels",
+        "refusal",
         "agents",
     }
     connector = connector_example.CONNECTOR

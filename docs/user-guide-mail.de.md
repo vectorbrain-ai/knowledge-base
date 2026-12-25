@@ -14,10 +14,13 @@ in der englischen Anleitung [setup-mail.md](setup-mail.md) im Ordner `docs`.
 
 ### Verwaltungsseite
 
-Ist das Modul eingeschaltet, verwalten Sie Absender, Geheimcode und Passwörter auf der
-**Verwaltungsseite** im Browser: Start mit `vbkb_admin.sh` (Linux) oder Doppelklick auf `vbkb_admin.cmd`
-(Windows). Sie ist nur am Scan-Rechner erreichbar und schließt sich nach
-30 Minuten ohne Nutzung (voreingestellt). Dort prüfen Sie auch die Verbindung zum Postfach.
+Absender, Geheimcode und Passwörter verwalten Sie auf der **Verwaltungsseite** im Browser: Start mit
+`vbkb_admin.sh` (Linux) oder Doppelklick auf `vbkb_admin.cmd` (Windows). Sie ist nur am Scan-Rechner
+erreichbar und schließt sich nach 30 Minuten ohne Nutzung (voreingestellt). Alles für die Mail steht
+dort unter „Unterwegs“ auf der Seite **„Mail“**; dort schalten Sie das Modul auch ein und aus. Wer fragen
+darf, tragen Sie unter „Berechtigte“ ein und drücken dann „Prüfen und speichern“. Geheimcode und
+Passwörter speichern Sie einzeln mit „Setzen“. „Verbindung prüfen“ zeigt, ob die Anmeldung am Postfach
+gelingt.
 
 ---
 
@@ -132,7 +135,8 @@ Fragen Sie nach der Datei selbst, kommt sie als **Anhang** zurück: „Schick mi
   Zeit mit einer kleinen Zahl, kann sie für eine Nummer der Liste gehalten werden; stellen Sie solche Fragen als
   ganzen Satz.
 - **Kein Treffer:** „Keine passende Datei gefunden, nichts angehängt.“ Dahinter steht, wo gesucht wurde und warum
-  ein Pfad nicht gilt (zum Beispiel „nicht vorhanden“).
+  ein Pfad nicht gilt (zum Beispiel „nicht vorhanden“). „Nicht vorhanden“ heißt es auch bei Dateien aus Ordnern,
+  die Sie vom Einlesen ausgeschlossen haben: Sie werden nicht verschickt.
 - **Grenzen, die Sie einstellen:** Dateien über der Größengrenze (voreingestellt 20 MB) werden nicht verschickt; die
   Antwort nennt Größe und Grenze. Je Tag und Absender geht nur eine bestimmte Zahl an Dateien hinaus (voreingestellt
   20): „Heute sind schon … Dateien an Sie gegangen; mehr als … je Tag werden nicht verschickt. Nichts angehängt.“

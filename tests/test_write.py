@@ -453,6 +453,271 @@ def test_set_values_writes_only_what_changes(tmp_path):
     assert _log(file) == [f'{TIME}\tconfig.json:company.name\t"B"\tProbe']
 
 
+@pytest.mark.parametrize("turn", [1, -1], ids=["to the variable", "to the fixed path"])
+def test_set_values_other_spelling_of_the_same_path_is_a_change(tmp_path, monkeypatch, turn):
+    monkeypatch.setenv("VBKB_PROBE_ORT", "D:/nas")
+    old, new = ["D:/nas/a", "%VBKB_PROBE_ORT%/a"][::turn]
+    file = _config(tmp_path, {"machine": {"exchange": old, "volumes": [{"path": old}]}})
+    values = {"machine.exchange": new, "machine.volumes": [{"path": new}]}
+
+    assert write.set_values(file, values, "Probe") == values
+
+    assert _json(file) == {"machine": {"exchange": new, "volumes": [{"path": new}]}}
+    assert write.set_values(file, values, "Probe") == {}
+
+
+def test_set_values_removed_path_comes_as_written_in_the_base(tmp_path, monkeypatch):
+    monkeypatch.setenv("VBKB_PROBE_ORT", "D:/nas")
+    written = "%VBKB_PROBE_ORT%/a"
+    base = {"machine": {"exchange": written}}
+    (tmp_path / "base.json").write_text(json.dumps(base), encoding="utf-8")
+    file = _config(tmp_path, {"base": "base.json", "machine": {"exchange": "D:/own"}})
+
+    answer = write.set_values(file, {}, "Probe", remove=["machine.exchange"])
+
+    assert answer == {"machine.exchange": written}
+
+
+def test_set_values_asks_just_before_writing(tmp_path):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+    beforehand = file.read_bytes()
+    asked = []
+
+    def set_(value, agreed):
+        def before_writing(raw):
+            asked.append(raw)
+            return agreed
+
+        values = {"ai.deadline_s": value}
+        return write.set_values(file, values, "Probe", before_writing=before_writing)
+
+    assert set_(800, False) == {}
+    _nothing_written(tmp_path, file, beforehand)
+    assert set_(900, True) == {}
+    assert asked == [{"ai": {"deadline_s": 800}}]
+    assert set_(800, True) == {"ai.deadline_s": 800}
+    assert _json(file) == {"ai": {"deadline_s": 800}}
+
+
+def test_set_values_compares_with_the_own_list(tmp_path):
+    """A supplemented term taken over into the own list is a change; the own list is none."""
+    config = {
+        "read": {"core_documents": ["A"]},
+        "supplement": {"read": {"core_documents": ["B"]}},
+    }
+    file = _config(tmp_path, config)
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {"read.core_documents": ["A"]}, "Probe") == {}
+    _nothing_written(tmp_path, file, beforehand)
+
+    new = {"read.core_documents": ["A", "B"]}
+    assert write.set_values(file, new, "Probe") == new
+    assert _json(file) == {**config, "read": {"core_documents": ["A", "B"]}}
+
+
+# --- set_values: remove ----------------------------------------------------------------------
+
+
+def test_remove_brings_back_the_default(tmp_path):
+    file = _config(tmp_path, {"_why": "x", "ai": {"deadline_s": 900}, "company": {"name": "A"}})
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {}, "zurück", remove=["ai.deadline_s"]) == {"ai.deadline_s": 7200}
+
+    assert _json(file) == {"_why": "x", "ai": {}, "company": {"name": "A"}}
+    assert _value(file, "ai.deadline_s") == 7200
+    assert _bak(file).read_bytes() == beforehand
+    assert _log(file) == [f"{TIME}\tconfig.json:ai.deadline_s\t7200\tzurück"]
+
+
+def test_remove_brings_back_the_value_of_the_base(tmp_path):
+    base = _config(tmp_path, {"ai": {"deadline_s": 900}}, "config.company.json")
+    base_beforehand = base.read_bytes()
+    file = _config(tmp_path, {"base": "config.company.json", "ai": {"deadline_s": 300}})
+
+    assert write.set_values(file, {}, "zurück", remove=["ai.deadline_s"]) == {"ai.deadline_s": 900}
+
+    assert _json(file) == {"base": "config.company.json", "ai": {}}
+    assert base.read_bytes() == base_beforehand
+    assert _value(file, "ai.deadline_s") == 900
+    assert _log(file) == [f"{TIME}\tconfig.json:ai.deadline_s\t900\tzurück"]
+
+
+def test_remove_reports_the_own_list_without_supplement(tmp_path):
+    config = {
+        "read": {"mail_extensions": ["x"]},
+        "supplement": {"read": {"mail_extensions": ["mbox"]}},
+    }
+    file = _config(tmp_path, config)
+
+    assert write.set_values(file, {}, "zurück", remove=["read.mail_extensions"]) == {
+        "read.mail_extensions": ["msg", "eml"]
+    }
+    assert _value(file, "read.mail_extensions") == ["msg", "eml", "mbox"]
+
+
+def test_remove_reports_the_default_of_the_language_set_with_it(tmp_path):
+    key = "features.facts.months"
+    file = _config(tmp_path, {"language": "en", "features": {"facts": {"months": ["x"]}}})
+
+    written = write.set_values(file, {"language": "de"}, "Probe", remove=[key])
+
+    assert written["language"] == "de"
+    assert written[key][0] == "Januar"
+    assert written[key] == _value(file, key)
+
+
+def test_set_and_remove_is_one_write(tmp_path):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}, "company": {"name": "A"}})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(ValueError, match="company.name"):
+        write.set_values(file, {"company.name": 5}, "Probe", remove=["ai.deadline_s"])
+    _nothing_written(tmp_path, file, beforehand)
+
+    written = write.set_values(file, {"company.name": "B"}, "Probe", remove=["ai.deadline_s"])
+
+    assert written == {"company.name": "B", "ai.deadline_s": 7200}
+    assert _json(file) == {"ai": {}, "company": {"name": "B"}}
+    assert _bak(file).read_bytes() == beforehand
+    assert _log(file) == [
+        f'{TIME}\tconfig.json:company.name\t"B"\tProbe',
+        f"{TIME}\tconfig.json:ai.deadline_s\t7200\tProbe",
+    ]
+
+
+def test_remove_of_an_absent_key_writes_nothing(tmp_path):
+    _config(tmp_path, {"ai": {"deadline_s": 900}}, "config.company.json")
+    file = _config(tmp_path, {"base": "config.company.json", "company": {}})
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {}, "Probe", remove=["ai.deadline_s", "company.name"]) == {}
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_remove_in_a_missing_file_creates_nothing(tmp_path):
+    file = tmp_path / "config.json"
+
+    assert write.set_values(file, {}, "Probe", remove=["ai.deadline_s"]) == {}
+
+    assert not file.exists()
+
+
+@pytest.mark.parametrize(
+    ("values", "remove", "error"),
+    [
+        ({"ai.deadline_s": 60}, ["ai.deadline_s"], ValueError),
+        ({}, "ai.deadline_s", ValueError),
+        ({}, ["base"], KeyError),
+        ({}, ["times.gives_not", "ai.deadline_s"], KeyError),
+    ],
+)
+def test_remove_wrong_call_writes_nothing(tmp_path, values, remove, error):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(error):
+        write.set_values(file, values, "Probe", remove=remove)
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_remove_that_uncovers_a_wrong_base_value_writes_nothing(tmp_path):
+    _config(tmp_path, {"ai": {"deadline_s": "x"}}, "config.company.json")
+    file = _config(tmp_path, {"base": "config.company.json", "ai": {"deadline_s": 300}})
+    beforehand = file.read_bytes()
+
+    with pytest.raises(domain.RunImpossible, match="ai.deadline_s"):
+        write.set_values(file, {}, "Probe", remove=["ai.deadline_s"])
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+def test_remove_dry_run_writes_nothing(tmp_path):
+    file = _config(tmp_path, {"ai": {"deadline_s": 900}})
+    beforehand = file.read_bytes()
+
+    assert write.set_values(file, {}, "Probe", remove=["ai.deadline_s"], test=True) == {
+        "ai.deadline_s": 7200
+    }
+
+    _nothing_written(tmp_path, file, beforehand)
+
+
+# --- set_values: dotted spellings ------------------------------------------------------------
+
+MONTHS = "features.facts.months"
+SPELLINGS = [
+    pytest.param({MONTHS: ["x"]}, {}, id="dotted"),
+    pytest.param({"features": {"facts.months": ["x"]}}, {"features": {}}, id="half-end"),
+    pytest.param({"features.facts": {"months": ["x"]}}, {"features.facts": {}}, id="half-start"),
+    pytest.param(
+        {"features": {"facts": {"months": ["y"]}}, MONTHS: ["x"]},
+        {"features": {"facts": {}}},
+        id="nested-then-dotted",
+    ),
+    pytest.param(
+        {MONTHS: ["x"], "features": {"facts": {"months": ["y"]}}},
+        {"features": {"facts": {}}},
+        id="dotted-then-nested",
+    ),
+    pytest.param(
+        {
+            "features": {"facts": {"months": ["y"]}, "facts.months": ["z"]},
+            "features.facts": {"months": ["w"]},
+            MONTHS: ["x"],
+        },
+        {"features": {"facts": {}}, "features.facts": {}},
+        id="all",
+    ),
+]
+
+
+@pytest.mark.parametrize(("config", "remainder"), SPELLINGS)
+def test_remove_takes_out_every_spelling(tmp_path, config, remainder):
+    file = _config(tmp_path, {"_why": "x", **config, "company.name": "A"})
+
+    written = write.set_values(file, {}, "zurück", remove=[MONTHS])
+
+    assert _json(file) == {"_why": "x", **remainder, "company.name": "A"}
+    assert written[MONTHS][0] == "January"
+    assert written == {MONTHS: _value(file, MONTHS)}
+
+
+@pytest.mark.parametrize(("config", "remainder"), SPELLINGS)
+def test_set_values_leaves_no_other_spelling(tmp_path, config, remainder):
+    file = _config(tmp_path, {"_why": "x", **config, "company.name": "A"})
+
+    assert write.set_values(file, {MONTHS: ["new"]}, "Probe") == {MONTHS: ["new"]}
+
+    assert _value(file, MONTHS) == ["new"]
+    features = {**remainder.get("features", {}), "facts": {"months": ["new"]}}
+    assert _json(file) == {"_why": "x", **remainder, "features": features, "company.name": "A"}
+
+
+def test_nested_file_is_written_character_for_character(tmp_path):
+    """Order, comments and unknown keys stay; the set key keeps its place."""
+    config = {
+        "_why": "x",
+        "features": {"facts": {"_note": "n", "months": ["y"], "legal_forms": ["f"]}},
+        "zieten": {"typo": 1},
+        "ai": {"deadline_s": 900, "_note": "n"},
+        "company": {"name": "A"},
+    }
+    file = _config(tmp_path, config)
+
+    write.set_values(file, {MONTHS: ["new"], "language": "en"}, "Probe", remove=["ai.deadline_s"])
+
+    assert file.read_bytes().decode("utf-8") == (
+        '{\n  "_why": "x",\n  "features": {\n    "facts": {\n      "_note": "n",\n'
+        '      "months": [\n        "new"\n      ],\n      "legal_forms": [\n        "f"\n'
+        '      ]\n    }\n  },\n  "zieten": {\n    "typo": 1\n  },\n  "ai": {\n'
+        '    "_note": "n"\n  },\n  "company": {\n    "name": "A"\n  }\n}\n'
+    )
+
+
 # --- learned terms ---------------------------------------------------------------------------
 
 
@@ -687,3 +952,131 @@ def test_term_add_keeps_the_supplement_of_the_base(tmp_path):
     write.term_add(file, {"read.core_documents": ["Gutachten"]}, "P")
 
     assert _value(file, "read.core_documents") == ["Vertrag", "Gutachten"]
+
+
+# --- changes: read the change log ----------------------------------------------------------------
+
+
+def _log_bytes(tmp_path, data):
+    (tmp_path / write.CHANGE_LOG).write_bytes(data)
+    return tmp_path / "config.json"
+
+
+def test_changes_newest_first_and_broken_lines_skipped(tmp_path):
+    good = "2026-03-04T05:06:0{0}\tconfig.json:ai.deadline_s\t{0}\treason {0}\n"
+    file = _log_bytes(
+        tmp_path,
+        good.format(1).encode()
+        + b"half a line\n"
+        + b"yesterday\tconfig.json:ai.deadline_s\t5\tx\n"
+        + b"2026-03-04T05:06:07\tconfig.json:ai.deadline_s\t5\n"
+        + b"2026-03-04T05:06:07\tconfig.json:\t5\tx\n"
+        + b"2026-03-04T05:06:07\tconfig.json:ai.deadline_s\t\xff\tx\n"
+        + b"\n"
+        + good.format(2).encode()
+        + b"2026-03-04T05:06:07\tconfig.js",
+    )
+    assert write.changes(file, 8) == (
+        write.Change(datetime(2026, 3, 4, 5, 6, 2), "ai.deadline_s", "2", "reason 2"),
+        write.Change(datetime(2026, 3, 4, 5, 6, 1), "ai.deadline_s", "1", "reason 1"),
+    )
+    assert [change.value for change in write.changes(file, 1)] == ["2"]
+    assert write.changes(file, 0) == ()
+
+
+def test_changes_reads_what_set_values_and_term_add_wrote(tmp_path):
+    file = _config(tmp_path, {})
+    write.set_values(file, {"company.tag": "a\u2028b"}, "first")
+    write.term_add(file, {"read.core_documents": ["Gutachten"]}, "second")
+    assert write.changes(file, 8) == (
+        write.Change(NOW, "supplement.read.core_documents", "Gutachten", "second"),
+        write.Change(NOW, "company.tag", '"a\u2028b"', "first"),
+    )
+
+
+def test_changes_leaves_out_another_config_in_the_same_folder(tmp_path):
+    file = _config(tmp_path, {})
+    other = _config(tmp_path, {}, "config.company.json")
+    write.set_values(other, {"ai.deadline_s": 900}, "other")
+    assert write.changes(file, 8) == ()
+
+
+def test_changes_without_a_log_is_empty(tmp_path):
+    assert write.changes(tmp_path / "config.json", 8) == ()
+
+
+# --- restore ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def folder(tmp_path):
+    """The folder with files as they stand today, these files, and those of a backup."""
+    now = {"base.json": b"base now", "config.json": b"config now", "same.json": b"same"}
+    for name, data in now.items():
+        (tmp_path / name).write_bytes(data)
+    content = {
+        "config.json": b"config then",
+        "base.json": b"base then",
+        "same.json": b"same",
+        "new.json": b"new",
+    }
+    return tmp_path, now, content
+
+
+def _lying(folder):
+    return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+
+def test_restore_writes_the_config_last_and_logs(folder, monkeypatch):
+    place, _, content = folder
+    written = []
+    real = write.files.write_bytes
+
+    def noted(path, data, **further):
+        written.append(path.name)
+        real(path, data, **further)
+
+    monkeypatch.setattr(write.files, "write_bytes", noted)
+    (place / "own.json").write_bytes(b"stays")
+    assert write.restore(place / "config.json", content, {"times.active_days": 5}, "Back")
+    assert [name for name in written if name in content] == ["base.json", "new.json", "config.json"]
+    lying = _lying(place)
+    log = lying.pop(write.CHANGE_LOG).decode()
+    assert lying == {
+        **content,
+        "own.json": b"stays",
+        "base.json.bak": b"base now",
+        "config.json.bak": b"config now",
+    }
+    assert log == f"{TIME}\tconfig.json:times.active_days\t5\tBack\n"
+
+
+@pytest.mark.parametrize("fails", ["base.json", "new.json", "config.json", write.CHANGE_LOG])
+def test_restore_that_fails_on_the_way_puts_back_what_was_there(folder, monkeypatch, fails):
+    """What was not there before may stay: nothing is ever deleted, and nothing refers to it."""
+    place, now, content = folder
+    real = write.files.write_bytes
+
+    def full(path, data, **further):
+        if path.name == fails:
+            raise OSError(28, "No space left on device")
+        real(path, data, **further)
+
+    monkeypatch.setattr(write.files, "write_bytes", full)
+    with pytest.raises(OSError):
+        write.restore(place / "config.json", content, {"times.active_days": 5}, "Back")
+    lying = _lying(place)
+    assert {name: lying[name] for name in now} == now
+    assert write.CHANGE_LOG not in lying
+
+
+def test_restore_without_a_difference_or_release_writes_nothing(folder):
+    place, now, content = folder
+    file = place / "config.json"
+    assert not write.restore(file, now, {}, "Back")
+    assert not write.restore(file, content, {}, "Back", before_writing=lambda: False)
+    with pytest.raises(ValueError):
+        write.restore(file, {"base.json": b""}, {}, "Back")
+    with pytest.raises(ValueError):
+        write.restore(file, content, {}, " ")
+    assert _lying(place) == now

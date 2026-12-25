@@ -1,38 +1,38 @@
 {
   "_config_reference": "Settings of the addon ai_opencode with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
   "ai_opencode": {
-    "_model": "Text. Model for all task types, as opencode names it (provider/model); empty = no AI session starts.",
+    "_model": "Text. Model for all tasks, as opencode names it (provider/model); empty = only tasks with a model of their own start.",
     "model": "",
     "initial_fill": {
-      "_model": "Text. Model for the initial fill of a dossier (also refill and “Hello”); empty = ai_opencode.model.",
+      "_model": "Text. Model for writing a dossier for the first time, also for missing parts and for the test question whether the AI answers again. Empty = the model for all tasks.",
       "model": ""
     },
     "update": {
-      "_model": "Text. Model for the update of a dossier; empty = ai_opencode.model.",
+      "_model": "Text. Model for updating an existing dossier. Empty = the model for all tasks.",
       "model": ""
     },
     "key_facts": {
-      "_model": "Text. Model for the key facts from the facts of the documents; empty = ai_opencode.model.",
+      "_model": "Text. Model for the key facts of a dossier from the facts of the documents. Empty = the model for all tasks.",
       "model": ""
     },
     "parties": {
-      "_model": "Text. Model for the parties from the occurrences; empty = ai_opencode.model.",
+      "_model": "Text. Model for the parties of a case from the occurrences. Empty = the model for all tasks.",
       "model": ""
     },
     "calibration": {
-      "_model": "Text. Model for the calibration; empty = ai_opencode.model.",
+      "_model": "Text. Model for the calibration, that is the proposals for the word lists. Empty = the model for all tasks.",
       "model": ""
     },
     "documents": {
-      "_model": "Text. Model for the keywords and facts per document; empty = ai_opencode.model.",
+      "_model": "Text. Model for the keywords and facts per document. Empty = the model for all tasks.",
       "model": ""
     },
     "check": {
-      "_model": "Text. Model for the check of a third-party text (without tools); empty = ai_opencode.model.",
+      "_model": "Text. Model for checking a third-party text; only add-ons use this. Empty = the model for all tasks.",
       "model": ""
     },
     "inquiry": {
-      "_model": "Text. Model for the inquiry from the memory (read only); empty = ai_opencode.model.",
+      "_model": "Text. Model for answers from the dossiers, for which the AI only reads; only add-ons use this. Empty = the model for all tasks.",
       "model": ""
     },
     "_program": "Path (environment variables like %NAME% are resolved). The program opencode: a name is searched in the search path, a path must exist as a file.",

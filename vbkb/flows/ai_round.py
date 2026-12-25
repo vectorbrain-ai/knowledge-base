@@ -1621,9 +1621,16 @@ def _run_end(work_dir: Path) -> list[str]:
             else ""
         )
         dossier = session.dossier_id or wording.text("ai_report.without_dossier")
-        kind = ", ".join(filter(None, (session.category or "?", _task(session.task_type))))
+        kind = ", ".join(filter(None, (_category(session.category), _task(session.task_type))))
         lines.append(f"- {dossier} ({kind}){since}")
     return lines
+
+
+def _category(category: str | None) -> str:
+    """The name of the category, or the category itself if it is none of the known ones."""
+    if category in list(domain.AiCategory):
+        return wording.text(f"ai.category.{category}")
+    return category or "?"
 
 
 def _task(task_type: str | None) -> str:

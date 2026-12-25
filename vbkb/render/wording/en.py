@@ -445,8 +445,8 @@ TEXTS: dict[str, str] = {
     "start_check.ledger_unreadable": "ledger not readable",
     # --- Overall check (`vbkb check`): missing secret, foreign check failed ---------------------
     "secret.missing": (
-        "Secret {name} is missing from the secrets file {file} ({for_what}) — add the "
-        "line `{name}=…` there."
+        "Secret {name} is missing ({for_what}) — set it in the administration with “Set”, or add "
+        "the line `{name}=…` to the file {file}."
     ),
     "secret.missing_without_file": (
         "Secret {name} is missing ({for_what}): no secrets file is set in the config ({setting})."
@@ -516,8 +516,8 @@ TEXTS: dict[str, str] = {
     "deep_scan.once_more_hint": "Tell your AI “try again for project {number}”.",
     # --- Archives: warnings in the table of contents ------------------------------------------
     "archives.encrypted": "{count} file(s) encrypted, not read",
-    "archives.links": "{count} link(s) in the archive, not read",
-    "archives.not_readable": "Archive not readable ({reason})",
+    "archives.links": "{count} link(s) in the packed file, not read",
+    "archives.not_readable": "Packed file not readable ({reason})",
     # --- Notice board: shared by deep scan and dossier ----------------------------------------
     "request.gives_it_not": "Case {number} does not exist.",
     "request.error": (
@@ -747,7 +747,7 @@ TEXTS: dict[str, str] = {
     "ai_report.refill_none": "To be refilled: none",
     "ai_report.refill_one": "To be refilled: 1 dossier",
     "ai_report.refill": "To be refilled: {count} dossiers",
-    "ai_report.legacy": "Legacy stock: {filled} filled, {open} open; {forecast}",
+    "ai_report.legacy": "Archived cases: {filled} filled, {open} open; {forecast}",
     "ai_report.abandoned": "Abandoned dossiers:",
     "ai_report.abandoned_none": "Abandoned dossiers: none",
     "ai_report.forecast.nothing_open": "nothing open",
@@ -764,7 +764,7 @@ TEXTS: dict[str, str] = {
     # --- AI: categories and work steps in plain words -----------------------------------------
     "ai.category.request": "Request",
     "ai.category.maintenance": "Maintenance",
-    "ai.category.legacy": "Legacy",
+    "ai.category.legacy": "Archived cases",
     "ai.step.initial_fill": "Initial fill",
     "ai.step.update": "Update",
     "ai.step.refill": "Refill",
@@ -778,7 +778,7 @@ TEXTS: dict[str, str] = {
     "ai.forecast_days": "done in about {days} days",
     # --- AI: page "AI quota" (core part) and its card on the start page -----------------------
     "web.ai.title": "AI quota",
-    "web.ai.manifest": "Fill level, current work, what is waiting, legacy",
+    "web.ai.manifest": "Fill level, current work, what is waiting, archived cases",
     "web.ai.subline": "What the AI of the scan computer uses and what comes next",
     "web.ai.condition_ok": "The AI process is running.",
     "web.ai.condition_running_not": "The AI process is not running — nothing is being prepared.",
@@ -795,11 +795,11 @@ TEXTS: dict[str, str] = {
     "web.ai.wait_until": "waiting until {time}: {reason}",
     "web.ai.maintenance": "Maintenance",
     "web.ai.parties": "{count} parties to catch up",
-    "web.ai.initial_fill_wait": "Legacy waiting: {reason}",
-    "web.ai.initial_fill_wait_until": "Legacy waiting until {time}: {reason}",
-    "web.ai.legacy": "Legacy",
+    "web.ai.initial_fill_wait": "Archived cases waiting: {reason}",
+    "web.ai.initial_fill_wait_until": "Archived cases waiting until {time}: {reason}",
+    "web.ai.legacy": "Archived cases",
     "web.ai.legacy_rests": (
-        "Resting cases that have never been prepared stay as they are; they are not prepared on "
+        "Archived cases that have never been prepared stay as they are; they are not prepared on "
         "their own (ai.legacy_prepare is off)."
     ),
     "web.ai.legacy_state": "{filled} filled, {open} open; {forecast}",
@@ -962,8 +962,8 @@ TEXTS: dict[str, str] = {
         "In the dossier {dossier} a document from {archive} may show the text of another one."
     ),
     "reconcile.sentence.archive_unreadable": (
-        "The content of {archive} is missing from the dossier {dossier} — the archive was not "
-        "readable during ingest."
+        "The content of {archive} is missing from the dossier {dossier} — the packed file was "
+        "not readable during ingest."
     ),
     "reconcile.sentence.free_folder_without_folder": (
         "For the content of {dossier} in the memory there is no released folder on the server "
@@ -1035,12 +1035,12 @@ TEXTS: dict[str, str] = {
         "the other one."
     ),
     "reconcile.fix.archive_duplicate": (
-        "This goes to the administrator: the archive must be ingested again. Until then, open "
-        "the original before quoting from this archive."
+        "This goes to the administrator: the packed file must be ingested again. Until then, "
+        "open the original before quoting from it."
     ),
     "reconcile.fix.archive_unreadable": (
-        "A staff member checks whether the archive on the server is damaged or protected by a "
-        "password and stores a readable version; on the next ingest its content goes into the "
+        "A staff member checks whether the packed file on the server is damaged or protected "
+        "by a password and stores a readable version; on the next ingest its content goes into the "
         "dossier."
     ),
     "reconcile.fix.free_folder_without_folder": (
@@ -1168,6 +1168,17 @@ TEXTS: dict[str, str] = {
     "cli.test_mail.sent": "Test mail sent to {recipient}",
     "cli.test_mail.not_sent": "Test mail not sent: {reason}",
     "cli.docs.stored": "Docs stored: {target}",
+    # --- Commands: `vbkb admin` ---
+    "cli.admin.help": "Open the administration in the browser (only on this computer).",
+    "cli.admin.running": "Administration running — only reachable on this computer: {address}",
+    "cli.admin.end_hint": (
+        "Close: button on the page, Ctrl+C here or {minutes} minutes without use."
+    ),
+    "cli.admin.no_access": "No access. Open the administration with vbkb admin.",
+    "cli.admin.backup.restored": "Backup of {time:%Y-%m-%d %H:%M:%S} restored",
+    "cli.admin.backup.before": (
+        "Automatic, before restoring the backup of {time:%Y-%m-%d %H:%M:%S}"
+    ),
     # --- Commands: `vbkb ai-agent` ---
     "cli.ai_agent.help": (
         "Choose the AI agent that fills the dossiers, then answer its own setup questions."
@@ -1304,6 +1315,15 @@ TEXTS: dict[str, str] = {
     "config_reference.customization.no_settings": "None — every setting is at its default.",
     "config_reference.customization.value": "Value",
     "config_reference.customization.not_shown": "set, value not shown",
+    # Parts of the explanations below that the admin interface leaves out: it says them itself.
+    "config_reference.hint.setup_again": (
+        " Run the setup again after a change, otherwise the old plan wakes the computer."
+    ),
+    "config_reference.hint.setup_again_mode": (
+        " Run the setup again after a change, otherwise the computer is not woken or is woken by "
+        "the old plan."
+    ),
+    "config_reference.hint.weekdays": " (0 = Monday … 6 = Sunday)",
     # --- Settings: explanations (config reference) --------------------------------------------
     "config.language": (
         "Language of everything shown (pages, mails, commands); one language per installation."
@@ -1313,7 +1333,7 @@ TEXTS: dict[str, str] = {
         "letterhead for the client."
     ),
     "config.company.page_title": (
-        "Heading of the start page in the web folder. Empty = the text in the configured language."
+        "Shown at the top of the overview for staff. Empty = the text in the configured language."
     ),
     "config.company.tag": (
         "Placed first in the tags of all generated files; also the prefix of the names of the "
@@ -1340,10 +1360,14 @@ TEXTS: dict[str, str] = {
     "config.machine.pdftotext": "Program that extracts text from PDFs.",
     "config.machine.soffice": "Program for old Word files; empty = these remain a named gap.",
     "config.machine.tar": (
-        "Program for opening archives (libarchive: `tar.exe` under Windows, `bsdtar` under Linux)."
+        "This program opens RAR, 7z and rare kinds of ZIP; the scan computer reads other ZIP and "
+        "TAR files itself (libarchive: `tar.exe` under Windows, `bsdtar` under Linux)."
     ),
     "config.machine.worker": "Parallel readers when ingesting; 0 = all cores.",
     "config.machine.worker_depth": "Parallel readers in the deep scan; 0 = same as when ingesting.",
+    "config.machine.admin_idle_min": (
+        "Minutes without use after which the administration (vbkb admin) closes."
+    ),
     "config.storage.sources": (
         "One source per case type with its naming rule; without a source nothing is captured."
     ),
@@ -1351,91 +1375,82 @@ TEXTS: dict[str, str] = {
         "Folders that are never ingested; entries are made by a person only."
     ),
     "config.times.quiet_window_start": (
-        "Hour (0–23) from which work is done at night. In energy saving mode (all seven days rest "
-        "days), without hours of their own for legacy cases these hours also set the night wake "
-        "times. Run the setup again after a change, otherwise the old plan wakes the computer."
+        "From this hour (0–23) on, the heavy work runs in continuous operation. In energy saving "
+        "mode the night wake times follow it as long as archived cases have no hours of their "
+        "own.{setup_again}"
     ),
     "config.times.quiet_window_end": (
-        "Hour (0–23) until which work is done at night; equal to the start = no nightly window, "
-        "only rest days and holidays. In energy saving mode (all seven days rest days), without "
-        "hours of their own for legacy cases these hours also set the night wake times. Run the "
-        "setup again after a change, otherwise the old plan wakes the computer."
+        "Until this hour (0–23) the heavy work runs in continuous operation; equal to the start = "
+        "no nightly window, only rest days and holidays. In energy saving mode the night wake "
+        "times follow it as long as archived cases have no hours of their own.{setup_again}"
     ),
     "config.times.rest_days": (
-        "Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy "
-        "saving mode. Run the setup again after a change, otherwise the computer is not woken or "
-        "is woken by the old plan."
+        "Weekdays that are quiet windows all day{weekdays}; all seven = energy saving "
+        "mode.{setup_again_mode}"
     ),
     "config.times.holiday": "Days (YYYY-MM-DD) that are quiet windows all day, like rest days.",
     "config.times.legacy_window_start": (
-        "Hour (0–23) from which the AI prepares legacy cases; equal to the end = no hours of "
-        "their own, the quiet window with its rest days applies. In energy saving mode (all seven "
-        "days rest days), hours of their own also set the night wake times. Run the setup again "
-        "after a change, otherwise the old plan wakes the computer."
+        "From this hour (0–23) on, the AI works on archived cases; equal to the end = no hours of "
+        "their own, then the quiet window with its rest days applies. In energy saving mode, if "
+        "archived cases have their own hours, the night wake times follow them too.{setup_again}"
     ),
     "config.times.legacy_window_end": (
-        "Hour (0–23) until which the AI prepares legacy cases; equal to the start = no hours of "
-        "their own, the quiet window with its rest days applies. In energy saving mode (all seven "
-        "days rest days), hours of their own also set the night wake times. Run the setup again "
-        "after a change, otherwise the old plan wakes the computer."
+        "Until this hour (0–23) the AI works on archived cases; equal to the start = no hours of "
+        "their own, then the quiet window with its rest days applies. In energy saving mode, if "
+        "archived cases have their own hours, the night wake times follow them too.{setup_again}"
     ),
     "config.times.legacy_rest_days": (
-        "Free days (0 = Monday … 6 = Sunday). If legacy cases have hours of their own "
-        "(`times.legacy_window_start` differs from `times.legacy_window_end`), the AI prepares "
-        "them all day on these days and on holidays; all seven = around the clock. In energy "
-        "saving mode, even without hours of their own, the computer is woken on these weekdays, "
-        "not on holidays, at the interval `times.wake_free_day_every_h`; there, run the setup "
-        "again after a change, otherwise the old plan wakes the computer."
+        "On these weekdays{weekdays} and on holidays, the hours for archived cases, if set, apply "
+        "all day; all seven = around the clock. In energy saving mode the wake interval for free "
+        "days applies on these weekdays, not on holidays, even if no such hours are "
+        "set.{setup_again}"
     ),
     "config.times.tick_s": (
-        "Seconds between two rounds of the service, also in energy saving mode; also the tick of "
-        "the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start "
-        "at their own interval `times.daemon_s`."
+        "The service waits this many seconds after one round before the next, also in energy "
+        "saving mode. If its heartbeat is missing for six such intervals, the start page shows "
+        "this in red; planned sleep does not count."
     ),
     "config.times.daemon_stuck_min": (
-        "Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is "
-        "stuck and the scan computer reports a fault."
+        "If the service of an add-on runs longer than this many minutes at a stretch, it counts as "
+        "stuck. The scan computer then reports a fault."
     ),
     "config.times.daemon_s": (
-        "Seconds between two starts of the addon daemons (such as fetching questions); always "
-        "applies, independent of the interval between rounds (`times.tick_s`)."
+        "The services of the add-ons start every this many seconds, such as fetching questions. "
+        "This always applies, independent of the interval between rounds."
     ),
     "config.times.wake_every_h": (
-        "On working days, wake the computer every this many hours within the wake window; 0 = "
-        "never wake then. Working days are all days except the free days "
-        "(`times.legacy_rest_days`). Only applies in energy saving mode (all seven days rest "
-        "days). Run the setup again after a change, otherwise the old plan wakes the computer."
+        "On working days this many hours lie between two wake times during the day; 0 = never wake "
+        "then. Only applies in energy saving mode; working days are all days except the free days "
+        "set for archived cases.{setup_again}"
     ),
     "config.times.wake_free_day_every_h": (
-        "On free days (`times.legacy_rest_days`), wake the computer every this many hours within "
-        "the wake window; 0 = never wake then. Holidays do not count as free days for waking. Only "
-        "applies in energy saving mode (all seven days rest days). Run the setup again after a "
-        "change, otherwise the old plan wakes the computer."
+        "On the free days set for archived cases this many hours lie between two wake times during "
+        "the day; 0 = never wake then. Only applies in energy saving mode; holidays count here "
+        "like any other weekday.{setup_again}"
     ),
     "config.times.wake_night_every_h": (
-        "At night, wake the computer every this many hours, on all days; 0 = never wake at night. "
-        "Night means the hours of their own for legacy cases (`times.legacy_window_start` to "
-        "`times.legacy_window_end`), without them the quiet window; counted from the start. Only "
-        "applies in energy saving mode (all seven days rest days). Run the setup again after a "
-        "change, also of these hours, otherwise the old plan wakes the computer."
+        "At night this many hours lie between two wake times, on all days and counted from the "
+        "start of the night; 0 = never wake at night. Only applies in energy saving mode; night "
+        "means the hours for archived cases or, without such hours, the quiet window.{setup_again}"
     ),
     "config.times.wake_window_start": (
-        "Hour of the first wake time in the wake window, on working days and free days. Only "
-        "applies in energy saving mode (all seven days rest days). Run the setup again after a "
-        "change, otherwise the old plan wakes the computer."
+        "The first wake time during the day, on working days and free days; the interval set "
+        "counts from it. Only applies in energy saving mode.{setup_again}"
     ),
     "config.times.wake_window_end": (
-        "Hour before which the last wake in the wake window happens; equal to the start = around "
-        "the clock. If the wake window runs past midnight, the hours after it belong to the day "
-        "of the start. Only applies in energy saving mode (all seven days rest days). Run the "
-        "setup again after a change, otherwise the old plan wakes the computer."
+        "During the day the computer is woken only before this hour; equal to the first wake time "
+        "= around the clock. Only applies in energy saving mode; if the time runs past midnight, "
+        "the interval of the day on which it began still holds.{setup_again}"
     ),
     "config.times.afterglow_min": (
-        "Minutes the computer stays awake after an addon attempt ends, for instance for follow-up "
-        "questions. Only applies in energy saving mode (all seven days rest days), under Linux in "
-        "continuous operation too."
+        "The computer stays awake this many minutes after an add-on has finished its work, such as "
+        "for follow-up questions. Only applies in energy saving mode, under Linux in continuous "
+        "operation too."
     ),
-    "config.times.active_days": "Cases with a change within this many days count as active.",
+    "config.times.active_days": (
+        "Without a change within this many days, a case counts as archived. The AI works on active "
+        "cases first."
+    ),
     "config.times.overview_days": "Period of the activity log on the start page, in days.",
     "config.times.incident_days": (
         "For this many days, resolved items stay green in the incidents on the start page."
@@ -1455,14 +1470,25 @@ TEXTS: dict[str, str] = {
         "More failed attempts among the latest reads than this share in percent trigger the "
         "warning “Suspected encryption”."
     ),
-    "config.ai.connector": "Name of the AI connector among the addons; empty = AI switched off.",
-    "config.ai.quota": (
-        "Name of the quota calculator among the addons, which decides when the AI may start; "
-        "default budget = a dollar limit per day and month."
+    "config.ai.connector": (
+        "The scan computer reaches the AI through this add-on; empty = AI switched off."
     ),
-    "config.ai.legacy_prepare": "Prepare resting cases that have never been prepared, on its own.",
-    "config.ai.deadline_s": "Time limit per AI session in seconds.",
-    "config.ai.core_document_max_kb": "Size of the core document excerpts per session in KB.",
+    "config.ai.quota": (
+        "This add-on decides when the AI may start. Default budget = a dollar limit per day and "
+        "month."
+    ),
+    "config.ai.legacy_prepare": (
+        "The AI prepares dormant cases without a dossier on its own. If this is off, such a case "
+        "only gets a dossier when somebody requests it or something changes in the case."
+    ),
+    "config.ai.deadline_s": (
+        "If an AI session takes longer than this many seconds, it is broken off and counts as "
+        "failed."
+    ),
+    "config.ai.core_document_max_kb": (
+        "The AI gets at most this many KB of text from the core documents per session. Anything "
+        "above that is missing from the excerpts."
+    ),
     "config.ai.skill_initial_fill": (
         "Skill the AI follows to write a dossier for the first time; `{{tag}}` = company tag. "
         "Default: from the language file."
@@ -1471,105 +1497,166 @@ TEXTS: dict[str, str] = {
         "Skill the AI follows to update a dossier; `{{tag}}` = company tag. "
         "Default: from the language file."
     ),
-    "config.ai.new_check_min": "Minutes after which to ask again when a decline gives no time.",
+    "config.ai.new_check_min": (
+        "If an AI session may not start and no time is given, the scan computer asks again after "
+        "this many minutes. If the chosen calculation allows several dossiers at once, it "
+        "already asks as soon as one of them is done."
+    ),
     "config.ai.calibration.example.always_ingest": (
-        "Example words for `read.always_ingest` in the calibration job; empty = the first three."
+        "The AI sees these examples for “Folders always read one by one” during the calibration; "
+        "empty = the first three of the list."
     ),
     "config.ai.calibration.example.series_folder": (
-        "Example words for `read.series_folder` in the calibration job; empty = the first three."
+        "The AI sees these examples for “Folders with bulk data” during the calibration; empty = "
+        "the first three of the list."
     ),
     "config.ai.calibration.example.never_series_file_word": (
-        "Example words for `read.never_series_file_word` in the calibration job; empty = the first "
-        "three."
+        "The AI sees these examples for “File name: never a series” during the calibration; empty "
+        "= the first three of the list."
     ),
     "config.ai.calibration.example.series_file_word": (
-        "Example words for `read.series_file_word` in the calibration job; empty = the first three."
+        "The AI sees these examples for “File name: series” during the calibration; empty = the "
+        "first three of the list."
     ),
     "config.ai.calibration.example.core_documents": (
-        "Example words for `read.core_documents` in the calibration job; empty = the first three."
+        "The AI sees these examples for “Core documents” during the calibration; empty = the first "
+        "three of the list."
     ),
     "config.ai.calibration.example.protocol_folder": (
-        "Example words for `read.protocol_folder` in the calibration job; empty = the first three."
+        "The AI sees these examples for “Folders with logs” during the calibration; empty = the "
+        "first three of the list."
     ),
     "config.ai.calibration.example.image_folder": (
-        "Example words for `read.image_folder` in the calibration job; empty = the first three."
+        "The AI sees these examples for “Image folders” during the calibration; empty = the first "
+        "three of the list."
     ),
     "config.ai.calibration.example.own_tasks_extensions": (
-        "Example words for `read.own_tasks_extensions` in the calibration job; empty = the first "
-        "three."
+        "No effect: the calibration suggests nothing for “Extensions of own products”."
     ),
     "config.ai.calibration.example.mail_extensions": (
-        "Example words for `read.mail_extensions` in the calibration job; empty = the first three."
+        "No effect: the calibration suggests nothing for “Extensions of mails”."
     ),
     "config.ai.calibration.example.ignore_file_names": (
-        "Example words for `read.ignore_file_names` in the calibration job; empty = the first "
-        "three."
+        "No effect: the calibration suggests nothing for “Files never captured”."
     ),
-    "config.read.always_ingest": "Folders whose documents are never grouped into series.",
-    "config.read.series_folder": "Word parts of the names of folders with bulk data.",
+    "config.read.always_ingest": (
+        "Files in folders whose path contains one of these word parts are never grouped into "
+        "series."
+    ),
+    "config.read.series_folder": (
+        "If the path of a folder contains one of these word parts, fewer similar files in it are "
+        "enough for a series."
+    ),
     "config.read.never_series_file_word": (
         "Words in a file name that never make a file part of a series."
     ),
-    "config.read.series_file_word": "Words in a file name that point to a series.",
+    "config.read.series_file_word": (
+        "If one of these words is in the file name, fewer similar files are enough for a series."
+    ),
     "config.read.core_documents": (
         "Terms of the core documents in order of rank; the dossier is built from them."
     ),
-    "config.read.protocol_folder": "Word parts of the names of protocol folders (for the sidecar).",
-    "config.read.image_folder": "Full names of the image folders (for the sidecar).",
+    "config.read.protocol_folder": (
+        "Word parts of folder names; files in them appear in the list of logs and images if it is "
+        "switched on."
+    ),
+    "config.read.image_folder": (
+        "Full folder names; files in them appear in the list of logs and images if it is switched "
+        "on."
+    ),
     "config.read.own_tasks_extensions": (
-        "Extensions of your own products; these files are not read for the parties."
+        "Files with these extensions are not searched for parties; empty = no exception."
     ),
     "config.read.mail_extensions": (
         "Extensions of mails: never a series, excerpt with header lines."
     ),
     "config.read.ignore_file_names": "File names that are never captured (case does not matter).",
     "config.read.own_tasks_folder": (
-        "Folder name of your own products; nothing there is read for the parties."
+        "Folders whose name begins like this are not searched for parties; empty = no exception."
     ),
     "config.read.own_tasks_files": (
-        "File names of your own products; they are not read for the parties."
+        "Files whose name begins like this are not searched for parties; empty = no exception."
     ),
-    "config.read.phases": "Abbreviations and word parts that mark a phase in the file inventory.",
+    "config.read.phases": (
+        "If one of the word parts is in the path of a file with text, the document index shows the "
+        "abbreviation of the phase next to it. The first match counts."
+    ),
     "config.read.threshold_series": (
-        "From this many similar files in a folder on, they are a series."
+        "If a folder holds this many similar files, the scan computer checks with a sample whether "
+        "they are a series. File types it reads no text from are a series right away."
     ),
-    "config.read.threshold_series_folder": "In a series folder, a series from this many on.",
-    "config.read.series_sample": "Members per sample of a series.",
+    "config.read.threshold_series_folder": (
+        "This many similar files are enough in folders with bulk data and for file names that "
+        "point to a series."
+    ),
+    "config.read.series_sample": (
+        "Reading in reads this many files to check whether they are the same form."
+    ),
     "config.read.series_similar": (
-        "Minimum similarity of the sample for “same form”; 0 = never reject."
+        "If the texts of the sample are less similar than this value (0–1), it is not a series; 0 "
+        "= never reject. If the folder or file name points to a series, it stays one all the same."
     ),
     "config.read.series_outlier_share": (
         "Above this share of series files, single files in the folder are outliers."
     ),
     "config.read.ocr_language": "Language(s) of the text recognition, such as deu or deu+pol.",
-    "config.read.ocr_pages": "This many pages of a scan are recognized.",
-    "config.read.ocr_max_edge_inch": "Scans with a longer edge (inches) are drawings, no OCR.",
-    "config.read.scan_threshold_char": "Fewer real characters per page means a scan, then OCR.",
-    "config.read.text_truncate": "Characters per document when ingesting.",
-    "config.read.depth_truncate": "Characters per document in the full text.",
-    "config.read.xlsx_max_lines": (
-        "Rows with content per workbook; above that only a bulk data note."
+    "config.read.ocr_pages": (
+        "Reading in recognizes this many pages of a scan; the deep scan recognizes all."
     ),
-    "config.read.plain_text_max_bytes": "Largest plain text file read, in bytes.",
-    "config.read.deadline_text_s": "Time limit per PDF extract or text recognition in seconds.",
-    "config.read.deadline_soffice_s": "Time limit per conversion of old Word files in seconds.",
+    "config.read.ocr_max_edge_inch": (
+        "If one edge of the first page of a scan is longer than this many inches, it counts as a "
+        "plan and gets no text recognition."
+    ),
+    "config.read.scan_threshold_char": (
+        "If a PDF page has fewer real characters than this, the text recognition reads it."
+    ),
+    "config.read.text_truncate": (
+        "Reading in takes this many characters per document; what comes after that is only read by "
+        "the deep scan."
+    ),
+    "config.read.depth_truncate": (
+        "This many characters per document go into the full text; what comes after that is missing "
+        "there."
+    ),
+    "config.read.xlsx_max_lines": (
+        "If a workbook has more rows with content than this, it is not read, only noted as bulk "
+        "data."
+    ),
+    "config.read.plain_text_max_bytes": (
+        "At most this many bytes of a plain text file are read; the rest is missing."
+    ),
+    "config.read.deadline_text_s": (
+        "If the extract from a PDF or the recognition of a page takes longer than this many "
+        "seconds, it is broken off."
+    ),
+    "config.read.deadline_soffice_s": (
+        "If the conversion of an old Word file takes longer than this many seconds, it is broken "
+        "off."
+    ),
     "config.read.index_group_starting_at": (
-        "From this many similar files on, group them in the document index."
+        "In each folder, this many files without text and with the same extension share one line "
+        "instead of one each; 0 = never."
     ),
     "config.read.index_group_names": "Name this many files per group in the document index.",
     "config.dossier.page": (
-        "Sections of the case page in order; the list replaces the default completely."
-        " Default: from the language file."
+        "Sections of the project page in order; the list replaces the default completely. Default: "
+        "from the language file."
     ),
     "config.dossier.header_fields": (
-        "Fields in the header of every dossier, filled by the AI (text, value, date)."
+        "The AI fills these fields in the header of every dossier; the types text, value and date "
+        "are possible."
     ),
     "config.dossier.value_lists": (
-        "Named lists of allowed terms for fields of the types value and values."
-        " Default: from the language file."
+        "Lists of allowed terms that fields of the types value and values refer to. Default: from "
+        "the language file."
     ),
-    "config.dossier.required_facts": "Per case type, terms that must appear in the key facts.",
-    "config.dossier.misc": "Name of the field added to every snippet; empty = none.",
+    "config.dossier.required_facts": (
+        "Per case type, the terms that must occur in the key facts of a case. If one is missing, "
+        "the project page says so."
+    ),
+    "config.dossier.misc": (
+        "Every part of the dossier gets this field in addition; empty = no misc field."
+    ),
     "config.dossier.misc_caption": "Caption of the misc field. Default: from the language file.",
     "config.dossier.tags": "Tags in the header of every dossier, after the company tag.",
     "config.dossier.list_columns": "Extra columns of the web lists, taken from the dossier header.",
@@ -1579,12 +1666,20 @@ TEXTS: dict[str, str] = {
         "together."
     ),
     "config.features.archives.enabled": (
-        "Look inside ZIP, RAR, 7z and TAR archives and into mail attachments."
+        "The scan computer also reads the content of ZIP, RAR, 7z and TAR files and of mail "
+        "attachments. If this is off, packed files appear in the document index with their name "
+        "only."
     ),
-    "config.features.archives.depth": "How deep nested archives are opened.",
-    "config.features.archives.deadline_s": "Time limit per archive in seconds.",
+    "config.features.archives.depth": (
+        "Packed files are opened down to this many levels; the outer file or the mail counts as "
+        "the first."
+    ),
+    "config.features.archives.deadline_s": (
+        "If the helper program for RAR, 7z and rare kinds of ZIP takes longer than this many "
+        "seconds, it is broken off. There is no time limit for other ZIP and TAR files."
+    ),
     "config.features.sidecar.enabled": (
-        "Per case, a list of the protocol and image files in the dossier, without content."
+        "Per case, a list of the log and image files in the dossier, without content."
     ),
     "config.features.sidecar.file_name": "File name of the list in the dossier.",
     "config.features.sidecar.title": (
@@ -1597,7 +1692,7 @@ TEXTS: dict[str, str] = {
         "Heading of the images. Empty = the text in the configured language."
     ),
     "config.features.sidecar.group_folder": (
-        "Part of the name of a protocol folder whose files are grouped by identifier."
+        "Part of the name of a log folder whose files are grouped by identifier."
     ),
     "config.features.sidecar.identifier_pattern": (
         "Finds the identifier in the file name (group 1 or the whole match)."
@@ -1606,26 +1701,37 @@ TEXTS: dict[str, str] = {
         "Word for files without an identifier in a group. Empty = the text in the configured "
         "language."
     ),
-    "config.features.deep_scan.enabled": "Full text of a case on request.",
+    "config.features.deep_scan.enabled": (
+        "Staff can request the full text of a case. If this is off, there is no full text in "
+        "advance either."
+    ),
     "config.features.deep_scan.extensions": (
         "File types (extensions; case and dot do not matter) that are read in depth."
     ),
     "config.features.full_text.enabled": (
-        "Full text in advance at night: first all cases, resting ones too, then folders without a "
-        "case (needs the deep scan; for folders without a case a source with `only_text`)."
+        "In the quiet window the scan computer reads full text in advance: first all cases, "
+        "dormant ones too, then the folders without a case. This needs the deep scan switched on "
+        "and, for folders without a case, a source “Text only, no dossier”."
     ),
     "config.features.full_text.budget_min": (
-        "Minutes per night round for the full text; 0 = only on request."
+        "In the quiet window the scan computer reads full text in advance for this many minutes "
+        "per round, then it first checks for new documents again; 0 = full text only on request."
     ),
-    "config.features.full_text.precedence": "Folders without a case that are read first.",
+    "config.features.full_text.precedence": (
+        "Names of folders; in this order they come before all other folders without a case."
+    ),
     "config.features.folder_directory.enabled": (
-        "Write a directory of all folders at night as a fallback for searching."
+        "With every full pass the scan computer writes a directory of the folders on the file "
+        "server, which the AI at the workstation searches if it does not find a case otherwise. If "
+        "this is off, the directory is removed."
     ),
     "config.features.folder_directory.depth": (
-        "Depth up to which unrecognized folders are listed in the directory."
+        "Folders that belong to no case are listed in the folder directory down to this many "
+        "levels."
     ),
     "config.features.parties.enabled": (
-        "Per case, collect the occurrences of possible parties for the dossier."
+        "For each case the scan computer collects the places in the documents that may name "
+        "parties. From them the AI makes the list of parties in the dossier."
     ),
     "config.features.parties.context_char": (
         "Characters before and after an occurrence that are taken along."
@@ -1635,23 +1741,28 @@ TEXTS: dict[str, str] = {
         "only. Default: from the language file."
     ),
     "config.features.parties.template": (
-        "Template of the list of parties for the AI: path with `{{tag}}`, relative to the working "
-        "folder, above it or in the user profile; empty = none (the parties fail)."
+        "The list of parties is made from this template; empty = no template, then the list fails. "
+        "A relative path is looked for in the work folder, above it and in the user profile; "
+        "`{{tag}}` = company tag."
     ),
     "config.features.parties.case_genitive": (
         "Word for the case in the AI job, as it reads after “of the” (default `case`)."
     ),
     "config.features.parties.fields": (
-        "Fields per party in the list; the role is the first field of type values."
-        " Default: from the language file."
+        "The list holds these facts about each party; the role is the first field of the type "
+        "values. Default: from the language file."
     ),
     "config.features.facts.appointment_types": "Allowed types of appointments; empty = all.",
     "config.features.facts.roles": "Allowed roles; empty = all.",
     "config.features.facts.document_type": "Allowed document types; empty = all.",
     "config.features.facts.amount_type": "Allowed types of amounts; empty = all.",
-    "config.features.facts.single_role": "Roles that only one company can have.",
+    "config.features.facts.single_role": (
+        "If the documents name several companies for one of these roles, that counts as a "
+        "contradiction."
+    ),
     "config.features.facts.own_roles": (
-        "Roles that mean your own company. Default: from the language file."
+        "Companies in these roles count as your own company and are left out of the list of facts. "
+        "Default: from the language file."
     ),
     "config.features.facts.legal_forms": (
         "Words that do not count when comparing company names. Default: from the language file."
@@ -1660,21 +1771,22 @@ TEXTS: dict[str, str] = {
         "From this value on, two company names count as the same company."
     ),
     "config.features.facts.without_fingerprint": (
-        "Types whose facts do not change the fingerprint of the facts list."
-        " Default: from the language file."
+        "If only facts from documents of these types or appointments of these types change, the "
+        "dossier is not renewed. Default: from the language file."
     ),
     "config.features.facts.case": (
         "Word for the case in the AI job, as it reads after “of the” (default `case of a company`)."
     ),
     "config.features.facts.reference": (
-        "What the AI names for each fact in the field `reference`; empty = no reference."
+        "Tells the AI what to record as the reference for each document; empty = no reference."
     ),
     "config.features.facts.hints": (
         "Extra hints for the AI when reading the facts and the key facts."
     ),
     "config.features.facts.hint_dossier": "Extra hints for the AI in the dossier job.",
     "config.features.facts.keywords": (
-        "Words around which excerpts are taken for the AI. Default: from the language file."
+        "Of long documents the AI only gets the beginning, the end and excerpts around these "
+        "words. Default: from the language file."
     ),
     "config.features.facts.total_from": (
         "Document types whose total is looked up again when it is missing."
@@ -1689,28 +1801,44 @@ TEXTS: dict[str, str] = {
         "Month names by which dates are recognized in the text. Default: from the language file."
     ),
     "config.features.quote_search.enabled": (
-        "For a case of type `to`, find the predecessor of type `from` and link to it."
+        "For a successor, such as an order, the scan computer searches for the predecessor, such "
+        "as the quote, and enters the link in the dossiers. Both case types must be entered for "
+        "this."
     ),
     "config.features.quote_search.from": "Case type of the predecessor.",
     "config.features.quote_search.to": "Case type of the successor.",
     "config.features.quote_search.coverage": (
-        "Minimum coverage (0–1) of shared files for a predecessor."
+        "This share of the files of the predecessor must also be in the successor (0–1)."
     ),
-    "config.features.quote_search.min_rarely": "Minimum number of rare shared files.",
+    "config.features.quote_search.min_rarely": (
+        "This many of the shared files must be rare, so that files found in many cases are not "
+        "enough on their own; 0 = none needed."
+    ),
     "config.features.quote_search.rarely_limit": (
-        "Files in this many cases or more are common files; 0 = all."
+        "If a file is in more than this many cases, it counts as a common file; 0 = all are common "
+        "files."
     ),
     "config.features.notices.enabled": (
-        "Feedback on requests on the notice board of the workstations."
+        "For every request the scan computer writes feedback that the AI at the workstation can "
+        "read."
     ),
-    "config.features.notices.folder": "Folder of the notice board; empty = in the inbox.",
+    "config.features.notices.folder": (
+        "The feedback for the workstations is kept here; empty = in the inbox."
+    ),
     "config.features.notices.sender": (
-        "Sender name of the entries. Empty = the text in the configured language."
+        "Sender name of the feedback. Empty = the text in the configured language."
     ),
-    "config.features.notices.retain_days": "For this many days results stay on the notice board.",
-    "config.features.alert.enabled": "Mail faults of the scan computer to the recipients.",
-    "config.features.alert.recipient": "Mail addresses of the recipients.",
-    "config.features.alert.logout": "Report “AI logged out” immediately.",
+    "config.features.notices.retain_days": (
+        "Feedback is deleted after this many days. What is still waiting stays as long as the "
+        "request exists."
+    ),
+    "config.features.alert.enabled": (
+        "Faults of the scan computer go to the recipients by mail. If this is off, no fault "
+        "message goes out by mail; the start page shows the faults all the same."
+    ),
+    "config.features.alert.recipient": (
+        "Every fault message goes to all of these mail addresses; empty = no mail."
+    ),
     "config.features.alert.halted_starting_at_h": (
         "Report “AI halted” only once the AI has been idle for this many hours at a stretch; 0 = "
         "never."
@@ -1720,58 +1848,76 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.alert.quota": "Report “Quota calculator faulty” immediately.",
     "config.features.alert.precheck_starting_at_min": (
-        "Report a failed start check only once it has lasted this many minutes at a stretch (a "
-        "restart of the file store stays silent)."
+        "A failed start check is only reported once it has lasted this many minutes at a stretch; "
+        "0 = immediately. This way a restart of the file server stays silent."
     ),
     "config.features.alert.retry_h": (
         "Reminder every this many hours while the fault lasts; 0 = only once."
     ),
     "config.features.alert.all_clear": "Mail “fixed: …” when a reported fault is over.",
-    "config.features.alert.smtp.host": "Mail server for sending; required when on.",
+    "config.features.alert.smtp.host": (
+        "The fault messages go out through this mail server; without it none is sent."
+    ),
     "config.features.alert.smtp.port": "Port of the mail server.",
     "config.features.alert.smtp.encryption": (
         "Encryption: ssl (encrypted from the start, usually port 465) or starttls (connect first, "
         "then encrypt, usually port 587)."
     ),
     "config.features.alert.smtp.user": (
-        "Login name at the mail server; required when on. The password is only in the secrets file "
-        "(STOERMELDUNG_SMTP_PASS)."
+        "The scan computer logs in to the mail server with this login name; without it no fault "
+        "message is sent. The password is only in the file with passwords."
     ),
     "config.features.alert.smtp.sender": "Sender address of the mails; empty = the login name.",
-    "config.features.alert.smtp.deadline_s": "Time limit per sending in seconds.",
-    "config.features.addons": "Names of the addons switched on above the core; empty = none.",
+    "config.features.alert.smtp.deadline_s": (
+        "If the mail server does not respond for this many seconds, sending counts as failed and "
+        "is repeated later."
+    ),
+    "config.features.addons": (
+        "Only these add-ons run beside the core, the AI connector and the quota calculation; empty "
+        "= none."
+    ),
     "config.features.addon_paths": (
-        "Further absolute folders searched for add-on packages; empty = only the shipped ones."
+        "The scan computer also looks for add-ons here (full paths); empty = only the shipped ones."
     ),
     "config.supplement.read.always_ingest": (
-        "Added terms, appended to `read.always_ingest` (duplicates count once)."
+        "These terms apply in addition to the company's list “Folders always read one by one”; "
+        "duplicates count once."
     ),
     "config.supplement.read.series_folder": (
-        "Added terms, appended to `read.series_folder` (duplicates count once)."
+        "These terms apply in addition to the company's list “Folders with bulk data”; duplicates "
+        "count once."
     ),
     "config.supplement.read.never_series_file_word": (
-        "Added terms, appended to `read.never_series_file_word` (duplicates count once)."
+        "These terms apply in addition to the company's list “File name: never a series”; "
+        "duplicates count once."
     ),
     "config.supplement.read.series_file_word": (
-        "Added terms, appended to `read.series_file_word` (duplicates count once)."
+        "These terms apply in addition to the company's list “File name: series”; duplicates count "
+        "once."
     ),
     "config.supplement.read.core_documents": (
-        "Added terms, appended to `read.core_documents` (duplicates count once)."
+        "These terms apply in addition to the company's list “Core documents”; duplicates count "
+        "once."
     ),
     "config.supplement.read.protocol_folder": (
-        "Added terms, appended to `read.protocol_folder` (duplicates count once)."
+        "These terms apply in addition to the company's list “Folders with logs”; duplicates count "
+        "once."
     ),
     "config.supplement.read.image_folder": (
-        "Added terms, appended to `read.image_folder` (duplicates count once)."
+        "These terms apply in addition to the company's list “Image folders”; duplicates count "
+        "once."
     ),
     "config.supplement.read.own_tasks_extensions": (
-        "Added terms, appended to `read.own_tasks_extensions` (duplicates count once)."
+        "These terms apply in addition to the company's list “Extensions of own products”; "
+        "duplicates count once."
     ),
     "config.supplement.read.mail_extensions": (
-        "Added terms, appended to `read.mail_extensions` (duplicates count once)."
+        "These terms apply in addition to the company's list “Extensions of mails”; duplicates "
+        "count once."
     ),
     "config.supplement.read.ignore_file_names": (
-        "Added terms, appended to `read.ignore_file_names` (duplicates count once)."
+        "These terms apply in addition to the company's list “Files never captured”; duplicates "
+        "count once."
     ),
     "config.part.volume.type": "Case type whose folders are on this volume.",
     "config.part.volume.path": "Root of the volume on this computer.",
@@ -1796,8 +1942,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.part.source.order": "Rank when listing and when assigning without a type.",
     "config.part.source.without_number": (
-        "Folders without a number: omit (only the reconcile reports them), as_case (case with the "
-        "whole name) or general (to the folders without a case)."
+        "Folders without a number: `omit` (only the reconcile reports them), `as_case` (case with "
+        "the whole name) or `general` (to the folders without a case)."
     ),
     "config.part.source.only_text": (
         "Every first-level folder is a unit without a dossier, captured as text only; at most one "
@@ -1808,54 +1954,66 @@ TEXTS: dict[str, str] = {
         "for any number of levels (`**/Personal`: every folder named Personal, however deep)."
     ),
     "config.part.source.collection_folder": (
-        "Rules for folders whose subfolders are the cases (such as yearly archives)."
+        "Rules for folders whose subfolders are the cases (such as one folder per year)."
     ),
     "config.part.collection_folder.pattern": (
-        "Name pattern of the collection folder; group `year` for `starting_at_year`."
+        "Recognizes the collection folder by the start of its name; the group `year` gives the "
+        "year for “From year”."
     ),
     "config.part.collection_folder.depth": (
         "The cases lie this many levels below the collection folder."
     ),
     "config.part.collection_folder.only_known": (
-        "On its own, read only cases already known (cut-off date against legacy cases)."
+        "Only cases the scan computer already knows are read on its own; others only on request."
     ),
     "config.part.collection_folder.starting_at_year": (
-        "Do not read older collection folders on their own; 0 = all years."
+        "Collection folders of earlier years are only read on request; 0 = all years."
     ),
-    "config.part.lock.type": "Case type of the volume on which the locked folder lies.",
-    "config.part.lock.rel_path": "Path of the locked folder from the root of the volume.",
+    "config.part.lock.type": "Case type of the volume on which the blocked folder lies.",
+    "config.part.lock.rel_path": "Path of the blocked folder from the root of the volume.",
     "config.part.lock.identifier": (
-        "Folder identifier of the file system; then the lock stays even after renaming."
+        "Folder identifier of the file system; then the folder stays blocked even after renaming."
     ),
-    "config.part.phase.abbreviation": "Abbreviation of the phase in the file inventory.",
+    "config.part.phase.abbreviation": (
+        "This abbreviation stands next to the file in the document index."
+    ),
     "config.part.phase.words": "Word parts in the path that mark this phase.",
-    "config.part.section.title": "Heading of the section on the case page.",
-    "config.part.section.source": "Origin: ai, facts, script or fixed.",
-    "config.part.section.snippet": (
-        "Snippets for ai and facts, one file of the parts per snippet. A new snippet is "
-        "refilled in finished dossiers."
+    "config.part.section.title": "Heading of the section on the project page.",
+    "config.part.section.source": (
+        "ai = written by the AI, facts = filled by the AI from the facts of the documents, script "
+        "= filled by the program, fixed = fixed text."
     ),
-    "config.part.section.script": "Program block for script: inventory, further or edit.",
-    "config.part.section.text": "Fixed text for source fixed.",
+    "config.part.section.snippet": (
+        "For origin ai and facts: the parts of the dossier that make up the section. A new part is "
+        "filled in later in finished dossiers."
+    ),
+    "config.part.section.script": "For origin script: inventory, further or edit.",
+    "config.part.section.text": "For origin fixed: this text stands in the section.",
     "config.part.section.links": "The links of the dossier go below this section (exactly one).",
     "config.part.snippet.part": (
-        "File name of the snippet without extension; letters, digits, _ and -."
+        "File name for this part of the dossier, without extension; letters, digits, _ and - are "
+        "allowed."
     ),
     "config.part.snippet.instruction": (
-        "One or two sentences to the AI on what belongs in this snippet."
+        "One or two sentences to the AI on what belongs in this part of the dossier."
     ),
     "config.part.snippet.update": "Rewrite on updates; off = only at the initial fill.",
     "config.part.snippet.fields": (
-        "Fields of the snippet. Put a new detail for finished dossiers into a new snippet: "
-        "only a missing snippet is refilled."
+        "Fields of this part of the dossier. Put a new detail for finished dossiers into a new "
+        "part: only a missing part is filled in later."
     ),
     "config.part.field.name": "Name of the field.",
-    "config.part.field.type": "text, texts, date, period, value, values, case or entries.",
-    "config.part.field.value_list": "Name of the value list for the types value and values.",
+    "config.part.field.type": (
+        "text, texts, date, period, value, values, case or entries; in the header of the dossier "
+        "only text, value or date."
+    ),
+    "config.part.field.value_list": (
+        "For the types value and values: name of the value list with the allowed terms."
+    ),
     "config.part.field.instruction": "Instruction to the AI for this field.",
     "config.part.field.caption": "Heading of the field on the page; empty = none.",
     "config.part.field.header": "The field also appears in the header of the dossier.",
-    "config.part.field.subfields": "Fields per entry for the type entries.",
+    "config.part.field.subfields": "For the type entries: the fields per entry.",
     "config.part.value_list.name": "Name of the value list that fields refer to.",
     "config.part.value_list.values": "Allowed terms; any other makes the AI session fail.",
     "config.part.required_facts.type": "Case type for which these facts are required.",
@@ -1863,4 +2021,1147 @@ TEXTS: dict[str, str] = {
     "config.part.list_column.field": "Header field of the dossier that the column shows.",
     "config.part.list_column.title": "Heading of the column in the web list.",
     "config.part.list_column.filter": "Column with a checkbox filter; at most one.",
+    # --- Admin interface: pages, sections, names, units ----------------------------------------
+    # Groups
+    "admin.group.operation": "Operation",
+    "admin.group.reading": "Reading",
+    "admin.group.dossiers": "Dossiers",
+    "admin.group.on_the_road": "On the road",
+    "admin.group.support": "Support",
+    "admin.group.system": "System",
+    # Page times
+    "admin.page.times.title": "Operating times",
+    "admin.page.times.intro": (
+        "The scan computer does two kinds of work: small tasks such as requests and new documents "
+        "are done at any hour. Heavy work such as writing the dossiers is kept for quiet hours. "
+        "Here you set when that is and whether the computer may sleep in between."
+    ),
+    "admin.section.times.mode.title": "Operating mode",
+    "admin.section.times.mode.text": (
+        "The most important decision on this page. What the times further down do depends on it."
+    ),
+    "admin.section.times.week.title": "What the week looks like",
+    "admin.section.times.week.text": (
+        "The quiet window, the hours for archived cases and, in energy saving mode, the wake times "
+        "that follow from the settings."
+    ),
+    "admin.section.times.quiet_window.title": "Quiet window",
+    "admin.section.times.quiet_window.text": (
+        "The quiet hours, mostly at night and at the weekend. In continuous operation the heavy "
+        "work runs then: the full pass over the file server, the full text and the writing of the "
+        "dossiers. In energy saving mode the computer works as soon as it is awake; there the "
+        "quiet window only sets when it is woken at night, and only if archived cases have no "
+        "hours of their own."
+    ),
+    "admin.label.times.quiet_window_start": "Starts at",
+    "admin.unit.times.quiet_window_start": "o’clock",
+    "admin.label.times.quiet_window_end": "Ends at",
+    "admin.unit.times.quiet_window_end": "o’clock",
+    "admin.label.times.rest_days": "All day on these days",
+    "admin.label.times.holiday": "Additional holidays",
+    "admin.section.times.archive_hours.title": "Hours for archived cases",
+    "admin.section.times.archive_hours.text": (
+        "Archived cases are dormant cases in which nothing has changed for some time. The AI "
+        "writes dossiers for them too, but with lower priority. Here you give it hours of its "
+        "own for them. If start and end are the same, there are no such hours and the quiet "
+        "window applies."
+    ),
+    "admin.label.times.legacy_window_start": "Starts at",
+    "admin.unit.times.legacy_window_start": "o’clock",
+    "admin.label.times.legacy_window_end": "Ends at",
+    "admin.unit.times.legacy_window_end": "o’clock",
+    "admin.label.times.legacy_rest_days": "Free days on which they apply around the clock",
+    "admin.section.times.tick.title": "Intervals",
+    "admin.section.times.tick.text": (
+        "How often the scan computer checks whether there is something to do. Shorter intervals "
+        "mean a faster reaction, but more access to the file server."
+    ),
+    "admin.label.times.tick_s": "Interval between two rounds",
+    "admin.unit.times.tick_s": "seconds",
+    "admin.label.times.daemon_s": "Interval for the services of the add-ons",
+    "admin.unit.times.daemon_s": "seconds",
+    "admin.label.times.daemon_stuck_min": "Service counts as stuck after",
+    "admin.unit.times.daemon_stuck_min": "minutes",
+    # Page waking
+    "admin.page.waking.title": "Waking and sleeping",
+    "admin.page.waking.intro": (
+        "In energy saving mode the computer sleeps and wakes up on a fixed plan. After each waking "
+        "it looks for new documents and requests, works through what is due and may then go back "
+        "to sleep. While it sleeps, requests from staff wait too."
+    ),
+    "admin.section.waking.plan.title": "What the week looks like",
+    "admin.section.waking.plan.text": (
+        "When the computer is woken, as it follows from the times on this page and the operating "
+        "times. It is only woken in energy saving mode. You choose that mode with the operating "
+        "times, under “Operating mode”."
+    ),
+    "admin.section.waking.day.title": "During the day",
+    "admin.section.waking.day.text": (
+        "The shorter the interval, the sooner requests from staff are done and the more often the "
+        "computer runs. It is woken from the first hour on, at the interval set."
+    ),
+    "admin.label.times.wake_window_start": "First waking at",
+    "admin.unit.times.wake_window_start": "o’clock",
+    "admin.label.times.wake_window_end": "No more waking from",
+    "admin.unit.times.wake_window_end": "o’clock",
+    "admin.label.times.wake_every_h": "On working days every",
+    "admin.unit.times.wake_every_h": "hours",
+    "admin.label.times.wake_free_day_every_h": "On free days every",
+    "admin.unit.times.wake_free_day_every_h": "hours",
+    "admin.section.waking.night.title": "At night",
+    "admin.section.waking.night.text": (
+        "At night it is about the heavy work and the archived cases. Night means the hours for "
+        "archived cases or, without such hours, the quiet window."
+    ),
+    "admin.label.times.wake_night_every_h": "At night every",
+    "admin.unit.times.wake_night_every_h": "hours",
+    "admin.section.waking.sleep.title": "Going to sleep",
+    "admin.section.waking.sleep.text": (
+        "The operating system puts the computer to sleep, not this program. In energy saving mode "
+        "the program only keeps it awake while there is work. Here you add some time after the "
+        "work of an add-on, for example so that a follow-up question to the AI does not wait until "
+        "the next waking. Without such add-ons the value changes nothing."
+    ),
+    "admin.label.times.afterglow_min": "Stay awake after the work of an add-on for",
+    "admin.unit.times.afterglow_min": "minutes",
+    # Page ai
+    "admin.page.ai.title": "AI connector",
+    "admin.page.ai.intro": (
+        "The AI reads the documents and writes the dossiers from them. Here you choose which AI "
+        "does this and how thoroughly it works. How much it may use is set under Quota."
+    ),
+    "admin.section.ai.connector.title": "Connector",
+    "admin.section.ai.connector.text": (
+        "The program through which the scan computer reaches the AI. Without AI it keeps reading "
+        "and the search works, but no written dossiers are created."
+    ),
+    "admin.label.ai.connector": "AI connector",
+    "admin.section.ai.sessions.title": "Sessions",
+    "admin.section.ai.sessions.text": (
+        "The AI works in single sessions, for example one per dossier. Here are the limits for a "
+        "session and whether it prepares, on its own, dormant cases that have no written dossier "
+        "yet."
+    ),
+    "admin.label.ai.legacy_prepare": "Prepare dormant cases without a dossier on its own",
+    "admin.label.ai.deadline_s": "Time limit per session",
+    "admin.unit.ai.deadline_s": "seconds",
+    "admin.label.ai.core_document_max_kb": "Excerpts of the core documents per session",
+    "admin.unit.ai.core_document_max_kb": "KB",
+    "admin.label.ai.new_check_min": "Ask again after a refusal in",
+    "admin.unit.ai.new_check_min": "minutes",
+    "admin.label.ai.skill_initial_fill": "Skill for the initial fill",
+    "admin.label.ai.skill_refresh": "Skill for the update",
+    # Page quota
+    "admin.page.quota.title": "Quota",
+    "admin.page.quota.intro": (
+        "The AI is not available without limit: depending on the provider there are fixed "
+        "limits, or every session costs money. Here you set how much of it the scan computer "
+        "takes. Requests from staff always come first, then active cases, archived cases last."
+    ),
+    "admin.section.quota.calculator.title": "Calculation",
+    "admin.section.quota.calculator.text": (
+        "What decides whether an AI session may start now. Which calculation fits depends on how "
+        "your provider charges."
+    ),
+    "admin.label.ai.quota": "Calculation",
+    # Page faults
+    "admin.page.faults.title": "Fault alerts",
+    "admin.page.faults.intro": (
+        "The scan computer monitors itself: whether it reaches the file server, whether the AI "
+        "works, whether something is stuck. The start page always shows this. Here you set who "
+        "also gets a mail, and when."
+    ),
+    "admin.section.faults.mail.title": "Fault alert by mail",
+    "admin.section.faults.mail.text": (
+        "Without a recipient no mail goes out. Enter someone who can also take care of it."
+    ),
+    "admin.label.features.alert.enabled": "Report faults by mail",
+    "admin.label.features.alert.recipient": "Recipients",
+    "admin.section.faults.reported.title": "What is reported",
+    "admin.section.faults.reported.text": (
+        "Short dropouts often resolve themselves. With the waiting times you make sure that not "
+        "each of them causes a mail. Some things are always reported at once, for example when the "
+        "AI is logged out or encryption is suspected."
+    ),
+    "admin.label.features.alert.ai_from": "AI switched off after three failed dossiers",
+    "admin.label.features.alert.quota": "Quota calculator faulty",
+    "admin.label.features.alert.all_clear": "All-clear when resolved",
+    "admin.label.features.alert.halted_starting_at_h": "Report AI halted after",
+    "admin.unit.features.alert.halted_starting_at_h": "hours",
+    "admin.label.features.alert.precheck_starting_at_min": "Report failed start check after",
+    "admin.unit.features.alert.precheck_starting_at_min": "minutes",
+    "admin.label.features.alert.retry_h": "Remind every",
+    "admin.unit.features.alert.retry_h": "hours",
+    "admin.section.faults.mail_server.title": "Mail server",
+    "admin.section.faults.mail_server.text": (
+        "The mailbox the fault alerts are sent from. It serves only this purpose."
+    ),
+    "admin.label.features.alert.smtp.host": "Server",
+    "admin.label.features.alert.smtp.port": "Port",
+    "admin.label.features.alert.smtp.encryption": "Encryption",
+    "admin.label.features.alert.smtp.user": "User name",
+    "admin.label.features.alert.smtp.sender": "Sender",
+    "admin.label.features.alert.smtp.deadline_s": "Time limit per dispatch",
+    "admin.unit.features.alert.smtp.deadline_s": "seconds",
+    "admin.secret.stoermeldung_smtp_pass": "Password",
+    "admin.section.faults.encryption.title": "Suspected encryption (ransomware)",
+    "admin.section.faults.encryption.text": (
+        "Ransomware makes files unreadable. If unusually many read attempts fail, the scan "
+        "computer raises the alarm at once. This is only a hint and does not replace virus "
+        "protection: files that get an unknown extension when they are encrypted are not noticed "
+        "here. A low value warns earlier, one that is too low also warns about a few broken files."
+    ),
+    "admin.label.suspicion.last": "Checks the last",
+    "admin.unit.suspicion.last": "read attempts",
+    "admin.label.suspicion.share_percent": "Alarm if more have failed than",
+    "admin.unit.suspicion.share_percent": "%",
+    # Page sources
+    "admin.page.sources.title": "Data sources",
+    "admin.page.sources.intro": (
+        "Here you tell the scan computer where your documents are and how it recognizes a case. "
+        "Without a source it reads nothing. It changes nothing in the originals on the file "
+        "server."
+    ),
+    "admin.section.sources.case_types.title": "Case types",
+    "admin.section.sources.case_types.text": (
+        "A case type is, for example, “Project” or “Quote”. For each one this says how the "
+        "folder of a case is recognized, mostly by a number at the start of its name, and where "
+        "in the memory its dossier is."
+    ),
+    "admin.label.storage.sources": "Sources",
+    "admin.label.storage.sources.type": "Case type",
+    "admin.label.storage.sources.dossier_folder": "Folder of the dossiers",
+    "admin.label.storage.sources.page": "Web page",
+    "admin.label.storage.sources.icon": "Icon",
+    "admin.label.storage.sources.number_pattern": "Search pattern of the number",
+    "admin.label.storage.sources.name_underscores": "Underscores as spaces",
+    "admin.label.storage.sources.key_prefix": "Prefix",
+    "admin.label.storage.sources.order": "Order",
+    "admin.label.storage.sources.without_number": "Folders without a number",
+    "admin.label.storage.sources.only_text": "Text only, no dossier",
+    "admin.label.storage.sources.exclude": "Excluded folders",
+    "admin.label.storage.sources.collection_folder": "Collection folders",
+    "admin.label.storage.sources.collection_folder.pattern": "Search pattern of the name",
+    "admin.label.storage.sources.collection_folder.depth": "Levels down to the case",
+    "admin.label.storage.sources.collection_folder.only_known": "Known cases only",
+    "admin.label.storage.sources.collection_folder.starting_at_year": "From year",
+    "admin.section.sources.volumes.title": "Volumes on this computer",
+    "admin.section.sources.volumes.text": (
+        "Connects each case type with the folder where this computer finds it. If the file server "
+        "moves, the path is changed here. Bring the blocklist up to date before that: folders that "
+        "were renamed or moved since they were blocked, or that are entered only with their "
+        "identifier, are not recognized by the scan computer at the new place, and it would read "
+        "them."
+    ),
+    "admin.label.machine.volumes": "Volumes",
+    "admin.label.machine.volumes.type": "Case type",
+    "admin.label.machine.volumes.path": "Path",
+    "admin.label.machine.volumes.name": "Name",
+    "admin.section.sources.blocklist.title": "Blocklist",
+    "admin.section.sources.blocklist.text": (
+        "For everything that does not belong in the company memory, such as personnel files. "
+        "What is in a blocked folder is never read."
+    ),
+    "admin.label.storage.blocklist": "Blocked folders",
+    "admin.label.storage.blocklist.type": "Case type",
+    "admin.label.storage.blocklist.rel_path": "Folder",
+    "admin.label.storage.blocklist.identifier": "Folder identifier",
+    # Page reading
+    "admin.page.reading.title": "Reading",
+    "admin.page.reading.intro": (
+        "When reading, the scan computer goes through every file of a case, extracts the text "
+        "and sorts: what is important, what is bulk? Here you adapt this to the habits of your "
+        "company."
+    ),
+    "admin.section.reading.ocr.title": "Text recognition",
+    "admin.section.reading.ocr.text": (
+        "Scanned pages are only images. Text recognition turns them into readable text. More "
+        "pages per scan means more thorough, but slower."
+    ),
+    "admin.label.read.ocr_language": "Languages",
+    "admin.label.read.ocr_pages": "Pages per scan",
+    "admin.unit.read.ocr_pages": "pages",
+    "admin.label.read.ocr_max_edge_inch": "Skip as a plan if an edge is longer than",
+    "admin.unit.read.ocr_max_edge_inch": "inches",
+    "admin.label.read.scan_threshold_char": "Counts as a scan below",
+    "admin.unit.read.scan_threshold_char": "characters per page",
+    "admin.section.reading.word_lists.title": "Word lists of the company",
+    "admin.section.reading.word_lists.text": (
+        "Every company names its folders and files differently. With these words the scan computer "
+        "learns your names, for example which documents are the most important ones of a case. The "
+        "company maintains the first column. The calibration fills the second: the AI looks at an "
+        "example case and suggests words. It does not do this for the extensions and the files "
+        "never captured."
+    ),
+    "admin.row.reading.word_lists.always_ingest": "Folders always read one by one",
+    "admin.row.reading.word_lists.series_folder": "Folders with bulk data",
+    "admin.row.reading.word_lists.never_series_file_word": "File name: never a series",
+    "admin.row.reading.word_lists.series_file_word": "File name: series",
+    "admin.row.reading.word_lists.core_documents": "Core documents",
+    "admin.row.reading.word_lists.protocol_folder": "Folders with logs",
+    "admin.row.reading.word_lists.image_folder": "Image folders",
+    "admin.row.reading.word_lists.own_tasks_extensions": "Extensions of own products",
+    "admin.row.reading.word_lists.mail_extensions": "Extensions of mails",
+    "admin.row.reading.word_lists.ignore_file_names": "Files never captured",
+    "admin.column.reading.word_lists.read": "Company",
+    "admin.column.reading.word_lists.supplement": "Added by the calibration",
+    "admin.column.reading.word_lists.example": "Examples for the AI",
+    "admin.section.reading.own_products.title": "Own products",
+    "admin.section.reading.own_products.text": (
+        "Documents your company writes itself. They are left out of the search for parties, "
+        "otherwise your own company would turn up everywhere."
+    ),
+    "admin.label.read.own_tasks_folder": "Folder name begins with",
+    "admin.label.read.own_tasks_files": "File name begins with",
+    "admin.label.read.phases": "Phases in the document index",
+    "admin.label.read.phases.abbreviation": "Abbreviation",
+    "admin.label.read.phases.words": "Words",
+    "admin.section.reading.series.title": "Series",
+    "admin.section.reading.series.text": (
+        "Nobody needs to see a hundred identical measurement logs one by one in the dossier. From "
+        "the number set, the scan computer groups files of the same kind into a series and, when "
+        "reading them in, reads only a sample."
+    ),
+    "admin.label.read.threshold_series": "Series from",
+    "admin.unit.read.threshold_series": "files",
+    "admin.label.read.threshold_series_folder": "In a series folder already from",
+    "admin.unit.read.threshold_series_folder": "files",
+    "admin.label.read.series_sample": "Sample per series",
+    "admin.unit.read.series_sample": "files",
+    "admin.label.read.series_similar": "Minimum similarity",
+    "admin.unit.read.series_similar": "(0 to 1)",
+    "admin.label.read.series_outlier_share": (
+        "Single file counts as an outlier if the share of series is above"
+    ),
+    "admin.unit.read.series_outlier_share": "(0 to 1)",
+    "admin.section.reading.limits.title": "Limits",
+    "admin.section.reading.limits.text": (
+        "Protects against single huge or broken files that would otherwise hold everything up. The "
+        "last two values only shorten what the document index shows. Normally nothing needs "
+        "changing here."
+    ),
+    "admin.label.read.text_truncate": "Text per document when reading",
+    "admin.unit.read.text_truncate": "characters",
+    "admin.label.read.depth_truncate": "Text per document in the full text",
+    "admin.unit.read.depth_truncate": "characters",
+    "admin.label.read.xlsx_max_lines": "Spreadsheets up to",
+    "admin.unit.read.xlsx_max_lines": "rows",
+    "admin.label.read.plain_text_max_bytes": "Of plain text files at most",
+    "admin.unit.read.plain_text_max_bytes": "bytes",
+    "admin.label.read.deadline_text_s": "Time limit per PDF extract or recognized page",
+    "admin.unit.read.deadline_text_s": "seconds",
+    "admin.label.read.deadline_soffice_s": "Time limit per old Word file",
+    "admin.unit.read.deadline_soffice_s": "seconds",
+    "admin.label.read.index_group_starting_at": "Group in the document index from",
+    "admin.unit.read.index_group_starting_at": "files",
+    "admin.label.read.index_group_names": "Names per group",
+    "admin.unit.read.index_group_names": "items",
+    # Page deep_scan
+    "admin.page.deep_scan.title": "Deep scan and packed files",
+    "admin.page.deep_scan.intro": (
+        "After reading, the scan computer knows only the beginning of long documents and only a "
+        "sample of a series. The deep scan reads them completely, word for word. That takes "
+        "longer, but afterwards the AI also finds details in the middle of a document."
+    ),
+    "admin.section.deep_scan.on_request.title": "Deep scan",
+    "admin.section.deep_scan.on_request.text": (
+        "A staff member can request the full text for a case. This takes precedence over the other "
+        "work."
+    ),
+    "admin.label.features.deep_scan.enabled": "Full text of a case on request",
+    "admin.label.features.deep_scan.extensions": "File types",
+    "admin.section.deep_scan.full_text.title": "Full text in advance",
+    "admin.section.deep_scan.full_text.text": (
+        "So that nobody has to wait, the scan computer reads the full text of all cases little by "
+        "little on its own in the quiet window. The minutes set how long it reads at a stretch "
+        "before it looks for new documents again."
+    ),
+    "admin.label.features.full_text.enabled": "Read in advance in the quiet window",
+    "admin.label.features.full_text.budget_min": "At most per round",
+    "admin.unit.features.full_text.budget_min": "minutes",
+    "admin.label.features.full_text.precedence": "Folders without a case: these first",
+    "admin.section.deep_scan.packed_files.title": "Packed files",
+    "admin.section.deep_scan.packed_files.text": (
+        "Some things are inside ZIP files or mail attachments. If this is on, the scan computer "
+        "reads their content too."
+    ),
+    "admin.label.features.archives.enabled": "Look into ZIP, RAR, 7z and mail attachments",
+    "admin.label.features.archives.depth": "Nested up to",
+    "admin.unit.features.archives.depth": "levels",
+    "admin.label.features.archives.deadline_s": "Time limit per packed file",
+    "admin.unit.features.archives.deadline_s": "seconds",
+    "admin.section.deep_scan.folder_directory.title": "Folder directory",
+    "admin.section.deep_scan.folder_directory.text": (
+        "A list of the folders on the file server, down to the single case; blocked folders are "
+        "missing from it. If the AI at the workstation does not find a case in the normal way, it "
+        "continues searching there."
+    ),
+    "admin.label.features.folder_directory.enabled": (
+        "Write a directory of the folders with every full pass"
+    ),
+    "admin.label.features.folder_directory.depth": "Depth of folders not assigned to a case",
+    "admin.unit.features.folder_directory.depth": "levels",
+    "admin.section.deep_scan.sidecar.title": "List of logs and images",
+    "admin.section.deep_scan.sidecar.text": (
+        "There are often too many logs and photos to name each one in the dossier. If you wish, "
+        "every case gets a separate list for them, with names only and without content."
+    ),
+    "admin.label.features.sidecar.enabled": "Create a list per case",
+    "admin.label.features.sidecar.file_name": "File name",
+    "admin.label.features.sidecar.title": "Heading",
+    "admin.label.features.sidecar.name_logs": "Heading for logs",
+    "admin.label.features.sidecar.name_images": "Heading for images",
+    "admin.label.features.sidecar.group_folder": "Group in the folder",
+    "admin.label.features.sidecar.identifier_pattern": "Search pattern of the identifier",
+    "admin.label.features.sidecar.name_identifier": "Word for files without an identifier",
+    # Page dossier
+    "admin.page.dossier.title": "Dossier and project page",
+    "admin.page.dossier.intro": (
+        "For every case the AI writes a dossier: what it is about, who is involved, what "
+        "happened last. The project page that your staff read is made from it. Here you set what "
+        "it contains."
+    ),
+    "admin.section.dossier.page.title": "Project page",
+    "admin.section.dossier.page.text": (
+        "The sections of the page from top to bottom. The AI writes some of them, the program "
+        "fills the others."
+    ),
+    "admin.label.dossier.page": "Sections of the page",
+    "admin.label.dossier.page.title": "Heading",
+    "admin.label.dossier.page.source": "Origin",
+    "admin.label.dossier.page.snippet": "Content from the AI",
+    "admin.label.dossier.page.snippet.part": "File name",
+    "admin.label.dossier.page.snippet.instruction": "Instruction to the AI",
+    "admin.label.dossier.page.snippet.update": "Rewrite on updates",
+    "admin.label.dossier.page.snippet.fields": "Fields",
+    "admin.label.dossier.page.snippet.fields.name": "Name",
+    "admin.label.dossier.page.snippet.fields.type": "Type",
+    "admin.label.dossier.page.snippet.fields.value_list": "Value list",
+    "admin.label.dossier.page.snippet.fields.instruction": "Instruction to the AI",
+    "admin.label.dossier.page.snippet.fields.caption": "Caption",
+    "admin.label.dossier.page.snippet.fields.header": "Also in the header of the dossier",
+    "admin.label.dossier.page.snippet.fields.subfields": "Subfields",
+    "admin.label.dossier.page.script": "Program block",
+    "admin.label.dossier.page.text": "Fixed text",
+    "admin.label.dossier.page.links": "Links below",
+    "admin.label.dossier.list_columns": "Additional columns in the lists",
+    "admin.label.dossier.list_columns.field": "Header field",
+    "admin.label.dossier.list_columns.title": "Heading",
+    "admin.label.dossier.list_columns.filter": "With filter",
+    "admin.section.dossier.header.title": "Facts in the header of the dossier",
+    "admin.section.dossier.header.text": (
+        "Fixed facts that every dossier should have, such as contact person or order total. If "
+        "they are also a column in the lists, cases can be sorted by them and filtered by one of "
+        "the columns. A value list allows only certain terms, so that not every dossier calls it "
+        "something else."
+    ),
+    "admin.label.dossier.header_fields": "Header fields",
+    "admin.label.dossier.header_fields.name": "Name",
+    "admin.label.dossier.header_fields.type": "Type",
+    "admin.label.dossier.header_fields.value_list": "Value list",
+    "admin.label.dossier.header_fields.instruction": "Instruction to the AI",
+    "admin.label.dossier.header_fields.caption": "Caption",
+    "admin.label.dossier.header_fields.header": "Also in the header of the dossier",
+    "admin.label.dossier.header_fields.subfields": "Subfields",
+    "admin.label.dossier.value_lists": "Value lists",
+    "admin.label.dossier.value_lists.name": "Name",
+    "admin.label.dossier.value_lists.values": "Terms",
+    "admin.label.dossier.required_facts": "Required facts per case type",
+    "admin.label.dossier.required_facts.type": "Case type",
+    "admin.label.dossier.required_facts.facts": "Facts",
+    "admin.label.dossier.tags": "Tags",
+    "admin.section.dossier.misc.title": "Misc field",
+    "admin.section.dossier.misc.text": (
+        "An additional field in every part of the dossier that the AI fills, meant for important "
+        "things that fit in no other field."
+    ),
+    "admin.label.dossier.misc_caption": "Caption",
+    "admin.label.dossier.misc": "Field name",
+    "admin.section.dossier.start_page.title": "Start page",
+    "admin.section.dossier.start_page.text": (
+        "What the overview for staff shows. Be careful with the first value: it also decides "
+        "which case counts as active. The AI works on active cases before the archived ones."
+    ),
+    "admin.label.times.active_days": "Case counts as active after a change in the last",
+    "admin.unit.times.active_days": "days",
+    "admin.label.times.overview_days": "Activity log shows",
+    "admin.unit.times.overview_days": "days",
+    "admin.label.times.incident_days": "Resolved items stay green for",
+    "admin.unit.times.incident_days": "days",
+    "admin.section.dossier.technical.title": "Technical",
+    "admin.section.dossier.technical.text": (
+        "Names that other parts rely on. Only change them together with your support."
+    ),
+    "admin.label.dossier.web_folder": "Folder of the web pages",
+    "admin.label.dossier.field_type": "Header field of the case type",
+    # Page facts
+    "admin.page.facts.title": "Facts and parties",
+    "admin.page.facts.intro": (
+        "From the documents the AI extracts the most important facts: appointments, amounts, "
+        "companies and their roles. Here you give it terms and say what it should look out for."
+    ),
+    "admin.section.facts.terms.title": "Allowed terms",
+    "admin.section.facts.terms.text": (
+        "Without guidance the AI chooses its own terms, and the same thing is called “customer” in "
+        "one place and “client” in another. With a list it uses only those terms. If one of the "
+        "first four lists stays empty, everything is allowed there."
+    ),
+    "admin.label.features.facts.appointment_types": "Types of appointments",
+    "admin.label.features.facts.document_type": "Document types",
+    "admin.label.features.facts.amount_type": "Types of amounts",
+    "admin.label.features.facts.roles": "Roles",
+    "admin.label.features.facts.single_role": "Roles with only one company",
+    "admin.label.features.facts.own_roles": "Roles of your own company",
+    "admin.section.facts.hints.title": "Hints to the AI",
+    "admin.section.facts.hints.text": (
+        "Sentences the AI is given when reading the documents or when writing the dossier. Good "
+        "for particularities of your company that it cannot know."
+    ),
+    "admin.label.features.facts.hints": "When reading the documents",
+    "admin.label.features.facts.hint_dossier": "When writing the dossier",
+    "admin.label.features.facts.reference": "Reference per document",
+    "admin.section.facts.parties.title": "Parties",
+    "admin.section.facts.parties.text": (
+        "Collects from the documents of a case who takes part and in which role. This becomes the "
+        "list of parties in the dossier. The fields determine which facts it holds about each of "
+        "them."
+    ),
+    "admin.label.features.parties.enabled": "Collect places that may name parties",
+    "admin.label.features.parties.fields": "Fields per party",
+    "admin.label.features.parties.fields.name": "Name",
+    "admin.label.features.parties.fields.type": "Type",
+    "admin.label.features.parties.fields.value_list": "Value list",
+    "admin.label.features.parties.fields.instruction": "Instruction to the AI",
+    "admin.label.features.parties.fields.caption": "Caption",
+    "admin.label.features.parties.fields.header": "Also in the header of the dossier",
+    "admin.label.features.parties.fields.subfields": "Subfields",
+    "admin.label.features.parties.template": "Template of the list of parties",
+    "admin.label.features.parties.context_char": "Text around a place found",
+    "admin.unit.features.parties.context_char": "characters",
+    "admin.label.features.parties.postal_code_pattern": "Search pattern of the postal code",
+    "admin.label.features.parties.case_genitive": "Word for the case",
+    "admin.section.facts.predecessor.title": "Find the predecessor",
+    "admin.section.facts.predecessor.text": (
+        "A quote often becomes an order with a number of its own. The scan computer recognizes "
+        "this by shared files and links one to the other."
+    ),
+    "admin.label.features.quote_search.enabled": "Search for the predecessor",
+    "admin.label.features.quote_search.from": "Type of the predecessor",
+    "admin.label.features.quote_search.to": "Type of the successor",
+    "admin.label.features.quote_search.coverage": "Shared files at least",
+    "admin.unit.features.quote_search.coverage": "(0 to 1)",
+    "admin.label.features.quote_search.min_rarely": "Rare shared files at least",
+    "admin.unit.features.quote_search.min_rarely": "items",
+    "admin.label.features.quote_search.rarely_limit": "A file counts as rare in at most",
+    "admin.unit.features.quote_search.rarely_limit": "cases",
+    "admin.section.facts.recognition.title": "Recognition",
+    "admin.section.facts.recognition.text": (
+        "Fine settings by which dates, company names and totals are recognized. The defaults "
+        "match the language set."
+    ),
+    "admin.label.features.facts.keywords": "Excerpts around these words",
+    "admin.label.features.facts.total_from": "Look up the total for",
+    "admin.label.features.facts.legal_forms": "Legal forms ignored when comparing",
+    "admin.label.features.facts.similar": "Same company from similarity",
+    "admin.unit.features.facts.similar": "(0 to 1)",
+    "admin.label.features.facts.without_fingerprint": (
+        "Document and appointment types that do not cause a renewal of the dossier"
+    ),
+    "admin.label.features.facts.case": "Word for the case",
+    "admin.label.features.facts.months": "Month names",
+    "admin.label.features.facts.date_patterns": "Date forms",
+    # Page notices
+    "admin.page.notices.title": "Feedback on requests",
+    "admin.page.notices.intro": (
+        "The scan computer can report back to the workstation what has become of a request, for "
+        "example that a requested deep scan is finished. When staff ask their AI about the deep "
+        "scan, it reads this feedback."
+    ),
+    "admin.section.notices.window.title": "Feedback on requests",
+    "admin.section.notices.window.text": (
+        "If this is off, there is no feedback. The workstation then does not show why a request "
+        "has failed."
+    ),
+    "admin.label.features.notices.enabled": "Write feedback",
+    "admin.label.features.notices.sender": "Sender name",
+    "admin.label.features.notices.retain_days": "Results stay for",
+    "admin.unit.features.notices.retain_days": "days",
+    "admin.label.features.notices.folder": "Folder",
+    # Page company
+    "admin.page.company.title": "Company and language",
+    "admin.page.company.intro": (
+        "Basic facts that appear in many places: in the dossiers, on the web pages and in the jobs "
+        "to the AI."
+    ),
+    "admin.section.company.company.title": "Company",
+    "admin.section.company.company.text": (
+        "The company name tells the AI who “we” are, so that it does not take your own "
+        "letterhead for the client. Name, tag and language are set once during setup."
+    ),
+    "admin.label.company.name": "Company name",
+    "admin.label.company.page_title": "Heading of the start page",
+    "admin.label.company.tag": "Company tag",
+    "admin.label.language": "Language",
+    # Page machine
+    "admin.page.machine.title": "Computer and folders",
+    "admin.page.machine.intro": (
+        "Where the scan computer stores its data and which helper programs it uses. This is set "
+        "during setup and rarely changes afterwards."
+    ),
+    "admin.section.machine.locations.title": "Storage locations",
+    "admin.section.machine.locations.text": (
+        "Three locations without which nothing runs: the memory with the dossiers, the work "
+        "folder for intermediate data and the ledger. A wrong path brings everything to a stop, "
+        "so only the setup changes them."
+    ),
+    "admin.label.machine.memory": "Memory",
+    "admin.label.machine.work_dir": "Work folder",
+    "admin.label.machine.log_folder": "Ledger and logs",
+    "admin.section.machine.more_locations.title": "Further locations",
+    "admin.section.machine.more_locations.text": (
+        "If the fields stay empty, the scan computer uses its usual locations. Only the file "
+        "with the passwords needs an entry of its own."
+    ),
+    "admin.label.machine.exchange": "Inbox",
+    "admin.label.machine.secrets_file": "File with passwords",
+    "admin.label.machine.log_archive": "Old logs",
+    "admin.label.machine.log_max_mb": "Start a new log from",
+    "admin.unit.machine.log_max_mb": "MB",
+    "admin.section.machine.performance.title": "Performance",
+    "admin.section.machine.performance.text": (
+        "Reading several files at the same time is faster, but puts load on the computer. Limit "
+        "it if someone else works on the same computer."
+    ),
+    "admin.label.machine.worker": "Parallel readers when reading",
+    "admin.unit.machine.worker": "(0 = all cores)",
+    "admin.label.machine.worker_depth": "Parallel readers in the deep scan",
+    "admin.unit.machine.worker_depth": "(0 = as above)",
+    "admin.section.machine.programs.title": "Helper programs",
+    "admin.section.machine.programs.text": (
+        "Programs that get text out of scans, PDFs and old Word files and open packed files such "
+        "as RAR and 7z. If one is missing, those files stay unread."
+    ),
+    "admin.label.machine.tesseract": "Text recognition",
+    "admin.label.machine.tessdata": "Language data of the text recognition",
+    "admin.label.machine.pdftotext": "Text from PDFs",
+    "admin.label.machine.soffice": "Old Word files",
+    "admin.label.machine.tar": "Open packed files",
+    "admin.section.machine.reconcile.title": "Night reconcile",
+    "admin.section.machine.reconcile.text": (
+        "Every night the scan computer compares whether file server and dossiers still match, "
+        "and writes a report on it."
+    ),
+    "admin.label.reconcile.report_keep": "Reports to keep",
+    "admin.unit.reconcile.report_keep": "items",
+    "admin.label.reconcile.old_starting_at_days": "Collapse findings after",
+    "admin.unit.reconcile.old_starting_at_days": "days",
+    "admin.section.machine.admin.title": "Administration",
+    "admin.section.machine.admin.text": (
+        "This interface only runs while it is needed. If nobody uses it any more, it closes "
+        "after the time set."
+    ),
+    "admin.label.machine.admin_idle_min": "Administration closes after",
+    "admin.unit.machine.admin_idle_min": "minutes",
+    # Page modules
+    "admin.page.modules.title": "Add-ons",
+    "admin.page.modules.intro": (
+        "The core reads documents and writes dossiers. Additional tasks are done by add-ons that "
+        "you switch on and off one by one. If an add-on is off, the rest keeps running unchanged."
+    ),
+    "admin.section.modules.modules.title": "Add-ons",
+    "admin.section.modules.modules.text": "What is switched on beyond the core.",
+    "admin.label.features.addons": "Add-ons switched on",
+    "admin.section.modules.folders.title": "Further folders with add-ons",
+    "admin.section.modules.folders.text": "For add-ons that are not shipped with the program.",
+    "admin.label.features.addon_paths": "Folders",
+    # Page backups
+    "admin.page.backups.title": "Backups",
+    "admin.page.backups.intro": (
+        "Here you keep the present state of the settings and bring back an earlier one. With a "
+        "comment you still know later why you changed something."
+    ),
+    "admin.section.backups.backups.title": "Back up the settings",
+    "admin.section.backups.backups.text": (
+        "A backup is a copy of the file with the settings. If that builds on a second file in the "
+        "same folder, this one is included too. Other files, passwords, dossiers and documents are "
+        "not part of it; they also stay as they are when a backup is restored."
+    ),
+    # The interface itself; double brackets: the page fills them, not the catalog
+    "admin.ui.brand": "Knowledge base",
+    "admin.ui.title": "Administration of the scan computer",
+    "admin.ui.navigation": "Areas",
+    "admin.ui.skip": "Skip to the content",
+    "admin.ui.close": "Close",
+    "admin.ui.reload": "Reload",
+    "admin.ui.quoted": "“{{name}}”",
+    "admin.ui.nav.open": "{{n}} open",
+    "admin.ui.nav.off": "off",
+    "admin.ui.start.title": "Overview",
+    "admin.ui.start.intro": "What the scan computer is doing right now, and where to set it.",
+    "admin.ui.plan.loading": "The plan is being calculated.",
+    "admin.ui.plan.refused": "No plan can be calculated with these values.",
+    "admin.ui.plan.failed": "The plan could not be calculated just now.",
+    "admin.ui.plan.outdated": "Below is still the last valid plan, it is outdated.",
+    "admin.ui.plan.continuous": "The computer runs all the time and is not woken.",
+    "admin.ui.plan.never": "No wake time is set. The computer is never woken.",
+    "admin.ui.plan.not_set_up": (
+        "Waking is not set up on this computer, so it is not woken. The plan shows what the "
+        "settings intend."
+    ),
+    "admin.ui.plan.once": "The computer is woken once a week.",
+    "admin.ui.plan.times": "The computer is woken {{n}} times a week.",
+    "admin.ui.plan.next": "The next time: {{time}}.",
+    "admin.ui.plan.saving": (
+        "In energy saving mode every day counts as a rest day as a whole. For the quiet window "
+        "only the hours that are set are shown here."
+    ),
+    "admin.ui.plan.archive_off": (
+        "“{{name}}” is off, so the hours for archived cases are not drawn here. Archived cases "
+        "that already have a written dossier are still kept up to date by the AI in these hours."
+    ),
+    "admin.ui.plan.holiday": (
+        "Additional holidays are not drawn. On them the quiet window and the hours for archived "
+        "cases apply all day, waking stays as usual."
+    ),
+    "admin.ui.plan.picture": "Picture of the week, hour by hour. The same is given as text below.",
+    "admin.ui.plan.quiet": "Quiet window",
+    "admin.ui.plan.archive": "Hours for archived cases",
+    "admin.ui.plan.wake": "Waking",
+    "admin.ui.plan.now": "Now",
+    "admin.ui.plan.day": "Day",
+    "admin.ui.plan.as_text": "Plan of the week as text, hours from 0 to 24",
+    "admin.ui.plan.none": "none",
+    "admin.ui.plan.all_day": "all day",
+    "admin.ui.waking.continuous": (
+        "Waking only exists in energy saving mode. At the moment continuous operation is chosen."
+    ),
+    "admin.ui.waking.change": "Change the operating mode",
+    "admin.ui.waking.free_days": (
+        "For waking, only the weekdays that you choose as free days of the hours for archived "
+        "cases count as free, even if these have no hours of their own. Rest days and holidays "
+        "do not count for this."
+    ),
+    "admin.ui.waking.free_days_change": "Change the free days",
+    "admin.ui.overview.loading": "The overview is loading.",
+    "admin.ui.overview.as_of": "As of {{time}}.",
+    "admin.ui.overview.renews": "The overview renews itself.",
+    "admin.ui.overview.not_renewed": (
+        "The overview could not be renewed, below is the last state. It keeps trying."
+    ),
+    "admin.ui.overview.none": "The overview could not be read. It keeps trying.",
+    "admin.ui.overview.saved": "This shows what is saved. Your open changes are not included yet.",
+    "admin.ui.overview.problem.config_unusable": (
+        "Not readable, because something is wrong with the configuration."
+    ),
+    "admin.ui.overview.problem.memory_missing": (
+        "The folder with the data of the knowledge base cannot be reached."
+    ),
+    "admin.ui.overview.problem.pulse_missing": (
+        "The scan computer has not written a sign of life yet. The service has probably never "
+        "run here."
+    ),
+    "admin.ui.overview.problem.pulse_unreadable": (
+        "The sign of life of the scan computer is not readable."
+    ),
+    "admin.ui.overview.problem.ledger_missing": (
+        "There is no ledger yet. The service creates it when it starts for the first time."
+    ),
+    "admin.ui.overview.problem.ledger_unreadable": (
+        "The ledger is not readable right now. It may be locked, incomplete or damaged."
+    ),
+    "admin.ui.overview.problem.ai_not_loaded": (
+        "An AI connector is chosen, but it or its calculation does not run. The command vbkb "
+        "check tells why."
+    ),
+    "admin.ui.overview.problem.failed": "This part could not be read.",
+    "admin.ui.overview.problem.other": "This part is not available at the moment.",
+    "admin.ui.overview.condition.title": "Condition",
+    "admin.ui.overview.condition.text": (
+        "Whether the scan computer is working. For this the service writes a sign of life in "
+        "every round."
+    ),
+    "admin.ui.overview.alive.fine": "Runs without a fault",
+    "admin.ui.overview.alive.yes": "Is running",
+    "admin.ui.overview.alive.was": "Was running last",
+    "admin.ui.overview.alive.see": "Not everything is in order or readable, see: {{names}}.",
+    "admin.ui.overview.alive.ai_not": (
+        "The AI process is not running. That is normal shortly after the computer starts. If it "
+        "stays that way, check whether it was started."
+    ),
+    "admin.ui.overview.alive.no": "No sign of life since {{time}}",
+    "admin.ui.overview.alive.no_text": (
+        "More than {{minutes}} minutes without a sign of life count as an outage, planned sleep "
+        "is already included. Check that the computer is on and the service is running."
+    ),
+    "admin.ui.overview.alive.last": "Last sign of life",
+    "admin.ui.overview.mode": "Operating mode",
+    "admin.ui.overview.waking.next": "Next waking",
+    "admin.ui.overview.waking.continuous": (
+        "none, in continuous operation the computer runs all the time"
+    ),
+    "admin.ui.overview.waking.not_set_up": "none, waking is not set up on this computer",
+    "admin.ui.overview.waking.no_wake_time": "none, no wake time is set",
+    "admin.ui.overview.waking.other": "none planned",
+    "admin.ui.overview.faults.title": "Faults",
+    "admin.ui.overview.faults.text": (
+        "What is not working right now and not fixed yet: first the faults, then failed cases, "
+        "the newest first in each."
+    ),
+    "admin.ui.overview.faults.none": "No open fault.",
+    "admin.ui.overview.faults.last_sign": (
+        "This is what was known at the last sign of life. What came after is not known."
+    ),
+    "admin.ui.overview.faults.no_sign": (
+        "It is not known whether the computer is working right now. So this may be out of date."
+    ),
+    "admin.ui.overview.faults.begun": "Started: {{what}}, {{time}}. Its end is not known.",
+    "admin.ui.overview.faults.failed": "{{folder}}: not read in, failed twice, since {{time}}.",
+    "admin.ui.overview.faults.running": "Running now: {{what}}, since {{time}}.",
+    "admin.ui.overview.run.case": "reading in single cases",
+    "admin.ui.overview.run.poll": "looking for new and changed documents",
+    "admin.ui.overview.run.sweep": "full pass over all cases",
+    "admin.ui.overview.run.deep_scan": "deep scan",
+    "admin.ui.overview.run.full_text": "full text in advance",
+    "admin.ui.overview.quota.title": "Quota of the AI",
+    "admin.ui.overview.quota.text": (
+        "How much is used of what your provider or your budget allows. It decides whether the AI "
+        "starts a new session."
+    ),
+    "admin.ui.overview.quota.off": "No AI is connected, so nothing is used.",
+    "admin.ui.overview.quota.empty": "There is no measurement yet.",
+    "admin.ui.overview.quota.used": "{{percent}}%",
+    "admin.ui.overview.quota.limit": "Limit for archived cases: {{percent}}%.",
+    "admin.ui.overview.quota.until": "Starts again: {{time}}.",
+    "admin.ui.overview.quota.mark": (
+        "The line shows the limit for archived cases, the bar the reported use. Archived cases can "
+        "also wait before the line is reached, for example because running sessions count as well."
+    ),
+    "admin.ui.overview.quota.as_text": "Calculation as text",
+    "admin.ui.overview.quota.change": "Set the quota",
+    "admin.ui.overview.ai.title": "Work of the AI",
+    "admin.ui.overview.ai.text": (
+        "What the AI is working on and what comes next. Requests of the staff come before "
+        "everything else, archived cases last."
+    ),
+    "admin.ui.overview.ai.ok": "The AI process is running.",
+    "admin.ui.overview.ai.running_not": (
+        "The AI process is not running. Nothing is prepared until it runs again."
+    ),
+    "admin.ui.overview.ai.disabled": "The AI is switched off.",
+    "admin.ui.overview.ai.logout": "The AI is logged out.",
+    "admin.ui.overview.ai.halted": "The AI is halted.",
+    "admin.ui.overview.ai.other": "The condition of the AI is not known.",
+    "admin.ui.overview.ai.none": (
+        "No AI connector is chosen. Reading and searching work all the same."
+    ),
+    "admin.ui.overview.ai.since": "since {{time}}",
+    "admin.ui.overview.ai.sessions": "Running sessions",
+    "admin.ui.overview.ai.no_dossier": "without a dossier",
+    "admin.ui.overview.ai.requests": "Requests in the queue",
+    "admin.ui.overview.ai.waits": "waiting:",
+    "admin.ui.overview.ai.waits_until": "waiting until {{time}}:",
+    "admin.ui.overview.ai.maintenance": "Active cases",
+    "admin.ui.overview.ai.parties": "Dossiers whose parties are to be caught up on",
+    "admin.ui.overview.ai.archives": "Archived cases",
+    "admin.ui.overview.ai.archives_of": "{{filled}} prepared, {{open}} open",
+    "admin.ui.overview.ai.archives_off": (
+        "archived cases without a dossier are not prepared on their own"
+    ),
+    "admin.ui.overview.ai.change": "Set the AI",
+    "admin.ui.overview.modules.title": "Modules",
+    "admin.ui.overview.modules.text": "What is switched on beyond the core.",
+    "admin.ui.overview.modules.on": "switched on",
+    "admin.ui.overview.modules.off": "off",
+    "admin.ui.overview.changes.title": "Last changes to the settings",
+    "admin.ui.overview.changes.text": (
+        "What was changed here or with a command, the newest first. Changes made to the file by "
+        "hand are not listed."
+    ),
+    "admin.ui.overview.changes.none": "Nothing has been changed yet.",
+    "admin.ui.overview.changes.when": "When",
+    "admin.ui.overview.changes.reason": "Reason",
+    "admin.ui.search.label": "Search for a setting",
+    "admin.ui.search.placeholder": "Search for a setting, for example holiday",
+    "admin.ui.search.one": "1 result for “{{query}}”",
+    "admin.ui.search.many": "{{n}} results for “{{query}}”",
+    "admin.ui.search.hint": "A click leads to the setting.",
+    "admin.ui.search.nothing": "Try another word, for example waking, language or archived.",
+    "admin.ui.advanced.switch": "Advanced",
+    "admin.ui.advanced.one": "Show 1 advanced setting",
+    "admin.ui.advanced.many": "Show {{n}} advanced settings",
+    "admin.ui.section.needs": "Only takes effect when “{{name}}” is on.",
+    "admin.ui.section.setup_again": (
+        "Run the setup again after a change, otherwise the computer is not woken or is woken by "
+        "the old plan."
+    ),
+    "admin.ui.field.differs": "Changed from default",
+    "admin.ui.field.reset": "back to default",
+    "admin.ui.field.reset_of": "{{name}}: back to default",
+    "admin.ui.field.default": "Default: {{value}}",
+    "admin.ui.field.add": "add",
+    "admin.ui.field.add_to": "{{name}}: add",
+    "admin.ui.field.remove": "Remove {{name}}",
+    "admin.ui.field.other_value": "Other value …",
+    "admin.ui.field.no_number": "Only a number is possible here.",
+    "admin.ui.field.no_whole_number": "Only a whole number is possible here.",
+    "admin.ui.field.between": "Allowed: {{smallest}} to {{largest}}.",
+    "admin.ui.field.at_least": "Allowed: {{smallest}} or more.",
+    "admin.ui.field.at_most": "Allowed: {{largest}} at most.",
+    "admin.ui.field.also": "Also allowed: {{values}}.",
+    "admin.ui.field.kept": "The value stays: {{value}}.",
+    "admin.ui.field.two_readings": (
+        "“{{value}}” can be read in two ways. Write thousands without a separator, and three "
+        "decimal places with a zero behind them."
+    ),
+    "admin.ui.field.as_above": "as above",
+    "admin.ui.value.on": "on",
+    "admin.ui.value.off": "off",
+    "admin.ui.value.empty": "empty",
+    "admin.ui.value.entry": "1 entry",
+    "admin.ui.value.entries": "{{n}} entries",
+    "admin.ui.day.monday": "Mon",
+    "admin.ui.day.tuesday": "Tue",
+    "admin.ui.day.wednesday": "Wed",
+    "admin.ui.day.thursday": "Thu",
+    "admin.ui.day.friday": "Fri",
+    "admin.ui.day.saturday": "Sat",
+    "admin.ui.day.sunday": "Sun",
+    "admin.ui.option.de": "German",
+    "admin.ui.option.en": "English (US)",
+    "admin.ui.option.en_gb": "English (UK)",
+    "admin.ui.option.es": "Spanish",
+    "admin.ui.option.ssl": "encrypted from the start (SSL)",
+    "admin.ui.option.starttls": "STARTTLS",
+    "admin.ui.option.low": "low",
+    "admin.ui.option.medium": "medium",
+    "admin.ui.option.high": "high",
+    "admin.ui.option.omit": "leave out and report",
+    "admin.ui.option.as_case": "keep as a case",
+    "admin.ui.option.general": "only read as text",
+    "admin.ui.entry.add": "Add entry",
+    "admin.ui.entry.add_to": "{{name}}: add entry",
+    "admin.ui.entry.new": "New entry",
+    "admin.ui.entry.up": "move up",
+    "admin.ui.entry.down": "move down",
+    "admin.ui.entry.remove": "Remove entry",
+    "admin.ui.entry.added": "{{name}}: new",
+    "admin.ui.entry.removed": "{{name}}: dropped",
+    "admin.ui.entry.order": "Entries in this order: {{names}}",
+    "admin.ui.mode.continuous.title": "Continuous operation",
+    "admin.ui.mode.continuous.text": (
+        "The computer is always on. Needed if questions are to be answered at once."
+    ),
+    "admin.ui.mode.saving.title": "Energy saving mode",
+    "admin.ui.mode.saving.text": (
+        "The computer sleeps and wakes up at fixed times. Questions wait until it wakes next."
+    ),
+    "admin.ui.connector.none": "No AI",
+    "admin.ui.connector.none_text": "Only reading and searching",
+    "admin.ui.connector.suits": "Suits {{name}}.",
+    "admin.ui.connector.suggest": (
+        "The calculation “{{name}}” suits {{connector}}. At the moment “{{current}}” applies."
+    ),
+    "admin.ui.connector.take": "Change to “{{name}}”",
+    "admin.ui.module.on": "{{name}} is switched on",
+    "admin.ui.module.off": "{{name}} is switched off",
+    "admin.ui.module.switch": "Switch on {{name}}",
+    "admin.ui.module.shared": "Shared part. Switches itself on with {{names}}.",
+    "admin.ui.module.stopped": "Switched on, but not running at the moment:",
+    "admin.ui.module.unusable": (
+        "This cannot be used at the moment. If the reason names a wrong value, correct it in the "
+        "config file:"
+    ),
+    "admin.ui.secret.set": "set",
+    "admin.ui.secret.missing": "not set",
+    "admin.ui.secret.unknown": "unknown, the secrets file cannot be read",
+    "admin.ui.secret.placeholder": "set anew",
+    "admin.ui.secret.label": "{{name}}: set anew",
+    "admin.ui.secret.send": "Set",
+    "admin.ui.secret.send_of": "Set {{name}}",
+    "admin.ui.secret.hint": (
+        "Is never shown, only replaced. “Set” saves at once, without reviewing and saving."
+    ),
+    "admin.ui.secret.no_file": (
+        "Passwords cannot be set yet because no file for them is entered. Enter one first and save."
+    ),
+    "admin.ui.secret.file_unsaved": (
+        "The file with passwords is filled in but not saved yet. Save first, then passwords can be "
+        "set."
+    ),
+    "admin.ui.secret.to_file": "To “{{name}}” on the page “{{page}}”",
+    "admin.ui.secret.waiting": (
+        "Typed but not set yet: {{names}}. The button “Set” next to the field does that."
+    ),
+    "admin.ui.secret.no_answer": (
+        "The administration did not answer. Whether the value was set is not known; enter it again."
+    ),
+    "admin.ui.action.check": "Check connection",
+    "admin.ui.action.read_pointer": "Create read pointer",
+    "admin.ui.action.read_pointer_new": "Create read pointer anew",
+    "admin.ui.action.yes": "Yes",
+    "admin.ui.action.cancel": "Cancel",
+    "admin.ui.action.running": "Running. This can take a minute.",
+    "admin.ui.action.unsaved": "The saved values apply. Your changes are not saved yet.",
+    "admin.ui.action.no_answer": (
+        "The administration did not answer. Whether it worked is not known."
+    ),
+    "admin.ui.senders.title": "Unknown senders",
+    "admin.ui.senders.none": "No unknown senders.",
+    "admin.ui.senders.identifier": "Identifier",
+    "admin.ui.senders.name": "Name",
+    "admin.ui.senders.name_of": "Name for {{identifier}}",
+    "admin.ui.senders.last": "Last seen",
+    "admin.ui.senders.look_up": "Look in {{name}}",
+    "admin.ui.senders.release": "Release",
+    "admin.ui.senders.release_of": "Release {{identifier}}",
+    "admin.ui.senders.no_name": "Please enter a name.",
+    "admin.ui.senders.waiting": "Names typed but not released yet: {{names}}.",
+    "admin.ui.foot.one": "1 change is not saved yet.",
+    "admin.ui.foot.many": "{{n}} changes are not saved yet.",
+    "admin.ui.foot.discard": "Discard",
+    "admin.ui.foot.review": "Review and save",
+    "admin.ui.review.title": "Review changes",
+    "admin.ui.review.setting": "Setting",
+    "admin.ui.review.before": "Before",
+    "admin.ui.review.after": "New",
+    "admin.ui.review.effect": "Takes effect with the next round of the scan computer.",
+    "admin.ui.review.setup": (
+        "After that the setup has to run once, otherwise the old plan still wakes the computer."
+    ),
+    "admin.ui.review.why": "Reason for the change, kept in the change log",
+    "admin.ui.review.back": "Back",
+    "admin.ui.review.save": "Save",
+    "admin.ui.review.keep": "Reload and keep my changes",
+    "admin.ui.review.lost": (
+        "These changes were dropped because the setting no longer exists: {{names}}."
+    ),
+    "admin.ui.review.nothing_left": (
+        "Reloaded. Nothing is left to save, your values already stand in the config."
+    ),
+    "admin.ui.review.not_reloaded": (
+        "Reloading did not work. Your changes are still here, try again in a moment."
+    ),
+    "admin.ui.review.unsure": (
+        "Whether anything was saved is not known. Reload the page and check before you try again."
+    ),
+    "admin.ui.saved": "Saved. The changes take effect with the next round of the scan computer.",
+    "admin.ui.saved_setup": (
+        "Now run the setup once, otherwise the old plan still wakes the computer."
+    ),
+    "admin.ui.problem.title": "The config cannot be read",
+    "admin.ui.problem.text": (
+        "The scan computer does not work with it either. Correct the value named below in the "
+        "file, then reload."
+    ),
+    "admin.ui.problem.kept": (
+        "Your changes that are not saved yet ({{n}}) are kept as long as this page is open."
+    ),
+    "admin.ui.gone.text": (
+        "The administration does not answer, it has probably ended. Your entries stay visible "
+        "here but are not saved. Open the administration again and enter them there."
+    ),
+    "admin.ui.gone.retry": "Try again",
+    "admin.ui.gone.saving": (
+        "The administration did not answer. Whether anything was saved is not known. Open the "
+        "administration again and check there."
+    ),
+    "admin.ui.stop.button": "Close the administration",
+    "admin.ui.stop.anyway": "Close anyway",
+    "admin.ui.stop.done": "The administration is closed",
+    "admin.ui.stop.close": "You can close this page now. The scan computer keeps working.",
+    "admin.ui.error.changed_meanwhile": (
+        "The config has changed in the meantime. Nothing was saved."
+    ),
+    "admin.ui.error.no_reason": "Please enter a reason.",
+    "admin.ui.error.invalid": "Nothing was saved:",
+    "admin.ui.error.invalid_value": "This value is not possible.",
+    "admin.ui.error.read_only": "This setting is only shown here.",
+    "admin.ui.error.unknown_setting": "This setting no longer exists.",
+    "admin.ui.error.set_and_removed": "This setting was to be changed and reset at the same time.",
+    "admin.ui.error.module_unusable": "This could not work afterwards.",
+    "admin.ui.error.config_unusable": (
+        "The config would not be readable afterwards, or is not readable even now."
+    ),
+    "admin.ui.error.aborted": "An error occurred. Try again.",
+    "admin.ui.error.bad_request": (
+        "The administration did not understand the request. Reload the page."
+    ),
+    "admin.ui.error.too_large": "That is too much at once. Save in smaller steps.",
+    "admin.ui.error.no_access": (
+        "This page belongs to an administration that has already ended. Open it again."
+    ),
+    "admin.ui.error.unknown_secret": "The administration does not know this password.",
+    "admin.ui.error.secret_refused": "The value was not set.",
+    "admin.ui.error.not_running": (
+        "The add-on is not running. Switch it on and save, then continue here."
+    ),
+    "admin.ui.error.action_running": (
+        "Another action is already running. Try again when it has finished."
+    ),
+    "admin.ui.error.unknown_action": "This action does not exist.",
+    "admin.ui.error.bad_arguments": "Something is missing for this.",
+    "admin.ui.error.no_output": "That did not work. The add-on gave no reason.",
+    "admin.ui.backup.comment": "Comment (optional)",
+    "admin.ui.backup.example": "For example: more headroom, because too much was left at night",
+    "admin.ui.backup.create": "Create backup",
+    "admin.ui.backup.created": "The backup has been created.",
+    "admin.ui.backup.unsaved": ("Only what is saved is backed up. Your changes are not saved yet."),
+    "admin.ui.backup.reading": "The backups are being read.",
+    "admin.ui.backup.none": "There is no backup yet.",
+    "admin.ui.backup.when": "Time",
+    "admin.ui.backup.note": "Comment",
+    "admin.ui.backup.comment_of": "Comment on the backup of {{time}}",
+    "admin.ui.backup.comment_save": "Save comment",
+    "admin.ui.backup.comment_save_of": "Save the comment on the backup of {{time}}",
+    "admin.ui.backup.comment_saved": "The comment is saved.",
+    "admin.ui.backup.waiting": "A comment typed for a backup is not saved.",
+    "admin.ui.backup.folder": (
+        "The backups are in the folder `{{folder}}`. The administration deletes none of them; "
+        "remove there yourself what you no longer need."
+    ),
+    "admin.ui.backup.base": (
+        "Some of the settings are in the file `{{file}}`. It is in another folder and may belong "
+        "to several computers. That is why it is neither backed up nor restored."
+    ),
+    "admin.ui.backup.restore": "Restore",
+    "admin.ui.backup.restore_of": "Restore the backup of {{time}}",
+    "admin.ui.backup.first": (
+        "You have changes that are not saved yet. Save or discard them first."
+    ),
+    "admin.ui.backup.same": "This backup matches the present state. There is nothing to restore.",
+    "admin.ui.backup.no_value": (
+        "No setting gets another value by this. Only what else is in the files changes."
+    ),
+    "admin.ui.backup.files": "These files are replaced: {{names}}.",
+    "admin.ui.backup.before": "The settings that apply now are backed up automatically first.",
+    "admin.ui.backup.not_running": (
+        "After restoring, not everything that is switched on in this backup will run. You can "
+        "restore it all the same. The reason:"
+    ),
+    "admin.ui.backup.restart": (
+        "A storage location changes too. It only applies once the service on the scan computer has "
+        "been restarted."
+    ),
+    "admin.ui.backup.refused": "Nothing was restored:",
+    "admin.ui.backup.unusable": "This backup cannot be restored:",
+    "admin.ui.backup.meanwhile": (
+        "The settings have changed in the meantime. Nothing was restored. Below is the comparison "
+        "with the new state."
+    ),
+    "admin.ui.backup.unsure": (
+        "Whether everything was restored is not known. Reload the page and check before you try "
+        "again."
+    ),
+    "admin.ui.backup.gone": (
+        "The administration did not answer. Whether anything was restored is not known. Open the "
+        "administration again and check there."
+    ),
+    "admin.ui.backup.done": (
+        "The backup of {{time}} has been restored. It takes effect with the next round of the scan "
+        "computer."
+    ),
+    "admin.ui.error.unknown_backup": "This backup no longer exists.",
+    "admin.ui.error.backup_unusable": "The backup is damaged or incomplete.",
+    "admin.ui.error.backup_failed": "An error occurred while reading or writing the backups.",
+    "admin.ui.error.restore_failed": "An error occurred while restoring.",
 }

@@ -809,7 +809,9 @@ def test_broken_archive_is_no_error(world):
     case = world.case({"kaputt.zip": b"PK\x03\x04 kein Archiv"})
     result = world.read(case, RUNS[0], values=_with_archives(world))
     archive = result["kaputt.zip"]
-    assert archive.entry.content == () and archive.entry.warning.startswith("Archiv nicht lesbar")
+    assert archive.entry.content == () and archive.entry.warning.startswith(
+        "Gepackte Datei nicht lesbar"
+    )
     assert list(result) == ["kaputt.zip"]
     assert _result_in_ledger(world, "kaputt.zip") == [domain.Result.OK]
 

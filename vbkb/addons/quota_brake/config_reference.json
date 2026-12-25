@@ -1,11 +1,11 @@
 {
   "_config_reference": "Settings of the addon quota_brake with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
   "quota_brake": {
-    "_legacy_share_5h": "Whole number (0 to 100). Highest level of the 5-hour window, in percent, up to which legacy cases start in their hours (times.legacy_window_*, without hours of their own times.quiet_window_*); it does not hold back staff questions and active cases.",
+    "_legacy_share_5h": "Whole number (0 to 100). Once this many percent of the 5-hour window are used, no session for archived cases starts until the window ends; everything used through the subscription counts. 0 = no sessions for archived cases once the subscription has reported a level.",
     "legacy_share_5h": 50,
-    "_legacy_share_day": "Number (0 to 100). Share of the week window, in percent, that legacy cases may use per 24 hours from the start of their hours; it does not hold back staff questions and active cases.",
+    "_legacy_share_day": "Number (0 to 100). Archived cases may use this many percent of the weekly limit per day; the day begins with the hours for archived cases, without hours of their own with the quiet window. 0 = no sessions for archived cases once the subscription has reported a level.",
     "legacy_share_day": 2.0,
-    "_legacy_week_limit": "Whole number (0 to 100). Level of the week window, in percent, from which legacy cases stop completely; it does not hold back staff questions and active cases.",
+    "_legacy_week_limit": "Whole number (0 to 100). Once this many percent of the weekly limit are used, no session for archived cases starts until the new week of the subscription begins; everything used through the subscription counts. 0 = no sessions for archived cases once the subscription has reported a level.",
     "legacy_week_limit": 80
   }
 }

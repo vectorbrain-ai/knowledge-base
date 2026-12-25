@@ -74,34 +74,64 @@ TEXTS: dict[str, str] = {
     "ai_opencode.reason.no_answer_notice": "keine Antwort (Rückgabe {return_value}): {notice}",
     # Erklärungen der Einstellungen (Beipackzettel, `vbkb config-reference`)
     "config.ai_opencode.model": (
-        "Modell für alle Auftragsarten, so wie opencode es nennt (anbieter/modell); leer = keine "
-        "KI-Sitzung startet."
+        "Modell für alle Aufgaben, so wie opencode es nennt (anbieter/modell); leer = es starten "
+        "nur Aufgaben, für die ein eigenes Modell eingetragen ist."
     ),
     "config.ai_opencode.initial_fill.model": (
-        "Modell der Erstbefüllung einer Akte (auch Nachfüllen und „Hallo“); leer = "
-        "ai_opencode.model."
+        "Modell für das erste Schreiben einer Akte, auch für fehlende Teile und für die "
+        "Testfrage, ob die KI wieder antwortet. Leer = das Modell für alle Aufgaben."
     ),
     "config.ai_opencode.update.model": (
-        "Modell der Fortschreibung einer Akte; leer = ai_opencode.model."
+        "Modell für das Fortschreiben einer bestehenden Akte. Leer = das Modell für alle Aufgaben."
     ),
     "config.ai_opencode.key_facts.model": (
-        "Modell der Grundangaben aus den Angaben der Dokumente; leer = ai_opencode.model."
+        "Modell für die Grundangaben einer Akte aus den Angaben der Dokumente. Leer = das Modell "
+        "für alle Aufgaben."
     ),
     "config.ai_opencode.parties.model": (
-        "Modell der Beteiligten aus den Fundstellen; leer = ai_opencode.model."
+        "Modell für die Beteiligten eines Vorgangs aus den Fundstellen. Leer = das Modell für "
+        "alle Aufgaben."
     ),
-    "config.ai_opencode.calibration.model": "Modell der Kalibrierung; leer = ai_opencode.model.",
+    "config.ai_opencode.calibration.model": (
+        "Modell für die Kalibrierung, also die Vorschläge für die Wortlisten. Leer = das Modell "
+        "für alle Aufgaben."
+    ),
     "config.ai_opencode.documents.model": (
-        "Modell der Stichwörter und Angaben je Dokument; leer = ai_opencode.model."
+        "Modell für die Stichwörter und Angaben je Dokument. Leer = das Modell für alle Aufgaben."
     ),
     "config.ai_opencode.check.model": (
-        "Modell der Prüfung eines fremden Textes (ohne Werkzeuge); leer = ai_opencode.model."
+        "Modell für das Prüfen eines fremden Textes; das nutzen nur Zusatzmodule. Leer = das "
+        "Modell für alle Aufgaben."
     ),
     "config.ai_opencode.inquiry.model": (
-        "Modell der Auskunft aus dem Gedächtnis (nur lesend); leer = ai_opencode.model."
+        "Modell für Auskünfte aus den Akten, bei denen die KI nur liest; das nutzen nur "
+        "Zusatzmodule. Leer = das Modell für alle Aufgaben."
     ),
     "config.ai_opencode.program": (
         "Das Programm opencode: ein Name wird im Suchpfad gesucht, ein Pfad muss als Datei "
         "dastehen."
     ),
+    # Seite der Admin-Oberfläche
+    "admin.page.ai_opencode.title": "opencode",
+    "admin.page.ai_opencode.intro": "Für andere Anbieter und eigene Modelle.",
+    "admin.section.ai_opencode.model.title": "Modell",
+    "admin.section.ai_opencode.model.text": (
+        "Ein Modell reicht für alles. Solange gar keines eingetragen ist, arbeitet die KI nicht."
+    ),
+    "admin.label.ai_opencode.model": "Modell für alle Aufgaben",
+    "admin.label.ai_opencode.program": "Programm opencode",
+    "admin.section.ai_opencode.tasks.title": "Modell je Aufgabe",
+    "admin.section.ai_opencode.tasks.text": (
+        "Nur wenn eine Aufgabe ein anderes Modell braucht, tragen Sie es in ihrer Zeile ein. "
+        "Bleibt die Zeile leer, gilt das Modell für alle Aufgaben."
+    ),
+    "admin.row.ai_opencode.tasks.initial_fill": "Akte erstmals schreiben",
+    "admin.row.ai_opencode.tasks.update": "Akte fortschreiben",
+    "admin.row.ai_opencode.tasks.key_facts": "Grundangaben",
+    "admin.row.ai_opencode.tasks.parties": "Beteiligte",
+    "admin.row.ai_opencode.tasks.documents": "Stichwörter und Angaben je Dokument",
+    "admin.row.ai_opencode.tasks.calibration": "Kalibrierung",
+    "admin.row.ai_opencode.tasks.check": "Fremden Text prüfen",
+    "admin.row.ai_opencode.tasks.inquiry": "Auskunft aus den Akten",
+    "admin.column.ai_opencode.tasks.model": "Modell",
 }

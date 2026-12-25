@@ -15,7 +15,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | Key | Default | Explanation |
 |---|---|---|
 | `company.name` | `""` | Text. Your own company name in pages and AI jobs, so the AI does not mistake your own letterhead for the client. |
-| `company.page_title` | `""` | Text. Heading of the start page in the web folder. Empty = the text in the configured language. |
+| `company.page_title` | `""` | Text. Shown at the top of the overview for staff. Empty = the text in the configured language. |
 | `company.tag` | `""` | Text. Placed first in the tags of all generated files; also the prefix of the names of the company skills. |
 
 ### `machine`
@@ -34,9 +34,10 @@ Every setting with its default and explanation: the core first, then the fields 
 | `machine.tessdata` | `""` | Path (environment variables like %NAME% are resolved). Folder of the OCR language data; empty = the bundled one. |
 | `machine.pdftotext` | `"pdftotext"` | Path (environment variables like %NAME% are resolved). Program that extracts text from PDFs. |
 | `machine.soffice` | Windows: `""`<br>Linux: `"soffice"` | Path (environment variables like %NAME% are resolved). Program for old Word files; empty = these remain a named gap. |
-| `machine.tar` | Windows: `"%SYSTEMROOT%\\System32\\tar.exe"`<br>Linux: `"bsdtar"` | Path (environment variables like %NAME% are resolved). Program for opening archives (libarchive: `tar.exe` under Windows, `bsdtar` under Linux). |
+| `machine.tar` | Windows: `"%SYSTEMROOT%\\System32\\tar.exe"`<br>Linux: `"bsdtar"` | Path (environment variables like %NAME% are resolved). This program opens RAR, 7z and rare kinds of ZIP; the scan computer reads other ZIP and TAR files itself (libarchive: `tar.exe` under Windows, `bsdtar` under Linux). |
 | `machine.worker` | `0` | Whole number. Parallel readers when ingesting; 0 = all cores. |
 | `machine.worker_depth` | `0` | Whole number. Parallel readers in the deep scan; 0 = same as when ingesting. |
+| `machine.admin_idle_min` | `30` | Whole number (at least 1). Minutes without use after which the administration (vbkb admin) closes. |
 
 ### `storage`
 
@@ -49,23 +50,23 @@ Every setting with its default and explanation: the core first, then the fields 
 
 | Key | Default | Explanation |
 |---|---|---|
-| `times.quiet_window_start` | `22` | Whole number (0 to 23). Hour (0–23) from which work is done at night. In energy saving mode (all seven days rest days), without hours of their own for legacy cases these hours also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.quiet_window_end` | `6` | Whole number (0 to 23). Hour (0–23) until which work is done at night; equal to the start = no nightly window, only rest days and holidays. In energy saving mode (all seven days rest days), without hours of their own for legacy cases these hours also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.quiet_window_start` | `22` | Whole number (0 to 23). From this hour (0–23) on, the heavy work runs in continuous operation. In energy saving mode the night wake times follow it as long as archived cases have no hours of their own. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.quiet_window_end` | `6` | Whole number (0 to 23). Until this hour (0–23) the heavy work runs in continuous operation; equal to the start = no nightly window, only rest days and holidays. In energy saving mode the night wake times follow it as long as archived cases have no hours of their own. Run the setup again after a change, otherwise the old plan wakes the computer. |
 | `times.rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Weekdays that are quiet windows all day (0 = Monday … 6 = Sunday); all seven = energy saving mode. Run the setup again after a change, otherwise the computer is not woken or is woken by the old plan. |
 | `times.holiday` | `[]` | List of days (YYYY-MM-DD). Days (YYYY-MM-DD) that are quiet windows all day, like rest days. |
-| `times.legacy_window_start` | `0` | Whole number (0 to 23). Hour (0–23) from which the AI prepares legacy cases; equal to the end = no hours of their own, the quiet window with its rest days applies. In energy saving mode (all seven days rest days), hours of their own also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.legacy_window_end` | `0` | Whole number (0 to 23). Hour (0–23) until which the AI prepares legacy cases; equal to the start = no hours of their own, the quiet window with its rest days applies. In energy saving mode (all seven days rest days), hours of their own also set the night wake times. Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.legacy_rest_days` | `[5, 6]` | List of whole numbers (0 to 6). Free days (0 = Monday … 6 = Sunday). If legacy cases have hours of their own (`times.legacy_window_start` differs from `times.legacy_window_end`), the AI prepares them all day on these days and on holidays; all seven = around the clock. In energy saving mode, even without hours of their own, the computer is woken on these weekdays, not on holidays, at the interval `times.wake_free_day_every_h`; there, run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.tick_s` | `300` | Whole number (at least 1). Seconds between two rounds of the service, also in energy saving mode; also the tick of the heartbeat (valid for 3 ticks, outage alarm after 6 ticks). The addon daemons start at their own interval `times.daemon_s`. |
-| `times.daemon_stuck_min` | `60` | Whole number (at least 1). Minutes an addon daemon may run at a stretch at most; if it holds its lock longer, it is stuck and the scan computer reports a fault. |
-| `times.daemon_s` | `60` | Whole number (at least 1). Seconds between two starts of the addon daemons (such as fetching questions); always applies, independent of the interval between rounds (`times.tick_s`). |
-| `times.wake_every_h` | `2` | Whole number (0 to 24). On working days, wake the computer every this many hours within the wake window; 0 = never wake then. Working days are all days except the free days (`times.legacy_rest_days`). Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.wake_free_day_every_h` | `2` | Whole number (0 to 24). On free days (`times.legacy_rest_days`), wake the computer every this many hours within the wake window; 0 = never wake then. Holidays do not count as free days for waking. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.wake_night_every_h` | `6` | Whole number (0 to 24). At night, wake the computer every this many hours, on all days; 0 = never wake at night. Night means the hours of their own for legacy cases (`times.legacy_window_start` to `times.legacy_window_end`), without them the quiet window; counted from the start. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, also of these hours, otherwise the old plan wakes the computer. |
-| `times.wake_window_start` | `8` | Whole number (0 to 23). Hour of the first wake time in the wake window, on working days and free days. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.wake_window_end` | `20` | Whole number (0 to 23). Hour before which the last wake in the wake window happens; equal to the start = around the clock. If the wake window runs past midnight, the hours after it belong to the day of the start. Only applies in energy saving mode (all seven days rest days). Run the setup again after a change, otherwise the old plan wakes the computer. |
-| `times.afterglow_min` | `15` | Whole number (at least 0). Minutes the computer stays awake after an addon attempt ends, for instance for follow-up questions. Only applies in energy saving mode (all seven days rest days), under Linux in continuous operation too. |
-| `times.active_days` | `7` | Whole number (at least 1). Cases with a change within this many days count as active. |
+| `times.legacy_window_start` | `0` | Whole number (0 to 23). From this hour (0–23) on, the AI works on archived cases; equal to the end = no hours of their own, then the quiet window with its rest days applies. In energy saving mode, if archived cases have their own hours, the night wake times follow them too. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.legacy_window_end` | `0` | Whole number (0 to 23). Until this hour (0–23) the AI works on archived cases; equal to the start = no hours of their own, then the quiet window with its rest days applies. In energy saving mode, if archived cases have their own hours, the night wake times follow them too. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.legacy_rest_days` | `[5, 6]` | List of whole numbers (0 to 6). On these weekdays (0 = Monday … 6 = Sunday) and on holidays, the hours for archived cases, if set, apply all day; all seven = around the clock. In energy saving mode the wake interval for free days applies on these weekdays, not on holidays, even if no such hours are set. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.tick_s` | `300` | Whole number (at least 1). The service waits this many seconds after one round before the next, also in energy saving mode. If its heartbeat is missing for six such intervals, the start page shows this in red; planned sleep does not count. |
+| `times.daemon_stuck_min` | `60` | Whole number (at least 1). If the service of an add-on runs longer than this many minutes at a stretch, it counts as stuck. The scan computer then reports a fault. |
+| `times.daemon_s` | `60` | Whole number (at least 1). The services of the add-ons start every this many seconds, such as fetching questions. This always applies, independent of the interval between rounds. |
+| `times.wake_every_h` | `2` | Whole number (0 to 24). On working days this many hours lie between two wake times during the day; 0 = never wake then. Only applies in energy saving mode; working days are all days except the free days set for archived cases. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_free_day_every_h` | `2` | Whole number (0 to 24). On the free days set for archived cases this many hours lie between two wake times during the day; 0 = never wake then. Only applies in energy saving mode; holidays count here like any other weekday. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_night_every_h` | `6` | Whole number (0 to 24). At night this many hours lie between two wake times, on all days and counted from the start of the night; 0 = never wake at night. Only applies in energy saving mode; night means the hours for archived cases or, without such hours, the quiet window. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_window_start` | `8` | Whole number (0 to 23). The first wake time during the day, on working days and free days; the interval set counts from it. Only applies in energy saving mode. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.wake_window_end` | `20` | Whole number (0 to 23). During the day the computer is woken only before this hour; equal to the first wake time = around the clock. Only applies in energy saving mode; if the time runs past midnight, the interval of the day on which it began still holds. Run the setup again after a change, otherwise the old plan wakes the computer. |
+| `times.afterglow_min` | `15` | Whole number (at least 0). The computer stays awake this many minutes after an add-on has finished its work, such as for follow-up questions. Only applies in energy saving mode, under Linux in continuous operation too. |
+| `times.active_days` | `7` | Whole number (at least 1). Without a change within this many days, a case counts as archived. The AI works on active cases first. |
 | `times.overview_days` | `30` | Whole number (at least 1). Period of the activity log on the start page, in days. |
 | `times.incident_days` | `7` | Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page. |
 
@@ -87,69 +88,69 @@ Every setting with its default and explanation: the core first, then the fields 
 
 | Key | Default | Explanation |
 |---|---|---|
-| `ai.connector` | `"opencode"` | Text. Name of the AI connector among the addons; empty = AI switched off. |
-| `ai.quota` | `"budget"` | Text. Name of the quota calculator among the addons, which decides when the AI may start; default budget = a dollar limit per day and month. |
-| `ai.legacy_prepare` | `true` | Switch (true or false). Prepare resting cases that have never been prepared, on its own. |
-| `ai.deadline_s` | `7200` | Whole number (at least 1). Time limit per AI session in seconds. |
-| `ai.core_document_max_kb` | `150` | Whole number (at least 1). Size of the core document excerpts per session in KB. |
+| `ai.connector` | `"opencode"` | Text. The scan computer reaches the AI through this add-on; empty = AI switched off. |
+| `ai.quota` | `"budget"` | Text. This add-on decides when the AI may start. Default budget = a dollar limit per day and month. |
+| `ai.legacy_prepare` | `true` | Switch (true or false). The AI prepares dormant cases without a dossier on its own. If this is off, such a case only gets a dossier when somebody requests it or something changes in the case. |
+| `ai.deadline_s` | `7200` | Whole number (at least 1). If an AI session takes longer than this many seconds, it is broken off and counts as failed. |
+| `ai.core_document_max_kb` | `150` | Whole number (at least 1). The AI gets at most this many KB of text from the core documents per session. Anything above that is missing from the excerpts. |
 | `ai.skill_initial_fill` | `"{tag}-initial-fill"` | Text. Skill the AI follows to write a dossier for the first time; `{tag}` = company tag. Default: from the language file. |
 | `ai.skill_refresh` | `"{tag}-refresh"` | Text. Skill the AI follows to update a dossier; `{tag}` = company tag. Default: from the language file. |
-| `ai.new_check_min` | `30` | Whole number (at least 1). Minutes after which to ask again when a decline gives no time. |
-| `ai.calibration.example.always_ingest` | `[]` | List of texts. Example words for `read.always_ingest` in the calibration job; empty = the first three. |
-| `ai.calibration.example.series_folder` | `[]` | List of texts. Example words for `read.series_folder` in the calibration job; empty = the first three. |
-| `ai.calibration.example.never_series_file_word` | `[]` | List of texts. Example words for `read.never_series_file_word` in the calibration job; empty = the first three. |
-| `ai.calibration.example.series_file_word` | `[]` | List of texts. Example words for `read.series_file_word` in the calibration job; empty = the first three. |
-| `ai.calibration.example.core_documents` | `[]` | List of texts. Example words for `read.core_documents` in the calibration job; empty = the first three. |
-| `ai.calibration.example.protocol_folder` | `[]` | List of texts. Example words for `read.protocol_folder` in the calibration job; empty = the first three. |
-| `ai.calibration.example.image_folder` | `[]` | List of texts. Example words for `read.image_folder` in the calibration job; empty = the first three. |
-| `ai.calibration.example.own_tasks_extensions` | `[]` | List of texts. Example words for `read.own_tasks_extensions` in the calibration job; empty = the first three. |
-| `ai.calibration.example.mail_extensions` | `[]` | List of texts. Example words for `read.mail_extensions` in the calibration job; empty = the first three. |
-| `ai.calibration.example.ignore_file_names` | `[]` | List of texts. Example words for `read.ignore_file_names` in the calibration job; empty = the first three. |
+| `ai.new_check_min` | `30` | Whole number (at least 1). If an AI session may not start and no time is given, the scan computer asks again after this many minutes. If the chosen calculation allows several dossiers at once, it already asks as soon as one of them is done. |
+| `ai.calibration.example.always_ingest` | `[]` | List of texts. The AI sees these examples for “Folders always read one by one” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.series_folder` | `[]` | List of texts. The AI sees these examples for “Folders with bulk data” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.never_series_file_word` | `[]` | List of texts. The AI sees these examples for “File name: never a series” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.series_file_word` | `[]` | List of texts. The AI sees these examples for “File name: series” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.core_documents` | `[]` | List of texts. The AI sees these examples for “Core documents” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.protocol_folder` | `[]` | List of texts. The AI sees these examples for “Folders with logs” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.image_folder` | `[]` | List of texts. The AI sees these examples for “Image folders” during the calibration; empty = the first three of the list. |
+| `ai.calibration.example.own_tasks_extensions` | `[]` | List of texts. No effect: the calibration suggests nothing for “Extensions of own products”. |
+| `ai.calibration.example.mail_extensions` | `[]` | List of texts. No effect: the calibration suggests nothing for “Extensions of mails”. |
+| `ai.calibration.example.ignore_file_names` | `[]` | List of texts. No effect: the calibration suggests nothing for “Files never captured”. |
 
 ### `read`
 
 | Key | Default | Explanation |
 |---|---|---|
-| `read.always_ingest` | `[]` | List of texts. Folders whose documents are never grouped into series. |
-| `read.series_folder` | `[]` | List of texts. Word parts of the names of folders with bulk data. |
+| `read.always_ingest` | `[]` | List of texts. Files in folders whose path contains one of these word parts are never grouped into series. |
+| `read.series_folder` | `[]` | List of texts. If the path of a folder contains one of these word parts, fewer similar files in it are enough for a series. |
 | `read.never_series_file_word` | `[]` | List of texts. Words in a file name that never make a file part of a series. |
-| `read.series_file_word` | `[]` | List of texts. Words in a file name that point to a series. |
+| `read.series_file_word` | `[]` | List of texts. If one of these words is in the file name, fewer similar files are enough for a series. |
 | `read.core_documents` | `[]` | List of texts. Terms of the core documents in order of rank; the dossier is built from them. |
-| `read.protocol_folder` | `[]` | List of texts. Word parts of the names of protocol folders (for the sidecar). |
-| `read.image_folder` | `[]` | List of texts. Full names of the image folders (for the sidecar). |
-| `read.own_tasks_extensions` | `[]` | List of texts. Extensions of your own products; these files are not read for the parties. |
+| `read.protocol_folder` | `[]` | List of texts. Word parts of folder names; files in them appear in the list of logs and images if it is switched on. |
+| `read.image_folder` | `[]` | List of texts. Full folder names; files in them appear in the list of logs and images if it is switched on. |
+| `read.own_tasks_extensions` | `[]` | List of texts. Files with these extensions are not searched for parties; empty = no exception. |
 | `read.mail_extensions` | `["msg", "eml"]` | List of texts. Extensions of mails: never a series, excerpt with header lines. |
 | `read.ignore_file_names` | `["thumbs.db"]` | List of texts. File names that are never captured (case does not matter). |
-| `read.own_tasks_folder` | `""` | Text. Folder name of your own products; nothing there is read for the parties. |
-| `read.own_tasks_files` | `""` | Text. File names of your own products; they are not read for the parties. |
-| `read.phases` | `[]` | List of objects (fields under _parts.phase). Abbreviations and word parts that mark a phase in the file inventory. |
-| `read.threshold_series` | `8` | Whole number. From this many similar files in a folder on, they are a series. |
-| `read.threshold_series_folder` | `3` | Whole number. In a series folder, a series from this many on. |
-| `read.series_sample` | `3` | Whole number. Members per sample of a series. |
-| `read.series_similar` | `0.6` | Number. Minimum similarity of the sample for “same form”; 0 = never reject. |
+| `read.own_tasks_folder` | `""` | Text. Folders whose name begins like this are not searched for parties; empty = no exception. |
+| `read.own_tasks_files` | `""` | Text. Files whose name begins like this are not searched for parties; empty = no exception. |
+| `read.phases` | `[]` | List of objects (fields under _parts.phase). If one of the word parts is in the path of a file with text, the document index shows the abbreviation of the phase next to it. The first match counts. |
+| `read.threshold_series` | `8` | Whole number. If a folder holds this many similar files, the scan computer checks with a sample whether they are a series. File types it reads no text from are a series right away. |
+| `read.threshold_series_folder` | `3` | Whole number. This many similar files are enough in folders with bulk data and for file names that point to a series. |
+| `read.series_sample` | `3` | Whole number. Reading in reads this many files to check whether they are the same form. |
+| `read.series_similar` | `0.6` | Number. If the texts of the sample are less similar than this value (0–1), it is not a series; 0 = never reject. If the folder or file name points to a series, it stays one all the same. |
 | `read.series_outlier_share` | `0.5` | Number. Above this share of series files, single files in the folder are outliers. |
 | `read.ocr_language` | `"eng"` | Text. Language(s) of the text recognition, such as deu or deu+pol. |
-| `read.ocr_pages` | `2` | Whole number. This many pages of a scan are recognized. |
-| `read.ocr_max_edge_inch` | `17` | Number. Scans with a longer edge (inches) are drawings, no OCR. |
-| `read.scan_threshold_char` | `20` | Whole number. Fewer real characters per page means a scan, then OCR. |
-| `read.text_truncate` | `4000` | Whole number. Characters per document when ingesting. |
-| `read.depth_truncate` | `10000000` | Whole number. Characters per document in the full text. |
-| `read.xlsx_max_lines` | `5000` | Whole number. Rows with content per workbook; above that only a bulk data note. |
-| `read.plain_text_max_bytes` | `20000000` | Whole number. Largest plain text file read, in bytes. |
-| `read.deadline_text_s` | `600` | Whole number. Time limit per PDF extract or text recognition in seconds. |
-| `read.deadline_soffice_s` | `180` | Whole number. Time limit per conversion of old Word files in seconds. |
-| `read.index_group_starting_at` | `5` | Whole number. From this many similar files on, group them in the document index. |
+| `read.ocr_pages` | `2` | Whole number. Reading in recognizes this many pages of a scan; the deep scan recognizes all. |
+| `read.ocr_max_edge_inch` | `17` | Number. If one edge of the first page of a scan is longer than this many inches, it counts as a plan and gets no text recognition. |
+| `read.scan_threshold_char` | `20` | Whole number. If a PDF page has fewer real characters than this, the text recognition reads it. |
+| `read.text_truncate` | `4000` | Whole number. Reading in takes this many characters per document; what comes after that is only read by the deep scan. |
+| `read.depth_truncate` | `10000000` | Whole number. This many characters per document go into the full text; what comes after that is missing there. |
+| `read.xlsx_max_lines` | `5000` | Whole number. If a workbook has more rows with content than this, it is not read, only noted as bulk data. |
+| `read.plain_text_max_bytes` | `20000000` | Whole number. At most this many bytes of a plain text file are read; the rest is missing. |
+| `read.deadline_text_s` | `600` | Whole number. If the extract from a PDF or the recognition of a page takes longer than this many seconds, it is broken off. |
+| `read.deadline_soffice_s` | `180` | Whole number. If the conversion of an old Word file takes longer than this many seconds, it is broken off. |
+| `read.index_group_starting_at` | `5` | Whole number. In each folder, this many files without text and with the same extension share one line instead of one each; 0 = never. |
 | `read.index_group_names` | `5` | Whole number. Name this many files per group in the document index. |
 
 ### `dossier`
 
 | Key | Default | Explanation |
 |---|---|---|
-| `dossier.page` | `[{"title": "Edited by the scan computer", "source": "script", "script": "edit"}, {"title": "A. Key data", "source": "facts", "snippet": [{"part": "key_data", "instruction": "Key data of the case: project, scope, numbers, dates and amounts.", "fields": [{"name": "project", "type": "text", "caption": "Project", "instruction": "Name of the project, from the folder name and the documents."}, {"name": "scope", "type": "text", "caption": "Scope", "instruction": "What our own company delivers and does in this case, in one sentence."}, {"name": "numbers", "type": "entries", "caption": "Numbers", "instruction": "Numbers of the case: whose number it is and what it reads.", "subfields": [{"name": "whose", "type": "text"}, {"name": "number", "type": "text"}]}, {"name": "dates", "type": "entries", "caption": "Dates", "instruction": "Dates of the case (validity of the quote, delivery, handover), one occasion per line with date or period.", "subfields": [{"name": "what", "type": "text"}, {"name": "date", "type": "date"}, {"name": "period", "type": "period"}, {"name": "moved_from", "type": "date"}]}, {"name": "amounts", "type": "entries", "caption": "Amounts", "instruction": "Every version of the quote, the order, additions and the final invoice, each with its sum; instalments not one by one.", "subfields": [{"name": "what", "type": "text"}, {"name": "date", "type": "date"}, {"name": "sum", "type": "text"}]}]}, {"part": "place", "instruction": "Where the work of the case is carried out, if it has a place.", "fields": [{"name": "location", "type": "text", "caption": "Location"}, {"name": "postcode", "type": "text", "caption": "ZIP code"}, {"name": "address", "type": "text", "caption": "Address", "instruction": "Street and house number or description."}]}]}, {"title": "B. What it is about", "source": "ai", "snippet": [{"part": "about_what", "instruction": "What the case is about, in one to three sentences.", "fields": [{"name": "summary", "type": "text"}]}]}, {"title": "C. Parties", "source": "facts", "snippet": [{"part": "parties", "update": false, "instruction": "Short version: who takes part in the case in which role, the most important first. The full list with sources is on the parties page and is not copied here.", "fields": [{"name": "parties", "type": "entries", "subfields": [{"name": "roles", "type": "values", "caption": "Role", "value_list": "roles"}, {"name": "company", "type": "text", "caption": "Company"}, {"name": "note", "type": "text", "caption": "Note", "instruction": "Short note on the entry, if needed."}]}]}]}, {"title": "D. File & folder inventory", "source": "script", "script": "inventory"}, {"title": "E. Status / Open points", "source": "ai", "snippet": [{"part": "status", "instruction": "Current state of the case and the open points.", "fields": [{"name": "state", "type": "texts", "caption": "State"}, {"name": "open_points", "type": "texts", "caption": "Open points"}]}]}, {"title": "F. Links", "source": "ai", "links": true, "snippet": [{"part": "links", "instruction": "Relations to other cases (follow-up and related cases, the quote of a project and vice versa) and cross-references such as shared identifiers or project numbers of other parties, one line each with a short reason. No documents - they are all in the document index.", "fields": [{"name": "links", "type": "entries", "subfields": [{"name": "case", "type": "case", "caption": "Case"}, {"name": "identifier", "type": "text", "caption": "Identifier", "instruction": "Shared identifier or project number of another party."}, {"name": "reason", "type": "text", "caption": "Reason", "instruction": "Short reason for the relation."}]}]}]}, {"title": "Further", "source": "script", "script": "further"}]` | List of objects (fields under _parts.section). Sections of the case page in order; the list replaces the default completely. Default: from the language file. |
-| `dossier.header_fields` | `[]` | List of objects (fields under _parts.field). Fields in the header of every dossier, filled by the AI (text, value, date). |
-| `dossier.value_lists` | `[{"name": "roles", "values": ["Client", "Own company"]}]` | List of objects (fields under _parts.value_list). Named lists of allowed terms for fields of the types value and values. Default: from the language file. |
-| `dossier.required_facts` | `[]` | List of objects (fields under _parts.required_facts). Per case type, terms that must appear in the key facts. |
-| `dossier.misc` | `"misc"` | Text. Name of the field added to every snippet; empty = none. |
+| `dossier.page` | `[{"title": "Edited by the scan computer", "source": "script", "script": "edit"}, {"title": "A. Key data", "source": "facts", "snippet": [{"part": "key_data", "instruction": "Key data of the case: project, scope, numbers, dates and amounts.", "fields": [{"name": "project", "type": "text", "caption": "Project", "instruction": "Name of the project, from the folder name and the documents."}, {"name": "scope", "type": "text", "caption": "Scope", "instruction": "What our own company delivers and does in this case, in one sentence."}, {"name": "numbers", "type": "entries", "caption": "Numbers", "instruction": "Numbers of the case: whose number it is and what it reads.", "subfields": [{"name": "whose", "type": "text"}, {"name": "number", "type": "text"}]}, {"name": "dates", "type": "entries", "caption": "Dates", "instruction": "Dates of the case (validity of the quote, delivery, handover), one occasion per line with date or period.", "subfields": [{"name": "what", "type": "text"}, {"name": "date", "type": "date"}, {"name": "period", "type": "period"}, {"name": "moved_from", "type": "date"}]}, {"name": "amounts", "type": "entries", "caption": "Amounts", "instruction": "Every version of the quote, the order, additions and the final invoice, each with its sum; instalments not one by one.", "subfields": [{"name": "what", "type": "text"}, {"name": "date", "type": "date"}, {"name": "sum", "type": "text"}]}]}, {"part": "place", "instruction": "Where the work of the case is carried out, if it has a place.", "fields": [{"name": "location", "type": "text", "caption": "Location"}, {"name": "postcode", "type": "text", "caption": "ZIP code"}, {"name": "address", "type": "text", "caption": "Address", "instruction": "Street and house number or description."}]}]}, {"title": "B. What it is about", "source": "ai", "snippet": [{"part": "about_what", "instruction": "What the case is about, in one to three sentences.", "fields": [{"name": "summary", "type": "text"}]}]}, {"title": "C. Parties", "source": "facts", "snippet": [{"part": "parties", "update": false, "instruction": "Short version: who takes part in the case in which role, the most important first. The full list with sources is on the parties page and is not copied here.", "fields": [{"name": "parties", "type": "entries", "subfields": [{"name": "roles", "type": "values", "caption": "Role", "value_list": "roles"}, {"name": "company", "type": "text", "caption": "Company"}, {"name": "note", "type": "text", "caption": "Note", "instruction": "Short note on the entry, if needed."}]}]}]}, {"title": "D. File & folder inventory", "source": "script", "script": "inventory"}, {"title": "E. Status / Open points", "source": "ai", "snippet": [{"part": "status", "instruction": "Current state of the case and the open points.", "fields": [{"name": "state", "type": "texts", "caption": "State"}, {"name": "open_points", "type": "texts", "caption": "Open points"}]}]}, {"title": "F. Links", "source": "ai", "links": true, "snippet": [{"part": "links", "instruction": "Relations to other cases (follow-up and related cases, the quote of a project and vice versa) and cross-references such as shared identifiers or project numbers of other parties, one line each with a short reason. No documents - they are all in the document index.", "fields": [{"name": "links", "type": "entries", "subfields": [{"name": "case", "type": "case", "caption": "Case"}, {"name": "identifier", "type": "text", "caption": "Identifier", "instruction": "Shared identifier or project number of another party."}, {"name": "reason", "type": "text", "caption": "Reason", "instruction": "Short reason for the relation."}]}]}]}, {"title": "Further", "source": "script", "script": "further"}]` | List of objects (fields under _parts.section). Sections of the project page in order; the list replaces the default completely. Default: from the language file. |
+| `dossier.header_fields` | `[]` | List of objects (fields under _parts.field). The AI fills these fields in the header of every dossier; the types text, value and date are possible. |
+| `dossier.value_lists` | `[{"name": "roles", "values": ["Client", "Own company"]}]` | List of objects (fields under _parts.value_list). Lists of allowed terms that fields of the types value and values refer to. Default: from the language file. |
+| `dossier.required_facts` | `[]` | List of objects (fields under _parts.required_facts). Per case type, the terms that must occur in the key facts of a case. If one is missing, the project page says so. |
+| `dossier.misc` | `"misc"` | Text. Every part of the dossier gets this field in addition; empty = no misc field. |
 | `dossier.misc_caption` | `"Misc"` | Text. Caption of the misc field. Default: from the language file. |
 | `dossier.tags` | `["case"]` | List of texts. Tags in the header of every dossier, after the company tag. |
 | `dossier.list_columns` | `[]` | List of objects (fields under _parts.list_column). Extra columns of the web lists, taken from the dossier header. |
@@ -160,89 +161,88 @@ Every setting with its default and explanation: the core first, then the fields 
 
 | Key | Default | Explanation |
 |---|---|---|
-| `features.archives.enabled` | `true` | Switch (true or false). Look inside ZIP, RAR, 7z and TAR archives and into mail attachments. |
-| `features.archives.depth` | `3` | Whole number. How deep nested archives are opened. |
-| `features.archives.deadline_s` | `1800` | Whole number. Time limit per archive in seconds. |
-| `features.sidecar.enabled` | `false` | Switch (true or false). Per case, a list of the protocol and image files in the dossier, without content. |
+| `features.archives.enabled` | `true` | Switch (true or false). The scan computer also reads the content of ZIP, RAR, 7z and TAR files and of mail attachments. If this is off, packed files appear in the document index with their name only. |
+| `features.archives.depth` | `3` | Whole number. Packed files are opened down to this many levels; the outer file or the mail counts as the first. |
+| `features.archives.deadline_s` | `1800` | Whole number. If the helper program for RAR, 7z and rare kinds of ZIP takes longer than this many seconds, it is broken off. There is no time limit for other ZIP and TAR files. |
+| `features.sidecar.enabled` | `false` | Switch (true or false). Per case, a list of the log and image files in the dossier, without content. |
 | `features.sidecar.file_name` | `"_Logs_and_Images.md"` | Text. File name of the list in the dossier. |
 | `features.sidecar.title` | `""` | Text. Heading of the list. Empty = the text in the configured language. |
 | `features.sidecar.name_logs` | `""` | Text. Heading of the logs. Empty = the text in the configured language. |
 | `features.sidecar.name_images` | `""` | Text. Heading of the images. Empty = the text in the configured language. |
-| `features.sidecar.group_folder` | `""` | Text. Part of the name of a protocol folder whose files are grouped by identifier. |
+| `features.sidecar.group_folder` | `""` | Text. Part of the name of a log folder whose files are grouped by identifier. |
 | `features.sidecar.identifier_pattern` | `""` | Regular expression (empty = none). Finds the identifier in the file name (group 1 or the whole match). |
 | `features.sidecar.name_identifier` | `""` | Text. Word for files without an identifier in a group. Empty = the text in the configured language. |
-| `features.deep_scan.enabled` | `true` | Switch (true or false). Full text of a case on request. |
+| `features.deep_scan.enabled` | `true` | Switch (true or false). Staff can request the full text of a case. If this is off, there is no full text in advance either. |
 | `features.deep_scan.extensions` | `["pdf", "docx", "xlsx", "xlsm", "txt", "md"]` | List of texts. File types (extensions; case and dot do not matter) that are read in depth. |
-| `features.full_text.enabled` | `true` | Switch (true or false). Full text in advance at night: first all cases, resting ones too, then folders without a case (needs the deep scan; for folders without a case a source with `only_text`). |
-| `features.full_text.budget_min` | `60` | Whole number (at least 0). Minutes per night round for the full text; 0 = only on request. |
-| `features.full_text.precedence` | `[]` | List of texts. Folders without a case that are read first. |
-| `features.folder_directory.enabled` | `true` | Switch (true or false). Write a directory of all folders at night as a fallback for searching. |
-| `features.folder_directory.depth` | `4` | Whole number (at least 1). Depth up to which unrecognized folders are listed in the directory. |
-| `features.parties.enabled` | `false` | Switch (true or false). Per case, collect the occurrences of possible parties for the dossier. |
+| `features.full_text.enabled` | `true` | Switch (true or false). In the quiet window the scan computer reads full text in advance: first all cases, dormant ones too, then the folders without a case. This needs the deep scan switched on and, for folders without a case, a source “Text only, no dossier”. |
+| `features.full_text.budget_min` | `60` | Whole number (at least 0). In the quiet window the scan computer reads full text in advance for this many minutes per round, then it first checks for new documents again; 0 = full text only on request. |
+| `features.full_text.precedence` | `[]` | List of texts. Names of folders; in this order they come before all other folders without a case. |
+| `features.folder_directory.enabled` | `true` | Switch (true or false). With every full pass the scan computer writes a directory of the folders on the file server, which the AI at the workstation searches if it does not find a case otherwise. If this is off, the directory is removed. |
+| `features.folder_directory.depth` | `4` | Whole number (at least 1). Folders that belong to no case are listed in the folder directory down to this many levels. |
+| `features.parties.enabled` | `false` | Switch (true or false). For each case the scan computer collects the places in the documents that may name parties. From them the AI makes the list of parties in the dossier. |
 | `features.parties.context_char` | `400` | Whole number (at least 0). Characters before and after an occurrence that are taken along. |
 | `features.parties.postal_code_pattern` | `"\\d{5}(?:-\\d{4})?"` | Regular expression (empty = none). Expression for the postal code as the anchor of an occurrence; empty = mail addresses only. Default: from the language file. |
-| `features.parties.template` | `""` | Text. Template of the list of parties for the AI: path with `{tag}`, relative to the working folder, above it or in the user profile; empty = none (the parties fail). |
+| `features.parties.template` | `""` | Text. The list of parties is made from this template; empty = no template, then the list fails. A relative path is looked for in the work folder, above it and in the user profile; `{tag}` = company tag. |
 | `features.parties.case_genitive` | `"case"` | Text. Word for the case in the AI job, as it reads after “of the” (default `case`). |
-| `features.parties.fields` | `[{"name": "role", "type": "values", "value_list": "roles", "instruction": "Role(s) in the case.", "caption": "Role"}, {"name": "company", "type": "text", "instruction": "Name of the company or person.", "caption": "Company"}]` | List of objects (fields under _parts.field). Fields per party in the list; the role is the first field of type values. Default: from the language file. |
+| `features.parties.fields` | `[{"name": "role", "type": "values", "value_list": "roles", "instruction": "Role(s) in the case.", "caption": "Role"}, {"name": "company", "type": "text", "instruction": "Name of the company or person.", "caption": "Company"}]` | List of objects (fields under _parts.field). The list holds these facts about each party; the role is the first field of the type values. Default: from the language file. |
 | `features.facts.appointment_types` | `[]` | List of texts. Allowed types of appointments; empty = all. |
 | `features.facts.roles` | `[]` | List of texts. Allowed roles; empty = all. |
 | `features.facts.document_type` | `[]` | List of texts. Allowed document types; empty = all. |
 | `features.facts.amount_type` | `[]` | List of texts. Allowed types of amounts; empty = all. |
-| `features.facts.single_role` | `[]` | List of texts. Roles that only one company can have. |
-| `features.facts.own_roles` | `["Own company"]` | List of texts. Roles that mean your own company. Default: from the language file. |
+| `features.facts.single_role` | `[]` | List of texts. If the documents name several companies for one of these roles, that counts as a contradiction. |
+| `features.facts.own_roles` | `["Own company"]` | List of texts. Companies in these roles count as your own company and are left out of the list of facts. Default: from the language file. |
 | `features.facts.legal_forms` | `["public limited company", "limited liability partnership", "limited", "ltd", "plc", "llp", "lp", "llc", "incorporated", "inc", "corporation", "corp", "co", "and"]` | List of texts. Words that do not count when comparing company names. Default: from the language file. |
 | `features.facts.similar` | `0.85` | Number (0 to 1). From this value on, two company names count as the same company. |
-| `features.facts.without_fingerprint` | `["Misc"]` | List of texts. Types whose facts do not change the fingerprint of the facts list. Default: from the language file. |
+| `features.facts.without_fingerprint` | `["Misc"]` | List of texts. If only facts from documents of these types or appointments of these types change, the dossier is not renewed. Default: from the language file. |
 | `features.facts.case` | `"case of a company"` | Text. Word for the case in the AI job, as it reads after “of the” (default `case of a company`). |
-| `features.facts.reference` | `""` | Text. What the AI names for each fact in the field `reference`; empty = no reference. |
+| `features.facts.reference` | `""` | Text. Tells the AI what to record as the reference for each document; empty = no reference. |
 | `features.facts.hints` | `[]` | List of texts. Extra hints for the AI when reading the facts and the key facts. |
 | `features.facts.hint_dossier` | `[]` | List of texts. Extra hints for the AI in the dossier job. |
-| `features.facts.keywords` | `["Deadline", "Appointment", "Total", "Amount", "Date"]` | List of texts. Words around which excerpts are taken for the AI. Default: from the language file. |
+| `features.facts.keywords` | `["Deadline", "Appointment", "Total", "Amount", "Date"]` | List of texts. Of long documents the AI only gets the beginning, the end and excerpts around these words. Default: from the language file. |
 | `features.facts.total_from` | `["Own quote"]` | List of texts. Document types whose total is looked up again when it is missing. Default: from the language file. |
 | `features.facts.months` | `["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]` | List of texts. Month names by which dates are recognized in the text. Default: from the language file. |
 | `features.facts.date_patterns` | `["(?<![\\d.])(?P<day>\\d{1,2})(?:st\|nd\|rd\|th)?(?:\\s+day\\s+of)?\\s+(?P<month_name>{month_name})\\b\\.?,?\\s+(?P<year>\\d{4})(?!\\d)", "(?<![\\w.])(?P<month_name>{month_name})\\b\\.?\\s+(?P<day>\\d{1,2})(?:st\|nd\|rd\|th)?,?\\s+(?P<year>\\d{4})(?!\\d)", "(?<![\\d/])(?P<month>\\d{1,2})/(?P<day>\\d{1,2})/(?P<year>\\d{4})(?![\\d/])"]` | List of regular expressions for a date. Date forms in the text besides YYYY-MM-DD, each a regular expression with the groups `day`, `year` and `month` (number) or `month_name`; `{month_name}` stands for the month names and their abbreviations. Default: from the language file. |
-| `features.quote_search.enabled` | `false` | Switch (true or false). For a case of type `to`, find the predecessor of type `from` and link to it. |
+| `features.quote_search.enabled` | `false` | Switch (true or false). For a successor, such as an order, the scan computer searches for the predecessor, such as the quote, and enters the link in the dossiers. Both case types must be entered for this. |
 | `features.quote_search.from` | `""` | Text. Case type of the predecessor. |
 | `features.quote_search.to` | `""` | Text. Case type of the successor. |
-| `features.quote_search.coverage` | `0.8` | Number (0 to 1). Minimum coverage (0–1) of shared files for a predecessor. |
-| `features.quote_search.min_rarely` | `5` | Whole number (at least 0). Minimum number of rare shared files. |
-| `features.quote_search.rarely_limit` | `5` | Whole number (at least 0). Files in this many cases or more are common files; 0 = all. |
-| `features.notices.enabled` | `false` | Switch (true or false). Feedback on requests on the notice board of the workstations. |
-| `features.notices.folder` | `""` | Path (environment variables like %NAME% are resolved). Folder of the notice board; empty = in the inbox. |
-| `features.notices.sender` | `""` | Text. Sender name of the entries. Empty = the text in the configured language. |
-| `features.notices.retain_days` | `7` | Whole number (at least 0). For this many days results stay on the notice board. |
-| `features.alert.enabled` | `false` | Switch (true or false). Mail faults of the scan computer to the recipients. |
-| `features.alert.recipient` | `[]` | List of texts. Mail addresses of the recipients. |
-| `features.alert.logout` | `true` | Switch (true or false). Report “AI logged out” immediately. |
+| `features.quote_search.coverage` | `0.8` | Number (0 to 1). This share of the files of the predecessor must also be in the successor (0–1). |
+| `features.quote_search.min_rarely` | `5` | Whole number (at least 0). This many of the shared files must be rare, so that files found in many cases are not enough on their own; 0 = none needed. |
+| `features.quote_search.rarely_limit` | `5` | Whole number (at least 0). If a file is in more than this many cases, it counts as a common file; 0 = all are common files. |
+| `features.notices.enabled` | `false` | Switch (true or false). For every request the scan computer writes feedback that the AI at the workstation can read. |
+| `features.notices.folder` | `""` | Path (environment variables like %NAME% are resolved). The feedback for the workstations is kept here; empty = in the inbox. |
+| `features.notices.sender` | `""` | Text. Sender name of the feedback. Empty = the text in the configured language. |
+| `features.notices.retain_days` | `7` | Whole number (at least 0). Feedback is deleted after this many days. What is still waiting stays as long as the request exists. |
+| `features.alert.enabled` | `false` | Switch (true or false). Faults of the scan computer go to the recipients by mail. If this is off, no fault message goes out by mail; the start page shows the faults all the same. |
+| `features.alert.recipient` | `[]` | List of texts. Every fault message goes to all of these mail addresses; empty = no mail. |
 | `features.alert.halted_starting_at_h` | `72` | Whole number (at least 0). Report “AI halted” only once the AI has been idle for this many hours at a stretch; 0 = never. |
 | `features.alert.ai_from` | `true` | Switch (true or false). Report “AI switched off” (three failed dossiers in a row) immediately. |
 | `features.alert.quota` | `true` | Switch (true or false). Report “Quota calculator faulty” immediately. |
-| `features.alert.precheck_starting_at_min` | `60` | Whole number (at least 0). Report a failed start check only once it has lasted this many minutes at a stretch (a restart of the file store stays silent). |
+| `features.alert.precheck_starting_at_min` | `60` | Whole number (at least 0). A failed start check is only reported once it has lasted this many minutes at a stretch; 0 = immediately. This way a restart of the file server stays silent. |
 | `features.alert.retry_h` | `24` | Whole number (at least 0). Reminder every this many hours while the fault lasts; 0 = only once. |
 | `features.alert.all_clear` | `true` | Switch (true or false). Mail “fixed: …” when a reported fault is over. |
-| `features.alert.smtp.host` | `""` | Text. Mail server for sending; required when on. |
+| `features.alert.smtp.host` | `""` | Text. The fault messages go out through this mail server; without it none is sent. |
 | `features.alert.smtp.port` | `465` | Whole number (1 to 65535). Port of the mail server. |
 | `features.alert.smtp.encryption` | `"ssl"` | Selection (allowed: ssl, starttls). Encryption: ssl (encrypted from the start, usually port 465) or starttls (connect first, then encrypt, usually port 587). |
-| `features.alert.smtp.user` | `""` | Text. Login name at the mail server; required when on. The password is only in the secrets file (STOERMELDUNG_SMTP_PASS). |
+| `features.alert.smtp.user` | `""` | Text. The scan computer logs in to the mail server with this login name; without it no fault message is sent. The password is only in the file with passwords. |
 | `features.alert.smtp.sender` | `""` | Text. Sender address of the mails; empty = the login name. |
-| `features.alert.smtp.deadline_s` | `30` | Whole number (at least 1). Time limit per sending in seconds. |
-| `features.addons` | `[]` | List of texts. Names of the addons switched on above the core; empty = none. |
-| `features.addon_paths` | `[]` | List of texts. Further absolute folders searched for add-on packages; empty = only the shipped ones. |
+| `features.alert.smtp.deadline_s` | `30` | Whole number (at least 1). If the mail server does not respond for this many seconds, sending counts as failed and is repeated later. |
+| `features.addons` | `[]` | List of texts. Only these add-ons run beside the core, the AI connector and the quota calculation; empty = none. |
+| `features.addon_paths` | `[]` | List of texts. The scan computer also looks for add-ons here (full paths); empty = only the shipped ones. |
 
 ### `supplement`
 
 | Key | Default | Explanation |
 |---|---|---|
-| `supplement.read.always_ingest` | `[]` | List of texts. Added terms, appended to `read.always_ingest` (duplicates count once). |
-| `supplement.read.series_folder` | `[]` | List of texts. Added terms, appended to `read.series_folder` (duplicates count once). |
-| `supplement.read.never_series_file_word` | `[]` | List of texts. Added terms, appended to `read.never_series_file_word` (duplicates count once). |
-| `supplement.read.series_file_word` | `[]` | List of texts. Added terms, appended to `read.series_file_word` (duplicates count once). |
-| `supplement.read.core_documents` | `[]` | List of texts. Added terms, appended to `read.core_documents` (duplicates count once). |
-| `supplement.read.protocol_folder` | `[]` | List of texts. Added terms, appended to `read.protocol_folder` (duplicates count once). |
-| `supplement.read.image_folder` | `[]` | List of texts. Added terms, appended to `read.image_folder` (duplicates count once). |
-| `supplement.read.own_tasks_extensions` | `[]` | List of texts. Added terms, appended to `read.own_tasks_extensions` (duplicates count once). |
-| `supplement.read.mail_extensions` | `[]` | List of texts. Added terms, appended to `read.mail_extensions` (duplicates count once). |
-| `supplement.read.ignore_file_names` | `[]` | List of texts. Added terms, appended to `read.ignore_file_names` (duplicates count once). |
+| `supplement.read.always_ingest` | `[]` | List of texts. These terms apply in addition to the company's list “Folders always read one by one”; duplicates count once. |
+| `supplement.read.series_folder` | `[]` | List of texts. These terms apply in addition to the company's list “Folders with bulk data”; duplicates count once. |
+| `supplement.read.never_series_file_word` | `[]` | List of texts. These terms apply in addition to the company's list “File name: never a series”; duplicates count once. |
+| `supplement.read.series_file_word` | `[]` | List of texts. These terms apply in addition to the company's list “File name: series”; duplicates count once. |
+| `supplement.read.core_documents` | `[]` | List of texts. These terms apply in addition to the company's list “Core documents”; duplicates count once. |
+| `supplement.read.protocol_folder` | `[]` | List of texts. These terms apply in addition to the company's list “Folders with logs”; duplicates count once. |
+| `supplement.read.image_folder` | `[]` | List of texts. These terms apply in addition to the company's list “Image folders”; duplicates count once. |
+| `supplement.read.own_tasks_extensions` | `[]` | List of texts. These terms apply in addition to the company's list “Extensions of own products”; duplicates count once. |
+| `supplement.read.mail_extensions` | `[]` | List of texts. These terms apply in addition to the company's list “Extensions of mails”; duplicates count once. |
+| `supplement.read.ignore_file_names` | `[]` | List of texts. These terms apply in addition to the company's list “Files never captured”; duplicates count once. |
 
 ## Fields of the object lists
 
@@ -266,66 +266,66 @@ Every setting with its default and explanation: the core first, then the fields 
 | `source.name_underscores` | Switch (true or false), default false. Read underscores in the name as spaces. |
 | `source.key_prefix` | Text, default "". Prefix before the number if two types can have the same numbers; do not change later. |
 | `source.order` | Whole number, default 0. Rank when listing and when assigning without a type. |
-| `source.without_number` | Selection (allowed: omit, as_case, general), default "omit". Folders without a number: omit (only the reconcile reports them), as_case (case with the whole name) or general (to the folders without a case). |
+| `source.without_number` | Selection (allowed: omit, as_case, general), default "omit". Folders without a number: `omit` (only the reconcile reports them), `as_case` (case with the whole name) or `general` (to the folders without a case). |
 | `source.only_text` | Switch (true or false), default false. Every first-level folder is a unit without a dossier, captured as text only; at most one such source. |
 | `source.exclude` | List of texts, default []. Folders that are never read: paths from the root, `*` for exactly one folder name, `**` for any number of levels (`**/Personal`: every folder named Personal, however deep). |
-| `source.collection_folder` | List of objects (fields under _parts.collection_folder), default []. Rules for folders whose subfolders are the cases (such as yearly archives). |
+| `source.collection_folder` | List of objects (fields under _parts.collection_folder), default []. Rules for folders whose subfolders are the cases (such as one folder per year). |
 
 ### `collection_folder`
 
 | Field | Explanation |
 |---|---|
-| `collection_folder.pattern` | Regular expression (empty = none), default "". Name pattern of the collection folder; group `year` for `starting_at_year`. |
+| `collection_folder.pattern` | Regular expression (empty = none), default "". Recognizes the collection folder by the start of its name; the group `year` gives the year for “From year”. |
 | `collection_folder.depth` | Whole number, default 1. The cases lie this many levels below the collection folder. |
-| `collection_folder.only_known` | Switch (true or false), default false. On its own, read only cases already known (cut-off date against legacy cases). |
-| `collection_folder.starting_at_year` | Whole number, default 0. Do not read older collection folders on their own; 0 = all years. |
+| `collection_folder.only_known` | Switch (true or false), default false. Only cases the scan computer already knows are read on its own; others only on request. |
+| `collection_folder.starting_at_year` | Whole number, default 0. Collection folders of earlier years are only read on request; 0 = all years. |
 
 ### `lock`
 
 | Field | Explanation |
 |---|---|
-| `lock.type` | Text, default "". Case type of the volume on which the locked folder lies. |
-| `lock.rel_path` | Text, default "". Path of the locked folder from the root of the volume. |
-| `lock.identifier` | Text, default "". Folder identifier of the file system; then the lock stays even after renaming. |
+| `lock.type` | Text, default "". Case type of the volume on which the blocked folder lies. |
+| `lock.rel_path` | Text, default "". Path of the blocked folder from the root of the volume. |
+| `lock.identifier` | Text, default "". Folder identifier of the file system; then the folder stays blocked even after renaming. |
 
 ### `phase`
 
 | Field | Explanation |
 |---|---|
-| `phase.abbreviation` | Text, default "". Abbreviation of the phase in the file inventory. |
+| `phase.abbreviation` | Text, default "". This abbreviation stands next to the file in the document index. |
 | `phase.words` | List of texts, default []. Word parts in the path that mark this phase. |
 
 ### `section`
 
 | Field | Explanation |
 |---|---|
-| `section.title` | Text, default "". Heading of the section on the case page. |
-| `section.source` | Text, default "". Origin: ai, facts, script or fixed. |
-| `section.snippet` | List of objects (fields under _parts.snippet), default []. Snippets for ai and facts, one file of the parts per snippet. A new snippet is refilled in finished dossiers. |
-| `section.script` | Text, default "". Program block for script: inventory, further or edit. |
-| `section.text` | Text, default "". Fixed text for source fixed. |
+| `section.title` | Text, default "". Heading of the section on the project page. |
+| `section.source` | Text, default "". ai = written by the AI, facts = filled by the AI from the facts of the documents, script = filled by the program, fixed = fixed text. |
+| `section.snippet` | List of objects (fields under _parts.snippet), default []. For origin ai and facts: the parts of the dossier that make up the section. A new part is filled in later in finished dossiers. |
+| `section.script` | Text, default "". For origin script: inventory, further or edit. |
+| `section.text` | Text, default "". For origin fixed: this text stands in the section. |
 | `section.links` | Switch (true or false), default false. The links of the dossier go below this section (exactly one). |
 
 ### `snippet`
 
 | Field | Explanation |
 |---|---|
-| `snippet.part` | Text, default "". File name of the snippet without extension; letters, digits, _ and -. |
-| `snippet.instruction` | Text, default "". One or two sentences to the AI on what belongs in this snippet. |
+| `snippet.part` | Text, default "". File name for this part of the dossier, without extension; letters, digits, _ and - are allowed. |
+| `snippet.instruction` | Text, default "". One or two sentences to the AI on what belongs in this part of the dossier. |
 | `snippet.update` | Switch (true or false), default true. Rewrite on updates; off = only at the initial fill. |
-| `snippet.fields` | List of objects (fields under _parts.field), default []. Fields of the snippet. Put a new detail for finished dossiers into a new snippet: only a missing snippet is refilled. |
+| `snippet.fields` | List of objects (fields under _parts.field), default []. Fields of this part of the dossier. Put a new detail for finished dossiers into a new part: only a missing part is filled in later. |
 
 ### `field`
 
 | Field | Explanation |
 |---|---|
 | `field.name` | Text, default "". Name of the field. |
-| `field.type` | Text, default "". text, texts, date, period, value, values, case or entries. |
-| `field.value_list` | Text, default "". Name of the value list for the types value and values. |
+| `field.type` | Text, default "". text, texts, date, period, value, values, case or entries; in the header of the dossier only text, value or date. |
+| `field.value_list` | Text, default "". For the types value and values: name of the value list with the allowed terms. |
 | `field.instruction` | Text, default "". Instruction to the AI for this field. |
 | `field.caption` | Text, default "". Heading of the field on the page; empty = none. |
 | `field.header` | Switch (true or false), default false. The field also appears in the header of the dossier. |
-| `field.subfields` | List of objects (fields under _parts.field), default []. Fields per entry for the type entries. |
+| `field.subfields` | List of objects (fields under _parts.field), default []. For the type entries: the fields per entry. |
 
 ### `value_list`
 
@@ -355,28 +355,28 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `ai_claude.initial_fill.model` | `"sonnet"` | Text. Model for the initial fill of a dossier (also refill and “Hello”). |
-| `ai_claude.initial_fill.effort` | `"low"` | Text. Effort for the initial fill of a dossier (also refill and “Hello”) (low, medium, high). |
-| `ai_claude.update.model` | `"opus"` | Text. Model for the update of a dossier. |
-| `ai_claude.update.effort` | `"high"` | Text. Effort for the update of a dossier (low, medium, high). |
-| `ai_claude.key_facts.model` | `"sonnet"` | Text. Model for the key facts from the facts of the documents. |
-| `ai_claude.key_facts.effort` | `"medium"` | Text. Effort for the key facts from the facts of the documents (low, medium, high). |
-| `ai_claude.parties.model` | `"sonnet"` | Text. Model for the parties from the occurrences. |
-| `ai_claude.parties.effort` | `"medium"` | Text. Effort for the parties from the occurrences (low, medium, high). |
-| `ai_claude.calibration.model` | `"sonnet"` | Text. Model for the calibration. |
-| `ai_claude.calibration.effort` | `"medium"` | Text. Effort for the calibration (low, medium, high). |
+| `ai_claude.initial_fill.model` | `"sonnet"` | Text. Model for writing a dossier for the first time, also for missing parts and for the test question whether the AI answers again. |
+| `ai_claude.initial_fill.effort` | `"low"` | Text. Effort (for example low, medium or high) for writing a dossier for the first time, also for missing parts and for the test question whether the AI answers again. |
+| `ai_claude.update.model` | `"opus"` | Text. Model for updating an existing dossier. |
+| `ai_claude.update.effort` | `"high"` | Text. Effort (for example low, medium or high) for updating an existing dossier. |
+| `ai_claude.key_facts.model` | `"sonnet"` | Text. Model for the key facts of a dossier from the facts of the documents. |
+| `ai_claude.key_facts.effort` | `"medium"` | Text. Effort (for example low, medium or high) for the key facts of a dossier from the facts of the documents. |
+| `ai_claude.parties.model` | `"sonnet"` | Text. Model for the parties of a case from the occurrences. |
+| `ai_claude.parties.effort` | `"medium"` | Text. Effort (for example low, medium or high) for the parties of a case from the occurrences. |
+| `ai_claude.calibration.model` | `"sonnet"` | Text. Model for the calibration, that is the proposals for the word lists. |
+| `ai_claude.calibration.effort` | `"medium"` | Text. Effort (for example low, medium or high) for the calibration, that is the proposals for the word lists. |
 | `ai_claude.documents.model` | `"claude-haiku-5-5"` | Text. Model for the keywords and facts per document. |
-| `ai_claude.documents.effort` | `"low"` | Text. Effort for the keywords and facts per document (low, medium, high). |
-| `ai_claude.check.model` | `"opus"` | Text. Model for the check of a third-party text (without tools). |
-| `ai_claude.check.effort` | `"medium"` | Text. Effort for the check of a third-party text (without tools) (low, medium, high). |
-| `ai_claude.inquiry.model` | `"sonnet"` | Text. Model for the inquiry from the memory (read only). |
-| `ai_claude.inquiry.effort` | `"medium"` | Text. Effort for the inquiry from the memory (read only) (low, medium, high). |
+| `ai_claude.documents.effort` | `"low"` | Text. Effort (for example low, medium or high) for the keywords and facts per document. |
+| `ai_claude.check.model` | `"opus"` | Text. Model for checking a third-party text; only add-ons use this. |
+| `ai_claude.check.effort` | `"medium"` | Text. Effort (for example low, medium or high) for checking a third-party text; only add-ons use this. |
+| `ai_claude.inquiry.model` | `"sonnet"` | Text. Model for answers from the dossiers, for which the AI only reads; only add-ons use this. |
+| `ai_claude.inquiry.effort` | `"medium"` | Text. Effort (for example low, medium or high) for answers from the dossiers, for which the AI only reads; only add-ons use this. |
 | `ai_claude.token_create` | `""` | Text. Day of the AI login on this computer (YYYY-MM-DD); empty = no early warning. |
 | `ai_claude.token_valid_days` | `365` | Whole number (at least 1). The AI login is valid for this many days. |
-| `ai_claude.token_early_warning_days` | `30` | Whole number (at least 0). A warning comes this many days before the login expires. |
-| `ai_claude.login_account` | `""` | Text. Email address of the AI account that an expired login names; empty = none. |
+| `ai_claude.token_early_warning_days` | `30` | Whole number (at least 0). A warning comes this many days before the login expires; 0 = no warning beforehand. |
+| `ai_claude.login_account` | `""` | Text. Email address of the AI account; the messages about the login name it, so that it is clear which account is meant. Empty = the messages name no account. |
 | `ai_claude.program` | Windows: `"claude"`<br>Linux: `"%HOME%/.local/bin/claude"` | Path (environment variables like %NAME% are resolved). The program Claude Code: a name is searched in the search path, a path must exist as a file. |
-| `ai_claude.folder` | Windows: `"%USERPROFILE%/.claude"`<br>Linux: `"%HOME%/.claude"` | Path (environment variables like %NAME% are resolved). Folder with the Claude settings and login file of the user the service runs under. |
+| `ai_claude.folder` | Windows: `"%USERPROFILE%/.claude"`<br>Linux: `"%HOME%/.claude"` | Path (environment variables like %NAME% are resolved). In this folder the scan computer looks for the login file of Claude Code. It belongs to the user under whom the scan computer works. |
 
 ## Add-on `ai_opencode`
 
@@ -384,15 +384,15 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `ai_opencode.model` | `""` | Text. Model for all task types, as opencode names it (provider/model); empty = no AI session starts. |
-| `ai_opencode.initial_fill.model` | `""` | Text. Model for the initial fill of a dossier (also refill and “Hello”); empty = ai_opencode.model. |
-| `ai_opencode.update.model` | `""` | Text. Model for the update of a dossier; empty = ai_opencode.model. |
-| `ai_opencode.key_facts.model` | `""` | Text. Model for the key facts from the facts of the documents; empty = ai_opencode.model. |
-| `ai_opencode.parties.model` | `""` | Text. Model for the parties from the occurrences; empty = ai_opencode.model. |
-| `ai_opencode.calibration.model` | `""` | Text. Model for the calibration; empty = ai_opencode.model. |
-| `ai_opencode.documents.model` | `""` | Text. Model for the keywords and facts per document; empty = ai_opencode.model. |
-| `ai_opencode.check.model` | `""` | Text. Model for the check of a third-party text (without tools); empty = ai_opencode.model. |
-| `ai_opencode.inquiry.model` | `""` | Text. Model for the inquiry from the memory (read only); empty = ai_opencode.model. |
+| `ai_opencode.model` | `""` | Text. Model for all tasks, as opencode names it (provider/model); empty = only tasks with a model of their own start. |
+| `ai_opencode.initial_fill.model` | `""` | Text. Model for writing a dossier for the first time, also for missing parts and for the test question whether the AI answers again. Empty = the model for all tasks. |
+| `ai_opencode.update.model` | `""` | Text. Model for updating an existing dossier. Empty = the model for all tasks. |
+| `ai_opencode.key_facts.model` | `""` | Text. Model for the key facts of a dossier from the facts of the documents. Empty = the model for all tasks. |
+| `ai_opencode.parties.model` | `""` | Text. Model for the parties of a case from the occurrences. Empty = the model for all tasks. |
+| `ai_opencode.calibration.model` | `""` | Text. Model for the calibration, that is the proposals for the word lists. Empty = the model for all tasks. |
+| `ai_opencode.documents.model` | `""` | Text. Model for the keywords and facts per document. Empty = the model for all tasks. |
+| `ai_opencode.check.model` | `""` | Text. Model for checking a third-party text; only add-ons use this. Empty = the model for all tasks. |
+| `ai_opencode.inquiry.model` | `""` | Text. Model for answers from the dossiers, for which the AI only reads; only add-ons use this. Empty = the model for all tasks. |
 | `ai_opencode.program` | Windows: `"opencode"`<br>Linux: `"%HOME%/.opencode/bin/opencode"` | Path (environment variables like %NAME% are resolved). The program opencode: a name is searched in the search path, a path must exist as a file. |
 
 ## Add-on `mail`
@@ -401,19 +401,19 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `mail.whitelist` | `[]` | List of objects. Who may ask by mail: per entry the sender address (identifier, case does not matter) and a name. Required; the secret code must also be in the text of the mail. |
-| `mail.imap.host` | `""` | Text. Incoming mail (IMAP), directly encrypted only; required. |
-| `mail.imap.user` | `""` | Text. Login name for incoming mail; required. The password is IMAP_PASS. |
-| `mail.imap.port` | `993` | Whole number (1 to 65535). Port for incoming mail, directly encrypted (usually 993). |
-| `mail.imap.folder` | `"INBOX"` | Text. The one folder that is read (read only). |
-| `mail.imap.deadline_s` | `30` | Whole number (at least 1). Time limit per connection to incoming mail in seconds. |
-| `mail.smtp.host` | `""` | Text. Outgoing mail (SMTP) for the answers, directly encrypted only; required. |
-| `mail.smtp.user` | `""` | Text. Login name for outgoing mail; required. The password is SMTP_PASS. |
-| `mail.smtp.port` | `465` | Whole number (1 to 65535). Port for outgoing mail, directly encrypted (usually 465). |
-| `mail.smtp.sender` | `""` | Text. Sender of the answers; empty = the login name for outgoing mail. |
-| `mail.smtp.deadline_s` | `30` | Whole number (at least 1). Time limit per sending in seconds. |
-| `mail.attachment_mb` | `20` | Whole number (at least 1). Largest file in MB (1 MB = 1,000,000 bytes) attached to an answer as the original; larger ones are not sent. |
-| `mail.forwarding_prefix` | `["WG:", "Fwd:", "FW:", "Wtr:", "TR:"]` | List of texts. Prefixes in the subject that mark a forwarded mail (case does not matter). If the original mail is not attached as a file, the storage answer says that only the attachments were stored. |
+| `mail.whitelist` | `[]` | List of objects. Who may ask by mail, in addition to the secret code in the mail: per entry the sender address and a name, upper and lower case in the address does not matter. Without an entry no mail is fetched. |
+| `mail.imap.host` | `""` | Text. Server for incoming mail (IMAP); required. The connection is always directly encrypted. |
+| `mail.imap.user` | `""` | Text. Login name for incoming mail; required. |
+| `mail.imap.port` | `993` | Whole number (1 to 65535). Port for incoming mail, directly encrypted; usually 993. |
+| `mail.imap.folder` | `"INBOX"` | Text. Folder in the mailbox from which the questions are read. Nothing is changed in it. |
+| `mail.imap.deadline_s` | `30` | Whole number (at least 1). The scan computer waits at most this many seconds for an answer from the incoming mail server. |
+| `mail.smtp.host` | `""` | Text. Server for outgoing mail (SMTP) for the answers; required. The connection is always directly encrypted. |
+| `mail.smtp.user` | `""` | Text. Login name for outgoing mail; required. |
+| `mail.smtp.port` | `465` | Whole number (1 to 65535). Port for outgoing mail, directly encrypted; usually 465. |
+| `mail.smtp.sender` | `""` | Text. Sender address of the answers; empty = the login name for outgoing mail. |
+| `mail.smtp.deadline_s` | `30` | Whole number (at least 1). The scan computer waits at most this many seconds for an answer from the outgoing mail server. |
+| `mail.attachment_mb` | `20` | Whole number (at least 1). Largest original file in MB that is attached to an answer. Larger ones are not sent. |
+| `mail.forwarding_prefix` | `["WG:", "Fwd:", "FW:", "Wtr:", "TR:"]` | List of texts. If the subject begins with one of these prefixes, the mail counts as forwarded; upper and lower case does not matter. If the original mail is not attached as a file, the answer to an upload says that only the attachments are stored. |
 
 ## Add-on `mobile_upload`
 
@@ -421,10 +421,10 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `mobile_upload.file_type` | `["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "tif", "tiff", "bmp", "webp", "heic", "dwg", "dxf", "zip", "eml", "msg"]` | List of texts. File types (extensions without dot) that may be stored from mobile. Office files with macros and executables are never accepted, even if listed here; ZIP is never unpacked. |
-| `mobile_upload.max_mb` | `50` | Whole number (at least 1). Largest file in MB that is stored from mobile. |
-| `mobile_upload.per_day` | `50` | Whole number (at least 0). At most this many uploads per identifier and calendar day (0: none). |
-| `mobile_upload.locked` | `[]` | List of texts. Identifiers whose attachments are never stored (for example after a lost phone); `vbkb storage-take-back` adds them. |
+| `mobile_upload.file_type` | `["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "tif", "tiff", "bmp", "webp", "heic", "dwg", "dxf", "zip", "eml", "msg"]` | List of texts. File types that may be stored from the road, as extensions without a dot. Known program types and Office files with macros are refused even if they are listed here; ZIP files are not unpacked, programs inside them go unnoticed. |
+| `mobile_upload.max_mb` | `50` | Whole number (at least 1). Largest file in MB that is stored from the road. |
+| `mobile_upload.per_day` | `50` | Whole number (at least 0). A person may store at most this many files per calendar day, counted separately for mail and Telegram; 0 = none. |
+| `mobile_upload.locked` | `[]` | List of texts. Mail addresses and Telegram identifiers from which nothing is stored any more. Taking back what a person stored also locks that person, who then appears here too. |
 
 ## Add-on `questions`
 
@@ -432,23 +432,22 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `questions.job` | `"An employee of the company {company} asks ONE question while on the road. Answer it BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n\nIf the employee explicitly asks for a document, name its file as it follows from the dossier. If several files qualify (for example a draft and the signed version), name all of them; do not guess. Otherwise name no file.\n\n{language}\n\nThe question:\n{question}"` | Text. Job for the AI per question; {question}, {company} (company.name), {memory} (machine.memory) and {language} (the sentence naming the answer language) are filled in. The answer format does not belong in it, the program appends it itself. |
-| `questions.answer_time_s` | `180` | Whole number (at least 1). Computing time of the AI per question in seconds, then the notice “too complex”. |
-| `questions.deadline_ai_min` | `5` | Whole number (at least 1). Minutes during which a message is retried from its first failure while the AI is not reachable; after that “not answerable”. |
-| `questions.deadline_drive_min` | `5` | Whole number (at least 1). Minutes during which a message is retried from its first failure while the data server or drive is not reachable; after that the fixed notice that the drive is not available. |
-| `questions.deadline_blockade_min` | `60` | Whole number (at least 1). Minutes during which a message is retried from its first failure when sending is stuck (mail or Telegram not reachable), the message cannot be fetched or any other error occurs; after that “not answerable” or skipped. The AI and the drive have their own deadlines. |
-| `questions.texts.timeout` | `""` | Text. Answer when the AI exceeds the answer time; {minutes} = answer time in minutes. Empty = the text in the configured language. |
-| `questions.texts.not_answerable` | `""` | Text. Answer when a message could not be answered within the deadline. Empty = the text in the configured language. |
+| `questions.job` | `"An employee of the company {company} asks ONE question while on the road. Answer it BRIEFLY and only from the company memory at {memory} (dossiers, project pages, project notes of the colleagues). Resolve any case mentioned on your own. No follow-up questions.\n\nIf the employee explicitly asks for a document, name its file as it follows from the dossier. If several files qualify (for example a draft and the signed version), name all of them; do not guess. Otherwise name no file.\n\n{language}\n\nThe question:\n{question}"` | Text. Job for the AI for every question; for {question}, {company}, {memory} and {language} the program fills in the question, the company name, the folder of the memory and the language of the answer. The answer format does not belong in it, the program appends it itself. |
+| `questions.answer_time_s` | `180` | Whole number (at least 1). The AI may work on an answer for this many seconds, after that the employee is told that it took too long. For an upload from the road the time applies to the search for the matching folder. |
+| `questions.deadline_ai_min` | `5` | Whole number (at least 1). For this many minutes from the first failure a message is tried again while the AI is not reachable. After that the employee is told that the question could not be answered. |
+| `questions.deadline_drive_min` | `5` | Whole number (at least 1). Applies when an answer is to include original files and the data server is not reachable: it is tried again for this many minutes from the first failure. After that the employee is told that the drive is not available. |
+| `questions.deadline_blockade_min` | `60` | Whole number (at least 1). For this many minutes from the first failure a message is tried again when sending is stuck, it cannot be fetched or another error occurs. After that it is skipped; the employee is only told if it could not be fetched or a voice message could not be turned into text. |
+| `questions.texts.timeout` | `""` | Text. Answer when the AI takes longer than allowed; {minutes} = allowed computing time in minutes. Empty = the text in the configured language. |
+| `questions.texts.not_answerable` | `""` | Text. Answer when a question could not be answered, for example because the AI was not reachable for too long. Empty = the text in the configured language. |
 | `questions.texts.too_long` | `""` | Text. Answer to a voice message that is too long. Empty = the text in the configured language. |
 | `questions.texts.nothing_understood` | `""` | Text. Answer to a voice message in which nothing was recognized. Empty = the text in the configured language. |
-| `questions.texts.not_retrievable` | `""` | Text. Answer to a message (voice message or file) that could not be retrieved. Empty = the text in the configured language. |
+| `questions.texts.not_retrievable` | `""` | Text. Answer to a voice message or file that could not be fetched from Telegram. Empty = the text in the configured language. |
 | `questions.texts.understood` | `""` | Text. Line before every answer to a voice message; {text} = the recognized text. Empty = the text in the configured language. |
-| `questions.texts.forwarding_not_store` | `""` | Text. Line below the storage answer when a mail was forwarded normally (not as an attachment): only its attachments are stored, not the mail itself. Empty = the text in the configured language. |
-| `questions.citation_pattern` | `["^\\s*Am\\s.*\\sschrieb\\s.*:\\s*$", "^\\s*-{2,}\\s*Ursprüngliche", "^\\s*On\\s.*\\swrote\\s*:\\s*$", "^\\s*-{2,}\\s*Original Message", "^\\s*>"]` | List of texts. Regular expressions, each for one line: from the first line one of them matches, the rest of the message counts as a citation and is cut off; [] = cut off nothing. The default (from the language file) recognizes German and English headers (“Am … schrieb …:”, “-- Ursprüngliche …”, “On … wrote:”, “-----Original Message-----”, “>”), whatever language the installation uses. |
-| `questions.send.enabled` | `true` | Switch (true or false). Send originals from the file store to the person asking on request; off = text only. |
-| `questions.send.per_day` | `20` | Whole number (at least 0). At most this many sent files per identifier and day. |
-| `questions.send.selection_min` | `30` | Whole number (at least 1). Minutes during which an answer with the number from a list of several hits sends that file. |
-| `questions.admin_idle_min` | `30` | Whole number (at least 1). Minutes without use after which the administration page (vbkb admin) closes. |
+| `questions.texts.forwarding_not_store` | `""` | Text. Line below the answer to an upload when only the attachments of a forwarded mail are stored and not the mail itself. Empty = the text in the configured language. |
+| `questions.citation_pattern` | `["^\\s*Am\\s.*\\sschrieb\\s.*:\\s*$", "^\\s*-{2,}\\s*Ursprüngliche", "^\\s*On\\s.*\\swrote\\s*:\\s*$", "^\\s*-{2,}\\s*Original Message", "^\\s*>"]` | List of texts. Regular expressions, each for one line: from the first line that one of them matches, the rest of the message counts as a quotation and is cut off. Empty list ([]) = cut off nothing; the default recognizes German and English mails. |
+| `questions.send.enabled` | `true` | Switch (true or false). On = whoever asks for a document gets the original file from the data server with the answer. Off = text only. |
+| `questions.send.per_day` | `20` | Whole number (at least 0). A person gets at most this many files per calendar day, counted separately for mail and Telegram; 0 = none. |
+| `questions.send.selection_min` | `30` | Whole number (at least 1). If several files match, the employee gets a numbered list. For this many minutes the number is then enough as an answer to get the file. |
 
 ## Add-on `quota_brake`
 
@@ -456,9 +455,9 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `quota_brake.legacy_share_5h` | `50` | Whole number (0 to 100). Highest level of the 5-hour window, in percent, up to which legacy cases start in their hours (times.legacy_window_*, without hours of their own times.quiet_window_*); it does not hold back staff questions and active cases. |
-| `quota_brake.legacy_share_day` | `2.0` | Number (0 to 100). Share of the week window, in percent, that legacy cases may use per 24 hours from the start of their hours; it does not hold back staff questions and active cases. |
-| `quota_brake.legacy_week_limit` | `80` | Whole number (0 to 100). Level of the week window, in percent, from which legacy cases stop completely; it does not hold back staff questions and active cases. |
+| `quota_brake.legacy_share_5h` | `50` | Whole number (0 to 100). Once this many percent of the 5-hour window are used, no session for archived cases starts until the window ends; everything used through the subscription counts. 0 = no sessions for archived cases once the subscription has reported a level. |
+| `quota_brake.legacy_share_day` | `2.0` | Number (0 to 100). Archived cases may use this many percent of the weekly limit per day; the day begins with the hours for archived cases, without hours of their own with the quiet window. 0 = no sessions for archived cases once the subscription has reported a level. |
+| `quota_brake.legacy_week_limit` | `80` | Whole number (0 to 100). Once this many percent of the weekly limit are used, no session for archived cases starts until the new week of the subscription begins; everything used through the subscription counts. 0 = no sessions for archived cases once the subscription has reported a level. |
 
 ## Add-on `quota_budget`
 
@@ -466,10 +465,10 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `quota_budget.day_usd` | `2.0` | Number (at least 0 or -1). What the AI sessions may cost per day, in US dollars; the day runs 24 hours from the start of the hours for legacy cases (times.legacy_window_start, without hours of their own times.quiet_window_start). When it is used up, no AI session starts until the next day. -1 = no limit, 0 = spend nothing, the AI stands still. |
-| `quota_budget.month_usd` | `20.0` | Number (at least 0 or -1). What the AI sessions may cost per calendar month, in US dollars. When it is used up, no AI session starts until the first of the next month. -1 = no limit, 0 = spend nothing, the AI stands still. |
-| `quota_budget.legacy_share_day` | `50` | Whole number (0 to 100). Share of the daily budget, in percent, up to which legacy cases start in their hours (times.legacy_window_*, without hours of their own times.quiet_window_*); staff questions and active cases go on until the budget is used up. |
-| `quota_budget.legacy_month_limit` | `80` | Whole number (0 to 100). Share of the monthly budget, in percent, from which legacy cases stop; staff questions and active cases go on until the budget is used up. |
+| `quota_budget.day_usd` | `2.0` | Number (at least 0 or -1). The AI sessions may cost this many US dollars per day, after that none starts until the next day; -1 = no limit, 0 = spend nothing, the AI stands still. The day begins with the hours for archived cases, without hours of their own with the quiet window. |
+| `quota_budget.month_usd` | `20.0` | Number (at least 0 or -1). The AI sessions may cost this many US dollars per calendar month, after that none starts until the first of the next month; -1 = no limit, 0 = spend nothing, the AI stands still. |
+| `quota_budget.legacy_share_day` | `50` | Whole number (0 to 100). Once this many percent of the daily budget are used, no session for archived cases starts until the next day; 0 = no sessions for archived cases. The cost of all AI sessions counts; if the daily budget has no limit, this has no effect. |
+| `quota_budget.legacy_month_limit` | `80` | Whole number (0 to 100). Once this many percent of the monthly budget are used, no session for archived cases starts until the next month; 0 = no sessions for archived cases. The cost of all AI sessions counts; if the monthly budget has no limit, this has no effect. |
 
 ## Add-on `telegram`
 
@@ -477,11 +476,11 @@ Its settings are in its own section of the config and take effect only when it i
 
 | Key | Default | Explanation |
 |---|---|---|
-| `telegram.whitelist` | `[]` | List of objects. Who may ask by Telegram: per entry the Telegram identifier (digits, as text in quotes) and a name. Required; add new colleagues with vbkb telegram-look-up and vbkb release. |
-| `telegram.deadline_s` | `30` | Whole number (at least 1). Time limit per call to Telegram in seconds. |
-| `telegram.language.max_duration_s` | `40` | Whole number (at least 1). Longest voice message in seconds that is evaluated; longer ones get the notice “too long”, without download. |
-| `telegram.language.language` | `"de"` | Text. Language of the speech recognition (fixed, no automatic detection). |
-| `telegram.language.model` | `"large-v3-turbo"` | Text. Model of the speech recognition. |
-| `telegram.language.beam` | `5` | Whole number (at least 1). Search width of the speech recognition. |
-| `telegram.language.pause_detect` | `true` | Switch (true or false). Pause detection of the speech recognition (against invented text during silence). |
-| `telegram.attachment_mb` | `50` | Whole number (at least 1). Largest file in MB (1 MB = 1,000,000 bytes) that goes with an answer as the original; larger ones are not sent (Telegram accepts at most 50 MB from bots). |
+| `telegram.whitelist` | `[]` | List of objects. Who may ask by Telegram: per entry the Telegram identifier and a name. Without an entry no question is answered. |
+| `telegram.deadline_s` | `30` | Whole number (at least 1). The scan computer waits at most this many seconds for Telegram at every call. |
+| `telegram.language.max_duration_s` | `40` | Whole number (at least 1). Longest voice message in seconds that is turned into text. For a longer one the employee is told that it was too long. |
+| `telegram.language.language` | `"de"` | Text. Language that is spoken, as a code, for example de or en. It is not detected automatically. |
+| `telegram.language.model` | `"large-v3-turbo"` | Text. Model with which the scan computer turns speech into text. It is downloaded from the internet the first time it is used, which takes a while. |
+| `telegram.language.beam` | `5` | Whole number (at least 1). The speech recognition follows this many possible readings side by side; more is more thorough and takes longer. |
+| `telegram.language.pause_detect` | `true` | Switch (true or false). On = pauses are skipped, so that the speech recognition does not invent text during silence. |
+| `telegram.attachment_mb` | `50` | Whole number (at least 1). Largest original file in MB that is sent with an answer; larger ones are not sent. Telegram accepts at most 50 MB from a bot. |

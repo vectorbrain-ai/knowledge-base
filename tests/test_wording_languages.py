@@ -109,6 +109,60 @@ def test_same_placeholders(catalog_):
             assert _fields(template) == _fields(other), (language, key)
 
 
+# Texts that are the same in Spanish and in English: names, units and words of both languages.
+SAME_IN_SPANISH = {
+    "Claude Code",
+    "General",
+    "KB",
+    "MB",
+    "OK — {config}",
+    "Roles",
+    "STARTTLS",
+    "Series",
+    "Series: {count}",
+    "Telegram",
+    "Telegram: {reason}",
+    "Windows: {windows}<br>Linux: {linux}",
+    "bytes",
+    "opencode",
+    "{kb} KB",
+}
+
+
+@pytest.mark.parametrize("catalog_", CATALOGS.values(), ids=CATALOGS.keys())
+def test_no_placeholder_translation(catalog_):
+    """No Spanish text is still the English one. Texts of placeholders and signs only are the same
+    in every language."""
+    if not {"en", "es"} <= catalog_.per_language.keys():
+        return
+    english_texts = catalog_.per_language["en"]
+    same = {
+        key: text
+        for key, text in catalog_.per_language["es"].items()
+        if text == english_texts[key]
+        and text not in SAME_IN_SPANISH
+        and re.search(r"[^\W\d_]", re.sub(r"\{+[^{}]*\}+", "", text))
+    }
+    assert same == {}
+
+
+@pytest.mark.parametrize(
+    ("language", "old"),
+    [
+        ("de", r"altbest[aä]nd"),
+        ("en", r"\blegacy\b"),
+        ("en_gb", r"\blegacy\b"),
+        ("es", r"fondo existente|casos en reposo"),
+    ],
+)
+@pytest.mark.parametrize("catalog_", CATALOGS.values(), ids=CATALOGS.keys())
+def test_dormant_cases_are_called_archives(catalog_, language, old):
+    """One word everywhere, the one of the admin interface: "Archive", "archived cases". The names
+    of settings (`ai.legacy_prepare`) stay."""
+    texts = catalog_.per_language.get(language, {})
+    assert [key for key, text in texts.items() if re.search(old, text, re.IGNORECASE)] == []
+
+
 def _owner(module: str | None) -> str | None:
     """Wessen Katalog ein Modul der Wortlaute ist: `vbkb.render.wording` der Kern,
     `vbkb.addons.<paket>.wording` das Paket."""
@@ -220,9 +274,14 @@ def test_addon_catalogs_come_from_the_mount_point():
 
 @pytest.mark.parametrize("name", ADDON_CATALOGS)
 def test_addon_keys_prefixed(name):
+    """Also the texts of its page in the admin interface: `admin.<kind>.<name>.`, and the names of
+    its own secrets there: `admin.secret.<secret>`."""
+    own = re.compile(rf"((config|admin\.\w+)\.)?{name}\.")
+    secrets = getattr(importlib.import_module(f"vbkb.addons.{name}"), "SECRETS", {})
+    of_secrets = {f"admin.secret.{secret.lower()}" for secret in secrets}
     for language in ADDON_CATALOGS[name].per_language:
-        own = (f"{name}.", f"config.{name}.")
-        stray = [k for k in ADDON_CATALOGS[name].keys(language) if not k.startswith(own)]
+        keys = set(ADDON_CATALOGS[name].keys(language)) - of_secrets
+        stray = [k for k in keys if not own.match(k)]
         assert stray == [], name
 
 

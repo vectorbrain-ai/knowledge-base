@@ -14,8 +14,8 @@ TEXTS: dict[str, str] = {
     # Geheimnisse: wofür (in der Meldung über ein fehlendes Geheimnis)
     "telegram.secret.key": "key of the bot for questions by Telegram",
     "telegram.secret_missing": (
-        "Secret {name} is missing from the secrets file {file} ({for_what}) — add the "
-        "line `{name}=…` there."
+        "Secret {name} is missing ({for_what}) — set it in the administration with “Set”, or add "
+        "the line `{name}=…` to the file {file}."
     ),
     "telegram.secret_missing_without_file": (
         "Secret {name} is missing ({for_what}): no secrets file is set in the config ({setting})."
@@ -47,9 +47,10 @@ TEXTS: dict[str, str] = {
         "then stays unanswered."
     ),
     "telegram.cli.exists": (
-        "Read pointer of the telegram channel already exists (mark={mark}) — unchanged. Create "
-        "it again only with --new; questions since the last run would then stay unanswered."
+        "Read pointer of the telegram channel already exists (mark={mark}) — unchanged. If it is "
+        "created again, questions since the last run stay unanswered."
     ),
+    "telegram.cli.exists_command": "Create it again with: vbkb telegram-read-pointer --new",
     "telegram.cli.not_reachable": "Telegram channel: {reason}",
     "telegram.cli.incomplete": "Telegram channel is not fully set up — {reason}",
     "telegram.cli.setup_missing": "Telegram channel is not fully set up — {gaps}",
@@ -57,10 +58,8 @@ TEXTS: dict[str, str] = {
     "telegram.cli.key_reject": "Telegram: key of the bot rejected ({reason})",
     "telegram.cli.bot_failed": "Telegram: {reason}",
     "telegram.cli.unknown": "unknown: {identifier} ({name})",
-    "telegram.cli.unknown_figure": (
-        "{figure} unknown sender(s) remembered — release with: vbkb release telegram "
-        "<identifier> <name>"
-    ),
+    "telegram.cli.unknown_figure": "{figure} unknown sender(s) remembered.",
+    "telegram.cli.unknown_command": "Release with: vbkb release telegram <identifier> <name>",
     "telegram.cli.without_name": "no name",
     "telegram.cli.identifier_invalid": "Not a Telegram identifier: {identifier!r} — digits only.",
     "telegram.cli.name_empty": "The name is missing — it is listed next to the identifier.",
@@ -69,28 +68,81 @@ TEXTS: dict[str, str] = {
     "telegram.cli.not_written": "List not written: {reason}",
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.telegram.whitelist": (
-        "Who may ask by Telegram: per entry the Telegram identifier (digits, as text in quotes) "
-        "and a name. Required; add new colleagues with vbkb telegram-look-up and vbkb release."
+        "Who may ask by Telegram: per entry the Telegram identifier and a name. Without an entry "
+        "no question is answered."
     ),
-    "config.telegram.whitelist.identifier": (
-        "Telegram identifier of the authorized person (digits, as text)."
+    "config.telegram.whitelist.identifier": "Telegram identifier of the person, digits only.",
+    "config.telegram.whitelist.name": "Name of the person, only for the overview.",
+    "config.telegram.deadline_s": (
+        "The scan computer waits at most this many seconds for Telegram at every call."
     ),
-    "config.telegram.whitelist.name": "Name of the authorized person, for people.",
-    "config.telegram.deadline_s": "Time limit per call to Telegram in seconds.",
     "config.telegram.language.max_duration_s": (
-        "Longest voice message in seconds that is evaluated; longer ones get the notice “too "
-        "long”, without download."
+        "Longest voice message in seconds that is turned into text. For a longer one the "
+        "employee is told that it was too long."
     ),
     "config.telegram.language.language": (
-        "Language of the speech recognition (fixed, no automatic detection)."
+        "Language that is spoken, as a code, for example de or en. It is not detected "
+        "automatically."
     ),
-    "config.telegram.language.model": "Model of the speech recognition.",
-    "config.telegram.language.beam": "Search width of the speech recognition.",
+    "config.telegram.language.model": (
+        "Model with which the scan computer turns speech into text. It is downloaded from the "
+        "internet the first time it is used, which takes a while."
+    ),
+    "config.telegram.language.beam": (
+        "The speech recognition follows this many possible readings side by side; more is more "
+        "thorough and takes longer."
+    ),
     "config.telegram.language.pause_detect": (
-        "Pause detection of the speech recognition (against invented text during silence)."
+        "On = pauses are skipped, so that the speech recognition does not invent text during "
+        "silence."
     ),
     "config.telegram.attachment_mb": (
-        "Largest file in MB (1 MB = 1,000,000 bytes) that goes with an answer as the original; "
-        "larger ones are not sent (Telegram accepts at most 50 MB from bots)."
+        "Largest original file in MB that is sent with an answer; larger ones are not sent. "
+        "Telegram accepts at most 50 MB from a bot."
     ),
+    # Page of the admin interface
+    "admin.page.telegram.title": "Telegram",
+    "admin.page.telegram.intro": (
+        "Employees ask in the Telegram app, typed or as a voice message. For this the company "
+        "creates a bot of its own at Telegram. The scan computer fetches the questions there and "
+        "answers in the same chat."
+    ),
+    "admin.section.telegram.allowed.title": "Who may ask",
+    "admin.section.telegram.allowed.text": (
+        "Anyone can write to the bot, but only people on the list get answers. New colleagues "
+        "send it one text message. Then you look them up at Telegram here, they appear among the "
+        "unknown senders and you release them."
+    ),
+    "admin.section.telegram.connection.title": "Connection",
+    "admin.section.telegram.connection.text": (
+        "You get the key from Telegram when you create the bot. Treat it like a password."
+    ),
+    "admin.section.telegram.voice.title": "Voice messages",
+    "admin.section.telegram.voice.text": (
+        "The scan computer turns speech into text itself. Long messages take correspondingly "
+        "longer."
+    ),
+    "admin.section.telegram.actions.title": "Check and start",
+    "admin.section.telegram.actions.text": (
+        "The check queries the bot with the saved key and reads no messages. Finally, once "
+        "someone is on the list, you create the read pointer once: only what arrives after that "
+        "is answered."
+    ),
+    "admin.confirm.telegram.read_pointer": (
+        "Everything received until now stays unanswered. Create the read pointer?"
+    ),
+    "admin.secret.telegram_token": "Key of the bot",
+    "admin.label.telegram.whitelist": "People allowed",
+    "admin.label.telegram.whitelist.identifier": "Identifier",
+    "admin.label.telegram.whitelist.name": "Name",
+    "admin.label.telegram.deadline_s": "Time limit per call",
+    "admin.unit.telegram.deadline_s": "seconds",
+    "admin.label.telegram.attachment_mb": "Largest file in an answer",
+    "admin.unit.telegram.attachment_mb": "MB",
+    "admin.label.telegram.language.max_duration_s": "Longest voice message",
+    "admin.unit.telegram.language.max_duration_s": "seconds",
+    "admin.label.telegram.language.language": "Language",
+    "admin.label.telegram.language.model": "Model of the speech recognition",
+    "admin.label.telegram.language.beam": "Search width",
+    "admin.label.telegram.language.pause_detect": "Detect pauses",
 }

@@ -446,8 +446,8 @@ TEXTS: dict[str, str] = {
     "start_check.ledger_unreadable": "Logbuch nicht lesbar",
     # --- Gesamtprüfung (`vbkb check`): fehlendes Geheimnis, fremde Prüfung gescheitert ---------
     "secret.missing": (
-        "Geheimnis {name} fehlt in der Geheimnisdatei {file} ({for_what}) — dort als "
-        "Zeile `{name}=…` eintragen."
+        "Geheimnis {name} fehlt ({for_what}) — in der Verwaltung mit „Setzen“ eintragen oder als "
+        "Zeile `{name}=…` in die Datei {file}."
     ),
     "secret.missing_without_file": (
         "Geheimnis {name} fehlt ({for_what}): In der Anpassung ist keine Geheimnisdatei "
@@ -520,10 +520,10 @@ TEXTS: dict[str, str] = {
         "Text. Das wird beim nächsten Durchgang neu versucht."
     ),
     "deep_scan.once_more_hint": "Sagen Sie Ihrer KI ‚versuch's nochmal bei Projekt {number}‘.",
-    # --- Archive: Warnungen im Inhaltsverzeichnis ---------------------------------------------
+    # --- Gepackte Dateien: Warnungen im Inhaltsverzeichnis ------------------------------------
     "archives.encrypted": "{count} Datei(en) verschlüsselt, nicht gelesen",
-    "archives.links": "{count} Verknüpfung(en) im Archiv, nicht gelesen",
-    "archives.not_readable": "Archiv nicht lesbar ({reason})",
+    "archives.links": "{count} Verknüpfung(en) in der gepackten Datei, nicht gelesen",
+    "archives.not_readable": "Gepackte Datei nicht lesbar ({reason})",
     # --- Meldungsfenster: für Tiefenscan und Akte gemeinsam -----------------------------------
     "request.gives_it_not": "Den Vorgang {number} gibt es nicht.",
     "request.error": (
@@ -752,11 +752,11 @@ TEXTS: dict[str, str] = {
     "ai_report.refill_none": "Nachzufüllen: keine",
     "ai_report.refill_one": "Nachzufüllen: 1 Akte",
     "ai_report.refill": "Nachzufüllen: {count} Akten",
-    "ai_report.legacy": "Altbestand: {filled} befüllt, {open} offen; {forecast}",
+    "ai_report.legacy": "Archive: {filled} befüllt, {open} offen; {forecast}",
     "ai_report.abandoned": "Aufgegebene Akten:",
     "ai_report.abandoned_none": "Aufgegebene Akten: keine",
     "ai_report.forecast.nothing_open": "nichts offen",
-    "ai_report.forecast.paused": "ruht (ai.legacy_prepare ist aus)",
+    "ai_report.forecast.paused": "ruhen (ai.legacy_prepare ist aus)",
     "ai_report.forecast.unknown": (
         "fertig in etwa: nicht abzuschätzen (keine Erstbefüllung in {days} Tagen)"
     ),
@@ -769,7 +769,7 @@ TEXTS: dict[str, str] = {
     # --- KI: Klassen und Arbeitsschritte in Alltagsdeutsch ------------------------------------
     "ai.category.request": "Anforderung",
     "ai.category.maintenance": "Pflege",
-    "ai.category.legacy": "Altbestand",
+    "ai.category.legacy": "Archive",
     "ai.step.initial_fill": "Erstbefüllung",
     "ai.step.update": "Fortschreibung",
     "ai.step.refill": "Nachfüllen",
@@ -785,7 +785,7 @@ TEXTS: dict[str, str] = {
     "ai.forecast_days": "fertig in etwa {days} Tagen",
     # --- KI: Seite „KI-Kontingent“ (Kern-Teil) und ihre Karte auf der Startseite --------------
     "web.ai.title": "KI-Kontingent",
-    "web.ai.manifest": "Füllstand, laufende Arbeit, was wartet, Altbestand",
+    "web.ai.manifest": "Füllstand, laufende Arbeit, was wartet, Archive",
     "web.ai.subline": "Was die KI des Scan-Rechners verbraucht und was als Nächstes ansteht",
     "web.ai.condition_ok": "Der KI-Prozess läuft.",
     "web.ai.condition_running_not": "Der KI-Prozess läuft nicht — es wird nichts aufbereitet.",
@@ -802,12 +802,12 @@ TEXTS: dict[str, str] = {
     "web.ai.wait_until": "wartet bis {time}: {reason}",
     "web.ai.maintenance": "Pflege",
     "web.ai.parties": "{count} Beteiligte nachzuholen",
-    "web.ai.initial_fill_wait": "Altbestand wartet: {reason}",
-    "web.ai.initial_fill_wait_until": "Altbestand wartet bis {time}: {reason}",
-    "web.ai.legacy": "Altbestand",
+    "web.ai.initial_fill_wait": "Archive warten: {reason}",
+    "web.ai.initial_fill_wait_until": "Archive warten bis {time}: {reason}",
+    "web.ai.legacy": "Archive",
     "web.ai.legacy_rests": (
-        "Der Altbestand ruht, soweit er noch nie aufbereitet wurde; diese Akten werden nicht von "
-        "selbst aufbereitet (ai.legacy_prepare ist aus)."
+        "Archive ruhen, soweit sie noch nie aufbereitet wurden; ihre Akten werden nicht von selbst "
+        "aufbereitet (ai.legacy_prepare ist aus)."
     ),
     "web.ai.legacy_state": "{filled} befüllt, {open} offen; {forecast}",
     "web.ai.connector": "KI-Anschluss: {name}",
@@ -970,8 +970,8 @@ TEXTS: dict[str, str] = {
         "In der Akte {dossier} kann ein Dokument aus {archive} den Text eines anderen zeigen."
     ),
     "reconcile.sentence.archive_unreadable": (
-        "Der Inhalt von {archive} fehlt in der Akte {dossier} — das Archiv war beim Einlesen nicht "
-        "lesbar."
+        "Der Inhalt von {archive} fehlt in der Akte {dossier} — die gepackte Datei war beim "
+        "Einlesen nicht lesbar."
     ),
     "reconcile.sentence.free_folder_without_folder": (
         "Zu den Inhalten von {dossier} im Gedächtnis gibt es auf dem Server keinen freigegebenen "
@@ -1045,13 +1045,13 @@ TEXTS: dict[str, str] = {
         "oder räumt ihn weg."
     ),
     "reconcile.fix.archive_duplicate": (
-        "Das geht an den Administrator: das Archiv muss neu eingelesen werden. Bis dahin vor "
-        "einem Zitat aus diesem Archiv das Original öffnen."
+        "Das geht an den Administrator: die gepackte Datei muss neu eingelesen werden. "
+        "Bis dahin vor einem Zitat daraus das Original öffnen."
     ),
     "reconcile.fix.archive_unreadable": (
-        "Ein Mitarbeiter prüft, ob das Archiv auf dem Server beschädigt oder mit Kennwort "
-        "geschützt ist, und legt eine lesbare Fassung ab; beim nächsten Einlesen kommt ihr "
-        "Inhalt in die Akte."
+        "Ein Mitarbeiter prüft, ob die gepackte Datei auf dem Server beschädigt oder mit Kennwort "
+        "geschützt ist, und legt eine lesbare Fassung ab; beim nächsten Einlesen kommt ihr Inhalt "
+        "in die Akte."
     ),
     "reconcile.fix.free_folder_without_folder": (
         "Die KI am Scan-Rechner prüft vor Ort, ob der Ordner gesperrt oder entfernt ist, und "
@@ -1182,6 +1182,17 @@ TEXTS: dict[str, str] = {
     "cli.test_mail.sent": "Probemail verschickt an {recipient}",
     "cli.test_mail.not_sent": "Probemail nicht verschickt: {reason}",
     "cli.docs.stored": "Doku abgelegt: {target}",
+    # --- Commands: `vbkb admin` ---
+    "cli.admin.help": "Verwaltung im Browser öffnen (nur an diesem Rechner).",
+    "cli.admin.running": "Verwaltung läuft — nur an diesem Rechner erreichbar: {address}",
+    "cli.admin.end_hint": (
+        "Beenden: Knopf auf der Seite, Strg+C hier oder {minutes} Minuten ohne Bedienung."
+    ),
+    "cli.admin.no_access": "Kein Zugang. Die Verwaltung mit vbkb admin öffnen.",
+    "cli.admin.backup.restored": "Sicherung vom {time:%d.%m.%Y %H:%M:%S} zurückgespielt",
+    "cli.admin.backup.before": (
+        "Automatisch vor dem Zurückspielen der Sicherung vom {time:%d.%m.%Y %H:%M:%S}"
+    ),
     # --- Commands: `vbkb ai-agent` ---
     "cli.ai_agent.help": (
         "KI-Agenten wählen, der die Akten füllt, dann seine eigenen Einrichtungsfragen beantworten."
@@ -1325,6 +1336,15 @@ TEXTS: dict[str, str] = {
     ),
     "config_reference.customization.value": "Wert",
     "config_reference.customization.not_shown": "gesetzt, Wert nicht gezeigt",
+    # Parts of the explanations below that the admin interface leaves out: it says them itself.
+    "config_reference.hint.setup_again": (
+        " Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte Plan."
+    ),
+    "config_reference.hint.setup_again_mode": (
+        " Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst wird der Rechner nicht oder "
+        "nach dem alten Plan geweckt."
+    ),
+    "config_reference.hint.weekdays": " (0 = Montag … 6 = Sonntag)",
     # --- Einstellungen: Erklärungen (Beipackzettel) ------------------------------------------
     "config.language": (
         "Sprache aller Anzeigen (Seiten, Mails, Befehle); eine Sprache je Installation."
@@ -1334,7 +1354,8 @@ TEXTS: dict[str, str] = {
         "für den Auftraggeber hält."
     ),
     "config.company.page_title": (
-        "Überschrift der Startseite im Web-Ordner. Leer = der Text der eingestellten Sprache."
+        "Steht oben auf der Übersicht für die Mitarbeiter. Leer = der Text der eingestellten "
+        "Sprache."
     ),
     "config.company.tag": (
         "Vorn in den Schlagwörtern aller erzeugten Dateien; zugleich Vorsilbe der Namen der "
@@ -1367,104 +1388,93 @@ TEXTS: dict[str, str] = {
         "Programm für alte Word-Dateien; leer = diese bleiben eine benannte Lücke."
     ),
     "config.machine.tar": (
-        "Programm zum Öffnen von Archiven (libarchive: unter Windows `tar.exe`, unter Linux "
-        "`bsdtar`)."
+        "Dieses Programm öffnet RAR, 7z und seltene ZIP-Arten; andere ZIP- und TAR-Dateien liest "
+        "der Scan-Rechner selbst (libarchive: unter Windows `tar.exe`, unter Linux `bsdtar`)."
     ),
     "config.machine.worker": "Gleichzeitige Leser beim Einlesen; 0 = alle Kerne.",
     "config.machine.worker_depth": "Gleichzeitige Leser beim Tiefenscan; 0 = wie beim Einlesen.",
+    "config.machine.admin_idle_min": (
+        "Minuten ohne Bedienung, nach denen sich die Verwaltung (vbkb admin) beendet."
+    ),
     "config.storage.sources": (
-        "Je Vorgangsart eine Quelle mit ihrer Namensregel; ohne Quelle nichts erfasst."
+        "Je Vorgangsart eine Quelle mit ihrer Namensregel; ohne Quelle wird nichts erfasst."
     ),
     "config.storage.blocklist": "Ordner, die nie eingelesen werden; Einträge macht nur ein Mensch.",
     "config.times.quiet_window_start": (
-        "Stunde (0–23), ab der nachts gearbeitet wird. Im Energiesparmodus (alle sieben Tage "
-        "Ruhetag) bestimmen die Stunden ohne eigene Zeit für den Altbestand auch die nächtlichen "
-        "Weckzeiten. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte "
-        "Plan."
+        "Ab dieser Stunde (0–23) läuft im Dauerbetrieb die schwere Arbeit. Im Energiesparmodus "
+        "richten sich danach die nächtlichen Weckzeiten, solange es keine eigene Archivzeit "
+        "gibt.{setup_again}"
     ),
     "config.times.quiet_window_end": (
-        "Stunde (0–23), bis zu der nachts gearbeitet wird; gleich dem Beginn = kein nächtliches "
-        "Fenster, nur Ruhetage und Feiertage. Im Energiesparmodus (alle sieben Tage Ruhetag) "
-        "bestimmen die Stunden ohne eigene Zeit für den Altbestand auch die nächtlichen "
-        "Weckzeiten. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte "
-        "Plan."
+        "Bis zu dieser Stunde (0–23) läuft im Dauerbetrieb die schwere Arbeit; gleich dem Beginn = "
+        "kein nächtliches Fenster, nur Ruhetage und Feiertage. Im Energiesparmodus richten sich "
+        "danach die nächtlichen Weckzeiten, solange es keine eigene Archivzeit gibt.{setup_again}"
     ),
     "config.times.rest_days": (
-        "Wochentage, die ganztägig Ruhefenster sind (0 = Montag … 6 = Sonntag); alle sieben = "
-        "Energiesparmodus. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst wird der "
-        "Rechner nicht oder nach dem alten Plan geweckt."
+        "Wochentage, die ganztägig Ruhefenster sind{weekdays}; alle sieben = "
+        "Energiesparmodus.{setup_again_mode}"
     ),
     "config.times.holiday": "Tage (JJJJ-MM-TT), die wie Ruhetage ganztägig Ruhefenster sind.",
     "config.times.legacy_window_start": (
-        "Stunde (0–23), ab der die KI den Altbestand aufbereitet; gleich dem Ende = keine eigene "
-        "Zeit, dann gilt das Ruhefenster mit seinen Ruhetagen. Im Energiesparmodus (alle sieben "
-        "Tage Ruhetag) bestimmen die Stunden einer eigenen Zeit auch die nächtlichen Weckzeiten. "
-        "Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte Plan."
+        "Ab dieser Stunde (0–23) bearbeitet die KI die Archive; gleich dem Ende = keine eigene "
+        "Zeit, dann gilt das Ruhefenster mit seinen Ruhetagen. Im Energiesparmodus richten sich "
+        "nach einer eigenen Archivzeit auch die nächtlichen Weckzeiten.{setup_again}"
     ),
     "config.times.legacy_window_end": (
-        "Stunde (0–23), bis zu der die KI den Altbestand aufbereitet; gleich dem Beginn = keine "
-        "eigene Zeit, dann gilt das Ruhefenster mit seinen Ruhetagen. Im Energiesparmodus (alle "
-        "sieben Tage Ruhetag) bestimmen die Stunden einer eigenen Zeit auch die nächtlichen "
-        "Weckzeiten. Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst weckt der alte "
-        "Plan."
+        "Bis zu dieser Stunde (0–23) bearbeitet die KI die Archive; gleich dem Beginn = keine "
+        "eigene Zeit, dann gilt das Ruhefenster mit seinen Ruhetagen. Im Energiesparmodus richten "
+        "sich nach einer eigenen Archivzeit auch die nächtlichen Weckzeiten.{setup_again}"
     ),
     "config.times.legacy_rest_days": (
-        "Freie Tage (0 = Montag … 6 = Sonntag). Hat der Altbestand eine eigene Zeit "
-        "(`times.legacy_window_start` ungleich `times.legacy_window_end`), bereitet die KI ihn an "
-        "diesen Tagen und an Feiertagen ganztägig auf; alle sieben = rund um die Uhr. Im "
-        "Energiesparmodus gilt an diesen Wochentagen, nicht an Feiertagen, der Weckabstand "
-        "`times.wake_free_day_every_h`, auch ohne eigene Zeit; führen Sie dort nach dem Ändern "
-        "die Einrichtung erneut aus, sonst weckt der alte Plan."
+        "An diesen Wochentagen{weekdays} und an Feiertagen gilt eine eigene Archivzeit ganztägig; "
+        "alle sieben = rund um die Uhr. Im Energiesparmodus gilt an diesen Wochentagen, nicht an "
+        "Feiertagen, der Weckabstand für freie Tage, auch ohne eigene Archivzeit.{setup_again}"
     ),
     "config.times.tick_s": (
-        "Sekunden zwischen zwei Runden des Dienstes, auch im Energiesparmodus; zugleich der "
-        "Takt des Lebenszeichens (Gültigkeit 3 Takte, Ausfallalarm 6 Takte). Die Dienste der "
-        "Pakete starten im eigenen Abstand `times.daemon_s`."
+        "So viele Sekunden wartet der Dienst nach einer Runde bis zur nächsten, auch im "
+        "Energiesparmodus. Bleibt sein Lebenszeichen sechs solche Abstände aus, zeigt die "
+        "Startseite das rot; geplante Schlafzeit zählt nicht mit."
     ),
     "config.times.daemon_stuck_min": (
-        "Minuten, die ein Dienst eines Pakets höchstens am Stück läuft; hält er seine Sperre "
-        "länger, hängt er, und der Scan-Rechner meldet eine Störung."
+        "Läuft der Dienst eines Zusatzmoduls länger als so viele Minuten am Stück, gilt er als "
+        "hängend. Der Scan-Rechner meldet dann eine Störung."
     ),
     "config.times.daemon_s": (
-        "Sekunden zwischen zwei Starts der Dienste der Pakete (etwa der Abruf von Fragen); gilt "
-        "immer, unabhängig vom Abstand der Runden (`times.tick_s`)."
+        "Alle so viele Sekunden starten die Dienste der Zusatzmodule, etwa der Abruf von Fragen. "
+        "Das gilt immer, unabhängig vom Abstand der Runden."
     ),
     "config.times.wake_every_h": (
-        "An Arbeitstagen den Rechner alle so viele Stunden im Weckfenster wecken; 0 = dann nie "
-        "wecken. Arbeitstage sind alle Tage außer den freien (`times.legacy_rest_days`). Wirkt nur "
-        "im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die "
-        "Einrichtung erneut aus, sonst weckt der alte Plan."
+        "So viele Stunden liegen an Arbeitstagen zwischen zwei Weckzeiten am Tag; 0 = dann nie "
+        "wecken. Wirkt nur im Energiesparmodus; Arbeitstage sind alle Tage außer den freien Tagen "
+        "der Archivzeit.{setup_again}"
     ),
     "config.times.wake_free_day_every_h": (
-        "An freien Tagen (`times.legacy_rest_days`) den Rechner alle so viele Stunden im "
-        "Weckfenster wecken; 0 = dann nie wecken. Feiertage zählen beim Wecken nicht als freie "
-        "Tage. Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem "
-        "Ändern die Einrichtung erneut aus, sonst weckt der alte Plan."
+        "So viele Stunden liegen an den freien Tagen der Archivzeit zwischen zwei Weckzeiten am "
+        "Tag; 0 = dann nie wecken. Wirkt nur im Energiesparmodus; Feiertage zählen hier wie jeder "
+        "andere Wochentag.{setup_again}"
     ),
     "config.times.wake_night_every_h": (
-        "Nachts den Rechner alle so viele Stunden wecken, an allen Tagen; 0 = nachts nie wecken. "
-        "Nacht ist die eigene Zeit für den Altbestand (`times.legacy_window_start` bis "
-        "`times.legacy_window_end`), ohne eigene Zeit das Ruhefenster; gezählt wird ab dem Beginn. "
-        "Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern, "
-        "auch dieser Stunden, die Einrichtung erneut aus, sonst weckt der alte Plan."
+        "So viele Stunden liegen nachts zwischen zwei Weckzeiten, an allen Tagen und gezählt ab "
+        "Beginn der Nacht; 0 = nachts nie wecken. Wirkt nur im Energiesparmodus; Nacht ist die "
+        "eigene Archivzeit, ohne sie das Ruhefenster.{setup_again}"
     ),
     "config.times.wake_window_start": (
-        "Stunde der ersten Weckzeit im Weckfenster, an Arbeitstagen und freien Tagen. Wirkt nur im "
-        "Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die Einrichtung "
-        "erneut aus, sonst weckt der alte Plan."
+        "Die erste Weckzeit am Tag, an Arbeitstagen und freien Tagen; von ihr an zählt der "
+        "eingestellte Abstand. Wirkt nur im Energiesparmodus.{setup_again}"
     ),
     "config.times.wake_window_end": (
-        "Stunde, vor der im Weckfenster zuletzt geweckt wird; gleich dem Beginn = rund um die Uhr. "
-        "Geht das Weckfenster über Mitternacht, zählen die Stunden danach zum Tag des Beginns. "
-        "Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag). Führen Sie nach dem Ändern die "
-        "Einrichtung erneut aus, sonst weckt der alte Plan."
+        "Am Tag wird nur vor dieser Stunde geweckt; gleich der ersten Weckzeit = rund um die Uhr. "
+        "Wirkt nur im Energiesparmodus; geht die Zeit über Mitternacht, gilt danach weiter der "
+        "Abstand des Tages, an dem sie begann.{setup_again}"
     ),
     "config.times.afterglow_min": (
-        "Minuten, die der Rechner nach dem Ende eines Versuchs eines Pakets noch wach bleibt, "
-        "etwa für Rückfragen. Wirkt nur im Energiesparmodus (alle sieben Tage Ruhetag), unter "
-        "Linux auch im Dauerbetrieb."
+        "So viele Minuten bleibt der Rechner nach der Arbeit eines Zusatzmoduls wach, etwa für "
+        "Rückfragen. Wirkt nur im Energiesparmodus, unter Linux auch im Dauerbetrieb."
     ),
-    "config.times.active_days": "Vorgänge mit Änderung in so vielen Tagen gelten als aktiv.",
+    "config.times.active_days": (
+        "Ohne Änderung in so vielen Tagen zählt ein Vorgang zu den Archiven. Aktive Vorgänge "
+        "bearbeitet die KI zuerst."
+    ),
     "config.times.overview_days": "Zeitraum des Aktivitätslogs auf der Startseite in Tagen.",
     "config.times.incident_days": (
         "So viele Tage steht Behobenes grün in den Vorkommnissen der Startseite."
@@ -1484,16 +1494,26 @@ TEXTS: dict[str, str] = {
         "Mehr gescheiterte unter den letzten Leseversuchen als dieser Anteil in Prozent lösen die "
         "Warnung „Verdacht auf Verschlüsselung“ aus."
     ),
-    "config.ai.connector": "Name des KI-Anschlusses unter den Paketen; leer = KI abgeschaltet.",
+    "config.ai.connector": (
+        "Über dieses Modul erreicht der Scan-Rechner die KI; leer = KI abgeschaltet."
+    ),
     "config.ai.quota": (
-        "Name des Kontingentrechners unter den Paketen, der entscheidet, wann die KI starten "
-        "darf; Vorgabe budget = Kostengrenze in Dollar je Tag und Monat."
+        "Dieses Modul entscheidet, wann die KI starten darf. Vorgabe budget = Kostengrenze in "
+        "Dollar je Tag und Monat."
     ),
     "config.ai.legacy_prepare": (
-        "Ruhende Akten, die noch nie aufbereitet wurden, von selbst aufbereiten."
+        "Die KI bereitet ruhende Vorgänge ohne Akte von selbst auf. Ist das aus, bekommt ein "
+        "solcher Vorgang erst eine Akte, wenn jemand sie anfordert oder sich im Vorgang etwas "
+        "ändert."
     ),
-    "config.ai.deadline_s": "Zeitlimit je KI-Sitzung in Sekunden.",
-    "config.ai.core_document_max_kb": "Umfang der Auszüge der Kerndokumente je Sitzung in KB.",
+    "config.ai.deadline_s": (
+        "Dauert eine KI-Sitzung länger als so viele Sekunden, wird sie abgebrochen und gilt als "
+        "gescheitert."
+    ),
+    "config.ai.core_document_max_kb": (
+        "So viele KB Text aus den Kerndokumenten bekommt die KI je Sitzung höchstens mit. Was "
+        "darüber liegt, fehlt in den Auszügen."
+    ),
     "config.ai.skill_initial_fill": (
         "Skill, nach dem die KI eine Akte erstmals schreibt; `{{tag}}` = Firmenschlagwort. "
         "Vorgabe: aus der Sprachdatei."
@@ -1503,88 +1523,145 @@ TEXTS: dict[str, str] = {
         "Vorgabe: aus der Sprachdatei."
     ),
     "config.ai.new_check_min": (
-        "Minuten, nach denen bei einer Absage ohne Uhrzeit neu gefragt wird."
+        "Darf eine KI-Sitzung nicht starten und ist keine Uhrzeit genannt, fragt der Scan-Rechner "
+        "nach so vielen Minuten erneut. Lässt die gewählte Rechenweise mehrere Akten "
+        "gleichzeitig zu, fragt er schon, sobald eine davon fertig ist."
     ),
     "config.ai.calibration.example.always_ingest": (
-        "Beispielwörter zu `lesen.always_ingest` im Kalibrierungsauftrag; leer = die ersten drei."
+        "Diese Beispiele für „Ordner immer einzeln lesen“ sieht die KI bei der Kalibrierung; leer "
+        "= die ersten drei der Liste."
     ),
     "config.ai.calibration.example.series_folder": (
-        "Beispielwörter zu `lesen.series_folder` im Kalibrierungsauftrag; leer = die ersten drei."
+        "Diese Beispiele für „Ordner mit Massendaten“ sieht die KI bei der Kalibrierung; leer = "
+        "die ersten drei der Liste."
     ),
     "config.ai.calibration.example.never_series_file_word": (
-        "Beispielwörter zu `lesen.never_series_file_word` im Kalibrierungsauftrag; leer = die "
-        "ersten drei."
+        "Diese Beispiele für „Dateiname: nie Serie“ sieht die KI bei der Kalibrierung; leer = die "
+        "ersten drei der Liste."
     ),
     "config.ai.calibration.example.series_file_word": (
-        "Beispielwörter zu `lesen.series_file_word` im Kalibrierungsauftrag; leer = die ersten "
-        "drei."
+        "Diese Beispiele für „Dateiname: Serie“ sieht die KI bei der Kalibrierung; leer = die "
+        "ersten drei der Liste."
     ),
     "config.ai.calibration.example.core_documents": (
-        "Beispielwörter zu `lesen.core_documents` im Kalibrierungsauftrag; leer = die ersten drei."
+        "Diese Beispiele für „Kerndokumente“ sieht die KI bei der Kalibrierung; leer = die ersten "
+        "drei der Liste."
     ),
     "config.ai.calibration.example.protocol_folder": (
-        "Beispielwörter zu `lesen.protocol_folder` im Kalibrierungsauftrag; leer = die ersten drei."
+        "Diese Beispiele für „Ordner mit Protokollen“ sieht die KI bei der Kalibrierung; leer = "
+        "die ersten drei der Liste."
     ),
     "config.ai.calibration.example.image_folder": (
-        "Beispielwörter zu `lesen.image_folder` im Kalibrierungsauftrag; leer = die ersten drei."
+        "Diese Beispiele für „Bilderordner“ sieht die KI bei der Kalibrierung; leer = die ersten "
+        "drei der Liste."
     ),
     "config.ai.calibration.example.own_tasks_extensions": (
-        "Beispielwörter zu `lesen.own_tasks_extensions` im Kalibrierungsauftrag; leer = die ersten "
-        "drei."
+        "Ohne Wirkung: Für „Endungen eigener Erzeugnisse“ schlägt die Kalibrierung nichts vor."
     ),
     "config.ai.calibration.example.mail_extensions": (
-        "Beispielwörter zu `lesen.mail_extensions` im Kalibrierungsauftrag; leer = die ersten drei."
+        "Ohne Wirkung: Für „Endungen von Mails“ schlägt die Kalibrierung nichts vor."
     ),
     "config.ai.calibration.example.ignore_file_names": (
-        "Beispielwörter zu `lesen.ignore_file_names` im Kalibrierungsauftrag; leer = die ersten "
-        "drei."
+        "Ohne Wirkung: Für „Nie erfasste Dateien“ schlägt die Kalibrierung nichts vor."
     ),
-    "config.read.always_ingest": "Ordner, deren Dokumente nie zu Serien zusammengefasst werden.",
-    "config.read.series_folder": "Wortteile von Ordnernamen mit Massendaten.",
+    "config.read.always_ingest": (
+        "Dateien in Ordnern, deren Weg einen dieser Wortteile enthält, werden nie zu Serien "
+        "zusammengefasst."
+    ),
+    "config.read.series_folder": (
+        "Enthält der Weg eines Ordners einen dieser Wortteile, genügen darin weniger gleichartige "
+        "Dateien für eine Serie."
+    ),
     "config.read.never_series_file_word": (
         "Wörter im Dateinamen, die eine Datei nie zur Serie machen."
     ),
-    "config.read.series_file_word": "Wörter im Dateinamen, die auf eine Serie deuten.",
+    "config.read.series_file_word": (
+        "Steht eines dieser Wörter im Dateinamen, genügen weniger gleichartige Dateien für eine "
+        "Serie."
+    ),
     "config.read.core_documents": (
         "Begriffe der Kerndokumente in Rangfolge; aus ihnen entsteht die Akte."
     ),
-    "config.read.protocol_folder": "Wortteile der Ordner mit Protokollen (für den Beiwagen).",
-    "config.read.image_folder": "Ganze Namen der Bilderordner (für den Beiwagen).",
+    "config.read.protocol_folder": (
+        "Wortteile von Ordnernamen; Dateien darin stehen in der Liste der Protokolle und Bilder, "
+        "wenn sie eingeschaltet ist."
+    ),
+    "config.read.image_folder": (
+        "Ganze Ordnernamen; Dateien darin stehen in der Liste der Protokolle und Bilder, wenn sie "
+        "eingeschaltet ist."
+    ),
     "config.read.own_tasks_extensions": (
-        "Endungen eigener Erzeugnisse; diese Dateien werden für die Beteiligten nicht gelesen."
+        "In Dateien mit diesen Endungen wird nicht nach Beteiligten gesucht; leer = keine Ausnahme."
     ),
     "config.read.mail_extensions": "Endungen von Mails: nie Serie, Auszug mit Kopfzeilen.",
     "config.read.ignore_file_names": "Dateinamen, die nie erfasst werden (Groß/klein egal).",
     "config.read.own_tasks_folder": (
-        "Ordnername eigener Erzeugnisse; dort wird für die Beteiligten nichts gelesen."
+        "In Ordnern mit diesem Namensanfang wird nicht nach Beteiligten gesucht; leer = keine "
+        "Ausnahme."
     ),
     "config.read.own_tasks_files": (
-        "Dateinamen eigener Erzeugnisse; sie werden für die Beteiligten nicht gelesen."
+        "In Dateien mit diesem Namensanfang wird nicht nach Beteiligten gesucht; leer = keine "
+        "Ausnahme."
     ),
-    "config.read.phases": "Kürzel und Wortteile, die eine Phase im Dateiinventar kennzeichnen.",
-    "config.read.threshold_series": "Gleichartige Dateien je Ordner ab hier sind eine Serie.",
-    "config.read.threshold_series_folder": "Im Serienordner schon ab hier eine Serie.",
-    "config.read.series_sample": "Glieder je Stichprobe einer Serie.",
+    "config.read.phases": (
+        "Steht einer der Wortteile im Weg einer Datei mit Text, zeigt der Dokumentindex bei ihr "
+        "das Kürzel der Phase. Es zählt die erste passende."
+    ),
+    "config.read.threshold_series": (
+        "Liegen so viele gleichartige Dateien in einem Ordner, prüft der Scan-Rechner an einer "
+        "Stichprobe, ob sie eine Serie sind. Dateiarten, aus denen er keinen Text liest, sind dann "
+        "gleich eine Serie."
+    ),
+    "config.read.threshold_series_folder": (
+        "So viele gleichartige Dateien genügen in Ordnern mit Massendaten und bei Dateinamen, die "
+        "auf eine Serie deuten."
+    ),
+    "config.read.series_sample": (
+        "So viele Dateien liest das Einlesen, um zu prüfen, ob sie dasselbe Formular sind."
+    ),
     "config.read.series_similar": (
-        "Mindestähnlichkeit der Stichprobe für „gleiches Formular“; 0 = nie ablehnen."
+        "Ähneln sich die Texte der Stichprobe weniger als dieser Wert (0–1), ist es keine Serie; 0 "
+        "= nie ablehnen. Deutet der Ordner oder Dateiname auf eine Serie, bleibt es trotzdem eine."
     ),
     "config.read.series_outlier_share": (
         "Über diesem Anteil an Seriendateien sind Einzeldateien im Ordner Ausreißer."
     ),
     "config.read.ocr_language": "Sprache(n) der Texterkennung, etwa deu oder deu+pol.",
-    "config.read.ocr_pages": "So viele Seiten eines Scans werden erkannt.",
-    "config.read.ocr_max_edge_inch": "Scans mit längerer Kante (Zoll) sind Pläne, ohne OCR.",
-    "config.read.scan_threshold_char": "Weniger echte Zeichen je Seite heißt Scan, dann OCR.",
-    "config.read.text_truncate": "Zeichen je Dokument beim Einlesen.",
-    "config.read.depth_truncate": "Zeichen je Dokument im Volltext.",
-    "config.read.xlsx_max_lines": (
-        "Zeilen mit Inhalt je Tabellenmappe; darüber nur ein Massendaten-Vermerk."
+    "config.read.ocr_pages": (
+        "So viele Seiten eines Scans erkennt das Einlesen; der Tiefenscan erkennt alle."
     ),
-    "config.read.plain_text_max_bytes": "Größte gelesene Klartextdatei in Byte.",
-    "config.read.deadline_text_s": "Zeitlimit je PDF-Auszug oder Texterkennung in Sekunden.",
-    "config.read.deadline_soffice_s": "Zeitlimit je Wandlung alter Word-Dateien in Sekunden.",
+    "config.read.ocr_max_edge_inch": (
+        "Ist die erste Seite eines Scans an einer Kante länger als so viele Zoll, gilt er als Plan "
+        "und bekommt keine Texterkennung."
+    ),
+    "config.read.scan_threshold_char": (
+        "Hat eine PDF-Seite weniger echte Zeichen als hier steht, liest die Texterkennung sie."
+    ),
+    "config.read.text_truncate": (
+        "So viele Zeichen je Dokument liest das Einlesen; was danach kommt, liest erst der "
+        "Tiefenscan."
+    ),
+    "config.read.depth_truncate": (
+        "So viele Zeichen je Dokument kommen in den Volltext; was danach kommt, fehlt dort."
+    ),
+    "config.read.xlsx_max_lines": (
+        "Hat eine Tabellenmappe mehr Zeilen mit Inhalt als hier steht, wird sie nicht gelesen, nur "
+        "als Massendaten vermerkt."
+    ),
+    "config.read.plain_text_max_bytes": (
+        "Von Klartextdateien werden höchstens so viele Byte gelesen; der Rest fehlt."
+    ),
+    "config.read.deadline_text_s": (
+        "Dauert der Auszug aus einem PDF oder die Erkennung einer Seite länger als so viele "
+        "Sekunden, wird abgebrochen."
+    ),
+    "config.read.deadline_soffice_s": (
+        "Dauert die Umwandlung einer alten Word-Datei länger als so viele Sekunden, wird sie "
+        "abgebrochen."
+    ),
     "config.read.index_group_starting_at": (
-        "Gleichartige Dateien im Dokumentindex ab hier gruppieren."
+        "So viele Dateien ohne Text mit gleicher Endung stehen je Ordner in einer Zeile statt "
+        "einzeln; 0 = nie."
     ),
     "config.read.index_group_names": "So viele Namen je Gruppe im Dokumentindex nennen.",
     "config.dossier.page": (
@@ -1592,16 +1669,19 @@ TEXTS: dict[str, str] = {
         " Vorgabe: aus der Sprachdatei."
     ),
     "config.dossier.header_fields": (
-        "Felder im Kopf jeder Akte, von der KI gefüllt (text, wert, datum)."
+        "Diese Felder füllt die KI im Kopf jeder Akte; möglich sind die Arten text, value und date."
     ),
     "config.dossier.value_lists": (
-        "Benannte Listen erlaubter Begriffe für Felder der Arten wert und werte."
-        " Vorgabe: aus der Sprachdatei."
+        "Listen erlaubter Begriffe, auf die Felder der Arten value und values verweisen. Vorgabe: "
+        "aus der Sprachdatei."
     ),
     "config.dossier.required_facts": (
-        "Je Vorgangsart Begriffe, die in den Grundangaben vorkommen müssen."
+        "Je Vorgangsart die Begriffe, die in den Grundangaben eines Vorgangs vorkommen müssen. "
+        "Fehlt einer, steht das auf der Projektseite."
     ),
-    "config.dossier.misc": "Name des Felds, das jedem Schnipsel angehängt wird; leer = keins.",
+    "config.dossier.misc": (
+        "Dieses Feld bekommt jeder Teil der Akte zusätzlich; leer = kein Sonstiges-Feld."
+    ),
     "config.dossier.misc_caption": (
         "Beschriftung des Sonstiges-Felds. Vorgabe: aus der Sprachdatei."
     ),
@@ -1612,10 +1692,18 @@ TEXTS: dict[str, str] = {
         "Name des Kopffelds mit der Vorgangsart; hängt an den Skills, nur gemeinsam ändern."
     ),
     "config.features.archives.enabled": (
-        "In ZIP-, RAR-, 7z- und TAR-Archive und in Anhänge von Mails hineinsehen."
+        "Der Scan-Rechner liest auch den Inhalt von ZIP-, RAR-, 7z- und TAR-Dateien und von "
+        "Anhängen in Mails. Ist das aus, stehen gepackte Dateien nur mit ihrem Namen im "
+        "Dokumentindex."
     ),
-    "config.features.archives.depth": "Wie tief verschachtelte Archive geöffnet werden.",
-    "config.features.archives.deadline_s": "Zeitlimit je Archiv in Sekunden.",
+    "config.features.archives.depth": (
+        "So viele Ebenen tief werden gepackte Dateien geöffnet; die äußere Datei oder die Mail "
+        "zählt als erste."
+    ),
+    "config.features.archives.deadline_s": (
+        "Braucht das Hilfsprogramm für RAR, 7z und seltene ZIP-Arten länger als so viele Sekunden, "
+        "wird es abgebrochen. Für andere ZIP- und TAR-Dateien gilt kein Zeitlimit."
+    ),
     "config.features.sidecar.enabled": (
         "Je Vorgang eine Liste der Protokoll- und Bilddateien in der Akte, ohne Inhalt."
     ),
@@ -1638,26 +1726,38 @@ TEXTS: dict[str, str] = {
     "config.features.sidecar.name_identifier": (
         "Wort für Dateien ohne Kennung in einer Gruppe. Leer = der Text der eingestellten Sprache."
     ),
-    "config.features.deep_scan.enabled": "Volltext eines Vorgangs auf Anforderung.",
+    "config.features.deep_scan.enabled": (
+        "Mitarbeiter können den Volltext eines Vorgangs anfordern. Ist das aus, gibt es auch "
+        "keinen Volltext auf Vorrat."
+    ),
     "config.features.deep_scan.extensions": (
         "Dateiarten (Endungen, Groß/klein und Punkt egal), die tief gelesen werden."
     ),
     "config.features.full_text.enabled": (
-        "Volltext nachts auf Vorrat: erst alle Vorgänge, auch ruhende, dann Ordner ohne Vorgang "
-        "(braucht den Tiefenscan; für Ordner ohne Vorgang eine Quelle mit `only_text`)."
+        "Im Ruhefenster liest der Scan-Rechner den Volltext auf Vorrat: erst alle Vorgänge, auch "
+        "ruhende, dann die Ordner ohne Vorgang. Dafür muss der Tiefenscan eingeschaltet sein, für "
+        "Ordner ohne Vorgang auch eine Quelle „Nur Text, keine Akte“ eingetragen."
     ),
     "config.features.full_text.budget_min": (
-        "Minuten je Nachtrunde für den Volltext; 0 = nur auf Anforderung."
+        "So viele Minuten je Runde liest der Scan-Rechner im Ruhefenster Volltext auf Vorrat, dann "
+        "sieht er erst wieder nach neuen Dokumenten; 0 = Volltext nur auf Anforderung."
     ),
-    "config.features.full_text.precedence": "Ordner ohne Vorgang, die zuerst gelesen werden.",
+    "config.features.full_text.precedence": (
+        "Namen von Ordnern; sie kommen in dieser Reihenfolge vor allen anderen Ordnern ohne "
+        "Vorgang an die Reihe."
+    ),
     "config.features.folder_directory.enabled": (
-        "Nachts ein Verzeichnis aller Ordner als Rückfall der Suche schreiben."
+        "Bei jedem ganzen Durchgang schreibt der Scan-Rechner ein Verzeichnis der Ordner auf dem "
+        "Datenserver, in dem die KI am Arbeitsplatz sucht, wenn sie einen Vorgang sonst nicht "
+        "findet. Ist das aus, wird das Verzeichnis entfernt."
     ),
     "config.features.folder_directory.depth": (
-        "Tiefe, bis zu der unerkannte Ordner im Verzeichnis stehen."
+        "So viele Ebenen tief stehen im Ordnerverzeichnis auch Ordner, die zu keinem Vorgang "
+        "gehören."
     ),
     "config.features.parties.enabled": (
-        "Je Vorgang die Fundstellen möglicher Beteiligter für die Akte sammeln."
+        "Der Scan-Rechner sammelt je Vorgang die Stellen in den Dokumenten, die Beteiligte nennen "
+        "könnten. Daraus macht die KI die Liste der Beteiligten in der Akte."
     ),
     "config.features.parties.context_char": (
         "Zeichen vor und nach einer Fundstelle, die mitgenommen werden."
@@ -1667,45 +1767,50 @@ TEXTS: dict[str, str] = {
         " Vorgabe: aus der Sprachdatei."
     ),
     "config.features.parties.template": (
-        "Vorlage der Liste der Beteiligten für die KI: Weg mit `{{tag}}`, relativ zum "
-        "Arbeitsordner, darüber oder im Benutzerprofil; leer = keine (die Beteiligten scheitern)."
+        "Nach dieser Vorlage entsteht die Liste der Beteiligten; leer = keine Vorlage, dann "
+        "scheitert die Liste. Ein unvollständiger Weg wird im Arbeitsordner, darüber und im "
+        "Benutzerprofil gesucht; `{{tag}}` = Firmenschlagwort."
     ),
     "config.features.parties.case_genitive": (
         "Wort für den Vorgang im Auftrag an die KI, wie es nach „of the“ steht (Vorgabe `case`)."
     ),
     "config.features.parties.fields": (
-        "Felder je Beteiligtem in der Liste; die Rolle ist das erste Feld der Art werte."
-        " Vorgabe: aus der Sprachdatei."
+        "Diese Angaben stehen zu jedem Beteiligten in der Liste; die Rolle ist das erste Feld der "
+        "Art values. Vorgabe: aus der Sprachdatei."
     ),
     "config.features.facts.appointment_types": "Erlaubte Arten von Terminen; leer = alle.",
     "config.features.facts.roles": "Erlaubte Rollen; leer = alle.",
     "config.features.facts.document_type": "Erlaubte Dokumentarten; leer = alle.",
     "config.features.facts.amount_type": "Erlaubte Arten von Beträgen; leer = alle.",
-    "config.features.facts.single_role": "Rollen, die nur eine Firma haben kann.",
+    "config.features.facts.single_role": (
+        "Nennen die Dokumente für eine dieser Rollen mehrere Firmen, gilt das als Widerspruch."
+    ),
     "config.features.facts.own_roles": (
-        "Rollen, die den eigenen Betrieb meinen. Vorgabe: aus der Sprachdatei."
+        "Firmen in diesen Rollen gelten als der eigene Betrieb und fehlen in der Liste der "
+        "Angaben. Vorgabe: aus der Sprachdatei."
     ),
     "config.features.facts.legal_forms": (
         "Wörter, die beim Vergleich von Firmennamen nicht zählen. Vorgabe: aus der Sprachdatei."
     ),
     "config.features.facts.similar": "Ab hier gelten zwei Firmennamen als dieselbe Firma.",
     "config.features.facts.without_fingerprint": (
-        "Arten, deren Angaben den Fingerabdruck der Angabenliste nicht ändern."
-        " Vorgabe: aus der Sprachdatei."
+        "Ändern sich nur Angaben aus Dokumenten dieser Arten oder Termine dieser Arten, wird die "
+        "Akte nicht erneuert. Vorgabe: aus der Sprachdatei."
     ),
     "config.features.facts.case": (
         "Wort für den Vorgang im Auftrag an die KI, wie es nach „of the“ steht "
         "(Vorgabe `case of a company`)."
     ),
     "config.features.facts.reference": (
-        "Was die KI je Angabe im Feld `reference` nennt; leer = kein Bezug."
+        "Sagt der KI, was sie zu jedem Dokument als Bezug festhalten soll; leer = kein Bezug."
     ),
     "config.features.facts.hints": (
         "Zusatzhinweise an die KI beim Lesen der Angaben und der Grundangaben."
     ),
     "config.features.facts.hint_dossier": "Zusatzhinweise an die KI im Akten-Auftrag.",
     "config.features.facts.keywords": (
-        "Wörter, um die herum Ausschnitte für die KI genommen werden. Vorgabe: aus der Sprachdatei."
+        "Von langen Dokumenten bekommt die KI nur Anfang, Ende und Ausschnitte rund um diese "
+        "Wörter. Vorgabe: aus der Sprachdatei."
     ),
     "config.features.facts.total_from": (
         "Dokumentarten, deren Summe nachgelesen wird, wenn sie fehlt. Vorgabe: aus der Sprachdatei."
@@ -1719,28 +1824,45 @@ TEXTS: dict[str, str] = {
         "Monatsnamen, an denen Datumsangaben im Text erkannt werden. Vorgabe: aus der Sprachdatei."
     ),
     "config.features.quote_search.enabled": (
-        "Zu einem Vorgang der Art `to` den Vorgänger der Art `from` finden und verweisen."
+        "Zu einem Nachfolger, etwa einem Auftrag, sucht der Scan-Rechner den Vorgänger, etwa das "
+        "Angebot, und trägt den Verweis in die Akten ein. Dafür müssen beide Vorgangsarten "
+        "eingetragen sein."
     ),
     "config.features.quote_search.from": "Vorgangsart des Vorgängers.",
     "config.features.quote_search.to": "Vorgangsart des Nachfolgers.",
     "config.features.quote_search.coverage": (
-        "Mindestdeckung (0–1) gemeinsamer Dateien für einen Vorgänger."
+        "So groß muss der Anteil der Dateien des Vorgängers sein, die auch im Nachfolger liegen "
+        "(0–1)."
     ),
-    "config.features.quote_search.min_rarely": "Mindestzahl seltener gemeinsamer Dateien.",
+    "config.features.quote_search.min_rarely": (
+        "So viele der gemeinsamen Dateien müssen selten sein, damit Dateien aus vielen Vorgängen "
+        "allein nicht genügen; 0 = keine nötig."
+    ),
     "config.features.quote_search.rarely_limit": (
-        "Dateien in so vielen Vorgängen oder mehr sind Allerweltsdateien; 0 = alle."
+        "Liegt eine Datei in mehr als so vielen Vorgängen, zählt sie als Allerweltsdatei; 0 = alle "
+        "sind Allerweltsdateien."
     ),
     "config.features.notices.enabled": (
-        "Rückmeldung zu Anforderungen im Meldungsfenster der Arbeitsplätze."
+        "Zu jeder Anforderung legt der Scan-Rechner eine Rückmeldung ab, die die KI am "
+        "Arbeitsplatz lesen kann."
     ),
-    "config.features.notices.folder": "Ordner des Meldungsfensters; leer = im Briefkasten.",
+    "config.features.notices.folder": (
+        "Hier liegen die Rückmeldungen für die Arbeitsplätze; leer = im Briefkasten."
+    ),
     "config.features.notices.sender": (
-        "Absendername der Einträge. Leer = der Text der eingestellten Sprache."
+        "Absendername der Rückmeldungen. Leer = der Text der eingestellten Sprache."
     ),
-    "config.features.notices.retain_days": "So viele Tage bleiben Ergebnisse im Meldungsfenster.",
-    "config.features.alert.enabled": "Störungen des Scan-Rechners an die Empfänger mailen.",
-    "config.features.alert.recipient": "Mailadressen der Empfänger.",
-    "config.features.alert.logout": "„KI abgemeldet“ sofort melden.",
+    "config.features.notices.retain_days": (
+        "Nach so vielen Tagen wird eine Rückmeldung gelöscht. Was noch wartet, bleibt stehen, "
+        "solange die Anforderung besteht."
+    ),
+    "config.features.alert.enabled": (
+        "Störungen des Scan-Rechners gehen per Mail an die Empfänger. Ist das aus, geht keine "
+        "Störmeldung per Mail hinaus; auf der Startseite stehen die Störungen trotzdem."
+    ),
+    "config.features.alert.recipient": (
+        "Jede Störmeldung geht an alle diese Mailadressen; leer = keine Mail."
+    ),
     "config.features.alert.halted_starting_at_h": (
         "„KI angehalten“ erst melden, wenn die KI so viele Stunden am Stück untätig ist; 0 = nie."
     ),
@@ -1749,60 +1871,76 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.alert.quota": "„Kontingentrechner gestört“ sofort melden.",
     "config.features.alert.precheck_starting_at_min": (
-        "Eine gescheiterte Startprüfung erst melden, wenn sie so viele Minuten am Stück besteht "
-        "(ein Neustart des Datenservers bleibt still)."
+        "Eine gescheiterte Startprüfung wird erst gemeldet, wenn sie so viele Minuten am Stück "
+        "besteht; 0 = sofort. So bleibt ein Neustart des Datenservers still."
     ),
     "config.features.alert.retry_h": (
         "Erinnerung alle so viele Stunden, solange die Störung besteht; 0 = nur einmal."
     ),
     "config.features.alert.all_clear": "Mail „behoben: …“, wenn eine gemeldete Störung vorbei ist.",
-    "config.features.alert.smtp.host": "Mailserver für den Versand; Pflicht, wenn an.",
+    "config.features.alert.smtp.host": (
+        "Über diesen Mailserver gehen die Störmeldungen hinaus; ohne ihn wird keine verschickt."
+    ),
     "config.features.alert.smtp.port": "Port des Mailservers.",
     "config.features.alert.smtp.encryption": (
         "Verschlüsselung: ssl (gleich verschlüsselt, meist Port 465) oder starttls (erst "
         "verbinden, dann verschlüsseln, meist Port 587)."
     ),
     "config.features.alert.smtp.user": (
-        "Anmeldename am Mailserver; Pflicht, wenn an. Das Passwort steht nur in der Geheimnisdatei "
-        "(STOERMELDUNG_SMTP_PASS)."
+        "Mit diesem Anmeldenamen meldet sich der Scan-Rechner am Mailserver an; ohne ihn wird "
+        "keine Störmeldung verschickt. Das Passwort steht nur in der Datei mit Passwörtern."
     ),
     "config.features.alert.smtp.sender": "Absenderadresse der Mails; leer = der Anmeldename.",
-    "config.features.alert.smtp.deadline_s": "Zeitlimit je Versand in Sekunden.",
-    "config.features.addons": "Namen der eingeschalteten Pakete über dem Kern; leer = keines.",
+    "config.features.alert.smtp.deadline_s": (
+        "Reagiert der Mailserver so viele Sekunden nicht, gilt der Versand als gescheitert und "
+        "wird später wiederholt."
+    ),
+    "config.features.addons": (
+        "Nur diese Zusatzmodule laufen neben Kern, KI-Anschluss und Rechenweise; leer = keines."
+    ),
     "config.features.addon_paths": (
-        "Weitere absolute Ordner, in denen Pakete gesucht werden; leer = nur die mitgelieferten."
+        "Hier sucht der Scan-Rechner zusätzlich nach Modulen (volle Pfade); leer = nur die "
+        "mitgelieferten."
     ),
     "config.supplement.read.always_ingest": (
-        "Ergänzte Begriffe, hinten an `lesen.always_ingest` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Ordner immer einzeln lesen“ der Firma; "
+        "doppelte zählen einmal."
     ),
     "config.supplement.read.series_folder": (
-        "Ergänzte Begriffe, hinten an `lesen.series_folder` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Ordner mit Massendaten“ der Firma; doppelte "
+        "zählen einmal."
     ),
     "config.supplement.read.never_series_file_word": (
-        "Ergänzte Begriffe, hinten an `lesen.never_series_file_word` gehängt (Doppelte zählen "
-        "einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Dateiname: nie Serie“ der Firma; doppelte "
+        "zählen einmal."
     ),
     "config.supplement.read.series_file_word": (
-        "Ergänzte Begriffe, hinten an `lesen.series_file_word` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Dateiname: Serie“ der Firma; doppelte zählen "
+        "einmal."
     ),
     "config.supplement.read.core_documents": (
-        "Ergänzte Begriffe, hinten an `lesen.core_documents` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Kerndokumente“ der Firma; doppelte zählen "
+        "einmal."
     ),
     "config.supplement.read.protocol_folder": (
-        "Ergänzte Begriffe, hinten an `lesen.protocol_folder` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Ordner mit Protokollen“ der Firma; doppelte "
+        "zählen einmal."
     ),
     "config.supplement.read.image_folder": (
-        "Ergänzte Begriffe, hinten an `lesen.image_folder` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Bilderordner“ der Firma; doppelte zählen "
+        "einmal."
     ),
     "config.supplement.read.own_tasks_extensions": (
-        "Ergänzte Begriffe, hinten an `lesen.own_tasks_extensions` gehängt (Doppelte zählen "
-        "einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Endungen eigener Erzeugnisse“ der Firma; "
+        "doppelte zählen einmal."
     ),
     "config.supplement.read.mail_extensions": (
-        "Ergänzte Begriffe, hinten an `lesen.mail_extensions` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Endungen von Mails“ der Firma; doppelte "
+        "zählen einmal."
     ),
     "config.supplement.read.ignore_file_names": (
-        "Ergänzte Begriffe, hinten an `lesen.ignore_file_names` gehängt (Doppelte zählen einmal)."
+        "Diese Begriffe gelten zusätzlich zur Liste „Nie erfasste Dateien“ der Firma; doppelte "
+        "zählen einmal."
     ),
     "config.part.volume.type": "Vorgangsart, deren Ordner auf diesem Laufwerk liegen.",
     "config.part.volume.path": "Wurzel des Laufwerks auf diesem Rechner.",
@@ -1828,8 +1966,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.part.source.order": "Rang beim Auflisten und beim Zuordnen ohne Art.",
     "config.part.source.without_number": (
-        "Ordner ohne Nummer: omit (nur der Nacht-Abgleich meldet sie), as_case (Vorgang mit ganzem "
-        "Namen) oder general (zu den Ordnern ohne Vorgang)."
+        "Ordner ohne Nummer: `omit` (nur der Nacht-Abgleich meldet sie), `as_case` (Vorgang mit "
+        "ganzem Namen) oder `general` (zu den Ordnern ohne Vorgang)."
     ),
     "config.part.source.only_text": (
         "Jeder Ordner der ersten Ebene ist eine Einheit ohne Akte, nur als Text erfasst; höchstens "
@@ -1840,56 +1978,69 @@ TEXTS: dict[str, str] = {
         "für beliebig viele Ebenen (`**/Personal`: jeder Ordner Personal, gleich wie tief)."
     ),
     "config.part.source.collection_folder": (
-        "Regeln für Ordner, deren Unterordner die Vorgänge sind (etwa Jahres-Archive)."
+        "Regeln für Ordner, deren Unterordner die Vorgänge sind (etwa ein Ordner je Jahr)."
     ),
     "config.part.collection_folder.pattern": (
-        "Namensmuster des Sammelordners; Gruppe `year` für `starting_at_year`."
+        "Erkennt den Sammelordner am Anfang seines Namens; die Gruppe `year` liefert das Jahr für "
+        "„Ab Jahr“."
     ),
     "config.part.collection_folder.depth": (
         "So viele Ebenen unter dem Sammelordner liegen die Vorgänge."
     ),
     "config.part.collection_folder.only_known": (
-        "Von selbst nur schon bekannte Vorgänge lesen (Stichtag gegen Altbestand)."
+        "Von selbst werden nur Vorgänge gelesen, die der Scan-Rechner schon kennt; andere nur auf "
+        "Anforderung."
     ),
     "config.part.collection_folder.starting_at_year": (
-        "Ältere Sammelordner nicht von selbst lesen; 0 = alle Jahre."
+        "Sammelordner älterer Jahre werden nur auf Anforderung gelesen; 0 = alle Jahre."
     ),
     "config.part.lock.type": "Vorgangsart des Laufwerks, auf dem der gesperrte Ordner liegt.",
     "config.part.lock.rel_path": "Weg des gesperrten Ordners ab der Wurzel des Laufwerks.",
     "config.part.lock.identifier": (
         "Ordnerkennung des Dateisystems; dann bleibt die Sperre auch nach Umbenennen."
     ),
-    "config.part.phase.abbreviation": "Kürzel der Phase im Dateiinventar.",
+    "config.part.phase.abbreviation": "Dieses Kürzel steht im Dokumentindex bei der Datei.",
     "config.part.phase.words": "Wortteile im Weg, die diese Phase kennzeichnen.",
     "config.part.section.title": "Überschrift des Abschnitts auf der Projektseite.",
-    "config.part.section.source": "Herkunft: ki, angaben, skript oder fest.",
-    "config.part.section.snippet": (
-        "Schnipsel bei ki und angaben, je Schnipsel eine Datei der Teile. Ein neuer "
-        "Schnipsel wird in fertigen Akten nachgefüllt."
+    "config.part.section.source": (
+        "ai = schreibt die KI, facts = füllt die KI aus den Angaben der Dokumente, script = füllt "
+        "das Programm, fixed = fester Text."
     ),
-    "config.part.section.script": "Programmblock bei skript: inventar, weiteres oder bearbeitung.",
-    "config.part.section.text": "Fester Text bei quelle fest.",
+    "config.part.section.snippet": (
+        "Bei Herkunft ai und facts: die Teile der Akte, aus denen der Abschnitt besteht. Ein neuer "
+        "Teil wird in fertigen Akten nachgefüllt."
+    ),
+    "config.part.section.script": "Bei Herkunft script: inventory, further oder edit.",
+    "config.part.section.text": "Bei Herkunft fixed: dieser Text steht im Abschnitt.",
     "config.part.section.links": (
         "Unter diesem Abschnitt hängen die Verweise der Akte (genau einer)."
     ),
     "config.part.snippet.part": (
-        "Dateiname des Schnipsels ohne Endung; Buchstaben, Ziffern, _ und -."
+        "Dateiname für diesen Teil der Akte, ohne Endung; erlaubt sind Buchstaben, Ziffern, _ und "
+        "-."
     ),
-    "config.part.snippet.instruction": "Ein, zwei Sätze an die KI, was in diesen Schnipsel gehört.",
+    "config.part.snippet.instruction": (
+        "Ein, zwei Sätze an die KI, was in diesen Teil der Akte gehört."
+    ),
     "config.part.snippet.update": (
         "Bei Fortschreibungen neu schreiben; aus = nur bei der Erstbefüllung."
     ),
     "config.part.snippet.fields": (
-        "Felder des Schnipsels. Eine neue Angabe für fertige Akten gehört in einen neuen "
-        "Schnipsel: Nachgefüllt wird nur ein fehlender Schnipsel."
+        "Felder dieses Teils der Akte. Eine neue Angabe für fertige Akten gehört in einen neuen "
+        "Teil: Nachgefüllt wird nur ein fehlender Teil."
     ),
     "config.part.field.name": "Name des Felds.",
-    "config.part.field.type": "text, texte, datum, zeitraum, wert, werte, vorgang oder eintraege.",
-    "config.part.field.value_list": "Name der Werteliste bei den Arten wert und werte.",
+    "config.part.field.type": (
+        "text, texts, date, period, value, values, case oder entries; im Kopf der Akte nur text, "
+        "value oder date."
+    ),
+    "config.part.field.value_list": (
+        "Bei den Arten value und values: Name der Werteliste mit den erlaubten Begriffen."
+    ),
     "config.part.field.instruction": "Anweisung an die KI für dieses Feld.",
     "config.part.field.caption": "Überschrift des Felds auf der Seite; leer = keine.",
     "config.part.field.header": "Das Feld steht zusätzlich im Kopf der Akte.",
-    "config.part.field.subfields": "Felder je Eintrag bei der Art eintraege.",
+    "config.part.field.subfields": "Bei der Art entries: die Felder je Eintrag.",
     "config.part.value_list.name": "Name der Werteliste, auf den Felder verweisen.",
     "config.part.value_list.values": (
         "Erlaubte Begriffe; ein anderer lässt die KI-Sitzung scheitern."
@@ -1899,4 +2050,1185 @@ TEXTS: dict[str, str] = {
     "config.part.list_column.field": "Kopffeld der Akte, das die Spalte zeigt.",
     "config.part.list_column.title": "Überschrift der Spalte in der Webliste.",
     "config.part.list_column.filter": "Spalte mit Ankreuzfilter; höchstens eine.",
+    # --- Admin interface: pages, sections, names, units ----------------------------------------
+    # Groups
+    "admin.group.operation": "Betrieb",
+    "admin.group.reading": "Einlesen",
+    "admin.group.dossiers": "Akten",
+    "admin.group.on_the_road": "Unterwegs",
+    "admin.group.support": "Betreuung",
+    "admin.group.system": "System",
+    # Page times
+    "admin.page.times.title": "Betriebszeiten",
+    "admin.page.times.intro": (
+        "Der Scan-Rechner macht zweierlei: Kleine Aufgaben wie Anforderungen und neue Dokumente "
+        "erledigt er zu jeder Uhrzeit. Schwere Arbeit wie das Schreiben der Akten hebt er sich für "
+        "ruhige Stunden auf. Hier legen Sie fest, wann das ist und ob der Rechner dazwischen "
+        "schlafen darf."
+    ),
+    "admin.section.times.mode.title": "Betriebsart",
+    "admin.section.times.mode.text": (
+        "Die wichtigste Entscheidung auf dieser Seite. Von ihr hängt ab, was die Zeiten weiter "
+        "unten bewirken."
+    ),
+    "admin.section.times.week.title": "So sieht die Woche aus",
+    "admin.section.times.week.text": (
+        "Das Ruhefenster, die Archivzeit und im Energiesparmodus die Weckzeiten, wie sie sich aus "
+        "den Einstellungen ergeben."
+    ),
+    "admin.section.times.quiet_window.title": "Ruhefenster",
+    "admin.section.times.quiet_window.text": (
+        "Die ruhigen Stunden, meist nachts und am Wochenende. Im Dauerbetrieb läuft dann die "
+        "schwere Arbeit: der ganze Durchgang über den Datenserver, der Volltext und das Schreiben "
+        "der Akten. Im Energiesparmodus arbeitet der Rechner, sobald er wach ist; das Ruhefenster "
+        "bestimmt dort nur, wann nachts geweckt wird, und auch das nur ohne eigene Archivzeit."
+    ),
+    "admin.label.times.quiet_window_start": "Beginnt um",
+    "admin.unit.times.quiet_window_start": "Uhr",
+    "admin.label.times.quiet_window_end": "Endet um",
+    "admin.unit.times.quiet_window_end": "Uhr",
+    "admin.label.times.rest_days": "Ganztägig an diesen Tagen",
+    "admin.label.times.holiday": "Zusätzliche Feiertage",
+    "admin.section.times.archive_hours.title": "Archivzeit",
+    "admin.section.times.archive_hours.text": (
+        "Archive sind ruhende Vorgänge, an denen sich länger nichts geändert hat. Die KI "
+        "schreibt auch für sie Akten, aber nachrangig. Hier geben Sie ihr dafür eigene Stunden. "
+        "Sind Beginn und Ende gleich, gibt es keine eigene Zeit und es gilt das Ruhefenster."
+    ),
+    "admin.label.times.legacy_window_start": "Beginnt um",
+    "admin.unit.times.legacy_window_start": "Uhr",
+    "admin.label.times.legacy_window_end": "Endet um",
+    "admin.unit.times.legacy_window_end": "Uhr",
+    "admin.label.times.legacy_rest_days": "Freie Tage, an denen sie rund um die Uhr gilt",
+    "admin.section.times.tick.title": "Takt",
+    "admin.section.times.tick.text": (
+        "Wie oft der Scan-Rechner nachsieht, ob es etwas zu tun gibt. Kürzere Abstände heißen "
+        "schnellere Reaktion, aber mehr Zugriffe auf den Datenserver."
+    ),
+    "admin.label.times.tick_s": "Abstand zwischen zwei Runden",
+    "admin.unit.times.tick_s": "Sekunden",
+    "admin.label.times.daemon_s": "Abstand für die Dienste der Zusatzmodule",
+    "admin.unit.times.daemon_s": "Sekunden",
+    "admin.label.times.daemon_stuck_min": "Dienst gilt als hängend nach",
+    "admin.unit.times.daemon_stuck_min": "Minuten",
+    # Page waking
+    "admin.page.waking.title": "Wecken und Schlafen",
+    "admin.page.waking.intro": (
+        "Im Energiesparmodus schläft der Rechner und wacht nach einem festen Plan auf. Nach jedem "
+        "Wecken sieht er nach neuen Dokumenten und Anforderungen, arbeitet ab, was ansteht, und "
+        "darf danach wieder einschlafen. Solange er schläft, warten auch die Anforderungen der "
+        "Mitarbeiter."
+    ),
+    "admin.section.waking.plan.title": "So sieht die Woche aus",
+    "admin.section.waking.plan.text": (
+        "Wann der Rechner geweckt wird, wie es sich aus den Zeiten auf dieser Seite und den "
+        "Betriebszeiten ergibt. Geweckt wird nur im Energiesparmodus. Den wählen Sie bei den "
+        "Betriebszeiten unter „Betriebsart“."
+    ),
+    "admin.section.waking.day.title": "Am Tag",
+    "admin.section.waking.day.text": (
+        "Je kürzer der Abstand, desto schneller sind Anforderungen der Mitarbeiter erledigt, und "
+        "desto öfter läuft der Rechner. Geweckt wird ab der ersten Stunde im eingestellten Abstand."
+    ),
+    "admin.label.times.wake_window_start": "Erstes Wecken um",
+    "admin.unit.times.wake_window_start": "Uhr",
+    "admin.label.times.wake_window_end": "Kein Wecken mehr ab",
+    "admin.unit.times.wake_window_end": "Uhr",
+    "admin.label.times.wake_every_h": "An Arbeitstagen alle",
+    "admin.unit.times.wake_every_h": "Stunden",
+    "admin.label.times.wake_free_day_every_h": "An freien Tagen alle",
+    "admin.unit.times.wake_free_day_every_h": "Stunden",
+    "admin.section.waking.night.title": "In der Nacht",
+    "admin.section.waking.night.text": (
+        "Nachts geht es um die schwere Arbeit und die Archive. Als Nacht gilt die Archivzeit, ohne "
+        "eigene Archivzeit das Ruhefenster."
+    ),
+    "admin.label.times.wake_night_every_h": "Nachts alle",
+    "admin.unit.times.wake_night_every_h": "Stunden",
+    "admin.section.waking.sleep.title": "Einschlafen",
+    "admin.section.waking.sleep.text": (
+        "Schlafen legt den Rechner das Betriebssystem, nicht dieses Programm. Im Energiesparmodus "
+        "hält das Programm ihn nur wach, solange gearbeitet wird. Hier geben Sie nach der Arbeit "
+        "eines Zusatzmoduls noch etwas Zeit dazu, etwa damit eine Rückfrage an die KI nicht bis "
+        "zum nächsten Wecken wartet. Ohne solche Module ändert der Wert nichts."
+    ),
+    "admin.label.times.afterglow_min": "Nach der Arbeit eines Zusatzmoduls noch wach bleiben",
+    "admin.unit.times.afterglow_min": "Minuten",
+    # Page ai
+    "admin.page.ai.title": "KI-Anschluss",
+    "admin.page.ai.intro": (
+        "Die KI liest die Dokumente und schreibt daraus die Akten. Hier wählen Sie, welche KI das "
+        "macht und wie gründlich sie arbeitet. Wie viel sie verbrauchen darf, steht unter "
+        "Kontingent."
+    ),
+    "admin.section.ai.connector.title": "Anschluss",
+    "admin.section.ai.connector.text": (
+        "Das Programm, über das der Scan-Rechner die KI erreicht. Ohne KI liest er weiter ein "
+        "und die Suche funktioniert, aber es entstehen keine geschriebenen Akten."
+    ),
+    "admin.label.ai.connector": "KI-Anschluss",
+    "admin.section.ai.sessions.title": "Sitzungen",
+    "admin.section.ai.sessions.text": (
+        "Die KI arbeitet in einzelnen Sitzungen, etwa eine je Akte. Hier stehen die Grenzen für "
+        "eine Sitzung und ob sie ruhende Vorgänge, die noch keine geschriebene Akte haben, von "
+        "selbst aufbereitet."
+    ),
+    "admin.label.ai.legacy_prepare": "Ruhende Vorgänge ohne Akte von selbst aufbereiten",
+    "admin.label.ai.deadline_s": "Zeitlimit je Sitzung",
+    "admin.unit.ai.deadline_s": "Sekunden",
+    "admin.label.ai.core_document_max_kb": "Auszüge der Kerndokumente je Sitzung",
+    "admin.unit.ai.core_document_max_kb": "KB",
+    "admin.label.ai.new_check_min": "Nach einer Absage neu fragen nach",
+    "admin.unit.ai.new_check_min": "Minuten",
+    "admin.label.ai.skill_initial_fill": "Skill für die Erstbefüllung",
+    "admin.label.ai.skill_refresh": "Skill für die Fortschreibung",
+    # Page quota
+    "admin.page.quota.title": "Kontingent",
+    "admin.page.quota.intro": (
+        "Die KI ist nicht unbegrenzt verfügbar: Je nach Anbieter gibt es feste Limits, oder jede "
+        "Sitzung kostet Geld. Hier regeln Sie, wie viel der Scan-Rechner davon nimmt. "
+        "Anforderungen der Mitarbeiter kommen immer zuerst, dann laufende Vorgänge, zuletzt die "
+        "Archive."
+    ),
+    "admin.section.quota.calculator.title": "Rechenweise",
+    "admin.section.quota.calculator.text": (
+        "Wer entscheidet, ob eine KI-Sitzung jetzt starten darf. Welche Rechenweise passt, hängt "
+        "davon ab, wie Ihr Anbieter abrechnet."
+    ),
+    "admin.label.ai.quota": "Rechenweise",
+    # Page faults
+    "admin.page.faults.title": "Störmeldungen",
+    "admin.page.faults.intro": (
+        "Der Scan-Rechner überwacht sich selbst: ob er den Datenserver erreicht, ob die KI "
+        "arbeitet, ob etwas hängt. Auf der Startseite steht das immer. Hier legen Sie fest, wer "
+        "zusätzlich eine Mail bekommt und wann."
+    ),
+    "admin.section.faults.mail.title": "Störmeldung per Mail",
+    "admin.section.faults.mail.text": (
+        "Ohne Empfänger geht keine Mail hinaus. Tragen Sie jemanden ein, der sich auch kümmern "
+        "kann."
+    ),
+    "admin.label.features.alert.enabled": "Störungen per Mail melden",
+    "admin.label.features.alert.recipient": "Empfänger",
+    "admin.section.faults.reported.title": "Was gemeldet wird",
+    "admin.section.faults.reported.text": (
+        "Kurze Aussetzer erledigen sich oft von selbst. Mit den Wartezeiten sorgen Sie dafür, dass "
+        "nicht jeder davon eine Mail auslöst. Einiges wird immer sofort gemeldet, etwa wenn die KI "
+        "abgemeldet ist oder ein Verdacht auf Verschlüsselung besteht."
+    ),
+    "admin.label.features.alert.ai_from": "KI abgeschaltet nach drei gescheiterten Akten",
+    "admin.label.features.alert.quota": "Kontingentrechner gestört",
+    "admin.label.features.alert.all_clear": "Entwarnung, wenn behoben",
+    "admin.label.features.alert.halted_starting_at_h": "KI untätig melden nach",
+    "admin.unit.features.alert.halted_starting_at_h": "Stunden",
+    "admin.label.features.alert.precheck_starting_at_min": "Startprüfung gescheitert melden nach",
+    "admin.unit.features.alert.precheck_starting_at_min": "Minuten",
+    "admin.label.features.alert.retry_h": "Erinnern alle",
+    "admin.unit.features.alert.retry_h": "Stunden",
+    "admin.section.faults.mail_server.title": "Mailserver",
+    "admin.section.faults.mail_server.text": (
+        "Das Postfach, von dem die Störmeldungen verschickt werden. Es dient nur diesem Zweck."
+    ),
+    "admin.label.features.alert.smtp.host": "Server",
+    "admin.label.features.alert.smtp.port": "Port",
+    "admin.label.features.alert.smtp.encryption": "Verschlüsselung",
+    "admin.label.features.alert.smtp.user": "Anmeldename",
+    "admin.label.features.alert.smtp.sender": "Absender",
+    "admin.label.features.alert.smtp.deadline_s": "Zeitlimit je Versand",
+    "admin.unit.features.alert.smtp.deadline_s": "Sekunden",
+    "admin.secret.stoermeldung_smtp_pass": "Passwort",
+    "admin.section.faults.encryption.title": "Verdacht auf Verschlüsselung (Ransomware)",
+    "admin.section.faults.encryption.text": (
+        "Ein Verschlüsselungstrojaner macht Dateien unlesbar. Scheitern ungewöhnlich viele "
+        "Leseversuche, schlägt der Scan-Rechner sofort Alarm. Das ist nur ein Hinweis und ersetzt "
+        "keinen Virenschutz: Dateien, die beim Verschlüsseln eine unbekannte Endung bekommen, "
+        "fallen hier nicht auf. Ein niedriger Wert warnt früher, ein zu niedriger auch bei ein "
+        "paar kaputten Dateien."
+    ),
+    "admin.label.suspicion.last": "Geprüft werden die letzten",
+    "admin.unit.suspicion.last": "Leseversuche",
+    "admin.label.suspicion.share_percent": "Alarm, wenn mehr gescheitert sind als",
+    "admin.unit.suspicion.share_percent": "%",
+    # Page sources
+    "admin.page.sources.title": "Datenquellen",
+    "admin.page.sources.intro": (
+        "Hier sagen Sie dem Scan-Rechner, wo Ihre Dokumente liegen und woran er einen Vorgang "
+        "erkennt. Ohne Quelle liest er nichts. An den Originalen auf dem Datenserver ändert er "
+        "nichts."
+    ),
+    "admin.section.sources.case_types.title": "Vorgangsarten",
+    "admin.section.sources.case_types.text": (
+        "Eine Vorgangsart ist zum Beispiel „Projekt“ oder „Angebot“. Für jede steht hier, woran "
+        "der Ordner eines Vorgangs zu erkennen ist, meist an einer Nummer am Anfang des Namens, "
+        "und wo im Gedächtnis seine Akte liegt."
+    ),
+    "admin.label.storage.sources": "Quellen",
+    "admin.label.storage.sources.type": "Vorgangsart",
+    "admin.label.storage.sources.dossier_folder": "Ordner der Akten",
+    "admin.label.storage.sources.page": "Webseite",
+    "admin.label.storage.sources.icon": "Symbol",
+    "admin.label.storage.sources.number_pattern": "Suchmuster der Nummer",
+    "admin.label.storage.sources.name_underscores": "Unterstriche als Leerzeichen",
+    "admin.label.storage.sources.key_prefix": "Vorsilbe",
+    "admin.label.storage.sources.order": "Reihenfolge",
+    "admin.label.storage.sources.without_number": "Ordner ohne Nummer",
+    "admin.label.storage.sources.only_text": "Nur Text, keine Akte",
+    "admin.label.storage.sources.exclude": "Ausgenommene Ordner",
+    "admin.label.storage.sources.collection_folder": "Sammelordner",
+    "admin.label.storage.sources.collection_folder.pattern": "Suchmuster des Namens",
+    "admin.label.storage.sources.collection_folder.depth": "Ebenen bis zum Vorgang",
+    "admin.label.storage.sources.collection_folder.only_known": "Nur bekannte Vorgänge",
+    "admin.label.storage.sources.collection_folder.starting_at_year": "Ab Jahr",
+    "admin.section.sources.volumes.title": "Laufwerke auf diesem Rechner",
+    "admin.section.sources.volumes.text": (
+        "Verbindet jede Vorgangsart mit dem Ordner, unter dem dieser Rechner sie findet. Zieht der "
+        "Datenserver um, ändert man hier den Pfad. Bringen Sie vorher die Sperrliste auf den "
+        "heutigen Stand: Ordner, die seit dem Sperren umbenannt oder verschoben wurden oder nur "
+        "mit ihrer Kennung eingetragen sind, erkennt der Scan-Rechner am neuen Ort nicht wieder "
+        "und würde sie lesen."
+    ),
+    "admin.label.machine.volumes": "Laufwerke",
+    "admin.label.machine.volumes.type": "Vorgangsart",
+    "admin.label.machine.volumes.path": "Pfad",
+    "admin.label.machine.volumes.name": "Name",
+    "admin.section.sources.blocklist.title": "Sperrliste",
+    "admin.section.sources.blocklist.text": (
+        "Für alles, was nicht ins Firmengedächtnis gehört, etwa Personalakten. Was in einem "
+        "gesperrten Ordner liegt, wird nie gelesen."
+    ),
+    "admin.label.storage.blocklist": "Gesperrte Ordner",
+    "admin.label.storage.blocklist.type": "Vorgangsart",
+    "admin.label.storage.blocklist.rel_path": "Ordner",
+    "admin.label.storage.blocklist.identifier": "Ordnerkennung",
+    # Page reading
+    "admin.page.reading.title": "Einlesen",
+    "admin.page.reading.intro": (
+        "Beim Einlesen geht der Scan-Rechner jede Datei eines Vorgangs durch, zieht den Text "
+        "heraus und sortiert: Was ist wichtig, was ist Massenware? Hier passen Sie das an die "
+        "Gewohnheiten Ihrer Firma an."
+    ),
+    "admin.section.reading.ocr.title": "Texterkennung",
+    "admin.section.reading.ocr.text": (
+        "Gescannte Seiten sind nur Bilder. Die Texterkennung macht daraus lesbaren Text. Mehr "
+        "Seiten je Scan heißt gründlicher, aber langsamer."
+    ),
+    "admin.label.read.ocr_language": "Sprachen",
+    "admin.label.read.ocr_pages": "Seiten je Scan",
+    "admin.unit.read.ocr_pages": "Seiten",
+    "admin.label.read.ocr_max_edge_inch": "Als Plan überspringen, wenn eine Kante länger ist als",
+    "admin.unit.read.ocr_max_edge_inch": "Zoll",
+    "admin.label.read.scan_threshold_char": "Gilt als Scan unter",
+    "admin.unit.read.scan_threshold_char": "Zeichen je Seite",
+    "admin.section.reading.word_lists.title": "Wortlisten der Firma",
+    "admin.section.reading.word_lists.text": (
+        "Jede Firma benennt ihre Ordner und Dateien anders. Mit diesen Wörtern lernt der "
+        "Scan-Rechner Ihre Bezeichnungen, etwa welche Dokumente die wichtigsten eines Vorgangs "
+        "sind. Die erste Spalte pflegt die Firma. Die zweite füllt die Kalibrierung: Dabei sieht "
+        "sich die KI einen Beispielvorgang an und schlägt Wörter vor. Bei den Endungen und den nie "
+        "erfassten Dateien tut sie das nicht."
+    ),
+    "admin.row.reading.word_lists.always_ingest": "Ordner immer einzeln lesen",
+    "admin.row.reading.word_lists.series_folder": "Ordner mit Massendaten",
+    "admin.row.reading.word_lists.never_series_file_word": "Dateiname: nie Serie",
+    "admin.row.reading.word_lists.series_file_word": "Dateiname: Serie",
+    "admin.row.reading.word_lists.core_documents": "Kerndokumente",
+    "admin.row.reading.word_lists.protocol_folder": "Ordner mit Protokollen",
+    "admin.row.reading.word_lists.image_folder": "Bilderordner",
+    "admin.row.reading.word_lists.own_tasks_extensions": "Endungen eigener Erzeugnisse",
+    "admin.row.reading.word_lists.mail_extensions": "Endungen von Mails",
+    "admin.row.reading.word_lists.ignore_file_names": "Nie erfasste Dateien",
+    "admin.column.reading.word_lists.read": "Firma",
+    "admin.column.reading.word_lists.supplement": "Durch Kalibrierung ergänzt",
+    "admin.column.reading.word_lists.example": "Beispiele für die KI",
+    "admin.section.reading.own_products.title": "Eigene Erzeugnisse",
+    "admin.section.reading.own_products.text": (
+        "Dokumente, die Ihre Firma selbst schreibt. Bei der Suche nach Beteiligten bleiben sie "
+        "außen vor, sonst tauchte überall die eigene Firma auf."
+    ),
+    "admin.label.read.own_tasks_folder": "Ordnername beginnt mit",
+    "admin.label.read.own_tasks_files": "Dateiname beginnt mit",
+    "admin.label.read.phases": "Phasen im Dokumentindex",
+    "admin.label.read.phases.abbreviation": "Kürzel",
+    "admin.label.read.phases.words": "Wörter",
+    "admin.section.reading.series.title": "Serien",
+    "admin.section.reading.series.text": (
+        "Hundert gleiche Messprotokolle muss niemand einzeln in der Akte sehen. Ab der "
+        "eingestellten Zahl fasst der Scan-Rechner gleichartige Dateien zu einer Serie zusammen "
+        "und liest beim Einlesen nur eine Stichprobe."
+    ),
+    "admin.label.read.threshold_series": "Serie ab",
+    "admin.unit.read.threshold_series": "Dateien",
+    "admin.label.read.threshold_series_folder": "Im Serienordner schon ab",
+    "admin.unit.read.threshold_series_folder": "Dateien",
+    "admin.label.read.series_sample": "Stichprobe je Serie",
+    "admin.unit.read.series_sample": "Dateien",
+    "admin.label.read.series_similar": "Mindestähnlichkeit",
+    "admin.unit.read.series_similar": "(0 bis 1)",
+    "admin.label.read.series_outlier_share": "Einzeldatei gilt als Ausreißer bei Serienanteil über",
+    "admin.unit.read.series_outlier_share": "(0 bis 1)",
+    "admin.section.reading.limits.title": "Grenzen",
+    "admin.section.reading.limits.text": (
+        "Schützt vor einzelnen riesigen oder defekten Dateien, die sonst alles aufhalten. Die "
+        "letzten beiden Werte kürzen nur die Anzeige im Dokumentindex. Hier muss man normalerweise "
+        "nichts ändern."
+    ),
+    "admin.label.read.text_truncate": "Text je Dokument beim Einlesen",
+    "admin.unit.read.text_truncate": "Zeichen",
+    "admin.label.read.depth_truncate": "Text je Dokument im Volltext",
+    "admin.unit.read.depth_truncate": "Zeichen",
+    "admin.label.read.xlsx_max_lines": "Tabellen bis",
+    "admin.unit.read.xlsx_max_lines": "Zeilen",
+    "admin.label.read.plain_text_max_bytes": "Von Klartextdateien höchstens",
+    "admin.unit.read.plain_text_max_bytes": "Byte",
+    "admin.label.read.deadline_text_s": "Zeitlimit je PDF-Auszug oder erkannter Seite",
+    "admin.unit.read.deadline_text_s": "Sekunden",
+    "admin.label.read.deadline_soffice_s": "Zeitlimit je alter Word-Datei",
+    "admin.unit.read.deadline_soffice_s": "Sekunden",
+    "admin.label.read.index_group_starting_at": "Im Dokumentindex gruppieren ab",
+    "admin.unit.read.index_group_starting_at": "Dateien",
+    "admin.label.read.index_group_names": "Namen je Gruppe",
+    "admin.unit.read.index_group_names": "Stück",
+    # Page deep_scan
+    "admin.page.deep_scan.title": "Tiefenscan und gepackte Dateien",
+    "admin.page.deep_scan.intro": (
+        "Nach dem Einlesen kennt der Scan-Rechner von langen Dokumenten nur den Anfang und von "
+        "Serien nur eine Stichprobe. Der Tiefenscan liest sie ganz, Wort für Wort. Das dauert "
+        "länger, dafür findet die KI danach auch Einzelheiten mitten im Dokument."
+    ),
+    "admin.section.deep_scan.on_request.title": "Tiefenscan",
+    "admin.section.deep_scan.on_request.text": (
+        "Ein Mitarbeiter kann für einen Vorgang den Volltext anfordern. Das hat Vorrang vor der "
+        "übrigen Arbeit."
+    ),
+    "admin.label.features.deep_scan.enabled": "Volltext eines Vorgangs auf Anforderung",
+    "admin.label.features.deep_scan.extensions": "Dateiarten",
+    "admin.section.deep_scan.full_text.title": "Volltext auf Vorrat",
+    "admin.section.deep_scan.full_text.text": (
+        "Damit niemand warten muss, liest der Scan-Rechner im Ruhefenster von selbst nach und nach "
+        "alle Vorgänge im Volltext. Die Minuten bestimmen, wie lange er am Stück liest, bevor er "
+        "wieder nach neuen Dokumenten sieht."
+    ),
+    "admin.label.features.full_text.enabled": "Im Ruhefenster auf Vorrat lesen",
+    "admin.label.features.full_text.budget_min": "Höchstens je Runde",
+    "admin.unit.features.full_text.budget_min": "Minuten",
+    "admin.label.features.full_text.precedence": "Ordner ohne Vorgang: diese zuerst",
+    "admin.section.deep_scan.packed_files.title": "Gepackte Dateien",
+    "admin.section.deep_scan.packed_files.text": (
+        "Manches steckt in ZIP-Dateien oder in Anhängen von Mails. Ist das an, liest der "
+        "Scan-Rechner auch den Inhalt."
+    ),
+    "admin.label.features.archives.enabled": "In ZIP, RAR, 7z und Mailanhänge hineinsehen",
+    "admin.label.features.archives.depth": "Verschachtelt bis",
+    "admin.unit.features.archives.depth": "Ebenen",
+    "admin.label.features.archives.deadline_s": "Zeitlimit je gepackter Datei",
+    "admin.unit.features.archives.deadline_s": "Sekunden",
+    "admin.section.deep_scan.folder_directory.title": "Ordnerverzeichnis",
+    "admin.section.deep_scan.folder_directory.text": (
+        "Eine Liste der Ordner auf dem Datenserver, bis hinunter zum einzelnen Vorgang; gesperrte "
+        "Ordner fehlen darin. Findet die KI am Arbeitsplatz einen Vorgang nicht auf dem normalen "
+        "Weg, sucht sie dort weiter."
+    ),
+    "admin.label.features.folder_directory.enabled": (
+        "Bei jedem ganzen Durchgang ein Verzeichnis der Ordner schreiben"
+    ),
+    "admin.label.features.folder_directory.depth": "Tiefe unerkannter Ordner",
+    "admin.unit.features.folder_directory.depth": "Ebenen",
+    "admin.section.deep_scan.sidecar.title": "Liste der Protokolle und Bilder",
+    "admin.section.deep_scan.sidecar.text": (
+        "Protokolle und Fotos sind oft zu viele, um sie in der Akte einzeln zu nennen. Auf "
+        "Wunsch bekommt jeder Vorgang dafür eine eigene Liste, nur mit Namen und ohne Inhalt."
+    ),
+    "admin.label.features.sidecar.enabled": "Je Vorgang eine Liste anlegen",
+    "admin.label.features.sidecar.file_name": "Dateiname",
+    "admin.label.features.sidecar.title": "Überschrift",
+    "admin.label.features.sidecar.name_logs": "Überschrift Protokolle",
+    "admin.label.features.sidecar.name_images": "Überschrift Bilder",
+    "admin.label.features.sidecar.group_folder": "Gruppieren im Ordner",
+    "admin.label.features.sidecar.identifier_pattern": "Suchmuster der Kennung",
+    "admin.label.features.sidecar.name_identifier": "Wort für Dateien ohne Kennung",
+    # Page dossier
+    "admin.page.dossier.title": "Akte und Projektseite",
+    "admin.page.dossier.intro": (
+        "Zu jedem Vorgang schreibt die KI eine Akte: worum es geht, wer beteiligt ist, was "
+        "zuletzt passiert ist. Daraus entsteht die Projektseite, die Ihre Mitarbeiter lesen. "
+        "Hier legen Sie fest, was darin steht."
+    ),
+    "admin.section.dossier.page.title": "Projektseite",
+    "admin.section.dossier.page.text": (
+        "Die Abschnitte der Seite von oben nach unten. Einen Teil schreibt die KI, einen Teil "
+        "füllt das Programm."
+    ),
+    "admin.label.dossier.page": "Abschnitte der Seite",
+    "admin.label.dossier.page.title": "Überschrift",
+    "admin.label.dossier.page.source": "Herkunft",
+    "admin.label.dossier.page.snippet": "Inhalt der KI",
+    "admin.label.dossier.page.snippet.part": "Dateiname",
+    "admin.label.dossier.page.snippet.instruction": "Anweisung an die KI",
+    "admin.label.dossier.page.snippet.update": "Bei Fortschreibung neu schreiben",
+    "admin.label.dossier.page.snippet.fields": "Felder",
+    "admin.label.dossier.page.snippet.fields.name": "Name",
+    "admin.label.dossier.page.snippet.fields.type": "Art",
+    "admin.label.dossier.page.snippet.fields.value_list": "Werteliste",
+    "admin.label.dossier.page.snippet.fields.instruction": "Anweisung an die KI",
+    "admin.label.dossier.page.snippet.fields.caption": "Beschriftung",
+    "admin.label.dossier.page.snippet.fields.header": "Auch im Kopf der Akte",
+    "admin.label.dossier.page.snippet.fields.subfields": "Unterfelder",
+    "admin.label.dossier.page.script": "Programmblock",
+    "admin.label.dossier.page.text": "Fester Text",
+    "admin.label.dossier.page.links": "Verweise darunter",
+    "admin.label.dossier.list_columns": "Zusätzliche Spalten in den Listen",
+    "admin.label.dossier.list_columns.field": "Kopffeld",
+    "admin.label.dossier.list_columns.title": "Überschrift",
+    "admin.label.dossier.list_columns.filter": "Mit Filter",
+    "admin.section.dossier.header.title": "Angaben im Kopf der Akte",
+    "admin.section.dossier.header.text": (
+        "Feste Angaben, die jede Akte haben soll, etwa Ansprechpartner oder Auftragssumme. Stehen "
+        "sie auch als Spalte in den Listen, lassen sich Vorgänge danach sortieren und nach einer "
+        "der Spalten auch filtern. Eine Werteliste erlaubt nur bestimmte Begriffe, damit nicht "
+        "jede Akte es anders nennt."
+    ),
+    "admin.label.dossier.header_fields": "Kopffelder",
+    "admin.label.dossier.header_fields.name": "Name",
+    "admin.label.dossier.header_fields.type": "Art",
+    "admin.label.dossier.header_fields.value_list": "Werteliste",
+    "admin.label.dossier.header_fields.instruction": "Anweisung an die KI",
+    "admin.label.dossier.header_fields.caption": "Beschriftung",
+    "admin.label.dossier.header_fields.header": "Auch im Kopf der Akte",
+    "admin.label.dossier.header_fields.subfields": "Unterfelder",
+    "admin.label.dossier.value_lists": "Wertelisten",
+    "admin.label.dossier.value_lists.name": "Name",
+    "admin.label.dossier.value_lists.values": "Begriffe",
+    "admin.label.dossier.required_facts": "Pflichtangaben je Vorgangsart",
+    "admin.label.dossier.required_facts.type": "Vorgangsart",
+    "admin.label.dossier.required_facts.facts": "Angaben",
+    "admin.label.dossier.tags": "Schlagwörter",
+    "admin.section.dossier.misc.title": "Sonstiges-Feld",
+    "admin.section.dossier.misc.text": (
+        "Ein zusätzliches Feld in jedem Teil der Akte, den die KI füllt, gedacht für Wichtiges, "
+        "das in kein anderes Feld passt."
+    ),
+    "admin.label.dossier.misc_caption": "Beschriftung",
+    "admin.label.dossier.misc": "Feldname",
+    "admin.section.dossier.start_page.title": "Startseite",
+    "admin.section.dossier.start_page.text": (
+        "Was die Übersicht für die Mitarbeiter zeigt. Vorsicht beim ersten Wert: Er entscheidet "
+        "auch, welcher Vorgang als laufend gilt. Laufende Vorgänge bearbeitet die KI vor den "
+        "Archiven."
+    ),
+    "admin.label.times.active_days": "Vorgang gilt als aktiv nach Änderung in den letzten",
+    "admin.unit.times.active_days": "Tagen",
+    "admin.label.times.overview_days": "Aktivitätslog zeigt",
+    "admin.unit.times.overview_days": "Tage",
+    "admin.label.times.incident_days": "Behobenes bleibt grün stehen",
+    "admin.unit.times.incident_days": "Tage",
+    "admin.section.dossier.technical.title": "Technik",
+    "admin.section.dossier.technical.text": (
+        "Namen, auf die sich andere Teile verlassen. Nur gemeinsam mit der Betreuung ändern."
+    ),
+    "admin.label.dossier.web_folder": "Ordner der Webseiten",
+    "admin.label.dossier.field_type": "Kopffeld der Vorgangsart",
+    # Page facts
+    "admin.page.facts.title": "Angaben und Beteiligte",
+    "admin.page.facts.intro": (
+        "Aus den Dokumenten zieht die KI die wichtigsten Angaben: Termine, Beträge, Firmen und "
+        "ihre Rollen. Hier geben Sie ihr Begriffe vor und sagen, worauf sie achten soll."
+    ),
+    "admin.section.facts.terms.title": "Erlaubte Begriffe",
+    "admin.section.facts.terms.text": (
+        "Ohne Vorgabe wählt die KI ihre Begriffe selbst, dann heißt dasselbe einmal „Kunde“ und "
+        "einmal „Auftraggeber“. Mit einer Liste nimmt sie nur diese. Bleibt eine der ersten vier "
+        "Listen leer, ist dort alles erlaubt."
+    ),
+    "admin.label.features.facts.appointment_types": "Arten von Terminen",
+    "admin.label.features.facts.document_type": "Dokumentarten",
+    "admin.label.features.facts.amount_type": "Arten von Beträgen",
+    "admin.label.features.facts.roles": "Rollen",
+    "admin.label.features.facts.single_role": "Rollen mit nur einer Firma",
+    "admin.label.features.facts.own_roles": "Rollen des eigenen Betriebs",
+    "admin.section.facts.hints.title": "Hinweise an die KI",
+    "admin.section.facts.hints.text": (
+        "Sätze, die die KI beim Lesen der Dokumente oder beim Schreiben der Akte mitbekommt. Gut "
+        "für Eigenheiten Ihrer Firma, die sie nicht wissen kann."
+    ),
+    "admin.label.features.facts.hints": "Beim Lesen der Dokumente",
+    "admin.label.features.facts.hint_dossier": "Beim Schreiben der Akte",
+    "admin.label.features.facts.reference": "Bezug je Dokument",
+    "admin.section.facts.parties.title": "Beteiligte",
+    "admin.section.facts.parties.text": (
+        "Sammelt aus den Dokumenten eines Vorgangs, wer mitwirkt und in welcher Rolle. Daraus wird "
+        "die Liste der Beteiligten in der Akte. Welche Angaben zu jedem darin stehen, bestimmen "
+        "die Felder."
+    ),
+    "admin.label.features.parties.enabled": "Fundstellen möglicher Beteiligter sammeln",
+    "admin.label.features.parties.fields": "Felder je Beteiligtem",
+    "admin.label.features.parties.fields.name": "Name",
+    "admin.label.features.parties.fields.type": "Art",
+    "admin.label.features.parties.fields.value_list": "Werteliste",
+    "admin.label.features.parties.fields.instruction": "Anweisung an die KI",
+    "admin.label.features.parties.fields.caption": "Beschriftung",
+    "admin.label.features.parties.fields.header": "Auch im Kopf der Akte",
+    "admin.label.features.parties.fields.subfields": "Unterfelder",
+    "admin.label.features.parties.template": "Vorlage der Beteiligtenliste",
+    "admin.label.features.parties.context_char": "Text rund um eine Fundstelle",
+    "admin.unit.features.parties.context_char": "Zeichen",
+    "admin.label.features.parties.postal_code_pattern": "Suchmuster der Postleitzahl",
+    "admin.label.features.parties.case_genitive": "Wort für den Vorgang",
+    "admin.section.facts.predecessor.title": "Vorgänger finden",
+    "admin.section.facts.predecessor.text": (
+        "Aus einem Angebot wird oft ein Auftrag mit eigener Nummer. Der Scan-Rechner erkennt das "
+        "an gemeinsamen Dateien und verweist vom einen auf das andere."
+    ),
+    "admin.label.features.quote_search.enabled": "Vorgänger suchen",
+    "admin.label.features.quote_search.from": "Vorgänger ist ein",
+    "admin.label.features.quote_search.to": "Nachfolger ist ein",
+    "admin.label.features.quote_search.coverage": "Gemeinsame Dateien mindestens",
+    "admin.unit.features.quote_search.coverage": "(0 bis 1)",
+    "admin.label.features.quote_search.min_rarely": "Seltene gemeinsame Dateien mindestens",
+    "admin.unit.features.quote_search.min_rarely": "Stück",
+    "admin.label.features.quote_search.rarely_limit": "Eine Datei gilt als selten in höchstens",
+    "admin.unit.features.quote_search.rarely_limit": "Vorgängen",
+    "admin.section.facts.recognition.title": "Erkennung",
+    "admin.section.facts.recognition.text": (
+        "Feineinstellungen, mit denen Datumsangaben, Firmennamen und Summen erkannt werden. Die "
+        "Vorgaben passen zur eingestellten Sprache."
+    ),
+    "admin.label.features.facts.keywords": "Ausschnitte rund um diese Wörter",
+    "admin.label.features.facts.total_from": "Summe nachlesen bei",
+    "admin.label.features.facts.legal_forms": "Rechtsformen, die beim Vergleich nicht zählen",
+    "admin.label.features.facts.similar": "Gleiche Firma ab Ähnlichkeit",
+    "admin.unit.features.facts.similar": "(0 bis 1)",
+    "admin.label.features.facts.without_fingerprint": (
+        "Dokument- und Terminarten, die keine Erneuerung der Akte auslösen"
+    ),
+    "admin.label.features.facts.case": "Wort für den Vorgang",
+    "admin.label.features.facts.months": "Monatsnamen",
+    "admin.label.features.facts.date_patterns": "Datumsformen",
+    # Page notices
+    "admin.page.notices.title": "Rückmeldungen zu Anforderungen",
+    "admin.page.notices.intro": (
+        "Der Scan-Rechner kann dem Arbeitsplatz zurückmelden, was aus einer Anforderung geworden "
+        "ist, zum Beispiel dass ein angeforderter Tiefenscan fertig ist. Fragt ein Mitarbeiter "
+        "seine KI nach dem Tiefenscan, liest sie die Rückmeldung."
+    ),
+    "admin.section.notices.window.title": "Rückmeldungen zu Anforderungen",
+    "admin.section.notices.window.text": (
+        "Ist das aus, gibt es keine Rückmeldung. Dann ist am Arbeitsplatz nicht zu sehen, warum "
+        "eine Anforderung gescheitert ist."
+    ),
+    "admin.label.features.notices.enabled": "Rückmeldungen ablegen",
+    "admin.label.features.notices.sender": "Absendername",
+    "admin.label.features.notices.retain_days": "Ergebnisse bleiben",
+    "admin.unit.features.notices.retain_days": "Tage",
+    "admin.label.features.notices.folder": "Ordner",
+    # Page company
+    "admin.page.company.title": "Firma und Sprache",
+    "admin.page.company.intro": (
+        "Grundangaben, die an vielen Stellen auftauchen: in den Akten, auf den Webseiten und in "
+        "den Aufträgen an die KI."
+    ),
+    "admin.section.company.company.title": "Firma",
+    "admin.section.company.company.text": (
+        "Der Firmenname sagt der KI, wer „wir“ sind, damit sie den eigenen Briefkopf nicht für "
+        "den Auftraggeber hält. Name, Schlagwort und Sprache legt man einmal bei der Einrichtung "
+        "fest."
+    ),
+    "admin.label.company.name": "Firmenname",
+    "admin.label.company.page_title": "Überschrift der Startseite",
+    "admin.label.company.tag": "Firmenschlagwort",
+    "admin.label.language": "Sprache",
+    # Page machine
+    "admin.page.machine.title": "Rechner und Ordner",
+    "admin.page.machine.intro": (
+        "Wo der Scan-Rechner seine Daten ablegt und welche Hilfsprogramme er benutzt. Das wird "
+        "bei der Einrichtung festgelegt und ändert sich danach selten."
+    ),
+    "admin.section.machine.locations.title": "Speicherorte",
+    "admin.section.machine.locations.text": (
+        "Drei Orte, ohne die nichts läuft: das Gedächtnis mit den Akten, der Arbeitsordner für "
+        "Zwischenstände und das Logbuch. Ein falscher Pfad legt alles still, deshalb ändert sie "
+        "nur die Einrichtung."
+    ),
+    "admin.label.machine.memory": "Gedächtnis",
+    "admin.label.machine.work_dir": "Arbeitsordner",
+    "admin.label.machine.log_folder": "Logbuch und Protokolle",
+    "admin.section.machine.more_locations.title": "Weitere Orte",
+    "admin.section.machine.more_locations.text": (
+        "Bleiben die Felder leer, nimmt der Scan-Rechner seine üblichen Orte. Nur die Datei mit "
+        "den Passwörtern braucht einen eigenen Eintrag."
+    ),
+    "admin.label.machine.exchange": "Briefkasten",
+    "admin.label.machine.secrets_file": "Datei mit Passwörtern",
+    "admin.label.machine.log_archive": "Alte Protokolle",
+    "admin.label.machine.log_max_mb": "Protokoll wechseln ab",
+    "admin.unit.machine.log_max_mb": "MB",
+    "admin.section.machine.performance.title": "Leistung",
+    "admin.section.machine.performance.text": (
+        "Mehrere Dateien gleichzeitig lesen geht schneller, belastet aber den Rechner. Begrenzen "
+        "Sie es, wenn am selben Rechner noch jemand arbeitet."
+    ),
+    "admin.label.machine.worker": "Gleichzeitige Leser beim Einlesen",
+    "admin.unit.machine.worker": "(0 = alle Kerne)",
+    "admin.label.machine.worker_depth": "Gleichzeitige Leser beim Tiefenscan",
+    "admin.unit.machine.worker_depth": "(0 = wie oben)",
+    "admin.section.machine.programs.title": "Hilfsprogramme",
+    "admin.section.machine.programs.text": (
+        "Programme, die Text aus Scans, PDFs und alten Word-Dateien holen und gepackte Dateien wie "
+        "RAR und 7z öffnen. Fehlt eines, bleiben diese Dateien ungelesen."
+    ),
+    "admin.label.machine.tesseract": "Texterkennung",
+    "admin.label.machine.tessdata": "Sprachdaten der Texterkennung",
+    "admin.label.machine.pdftotext": "Text aus PDFs",
+    "admin.label.machine.soffice": "Alte Word-Dateien",
+    "admin.label.machine.tar": "Gepackte Dateien öffnen",
+    "admin.section.machine.reconcile.title": "Nacht-Abgleich",
+    "admin.section.machine.reconcile.text": (
+        "Jede Nacht vergleicht der Scan-Rechner, ob Datenserver und Akten noch zusammenpassen, "
+        "und schreibt darüber einen Bericht."
+    ),
+    "admin.label.reconcile.report_keep": "Berichte aufbewahren",
+    "admin.unit.reconcile.report_keep": "Stück",
+    "admin.label.reconcile.old_starting_at_days": "Treffer zuklappen nach",
+    "admin.unit.reconcile.old_starting_at_days": "Tagen",
+    "admin.section.machine.admin.title": "Verwaltung",
+    "admin.section.machine.admin.text": (
+        "Diese Oberfläche läuft nur, solange sie gebraucht wird. Bedient sie niemand mehr, "
+        "beendet sie sich nach der eingestellten Zeit."
+    ),
+    "admin.label.machine.admin_idle_min": "Verwaltung schließt sich nach",
+    "admin.unit.machine.admin_idle_min": "Minuten",
+    # Page modules
+    "admin.page.modules.title": "Zusatzmodule",
+    "admin.page.modules.intro": (
+        "Der Kern liest ein und schreibt Akten. Zusätzliche Aufgaben übernehmen Module, die Sie "
+        "einzeln ein- und ausschalten. Ist ein Modul aus, läuft der Rest unverändert weiter."
+    ),
+    "admin.section.modules.modules.title": "Module",
+    "admin.section.modules.modules.text": "Was über den Kern hinaus eingeschaltet ist.",
+    "admin.label.features.addons": "Eingeschaltete Module",
+    "admin.section.modules.folders.title": "Weitere Ordner mit Modulen",
+    "admin.section.modules.folders.text": "Für Module, die nicht mitgeliefert sind.",
+    "admin.label.features.addon_paths": "Ordner",
+    # Page backups
+    "admin.page.backups.title": "Sicherungen",
+    "admin.page.backups.intro": (
+        "Hier halten Sie den jetzigen Stand der Einstellungen fest und holen einen früheren "
+        "zurück. Mit einem Kommentar wissen Sie später noch, warum Sie etwas geändert haben."
+    ),
+    "admin.section.backups.backups.title": "Einstellungen sichern",
+    "admin.section.backups.backups.text": (
+        "Eine Sicherung ist eine Kopie der Datei mit den Einstellungen. Baut diese auf einer "
+        "zweiten Datei im selben Ordner auf, gehört auch die dazu. Andere Dateien, Passwörter, "
+        "Akten und Dokumente sind nicht dabei; sie bleiben auch beim Zurückspielen, wie sie sind."
+    ),
+    # The interface itself; double brackets: the page fills them, not the catalog
+    "admin.ui.brand": "Wissensdatenbank",
+    "admin.ui.title": "Verwaltung des Scan-Rechners",
+    "admin.ui.navigation": "Bereiche",
+    "admin.ui.skip": "Zum Inhalt springen",
+    "admin.ui.close": "Schließen",
+    "admin.ui.reload": "Neu laden",
+    "admin.ui.quoted": "„{{name}}“",
+    "admin.ui.nav.open": "{{n}} offen",
+    "admin.ui.nav.off": "aus",
+    "admin.ui.start.title": "Übersicht",
+    "admin.ui.start.intro": "Was der Scan-Rechner gerade macht, und wo man es einstellt.",
+    "admin.ui.plan.loading": "Der Plan wird berechnet.",
+    "admin.ui.plan.refused": "Mit diesen Werten lässt sich kein Plan berechnen.",
+    "admin.ui.plan.failed": "Der Plan ließ sich gerade nicht berechnen.",
+    "admin.ui.plan.outdated": "Unten steht noch der letzte gültige Plan, er ist veraltet.",
+    "admin.ui.plan.continuous": "Der Rechner läuft durch und wird nicht geweckt.",
+    "admin.ui.plan.never": "Es ist keine Weckzeit eingestellt. Der Rechner wird nie geweckt.",
+    "admin.ui.plan.not_set_up": (
+        "Das Wecken ist auf diesem Rechner nicht eingerichtet, er wird deshalb nicht geweckt. "
+        "Der Plan zeigt, was die Einstellungen vorsehen."
+    ),
+    "admin.ui.plan.once": "Der Rechner wird einmal in der Woche geweckt.",
+    "admin.ui.plan.times": "Der Rechner wird {{n}}-mal in der Woche geweckt.",
+    "admin.ui.plan.next": "Das nächste Mal: {{time}}.",
+    "admin.ui.plan.saving": (
+        "Im Energiesparmodus zählt jeder Tag ganz als Ruhetag. Beim Ruhefenster stehen hier "
+        "deshalb nur die eingestellten Stunden."
+    ),
+    "admin.ui.plan.archive_off": (
+        "„{{name}}“ ist aus, deshalb ist die Archivzeit hier nicht eingezeichnet. Archive, die "
+        "schon eine geschriebene Akte haben, pflegt die KI in dieser Zeit trotzdem weiter."
+    ),
+    "admin.ui.plan.holiday": (
+        "Zusätzliche Feiertage sind nicht eingezeichnet. An ihnen gelten Ruhefenster und "
+        "Archivzeit den ganzen Tag, geweckt wird wie sonst."
+    ),
+    "admin.ui.plan.picture": (
+        "Bild des Wochenplans, Stunde für Stunde. Darunter stehen dieselben Angaben als Text."
+    ),
+    "admin.ui.plan.quiet": "Ruhefenster",
+    "admin.ui.plan.archive": "Archivzeit",
+    "admin.ui.plan.wake": "Wecken",
+    "admin.ui.plan.now": "Jetzt",
+    "admin.ui.plan.day": "Tag",
+    "admin.ui.plan.as_text": "Wochenplan als Text, Stunden von 0 bis 24",
+    "admin.ui.plan.none": "keine",
+    "admin.ui.plan.all_day": "ganztägig",
+    "admin.ui.waking.continuous": (
+        "Wecken gibt es nur im Energiesparmodus. Zurzeit ist der Dauerbetrieb gewählt."
+    ),
+    "admin.ui.waking.change": "Betriebsart ändern",
+    "admin.ui.waking.free_days": (
+        "Als frei gelten beim Wecken nur die Wochentage, die Sie als freie Tage der Archivzeit "
+        "wählen, auch wenn es keine eigene Archivzeit gibt. Ruhetage und Feiertage zählen "
+        "dabei nicht."
+    ),
+    "admin.ui.waking.free_days_change": "Freie Tage ändern",
+    "admin.ui.overview.loading": "Die Übersicht wird geladen.",
+    "admin.ui.overview.as_of": "Stand: {{time}}.",
+    "admin.ui.overview.renews": "Die Übersicht erneuert sich von selbst.",
+    "admin.ui.overview.not_renewed": (
+        "Die Übersicht ließ sich nicht erneuern, unten steht der letzte Stand. Es wird weiter "
+        "versucht."
+    ),
+    "admin.ui.overview.none": "Die Übersicht ließ sich nicht lesen. Es wird weiter versucht.",
+    "admin.ui.overview.saved": (
+        "Gezeigt ist, was gespeichert ist. Ihre offenen Änderungen sind noch nicht dabei."
+    ),
+    "admin.ui.overview.problem.config_unusable": (
+        "Nicht lesbar, weil mit der Konfiguration etwas nicht stimmt."
+    ),
+    "admin.ui.overview.problem.memory_missing": (
+        "Der Ordner mit den Daten der Wissensdatenbank ist nicht erreichbar."
+    ),
+    "admin.ui.overview.problem.pulse_missing": (
+        "Der Scan-Rechner hat noch kein Lebenszeichen geschrieben. Vermutlich lief der Dienst "
+        "hier noch nie."
+    ),
+    "admin.ui.overview.problem.pulse_unreadable": (
+        "Das Lebenszeichen des Scan-Rechners ist nicht lesbar."
+    ),
+    "admin.ui.overview.problem.ledger_missing": (
+        "Es gibt noch kein Logbuch. Der Dienst legt es beim ersten Start an."
+    ),
+    "admin.ui.overview.problem.ledger_unreadable": (
+        "Das Logbuch ist gerade nicht lesbar. Vielleicht ist es gesperrt, unvollständig oder "
+        "beschädigt."
+    ),
+    "admin.ui.overview.problem.ai_not_loaded": (
+        "Ein KI-Anschluss ist gewählt, er oder seine Rechenweise läuft aber nicht. Den Grund "
+        "nennt der Befehl vbkb check."
+    ),
+    "admin.ui.overview.problem.failed": "Dieser Teil ließ sich nicht lesen.",
+    "admin.ui.overview.problem.other": "Dieser Teil ist zurzeit nicht verfügbar.",
+    "admin.ui.overview.condition.title": "Zustand",
+    "admin.ui.overview.condition.text": (
+        "Ob der Scan-Rechner arbeitet. Der Dienst schreibt dafür in jeder Runde ein Lebenszeichen."
+    ),
+    "admin.ui.overview.alive.fine": "Läuft ohne Störung",
+    "admin.ui.overview.alive.yes": "Läuft",
+    "admin.ui.overview.alive.was": "Lief zuletzt",
+    "admin.ui.overview.alive.see": "Nicht alles ist in Ordnung oder lesbar, siehe: {{names}}.",
+    "admin.ui.overview.alive.ai_not": (
+        "Der KI-Prozess läuft nicht. Kurz nach dem Start des Rechners ist das normal. Bleibt es "
+        "so, sehen Sie nach, ob er gestartet wurde."
+    ),
+    "admin.ui.overview.alive.no": "Meldet sich nicht seit {{time}}",
+    "admin.ui.overview.alive.no_text": (
+        "Mehr als {{minutes}} Minuten ohne Lebenszeichen gelten als Ausfall, geplanter Schlaf "
+        "ist schon eingerechnet. Sehen Sie nach, ob der Rechner an ist und der Dienst läuft."
+    ),
+    "admin.ui.overview.alive.last": "Letztes Lebenszeichen",
+    "admin.ui.overview.mode": "Betriebsart",
+    "admin.ui.overview.waking.next": "Nächstes Wecken",
+    "admin.ui.overview.waking.continuous": "keins, im Dauerbetrieb läuft der Rechner durch",
+    "admin.ui.overview.waking.not_set_up": (
+        "keins, das Wecken ist auf diesem Rechner nicht eingerichtet"
+    ),
+    "admin.ui.overview.waking.no_wake_time": "keins, es ist keine Weckzeit eingestellt",
+    "admin.ui.overview.waking.other": "keins geplant",
+    "admin.ui.overview.faults.title": "Störungen",
+    "admin.ui.overview.faults.text": (
+        "Was gerade nicht klappt und noch nicht behoben ist: erst die Störungen, dann "
+        "gescheiterte Vorgänge, jeweils das Neueste zuerst."
+    ),
+    "admin.ui.overview.faults.none": "Keine offene Störung.",
+    "admin.ui.overview.faults.last_sign": (
+        "Die Angaben stammen vom letzten Lebenszeichen. Was danach war, ist nicht bekannt."
+    ),
+    "admin.ui.overview.faults.no_sign": (
+        "Ob der Rechner gerade arbeitet, ist nicht bekannt. Die Angaben können deshalb veraltet "
+        "sein."
+    ),
+    "admin.ui.overview.faults.begun": "Begonnen: {{what}}, {{time}}. Das Ende ist nicht bekannt.",
+    "admin.ui.overview.faults.failed": (
+        "{{folder}}: nicht eingelesen, zweimal gescheitert, seit {{time}}."
+    ),
+    "admin.ui.overview.faults.running": "Läuft gerade: {{what}}, seit {{time}}.",
+    "admin.ui.overview.run.case": "Einlesen einzelner Vorgänge",
+    "admin.ui.overview.run.poll": "Nachsehen nach neuen und geänderten Dokumenten",
+    "admin.ui.overview.run.sweep": "ganzer Durchgang über alle Vorgänge",
+    "admin.ui.overview.run.deep_scan": "Tiefenscan",
+    "admin.ui.overview.run.full_text": "Volltext auf Vorrat",
+    "admin.ui.overview.quota.title": "Kontingent der KI",
+    "admin.ui.overview.quota.text": (
+        "Wie viel von dem verbraucht ist, was Ihr Anbieter oder Ihr Budget erlaubt. Danach "
+        "richtet sich, ob die KI eine neue Sitzung beginnt."
+    ),
+    "admin.ui.overview.quota.off": "Es ist keine KI angeschlossen, deshalb wird nichts verbraucht.",
+    "admin.ui.overview.quota.empty": "Es gibt noch keine Messung.",
+    "admin.ui.overview.quota.used": "{{percent}} %",
+    "admin.ui.overview.quota.limit": "Grenze für Archive: {{percent}} %.",
+    "admin.ui.overview.quota.until": "Beginnt neu: {{time}}.",
+    "admin.ui.overview.quota.mark": (
+        "Der Strich zeigt die Grenze für Archive, der Balken den gemeldeten Verbrauch. Archive "
+        "können auch schon vor dem Strich warten, etwa weil laufende Sitzungen mitzählen."
+    ),
+    "admin.ui.overview.quota.as_text": "Rechenweise als Text",
+    "admin.ui.overview.quota.change": "Kontingent einstellen",
+    "admin.ui.overview.ai.title": "Arbeit der KI",
+    "admin.ui.overview.ai.text": (
+        "Woran die KI sitzt und was als Nächstes ansteht. Anforderungen der Mitarbeiter kommen "
+        "vor allem anderen, Archive zuletzt."
+    ),
+    "admin.ui.overview.ai.ok": "Der KI-Prozess läuft.",
+    "admin.ui.overview.ai.running_not": (
+        "Der KI-Prozess läuft nicht. Solange wird nichts aufbereitet."
+    ),
+    "admin.ui.overview.ai.disabled": "Die KI ist abgeschaltet.",
+    "admin.ui.overview.ai.logout": "Die KI ist abgemeldet.",
+    "admin.ui.overview.ai.halted": "Die KI ist angehalten.",
+    "admin.ui.overview.ai.other": "Der Zustand der KI ist nicht bekannt.",
+    "admin.ui.overview.ai.none": (
+        "Es ist kein KI-Anschluss gewählt. Lesen und Suchen gehen trotzdem."
+    ),
+    "admin.ui.overview.ai.since": "seit {{time}}",
+    "admin.ui.overview.ai.sessions": "Laufende Sitzungen",
+    "admin.ui.overview.ai.no_dossier": "ohne Akte",
+    "admin.ui.overview.ai.requests": "Anforderungen in der Warteschlange",
+    "admin.ui.overview.ai.waits": "wartet:",
+    "admin.ui.overview.ai.waits_until": "wartet bis {{time}}:",
+    "admin.ui.overview.ai.maintenance": "Laufende Vorgänge",
+    "admin.ui.overview.ai.parties": "Akten, deren Beteiligte nachzuholen sind",
+    "admin.ui.overview.ai.archives": "Archive",
+    "admin.ui.overview.ai.archives_of": "{{filled}} aufbereitet, {{open}} offen",
+    "admin.ui.overview.ai.archives_off": "Archive ohne Akte werden nicht von selbst aufbereitet",
+    "admin.ui.overview.ai.change": "KI einstellen",
+    "admin.ui.overview.modules.title": "Module",
+    "admin.ui.overview.modules.text": "Was über den Kern hinaus eingeschaltet ist.",
+    "admin.ui.overview.modules.on": "eingeschaltet",
+    "admin.ui.overview.modules.off": "aus",
+    "admin.ui.overview.changes.title": "Letzte Änderungen an den Einstellungen",
+    "admin.ui.overview.changes.text": (
+        "Was hier oder mit einem Befehl geändert wurde, das Neueste zuerst. Wer die Datei von "
+        "Hand ändert, steht nicht dabei."
+    ),
+    "admin.ui.overview.changes.none": "Es wurde noch nichts geändert.",
+    "admin.ui.overview.changes.when": "Wann",
+    "admin.ui.overview.changes.reason": "Grund",
+    "admin.ui.search.label": "Einstellung suchen",
+    "admin.ui.search.placeholder": "Einstellung suchen, zum Beispiel Feiertag",
+    "admin.ui.search.one": "1 Treffer für „{{query}}“",
+    "admin.ui.search.many": "{{n}} Treffer für „{{query}}“",
+    "admin.ui.search.hint": "Ein Klick führt zur Einstellung.",
+    "admin.ui.search.nothing": (
+        "Versuchen Sie ein anderes Wort, zum Beispiel Wecken, Sprache oder Archiv."
+    ),
+    "admin.ui.advanced.switch": "Erweitert",
+    "admin.ui.advanced.one": "1 erweiterte Einstellung zeigen",
+    "admin.ui.advanced.many": "{{n}} erweiterte Einstellungen zeigen",
+    "admin.ui.section.needs": "Wirkt erst, wenn „{{name}}“ an ist.",
+    "admin.ui.section.setup_again": (
+        "Führen Sie nach dem Ändern die Einrichtung erneut aus, sonst wird der Rechner nicht oder "
+        "nach dem alten Plan geweckt."
+    ),
+    "admin.ui.field.differs": "Abweichend",
+    "admin.ui.field.reset": "auf Vorgabe zurück",
+    "admin.ui.field.reset_of": "{{name}}: auf Vorgabe zurück",
+    "admin.ui.field.default": "Vorgabe: {{value}}",
+    "admin.ui.field.add": "hinzufügen",
+    "admin.ui.field.add_to": "{{name}}: hinzufügen",
+    "admin.ui.field.remove": "{{name}} entfernen",
+    "admin.ui.field.other_value": "Anderer Wert …",
+    "admin.ui.field.no_number": "Hier geht nur eine Zahl.",
+    "admin.ui.field.no_whole_number": "Hier geht nur eine ganze Zahl.",
+    "admin.ui.field.between": "Erlaubt: {{smallest}} bis {{largest}}.",
+    "admin.ui.field.at_least": "Erlaubt: ab {{smallest}}.",
+    "admin.ui.field.at_most": "Erlaubt: höchstens {{largest}}.",
+    "admin.ui.field.also": "Auch erlaubt: {{values}}.",
+    "admin.ui.field.kept": "Es bleibt bei: {{value}}.",
+    "admin.ui.field.two_readings": (
+        "„{{value}}“ lässt sich auf zwei Arten lesen. Schreiben Sie Tausender ohne Trennzeichen "
+        "und drei Nachkommastellen mit einer Null dahinter."
+    ),
+    "admin.ui.field.as_above": "wie oben",
+    "admin.ui.value.on": "an",
+    "admin.ui.value.off": "aus",
+    "admin.ui.value.empty": "leer",
+    "admin.ui.value.entry": "1 Eintrag",
+    "admin.ui.value.entries": "{{n}} Einträge",
+    "admin.ui.day.monday": "Mo",
+    "admin.ui.day.tuesday": "Di",
+    "admin.ui.day.wednesday": "Mi",
+    "admin.ui.day.thursday": "Do",
+    "admin.ui.day.friday": "Fr",
+    "admin.ui.day.saturday": "Sa",
+    "admin.ui.day.sunday": "So",
+    "admin.ui.option.de": "Deutsch",
+    "admin.ui.option.en": "Englisch (USA)",
+    "admin.ui.option.en_gb": "Englisch (GB)",
+    "admin.ui.option.es": "Spanisch",
+    "admin.ui.option.ssl": "gleich verschlüsselt (SSL)",
+    "admin.ui.option.starttls": "STARTTLS",
+    "admin.ui.option.low": "niedrig",
+    "admin.ui.option.medium": "mittel",
+    "admin.ui.option.high": "hoch",
+    "admin.ui.option.omit": "weglassen und melden",
+    "admin.ui.option.as_case": "als Vorgang führen",
+    "admin.ui.option.general": "nur als Text lesen",
+    "admin.ui.entry.add": "Eintrag hinzufügen",
+    "admin.ui.entry.add_to": "{{name}}: Eintrag hinzufügen",
+    "admin.ui.entry.new": "Neuer Eintrag",
+    "admin.ui.entry.up": "nach oben",
+    "admin.ui.entry.down": "nach unten",
+    "admin.ui.entry.remove": "Eintrag entfernen",
+    "admin.ui.entry.added": "{{name}}: neu",
+    "admin.ui.entry.removed": "{{name}}: entfällt",
+    "admin.ui.entry.order": "Einträge in dieser Folge: {{names}}",
+    "admin.ui.mode.continuous.title": "Dauerbetrieb",
+    "admin.ui.mode.continuous.text": (
+        "Der Rechner läuft immer. Nötig, wenn Fragen sofort beantwortet werden sollen."
+    ),
+    "admin.ui.mode.saving.title": "Energiesparmodus",
+    "admin.ui.mode.saving.text": (
+        "Der Rechner schläft und wacht zu festen Zeiten auf. Fragen warten bis zum nächsten Wecken."
+    ),
+    "admin.ui.connector.none": "Keine KI",
+    "admin.ui.connector.none_text": "Nur lesen und suchen",
+    "admin.ui.connector.suits": "Passt zu {{name}}.",
+    "admin.ui.connector.suggest": (
+        "Zu {{connector}} passt die Rechenweise „{{name}}“. Zurzeit gilt „{{current}}“."
+    ),
+    "admin.ui.connector.take": "Auf „{{name}}“ umstellen",
+    "admin.ui.module.on": "{{name}} ist eingeschaltet",
+    "admin.ui.module.off": "{{name}} ist ausgeschaltet",
+    "admin.ui.module.switch": "{{name}} einschalten",
+    "admin.ui.module.shared": "Gemeinsamer Teil. Schaltet sich mit {{names}} von selbst ein.",
+    "admin.ui.module.stopped": "Eingeschaltet, läuft aber zurzeit nicht:",
+    "admin.ui.module.unusable": (
+        "Dieses Modul ist zurzeit nicht nutzbar. Nennt der Grund einen falschen Wert, ist er in "
+        "der Konfigurationsdatei zu berichtigen:"
+    ),
+    "admin.ui.secret.set": "gesetzt",
+    "admin.ui.secret.missing": "nicht gesetzt",
+    "admin.ui.secret.unknown": "unbekannt, die Passwortdatei ist nicht lesbar",
+    "admin.ui.secret.placeholder": "neu setzen",
+    "admin.ui.secret.label": "{{name}}: neu setzen",
+    "admin.ui.secret.send": "Setzen",
+    "admin.ui.secret.send_of": "{{name}} setzen",
+    "admin.ui.secret.hint": (
+        "Wird nie angezeigt, nur ersetzt. „Setzen“ speichert sofort, ohne Prüfen und Speichern."
+    ),
+    "admin.ui.secret.no_file": (
+        "Passwörter lassen sich noch nicht setzen, weil keine Datei dafür eingetragen ist. Tragen "
+        "Sie zuerst eine ein und speichern Sie."
+    ),
+    "admin.ui.secret.file_unsaved": (
+        "Die Datei mit Passwörtern ist ausgefüllt, aber noch nicht gespeichert. Speichern Sie "
+        "zuerst, dann lassen sich Passwörter setzen."
+    ),
+    "admin.ui.secret.to_file": "Zu „{{name}}“ auf der Seite „{{page}}“",
+    "admin.ui.secret.waiting": (
+        "Eingetippt, aber noch nicht gesetzt: {{names}}. Dafür gibt es den Knopf „Setzen“ neben "
+        "dem Feld."
+    ),
+    "admin.ui.secret.no_answer": (
+        "Die Verwaltung hat nicht geantwortet. Ob der Wert gesetzt wurde, ist nicht bekannt; "
+        "geben Sie ihn noch einmal ein."
+    ),
+    "admin.ui.action.check": "Verbindung prüfen",
+    "admin.ui.action.read_pointer": "Lesezeiger anlegen",
+    "admin.ui.action.read_pointer_new": "Lesezeiger neu anlegen",
+    "admin.ui.action.yes": "Ja",
+    "admin.ui.action.cancel": "Abbrechen",
+    "admin.ui.action.running": "Läuft. Das kann eine Minute dauern.",
+    "admin.ui.action.unsaved": (
+        "Es gelten die gespeicherten Werte. Ihre Änderungen sind noch nicht gespeichert."
+    ),
+    "admin.ui.action.no_answer": (
+        "Die Verwaltung hat nicht geantwortet. Ob es geklappt hat, ist nicht bekannt."
+    ),
+    "admin.ui.senders.title": "Unbekannte Absender",
+    "admin.ui.senders.none": "Keine unbekannten Absender.",
+    "admin.ui.senders.identifier": "Kennung",
+    "admin.ui.senders.name": "Name",
+    "admin.ui.senders.name_of": "Name für {{identifier}}",
+    "admin.ui.senders.last": "Zuletzt",
+    "admin.ui.senders.look_up": "Bei {{name}} nachsehen",
+    "admin.ui.senders.release": "Freischalten",
+    "admin.ui.senders.release_of": "{{identifier}} freischalten",
+    "admin.ui.senders.no_name": "Bitte einen Namen eintragen.",
+    "admin.ui.senders.waiting": "Eingetippte Namen, noch nicht freigeschaltet: {{names}}.",
+    "admin.ui.foot.one": "1 Änderung ist noch nicht gespeichert.",
+    "admin.ui.foot.many": "{{n}} Änderungen sind noch nicht gespeichert.",
+    "admin.ui.foot.discard": "Verwerfen",
+    "admin.ui.foot.review": "Prüfen und speichern",
+    "admin.ui.review.title": "Änderungen prüfen",
+    "admin.ui.review.setting": "Einstellung",
+    "admin.ui.review.before": "Bisher",
+    "admin.ui.review.after": "Neu",
+    "admin.ui.review.effect": "Gilt ab der nächsten Runde des Scan-Rechners.",
+    "admin.ui.review.setup": (
+        "Danach muss die Einrichtung einmal laufen, sonst weckt den Rechner noch der alte Plan."
+    ),
+    "admin.ui.review.why": "Grund der Änderung, steht später im Protokoll",
+    "admin.ui.review.back": "Zurück",
+    "admin.ui.review.save": "Speichern",
+    "admin.ui.review.keep": "Neu laden und meine Änderungen behalten",
+    "admin.ui.review.lost": (
+        "Diese Änderungen sind entfallen, weil es die Einstellung nicht mehr gibt: {{names}}."
+    ),
+    "admin.ui.review.nothing_left": (
+        "Neu geladen. Es ist nichts mehr zu speichern, Ihre Werte stehen schon so in der "
+        "Konfiguration."
+    ),
+    "admin.ui.review.not_reloaded": (
+        "Das Neuladen hat nicht geklappt. Ihre Änderungen sind noch da, versuchen Sie es gleich "
+        "noch einmal."
+    ),
+    "admin.ui.review.unsure": (
+        "Ob gespeichert wurde, ist nicht bekannt. Laden Sie die Seite neu und sehen Sie nach, "
+        "bevor Sie es noch einmal versuchen."
+    ),
+    "admin.ui.saved": "Gespeichert. Die Änderungen gelten ab der nächsten Runde des Scan-Rechners.",
+    "admin.ui.saved_setup": (
+        "Führen Sie jetzt die Einrichtung einmal aus, sonst weckt den Rechner noch der alte Plan."
+    ),
+    "admin.ui.problem.title": "Die Konfiguration kann nicht gelesen werden",
+    "admin.ui.problem.text": (
+        "Der Scan-Rechner arbeitet damit ebenfalls nicht. Berichtigen Sie den genannten Wert in "
+        "der Datei und laden Sie dann neu."
+    ),
+    "admin.ui.problem.kept": (
+        "Ihre noch nicht gespeicherten Änderungen ({{n}}) bleiben erhalten, solange diese Seite "
+        "offen ist."
+    ),
+    "admin.ui.gone.text": (
+        "Die Verwaltung antwortet nicht, vermutlich ist sie beendet. Ihre Eingaben bleiben hier "
+        "sichtbar, sind aber nicht gespeichert. Öffnen Sie die Verwaltung neu und tragen Sie sie "
+        "dort ein."
+    ),
+    "admin.ui.gone.retry": "Noch einmal versuchen",
+    "admin.ui.gone.saving": (
+        "Die Verwaltung hat nicht geantwortet. Ob gespeichert wurde, ist nicht bekannt. Öffnen "
+        "Sie die Verwaltung neu und sehen Sie dort nach."
+    ),
+    "admin.ui.stop.button": "Verwaltung beenden",
+    "admin.ui.stop.anyway": "Trotzdem beenden",
+    "admin.ui.stop.done": "Die Verwaltung ist beendet",
+    "admin.ui.stop.close": (
+        "Sie können diese Seite jetzt schließen. Der Scan-Rechner arbeitet weiter."
+    ),
+    "admin.ui.error.changed_meanwhile": (
+        "Die Konfiguration hat sich inzwischen geändert. Es wurde nichts gespeichert."
+    ),
+    "admin.ui.error.no_reason": "Bitte einen Grund eintragen.",
+    "admin.ui.error.invalid": "Es wurde nichts gespeichert:",
+    "admin.ui.error.invalid_value": "Dieser Wert ist nicht möglich.",
+    "admin.ui.error.read_only": "Diese Einstellung wird hier nur angezeigt.",
+    "admin.ui.error.unknown_setting": "Diese Einstellung gibt es nicht mehr.",
+    "admin.ui.error.set_and_removed": (
+        "Diese Einstellung sollte zugleich geändert und zurückgesetzt werden."
+    ),
+    "admin.ui.error.module_unusable": "Dieses Modul könnte danach nicht arbeiten.",
+    "admin.ui.error.config_unusable": (
+        "Die Konfiguration wäre danach nicht lesbar oder ist es schon jetzt nicht."
+    ),
+    "admin.ui.error.aborted": "Dabei ist ein Fehler aufgetreten. Versuchen Sie es noch einmal.",
+    "admin.ui.error.bad_request": (
+        "Die Verwaltung hat die Anfrage nicht verstanden. Laden Sie die Seite neu."
+    ),
+    "admin.ui.error.too_large": "Das ist zu viel auf einmal. Speichern Sie in kleineren Schritten.",
+    "admin.ui.error.no_access": (
+        "Diese Seite gehört zu einer Verwaltung, die schon beendet ist. Öffnen Sie sie neu."
+    ),
+    "admin.ui.error.unknown_secret": "Dieses Passwort kennt die Verwaltung nicht.",
+    "admin.ui.error.secret_refused": "Der Wert wurde nicht gesetzt.",
+    "admin.ui.error.not_running": (
+        "Das Modul läuft nicht. Schalten Sie es ein und speichern Sie, dann geht es hier weiter."
+    ),
+    "admin.ui.error.action_running": (
+        "Es läuft schon eine andere Aktion. Versuchen Sie es, wenn sie fertig ist."
+    ),
+    "admin.ui.error.unknown_action": "Diese Aktion gibt es nicht.",
+    "admin.ui.error.bad_arguments": "Dafür fehlt eine Angabe.",
+    "admin.ui.error.no_output": "Das hat nicht geklappt. Einen Grund hat das Modul nicht genannt.",
+    "admin.ui.backup.comment": "Kommentar (freiwillig)",
+    "admin.ui.backup.example": "Zum Beispiel: mehr Spielraum, weil nachts zu viel liegen blieb",
+    "admin.ui.backup.create": "Sicherung anlegen",
+    "admin.ui.backup.created": "Die Sicherung ist angelegt.",
+    "admin.ui.backup.unsaved": (
+        "Gesichert wird nur, was gespeichert ist. Ihre Änderungen sind noch nicht gespeichert."
+    ),
+    "admin.ui.backup.reading": "Die Sicherungen werden gelesen.",
+    "admin.ui.backup.none": "Es gibt noch keine Sicherung.",
+    "admin.ui.backup.when": "Zeitpunkt",
+    "admin.ui.backup.note": "Kommentar",
+    "admin.ui.backup.comment_of": "Kommentar zur Sicherung vom {{time}}",
+    "admin.ui.backup.comment_save": "Kommentar speichern",
+    "admin.ui.backup.comment_save_of": "Kommentar zur Sicherung vom {{time}} speichern",
+    "admin.ui.backup.comment_saved": "Der Kommentar ist gespeichert.",
+    "admin.ui.backup.waiting": "Ein Kommentar zu einer Sicherung ist noch nicht gespeichert.",
+    "admin.ui.backup.folder": (
+        "Die Sicherungen liegen im Ordner `{{folder}}`. Die Verwaltung löscht keine davon; was Sie "
+        "nicht mehr brauchen, entfernen Sie dort selbst."
+    ),
+    "admin.ui.backup.base": (
+        "Ein Teil der Einstellungen steht in der Datei `{{file}}`. Sie liegt in einem anderen "
+        "Ordner und gehört womöglich mehreren Rechnern. Deshalb wird sie weder gesichert noch "
+        "zurückgespielt."
+    ),
+    "admin.ui.backup.restore": "Zurückspielen",
+    "admin.ui.backup.restore_of": "Sicherung vom {{time}} zurückspielen",
+    "admin.ui.backup.first": (
+        "Sie haben Änderungen, die noch nicht gespeichert sind. Speichern oder verwerfen Sie sie "
+        "zuerst."
+    ),
+    "admin.ui.backup.same": (
+        "Diese Sicherung entspricht dem jetzigen Stand. Es gibt nichts zurückzuspielen."
+    ),
+    "admin.ui.backup.no_value": (
+        "Keine Einstellung bekommt dadurch einen anderen Wert. Es ändert sich nur, was sonst in "
+        "den Dateien steht."
+    ),
+    "admin.ui.backup.files": "Ersetzt werden diese Dateien: {{names}}.",
+    "admin.ui.backup.before": (
+        "Vorher werden die jetzt geltenden Einstellungen automatisch gesichert."
+    ),
+    "admin.ui.backup.not_running": (
+        "Nach dem Zurückspielen läuft nicht alles, was in dieser Sicherung eingeschaltet ist. "
+        "Zurückspielen können Sie trotzdem. Der Grund:"
+    ),
+    "admin.ui.backup.restart": (
+        "Auch ein Speicherort ändert sich. Er gilt erst, wenn der Dienst auf dem Scan-Rechner neu "
+        "gestartet ist."
+    ),
+    "admin.ui.backup.refused": "Es wurde nichts zurückgespielt:",
+    "admin.ui.backup.unusable": "Diese Sicherung lässt sich nicht zurückspielen:",
+    "admin.ui.backup.meanwhile": (
+        "Die Einstellungen haben sich inzwischen geändert. Es wurde nichts zurückgespielt. Unten "
+        "steht der Vergleich mit dem neuen Stand."
+    ),
+    "admin.ui.backup.unsure": (
+        "Ob alles zurückgespielt wurde, ist nicht bekannt. Laden Sie die Seite neu und sehen Sie "
+        "nach, bevor Sie es noch einmal versuchen."
+    ),
+    "admin.ui.backup.gone": (
+        "Die Verwaltung hat nicht geantwortet. Ob zurückgespielt wurde, ist nicht bekannt. Öffnen "
+        "Sie die Verwaltung neu und sehen Sie dort nach."
+    ),
+    "admin.ui.backup.done": (
+        "Die Sicherung vom {{time}} ist zurückgespielt. Sie gilt ab der nächsten Runde des "
+        "Scan-Rechners."
+    ),
+    "admin.ui.error.unknown_backup": "Diese Sicherung gibt es nicht mehr.",
+    "admin.ui.error.backup_unusable": "Die Sicherung ist beschädigt oder unvollständig.",
+    "admin.ui.error.backup_failed": (
+        "Beim Lesen oder Schreiben der Sicherungen ist ein Fehler aufgetreten."
+    ),
+    "admin.ui.error.restore_failed": "Beim Zurückspielen ist ein Fehler aufgetreten.",
 }

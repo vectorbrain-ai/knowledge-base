@@ -109,7 +109,6 @@ NONE_MARK = (
     "Everything received until then stays unanswered. Nothing fetched."
 )
 RUNNING_NOT = "[{channel}] Channel not running — {gaps}. Nothing fetched."
-MISSING = "missing: {key}"
 FETCH_FAILED = "[{channel}] Fetch failed ({reason}) — the next run tries again, without deadline."
 WAIT = (
     "[{channel}] Run ends at mark={mark} ({reason}) — it and everything after it wait; "

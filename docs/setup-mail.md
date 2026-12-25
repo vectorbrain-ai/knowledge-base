@@ -11,7 +11,7 @@ whoever may ask: in a company its staff, at home perhaps just you.
 
 Terms used here: the **config** is `_Config/pipeline/config.json`; the **secrets file** is the file named in
 `machine.secrets_file`, outside the config folder (see the *Secrets* section of the
-[tinkerer's guide](tinkerers-guide.md)); the **administration page** is `vbkb admin`.
+[tinkerer's guide](tinkerers-guide.md)); the **admin interface** is `vbkb admin`, the settings in the browser.
 
 ## Prerequisites
 
@@ -34,58 +34,51 @@ Terms used here: the **config** is `_Config/pipeline/config.json`; the **secrets
   `GEHEIMCODE`). Without it set, nobody is authorized.
 - **The list of employees**: for each person the sender address (compared without regard to case) and a name.
 
-## Way 1: administration page
+## Way 1: admin interface
 
-The page covers the mail settings, the three secrets, the connection check and the read pointer. It does **not**
-switch the add-on on and it does not show the `questions.*` or `mobile_upload.*` settings: those stay in the config
-file (steps 1 and, if needed, the sections below).
+It covers everything in this guide except the take-back after a lost phone. The labels are in the language of the
+installation; the English ones are used below. More on it: [admin-interface.md](ai/admin-interface.md).
 
-1. **Switch the add-on on in the config** (the page lists only add-ons that are already on). Add to the config:
-
-   ```json
-   "features": { "addons": ["questions", "mail"] }
-   ```
-
-   If you also want filing from the road, add `"mobile_upload"` to the list (last section). Also set
-   `machine.secrets_file` if it is not set; without it the page cannot write passwords.
-2. **Start the page.** On Windows double-click `vbkb_admin.cmd`; anywhere run `vbkb admin`. It opens the browser. It
+1. **Start it.** On Windows double-click `vbkb_admin.cmd`; anywhere run `vbkb admin`. It opens the browser. It
    is reachable only on the scan computer itself, is not a service, and ends with its button
-   (*Close administration*), with Ctrl+C in its window, or after `questions.admin_idle_min` minutes without use.
-   On a server without a browser: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then `vbkb admin --no-browser
-   --port 8765` there and open the shown address on your own computer. The page shows its labels in the language
-   of the installation; the English names are used below.
-3. **Open the tab `mail`** and fill in the **Settings** section, then press **Save**:
-   - `mail.whitelist`: a table with the columns `identifier` (the sender address) and `name`; three empty rows are
-     offered for new entries, the *remove* box deletes a row.
-   - `mail.imap.host`, `mail.imap.user`, `mail.imap.port` (993), `mail.imap.folder` (`INBOX`),
-     `mail.imap.deadline_s` (30).
-   - `mail.smtp.host`, `mail.smtp.user`, `mail.smtp.port` (465), `mail.smtp.sender` (empty = the login name),
-     `mail.smtp.deadline_s` (30).
-   - `mail.attachment_mb` (20) and `mail.forwarding_prefix` (see below).
+   (*Close the administration*), with Ctrl+C in its window, or after `machine.admin_idle_min` minutes without use
+   (default 30). On a server without a browser: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then
+   `vbkb admin --no-browser --port 8765` there and open the shown address on your own computer.
+2. **Enter the file for the passwords** if there is none yet: page *Computer and folders*, section *Further
+   locations*, field *File with passwords* (`machine.secrets_file`), a path outside the config folder. Without a
+   saved entry no password can be set.
+3. **Switch the add-on on:** open the page *Mail* (area *On the road*) and use the switch at its top. *Questions and
+   answers* (`questions`) switches itself on with it.
+4. **Fill in the sections:**
+   - *Who may ask*: under *People allowed* one entry per person with *Mail address* and *Name*.
+   - *Incoming mail*: *Server* and *Login name* are mandatory; *Port* (993) and *Folder* (`INBOX`) have defaults.
+   - *Outgoing mail*: *Server* and *Login name* are mandatory; *Port* (465), *Sender* (empty = the login name).
+   - *Attachments*: *Largest file in an answer* (20 MB).
 
-   Host, user (both IMAP and SMTP) and the whitelist are mandatory. If the config changed in the meantime, saving is
-   refused and the page shows the new state; enter the changes again.
-4. **Set the secrets** in the section *Passwords and keys*: `IMAP_PASS`, `SMTP_PASS` and `GEHEIMCODE`. Type the value
-   into the field and press **Set**. Values are only written, never shown; the page only says *set* or *not set*.
-5. **Press *Check connection*** (in *Actions*). It logs in at the incoming mail and opens the folder read-only,
-   then logs in at the outgoing mail without sending anything, and shows the result lines. All three secrets must
-   be set for it.
-6. **Press *Create read pointer*.** The page asks for confirmation: *Everything received until now stays
-   unanswered. Create the read pointer?* Confirm with **Yes, create** (or **Cancel**). Why this is needed: the
-   read pointer is the mark up to which the mailbox counts as handled. It is put on the newest mail, so mail that
-   arrived before is never answered; without a read pointer the watcher fetches nothing and logs *No progress mark
-   — create the read pointer first*. An existing pointer stays untouched. The box *also if there is one already
-   (create anew)* corresponds to `--new` on the command line: it moves the pointer to the newest mail again, and
+   The time limits and the forwarding prefixes (below) appear with the switch *Advanced*.
+5. **Save:** *Review and save* shows old and new values and asks for a reason; then *Save*. If the config has changed
+   in the meantime, nothing is saved; *Reload and keep my changes* takes your entries along.
+6. **Set the three passwords:** *Secret code in the text of the mail* (`GEHEIMCODE`), *Password for incoming mail*
+   (`IMAP_PASS`), *Password for outgoing mail* (`SMTP_PASS`). Type the value and press **Set** beside it: that saves
+   at once, without *Review and save*. A value is never shown, the page only says *set* or *not set*.
+7. **Press *Check connection*** (section *Check and start*). It logs in at the incoming mail and opens the folder
+   read-only, then logs in at the outgoing mail without sending anything, and shows the result lines. It uses the
+   saved values, and all mandatory values and all three passwords must be set for it.
+8. **Press *Create read pointer*** and confirm the question (*Everything received until now stays unanswered. Create
+   the read pointer?*) with **Yes**. Why this is needed: the read pointer is the mark up to which the mailbox counts
+   as handled. It is put on the newest mail, so mail that arrived before is never answered; without a read pointer the watcher fetches nothing and logs *No progress mark
+   — create the read pointer first*. An existing pointer stays untouched. *Create read pointer anew* corresponds to
+   `--new` on the command line: it moves the pointer to the newest mail again, and
    everything that arrived since the last run stays unanswered. Do not use it carelessly on a running channel.
 
    If the watcher is working at that moment, the action reports that the channel is busy; try again after a minute.
-7. Run `vbkb check` once (it changes nothing): it reports missing mandatory values, missing secrets by name and a
+9. Run `vbkb check` once (it changes nothing): it reports missing mandatory values, missing secrets by name and a
    missing read pointer. It also warns if a `questions.job` of your own still asks for JSON or names `"files"`;
    the answer form is added by vbkb itself. Then test end to end (below).
 
 ## Way 2: config file and commands
 
-The same without the page.
+The same without the admin interface.
 
 1. **Config** (`_Config/pipeline/config.json`; only what differs from the default goes in):
 
@@ -124,8 +117,14 @@ The same without the page.
 ## Sending originals
 
 When an employee asks for a file, the AI names it and the scan computer sends the original as an attachment. This
-needs only read access. Whatever the scan computer can read, a whitelisted person can receive; choose the whitelist
+needs only read access. Whatever the scan computer reads in, a whitelisted person can receive; choose the whitelist
 with that in mind.
+
+**Not sent** is what is excluded from reading in: files in folders under `exclude` of a source or on the blocklist
+(`storage.blocklist`), and file names in `read.ignore_file_names`. The answer is the same as for a file that does
+not exist; only the log says `PATH REFUSED … : blocked`. A new block applies from the next run of the watcher on.
+**A block does not reach into a folder below it that is entered as a source of its own:** there the block has to be
+entered again.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -133,6 +132,8 @@ with that in mind.
 | `questions.send.per_day` | 20 | files per sender and day (per channel and calendar day); above that only a hint |
 | `questions.send.selection_min` | 30 | minutes in which the answer "2" picks file 2 from a list of several hits |
 | `mail.attachment_mb` | 20 | largest file in MB (1 MB = 1,000,000 bytes); larger files are not sent and the answer says so |
+
+In the admin interface the first three are on the page *Questions and answers*, the last one on the page *Mail*.
 
 Files are sent only to the sender's own whitelisted address.
 
@@ -163,6 +164,7 @@ Without `mobile_upload`, the prefix has no effect.
    - `NO TEXT` — a mail without a readable text part; `UNREADABLE` — a mail that could not be taken apart.
    - `AI FAILED mark=…` — the AI failed at this very message (for example a question that is too long); the
      sender gets "could not be answered" at once and the message is not tried again. The cause follows in the line.
+   - `REMEMBERED PATH REFUSED` — a file of an answer to be sent again has been blocked since; the mail is answered anew.
    - `SENT`, `STORED`, `NOT STORED`, `LOCKED`, `SELECTION`, `UPPER LIMIT`, `PATH REFUSED` — originals and filing.
    - `ABANDONED`, `SKIPPED`, `REMEMBERED`, `Run ends at mark=…` (a message waits for the AI, the file store or the
      mail server), `Fetch failed`, `Channel not running — …` (setup incomplete), `No progress mark` (create the read
@@ -178,7 +180,8 @@ in the whole text of the mail, the subject is not searched.
 Hand over: the **question address** (the mailbox) and the **secret code**, and tell them to use the address they are
 registered with. Point them to [user-guide-mail.de.md](user-guide-mail.de.md). Tell them that nothing private
 belongs in these mails: they stay in the mailbox and go to the AI service. If a phone is lost or the code becomes
-known, change `GEHEIMCODE` in the secrets file (the secrets are read anew each cycle) and, for filing, use the take-back below.
+known, change `GEHEIMCODE` in the admin interface or in the secrets file (the secrets are read anew each cycle) and,
+for filing, use the take-back below.
 
 ## Filing from the road (`mobile_upload`)
 
@@ -188,12 +191,13 @@ the mail; a folder is never created, nothing is overwritten.
 1. **Write permission.** It is the only part of vbkb that writes into the file store. The account under which the
    scan computer's service runs needs **write access** to the file server. Without it the answer says *no write
    permission* and nothing is stored.
-2. **Switch it on:** `"features": { "addons": ["questions", "mail", "mobile_upload"] }`. If it is off, the watcher
+2. **Switch it on:** in the admin interface at the top of the page *Upload from the road*, or in the config
+   `"features": { "addons": ["questions", "mail", "mobile_upload"] }`. If it is off, the watcher
    silently ignores attachments and treats the mail as a question.
 3. **Leave the folder directory on: `features.folder_directory.enabled` = `true`** (default on). The AI picks the
    target from `_Folder_Directory.txt` in the memory, and only this switch writes that file. Without it every
    file comes back as *not filed*.
-4. **Settings** (config file only; there is no tab for them on the page):
+4. **Settings** (in the admin interface on the page *Upload from the road*):
 
    | Key | Default | Meaning |
    |---|---|---|
@@ -215,5 +219,7 @@ the mail; a folder is never created, nothing is overwritten.
    time: a file that is **unchanged** is moved into the **quarantine** folder
    `<log folder>\mobile_upload\quarantine\<YYYY-MM-DD_hhmmss>\` (on a name clash into a subfolder named by the
    attempt number); a file that was **changed** since (edited at a workstation) stays where it is and is only
-   listed, to be checked by hand; a file that is **missing** is only listed. It ends with a summary line. To unlock someone later, remove the
-   identifier from `mobile_upload.locked` in the config.
+   listed, to be checked by hand; a file that is **missing** is only listed. It ends with a summary line.
+   To unlock someone later, remove the
+   identifier from `mobile_upload.locked`, in the admin interface under *Locked people* on the page *Upload from the
+   road*. An entry made there by hand only locks; it takes nothing back.

@@ -79,7 +79,9 @@ def test_existing_read_pointer_stays_without_new(world, caplog):
     caplog.clear()
     assert cli.read_pointer(_with(world)) == 0
     assert _read_pointer(world).mark == f"4:{T0}"
-    assert "besteht schon" in _lines(caplog)[0]
+    exists, how = _lines(caplog)
+    assert "besteht schon" in exists and "--new" not in exists
+    assert "vbkb telegram-read-pointer --new" in how
     assert cli.read_pointer(_with(world, "--new")) == 0
     assert _read_pointer(world).mark == f"5:{T0 + 5}"
 
@@ -98,7 +100,7 @@ def test_read_pointer_with_empty_list_does_not_work(world, caplog):
     """Release first, then create the read pointer."""
     world.a_places({"telegram": {"whitelist": []}})
     assert cli.read_pointer(_with(world)) == 1
-    assert "missing: telegram.whitelist" in _lines(caplog, "ERROR")[0]
+    assert "fehlt: telegram.whitelist" in _lines(caplog, "ERROR")[0]
     assert _lines(caplog, "ERROR")[0].startswith(
         "Kanal telegram ist nicht vollständig eingerichtet — "
     )
@@ -164,13 +166,14 @@ def test_connection_check_without_key(world, caplog):
 
 
 def test_look_up_notes_unknown_senders_and_confirms_nothing(world, caplog):
-    """ "unknown: 9999 (@foreign)", in the memo list; the read pointer stays, nothing
+    """ "Unbekannt: 9999 (@foreign)", in the memo list; the read pointer stays, nothing
     confirmed, nothing answered."""
     world.telegram.text("/start", from_=FOREIGN, name="foreign", date=T0)
     world.telegram.text("Stand?", from_=BOSS, date=T0 + 1)
     assert cli.look_up(_with(world)) == 0
-    assert _lines(caplog)[0] == f"unknown: {FOREIGN} (@foreign)"
-    assert "1 unbekannte(r) Absender" in _lines(caplog)[-1]
+    assert _lines(caplog)[0] == f"Unbekannt: {FOREIGN} (@foreign)"
+    assert "1 unbekannte(r) Absender" in _lines(caplog)[-2]
+    assert "vbkb release telegram" in _lines(caplog)[-1]
     (remember,) = state.unknown(world.locations.log_folder, "telegram")
     assert (remember.identifier, remember.name, remember.count) == (str(FOREIGN), "@foreign", 1)
     assert len(world.telegram.update) == 2 and world.telegram.sent == []
@@ -183,7 +186,7 @@ def test_look_up_with_empty_list(world, caplog):
     world.a_places({"telegram": {"whitelist": []}})
     world.telegram.text("/start", from_=BOSS, name="boss", date=T0)
     assert cli.look_up(_with(world)) == 0
-    assert _lines(caplog)[0] == f"unknown: {BOSS} (@boss)"
+    assert _lines(caplog)[0] == f"Unbekannt: {BOSS} (@boss)"
     assert world.telegram.sent == []
 
 

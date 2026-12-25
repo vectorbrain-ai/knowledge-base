@@ -27,6 +27,7 @@ from vbkb.config import module_directory
 from vbkb.flows import reconcile, run
 from vbkb.render import reconcile_report
 from vbkb.storage import dossier_key, ledger, manifest, web_folder
+from vbkb.tasks import archives
 
 # Wednesday, 04:30 like the task of the task scheduler; the time of the cases lies before it.
 NIGHT = datetime(2030, 6, 5, 4, 30, 0)
@@ -654,7 +655,8 @@ def test_collection_folder_unreadable_its_type_not_checked(location):
 
 
 @pytest.mark.parametrize(
-    ("language", "beginning"), [("de", "Archiv nicht lesbar ("), ("en", "Archive not readable (")]
+    ("language", "beginning"),
+    [("de", "Gepackte Datei nicht lesbar ("), ("en", "Packed file not readable (")],
 )
 def test_archive_warning_recognized(location, language, beginning):
     """The warning "nicht lesbar" of a broken archive is in the manifest in the configured language;
@@ -666,6 +668,23 @@ def test_archive_warning_recognized(location, language, beginning):
     case = manifest.read(location.work_dir, entry.header.dossier_id)
     (archive,) = [d for d in case.files if d.rel_path == "kaputt.zip"]
     assert archive.warning.startswith(beginning)
+
+    run_reconcile(location)
+
+    assert [identifier for identifier, _, _ in hit(location)] == ["NL-19"]
+
+
+@pytest.mark.parametrize("beginning", ["Archiv nicht lesbar (", "Archive not readable ("])
+def test_archive_warning_with_the_former_words_is_recognized(location, monkeypatch, beginning):
+    """A file that has not changed is not read again: its warning keeps the words of its time."""
+    location.case_create("Projekt", "4711_Halle", {"kaputt.zip": b"PK\x03\x04 kein Archiv"})
+    with monkeypatch.context() as earlier:
+        earlier.setattr(
+            archives,
+            "_broken",
+            lambda source, why: archives._entry(source, [], f"{beginning}{why})"),
+        )
+        ingest(location)
 
     run_reconcile(location)
 

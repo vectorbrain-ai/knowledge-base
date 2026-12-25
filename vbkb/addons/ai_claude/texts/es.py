@@ -7,15 +7,15 @@ TEXTS: dict[str, str] = {
     "ai_claude.check.new_login": (
         "ejecuta `claude setup-token` como el usuario del funcionamiento continuo{account}, adopta "
         'el token con `setx CLAUDE_CODE_OAUTH_TOKEN "<token>"` e introduce el día con `vbkb set '
-        "{setting} YYYY-MM-DD`"
+        "{setting} AAAA-MM-DD`"
     ),
     "ai_claude.check.new_login_linux": (
         "ejecuta `claude setup-token` como el usuario del funcionamiento continuo{account}, "
         "escribe el token como la línea `CLAUDE_CODE_OAUTH_TOKEN=<token>` en un archivo bajo "
         "`~/.config/environment.d/` (por ejemplo `vbkb.conf`, legible solo por el usuario), "
-        "ejecuta `systemctl --user daemon-reexec` y después `systemctl --user restart "
-        "vbkb-service vbkb-ai` (si no, los servicios en marcha no ven el token) e introduce el "
-        "día con `vbkb set {setting} YYYY-MM-DD`"
+        "ejecuta `systemctl --user daemon-reexec` y después `systemctl --user restart vbkb-service "
+        "vbkb-ai` (si no, los servicios en marcha no ven el token) e introduce el día con `vbkb "
+        "set {setting} AAAA-MM-DD`"
     ),
     "ai_claude.check.new_login_account": " (cuenta {account})",
     "ai_claude.check.program_missing": (
@@ -27,7 +27,7 @@ TEXTS: dict[str, str] = {
         "— {new_login}."
     ),
     "ai_claude.check.day_invalid": (
-        "{setting}: «{text}» no es un día (YYYY-MM-DD) — sin él no hay aviso previo antes de que "
+        "{setting}: «{text}» no es un día (AAAA-MM-DD) — sin él no hay aviso previo antes de que "
         "caduque el inicio de sesión."
     ),
     "ai_claude.check.login_expired": (
@@ -51,68 +51,117 @@ TEXTS: dict[str, str] = {
     ),
     # Explanations of the settings (config reference, `vbkb config-reference`)
     "config.ai_claude.initial_fill.model": (
-        "Modelo para la carga inicial de un expediente (también recarga y «Hola»)."
+        "Modelo para escribir un expediente por primera vez, también para partes que faltan y para "
+        "la pregunta de prueba de si la IA vuelve a responder."
     ),
     "config.ai_claude.initial_fill.effort": (
-        "Nivel de razonamiento para la carga inicial de un expediente (también recarga y «Hola») "
-        "(low, medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para escribir un expediente por primera vez, "
+        "también para partes que faltan y para la pregunta de prueba de si la IA vuelve a "
+        "responder."
     ),
-    "config.ai_claude.update.model": "Modelo para la actualización de un expediente.",
+    "config.ai_claude.update.model": "Modelo para actualizar un expediente existente.",
     "config.ai_claude.update.effort": (
-        "Nivel de razonamiento para la actualización de un expediente (low, medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para actualizar un expediente existente."
     ),
     "config.ai_claude.key_facts.model": (
-        "Modelo para los datos clave a partir de los datos de los documentos."
+        "Modelo para los datos clave de un expediente a partir de los datos de los documentos."
     ),
     "config.ai_claude.key_facts.effort": (
-        "Nivel de razonamiento para los datos clave a partir de los datos de los documentos (low, "
-        "medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para los datos clave de un expediente a partir "
+        "de los datos de los documentos."
     ),
-    "config.ai_claude.parties.model": "Modelo para los partes a partir de las menciones.",
+    "config.ai_claude.parties.model": (
+        "Modelo para las partes de un caso a partir de las menciones."
+    ),
     "config.ai_claude.parties.effort": (
-        "Nivel de razonamiento para los partes a partir de las menciones (low, medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para las partes de un caso a partir de las "
+        "menciones."
     ),
-    "config.ai_claude.calibration.model": "Modelo para la calibración.",
+    "config.ai_claude.calibration.model": (
+        "Modelo para la calibración, es decir, las propuestas para las listas de palabras."
+    ),
     "config.ai_claude.calibration.effort": (
-        "Nivel de razonamiento para la calibración (low, medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para la calibración, es decir, las propuestas "
+        "para las listas de palabras."
     ),
     "config.ai_claude.documents.model": (
         "Modelo para las palabras clave y los datos de cada documento."
     ),
     "config.ai_claude.documents.effort": (
-        "Nivel de razonamiento para las palabras clave y los datos de cada documento (low, medium, "
-        "high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para las palabras clave y los datos de cada "
+        "documento."
     ),
     "config.ai_claude.check.model": (
-        "Modelo para la comprobación de un texto de terceros (sin herramientas)."
+        "Modelo para comprobar un texto ajeno; solo lo usan los complementos."
     ),
     "config.ai_claude.check.effort": (
-        "Nivel de razonamiento para la comprobación de un texto de terceros (sin herramientas) "
-        "(low, medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para comprobar un texto ajeno; solo lo usan "
+        "los complementos."
     ),
-    "config.ai_claude.inquiry.model": "Modelo para la consulta a la memoria (solo lectura).",
+    "config.ai_claude.inquiry.model": (
+        "Modelo para las respuestas a partir de los expedientes, en las que la IA solo lee; solo "
+        "lo usan los complementos."
+    ),
     "config.ai_claude.inquiry.effort": (
-        "Nivel de razonamiento para la consulta a la memoria (solo lectura) (low, medium, high)."
+        "Esfuerzo (por ejemplo, low, medium o high) para las respuestas a partir de los "
+        "expedientes, en las que la IA solo lee; solo lo usan los complementos."
     ),
     "config.ai_claude.token_create": (
-        "Día del inicio de sesión de la IA en este equipo (YYYY-MM-DD); vacío = sin aviso previo."
+        "Día del inicio de sesión de la IA en este equipo (AAAA-MM-DD); vacío = sin aviso previo."
     ),
     "config.ai_claude.token_valid_days": (
         "El inicio de sesión de la IA es válido durante este número de días."
     ),
     "config.ai_claude.token_early_warning_days": (
-        "Se avisa este número de días antes de que caduque el inicio de sesión."
+        "Se avisa este número de días antes de que caduque el inicio de sesión; 0 = sin aviso "
+        "previo."
     ),
     "config.ai_claude.login_account": (
-        "Dirección de correo de la cuenta de IA que nombra un inicio de sesión caducado; vacío = "
-        "ninguna."
+        "Dirección de correo de la cuenta de la IA; los mensajes sobre el inicio de sesión la "
+        "nombran, para que quede claro a qué cuenta se refieren. Vacío = los mensajes no nombran "
+        "ninguna cuenta."
     ),
     "config.ai_claude.program": (
         "El programa Claude Code: un nombre se busca en la ruta de búsqueda, una ruta debe existir "
         "como archivo."
     ),
     "config.ai_claude.folder": (
-        "Carpeta con los ajustes de Claude y el archivo de inicio de sesión del usuario con el que "
-        "se ejecuta el servicio."
+        "En esta carpeta busca el equipo de escaneo el archivo de inicio de sesión de Claude Code. "
+        "Pertenece al usuario con el que trabaja el equipo de escaneo."
     ),
+    # Page of the admin interface
+    "admin.page.ai_claude.title": "Claude Code",
+    "admin.page.ai_claude.intro": "Funciona con una suscripción de Claude.",
+    "admin.section.ai_claude.models.title": "Modelo y esfuerzo por tarea",
+    "admin.section.ai_claude.models.text": (
+        "No todas las tareas necesitan el modelo más potente. Los modelos más potentes y un "
+        "esfuerzo mayor trabajan más a fondo, pero consumen más cuota. Los valores por defecto son "
+        "nuestra recomendación. Para escribir un expediente por primera vez, los datos clave, las "
+        "partes y las palabras clave de cada documento, cada valor por defecto es el ajuste más "
+        "económico que dio un resultado correcto en nuestros casos de prueba."
+    ),
+    "admin.row.ai_claude.models.initial_fill": "Escribir un expediente por primera vez",
+    "admin.row.ai_claude.models.update": "Actualizar un expediente",
+    "admin.row.ai_claude.models.key_facts": "Datos clave",
+    "admin.row.ai_claude.models.parties": "Partes",
+    "admin.row.ai_claude.models.documents": "Palabras clave y datos de cada documento",
+    "admin.row.ai_claude.models.calibration": "Calibración",
+    "admin.row.ai_claude.models.check": "Comprobar un texto ajeno",
+    "admin.row.ai_claude.models.inquiry": "Respuestas a partir de los expedientes",
+    "admin.column.ai_claude.models.model": "Modelo",
+    "admin.column.ai_claude.models.effort": "Esfuerzo",
+    "admin.section.ai_claude.login.title": "Inicio de sesión",
+    "admin.section.ai_claude.login.text": (
+        "La IA tiene la sesión iniciada con una cuenta, y ese inicio de sesión caduca en algún "
+        "momento. Con la fecha, el equipo de escaneo puede avisar a tiempo, antes de que la IA se "
+        "detenga."
+    ),
+    "admin.label.ai_claude.login_account": "Cuenta",
+    "admin.label.ai_claude.token_create": "Sesión iniciada el",
+    "admin.label.ai_claude.token_valid_days": "El inicio de sesión es válido durante",
+    "admin.unit.ai_claude.token_valid_days": "días",
+    "admin.label.ai_claude.token_early_warning_days": "Avisar antes",
+    "admin.unit.ai_claude.token_early_warning_days": "días",
+    "admin.label.ai_claude.program": "Programa Claude Code",
+    "admin.label.ai_claude.folder": "Carpeta de Claude del usuario",
 }

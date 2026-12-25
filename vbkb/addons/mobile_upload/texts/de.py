@@ -51,16 +51,40 @@ TEXTS: dict[str, str] = {
     ),
     # Erklärungen der Einstellungen (Beipackzettel, `vbkb config-reference`)
     "config.mobile_upload.file_type": (
-        "Dateiarten (Endungen ohne Punkt), die von unterwegs abgelegt werden dürfen. Office mit "
-        "Makros und Ausführbares werden nie angenommen, auch wenn sie hier stehen; ZIP wird nie "
-        "entpackt."
+        "Dateiarten, die von unterwegs abgelegt werden dürfen, als Endungen ohne Punkt. Bekannte "
+        "Programmarten und Office-Dateien mit Makros werden auch dann abgewiesen, wenn sie hier "
+        "stehen; ZIP-Dateien werden nicht entpackt, Programme darin fallen nicht auf."
     ),
     "config.mobile_upload.max_mb": "Größte Datei in MB, die von unterwegs abgelegt wird.",
     "config.mobile_upload.per_day": (
-        "Höchstens so viele Ablagen je Kennung und Kalendertag (0: keine)."
+        "So viele Dateien darf eine Person höchstens je Kalendertag ablegen, für Mail und "
+        "Telegram getrennt gezählt; 0 = keine."
     ),
     "config.mobile_upload.locked": (
-        "Kennungen, deren Anhänge nie abgelegt werden (etwa nach einem verlorenen Handy); `vbkb "
-        "storage-take-back` trägt sie ein."
+        "Mailadressen und Telegram-Kennungen, von denen nichts mehr abgelegt wird. Wer Ablagen "
+        "einer Person zurücknimmt, sperrt sie damit; sie steht dann auch hier."
     ),
+    # Seite der Admin-Oberfläche
+    "admin.page.mobile_upload.title": "Ablage von unterwegs",
+    "admin.page.mobile_upload.intro": (
+        "Mitarbeiter können Fotos und Dokumente per Mail oder Telegram schicken und in einen "
+        "Vorgang legen lassen. Hier begrenzen Sie, was angenommen wird."
+    ),
+    "admin.section.mobile_upload.limits.title": "Grenzen",
+    "admin.section.mobile_upload.limits.text": (
+        "Begrenzt, was auf den Datenserver kommt: Größe, Anzahl und Art der Dateien. Eine "
+        "Virenprüfung ist das nicht."
+    ),
+    "admin.section.mobile_upload.locked.title": "Gesperrte Personen",
+    "admin.section.mobile_upload.locked.text": (
+        "Zum Beispiel nach einem verlorenen Handy: Von diesen Personen wird nichts mehr "
+        "abgelegt. Was schon abgelegt ist, nimmt ein Eintrag von Hand nicht zurück. Ob sie noch "
+        "Fragen stellen dürfen, regelt die Liste bei Mail und Telegram."
+    ),
+    "admin.label.mobile_upload.max_mb": "Größte Datei",
+    "admin.unit.mobile_upload.max_mb": "MB",
+    "admin.label.mobile_upload.per_day": "Dateien je Person und Tag",
+    "admin.unit.mobile_upload.per_day": "Stück",
+    "admin.label.mobile_upload.file_type": "Erlaubte Dateiarten",
+    "admin.label.mobile_upload.locked": "Gesperrte Kennungen",
 }

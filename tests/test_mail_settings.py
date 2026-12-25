@@ -93,7 +93,7 @@ def test_directory_accepts_the_add_on_with_questions(world):
     assert [p.name for p in directory.addons] == ["questions", "mail"]
     assert directory.findings == ()
     assert [d.name for d in directory.daemons] == ["channel_mail"]
-    assert {b.name for b in directory.commands} == {"mail-check", "mail-read-pointer", "admin"}
+    assert {b.name for b in directory.commands} == {"mail-check", "mail-read-pointer"}
 
 
 def test_without_questions_mail_drops_out(world):
@@ -132,7 +132,7 @@ def test_missing_required_values_are_all_named(tmp_path):
         "mail.smtp.user",
         "mail.whitelist",
     ):
-        assert f"missing: {key}" in texts
+        assert f"fehlt: {key}" in texts
     for name in ("IMAP_PASS", "SMTP_PASS", "GEHEIMCODE"):
         assert any(t.startswith(f"Geheimnis {name} fehlt") for t in texts)
     assert any("vbkb mail-read-pointer" in t for t in texts)
@@ -150,7 +150,7 @@ def test_entry_without_identifier_is_named_with_its_position(world):
             }
         }
     )
-    assert _texts(world) == ["missing: mail.whitelist[1].identifier"]
+    assert _texts(world) == ["fehlt: mail.whitelist[1].identifier"]
 
 
 def test_list_of_bare_addresses_does_not_run(world):
@@ -192,8 +192,9 @@ def test_check_in_english(world):
     world.locations.config_change({"language": "en"})
     secret, pointer = _texts(world)
     assert "(secret code that must appear in the text of every question by mail)" in secret
-    assert secret.startswith("Secret GEHEIMCODE is missing from the secrets file ")
-    assert secret.endswith("— add the line `GEHEIMCODE=…` there.")
+    assert secret.startswith("Secret GEHEIMCODE is missing (")
+    assert "administration" in secret and "“Set”" in secret
+    assert secret.endswith(f"add the line `GEHEIMCODE=…` to the file {world.secrets_file}.")
     assert pointer.startswith("Mail channel: read pointer missing — create it with: ")
     assert "vbkb mail-read-pointer" in pointer
 

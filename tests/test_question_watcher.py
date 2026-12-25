@@ -1028,7 +1028,7 @@ def test_without_read_pointer_abort_without_connection(world):
     ("change", "expected"),
     [
         ({"gaps": ("Geheimnis TELEGRAM_TOKEN fehlt in der Geheimnisdatei",)}, "TELEGRAM_TOKEN"),
-        ({"list": ()}, "missing: test.whitelist"),
+        ({"list": ()}, "fehlt: test.whitelist"),
         ({"pattern": ["(offen"]}, "questions.citation_pattern[0]"),
     ],
 )

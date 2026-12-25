@@ -1,13 +1,13 @@
 {
   "_config_reference": "Settings of the addon quota_budget with default and explanation, generated from its registry; do not edit by hand. In the config they are in their own section and only take effect when the addon is switched on.",
   "quota_budget": {
-    "_day_usd": "Number (at least 0 or -1). What the AI sessions may cost per day, in US dollars; the day runs 24 hours from the start of the hours for legacy cases (times.legacy_window_start, without hours of their own times.quiet_window_start). When it is used up, no AI session starts until the next day. -1 = no limit, 0 = spend nothing, the AI stands still.",
+    "_day_usd": "Number (at least 0 or -1). The AI sessions may cost this many US dollars per day, after that none starts until the next day; -1 = no limit, 0 = spend nothing, the AI stands still. The day begins with the hours for archived cases, without hours of their own with the quiet window.",
     "day_usd": 2.0,
-    "_month_usd": "Number (at least 0 or -1). What the AI sessions may cost per calendar month, in US dollars. When it is used up, no AI session starts until the first of the next month. -1 = no limit, 0 = spend nothing, the AI stands still.",
+    "_month_usd": "Number (at least 0 or -1). The AI sessions may cost this many US dollars per calendar month, after that none starts until the first of the next month; -1 = no limit, 0 = spend nothing, the AI stands still.",
     "month_usd": 20.0,
-    "_legacy_share_day": "Whole number (0 to 100). Share of the daily budget, in percent, up to which legacy cases start in their hours (times.legacy_window_*, without hours of their own times.quiet_window_*); staff questions and active cases go on until the budget is used up.",
+    "_legacy_share_day": "Whole number (0 to 100). Once this many percent of the daily budget are used, no session for archived cases starts until the next day; 0 = no sessions for archived cases. The cost of all AI sessions counts; if the daily budget has no limit, this has no effect.",
     "legacy_share_day": 50,
-    "_legacy_month_limit": "Whole number (0 to 100). Share of the monthly budget, in percent, from which legacy cases stop; staff questions and active cases go on until the budget is used up.",
+    "_legacy_month_limit": "Whole number (0 to 100). Once this many percent of the monthly budget are used, no session for archived cases starts until the next month; 0 = no sessions for archived cases. The cost of all AI sessions counts; if the monthly budget has no limit, this has no effect.",
     "legacy_month_limit": 80
   }
 }

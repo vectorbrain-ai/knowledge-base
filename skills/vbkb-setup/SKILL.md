@@ -134,6 +134,8 @@ sentences before you ask:
    (`uv run --no-project python -c "import os,sys;print(os.stat(sys.argv[1]).st_ino)" "<folder>"`).
    Every lock needs `type` (the case type of its volume, as in `storage.sources`), else it locks
    nothing; then `rel_path` and `identifier`.
+   A lock does not hold for a folder below it that is a data source of its own (step 4): lock there
+   too. What is locked is not sent by mail or Telegram either.
    `vbkb check` names an `exclude` that matches nothing.
 6. **Programs:** `machine.tesseract`, `machine.pdftotext`, `machine.soffice` only if they are not on
    `PATH`; `read.ocr_language` for the language of the documents.
@@ -147,19 +149,19 @@ sentences before you ask:
    with an AI agent, opencode (any model: an API key, a local or a free model) or Claude Code with
    a Claude subscription. Free models send the documents to a foreign server: only for demo and
    test data, never for real files. With opencode a budget in dollars per day and month limits the
-   cost; with a Claude subscription the brake leaves the old stock only a part of the
+   cost; with a Claude subscription the brake leaves the archived cases only a part of the
    subscription. Either way running cases (newest file at most `times.active_days` days old) come
-   first and may use the whole budget or subscription; the resting ones, the old stock, are held
+   first and may use the whole budget or subscription; the resting ones, the archived cases, are held
    back and follow in their own time. Say what the numbers and the time window do, with their
    defaults. If the model costs nothing (free or local), the daily **and** the monthly limit must be
-   set to `-1` (no limit): `0` stops the AI altogether, and with any other limit the old stock
-   stands still, because no cost is reported.
+   set to `-1` (no limit): `0` stops the AI altogether, and with any other limit the archived
+   cases stand still, because no cost is reported.
    Then the administrator runs, in a terminal in the code folder, first `vbkb ai-agent` (it asks for
    the AI agent and, with opencode, the model), then `vbkb ai-quota` (with opencode the budget, with
    a Claude subscription the brake). Both ask their own questions; go on only when they say it is
    done, and show the values with `vbkb ai-agent --show` and `vbkb ai-quota --show`.
    Without AI: `ai.connector` is `""` (`vbkb set`), and both commands are skipped. Add-ons
-   (questions by mail or Telegram, administration page …) only on wish, from their documents.
+   (questions by mail or Telegram …) only on wish, from their documents.
 
 Then:
 
@@ -170,9 +172,9 @@ Then:
      the amount of text in the line "Running, not yet prepared" (German "Laufend, noch nicht
      aufbereitet"; it counts only cases with documents, and the text is that of their core
      documents) and say that these are prepared first and may use up the budget or the
-     subscription; the old stock follows by itself. Ask whether to start with that many. On a no: a
-     smaller `times.active_days` (`vbkb set`), show the report again; the rest then counts as old
-     stock. The value stays until it is changed: note it, and propose the default again once these
+     subscription; the archived cases follow by themselves. Ask whether to start with that many. On a no: a
+     smaller `times.active_days` (`vbkb set`), show the report again; the rest then counts as
+     archived. The value stays until it is changed: note it, and propose the default again once these
      cases are prepared. If all files carry today's date (just copied), even `1` helps only from
      tomorrow on: then go on with step 10 and leave the rest of step 9 open. Say so, also in your
      last message: vbkb does not run yet; "continue with the setup" tomorrow takes it up here, with
@@ -198,7 +200,7 @@ Then:
        itself; request again only what was moved. If the report says that the AI was switched off
        after several failures, `vbkb ai-run --ai-reenable` after the repair.
    - **`vbkb check`.** If it says that the last AI session reported no quota level or no cost, say
-     that the old stock does not run by itself as long as that is so. A model that costs nothing:
+     that the archived cases do not run by themselves as long as that is so. A model that costs nothing:
      both limits to `-1` (step 8). Otherwise offer to work by hand: on the administrator's word you
      request the cases whose newest file is from the last week, or from the last month, one file
      each as above. They are prepared at once instead of waiting for the night or standing still;
@@ -502,8 +504,10 @@ A version whose setup script has no `-Update` yet: `docs/setup-vbkb.md`, "Updati
 
 "What does X mean?", "can I switch off Y?", "I want to set it up by hand": read the entry in the
 config reference and the document it points to, explain it plainly with its default, and say how
-to change it (`vbkb set …`). Whoever prefers to edit the JSON by hand may; after that,
-`vbkb check`.
+to change it (`vbkb set …`). Whoever prefers to do it by hand opens the admin interface on the scan
+machine: `vbkb admin` in a terminal shows every setting with its explanation in the browser, checks
+what is entered and takes passwords too (`docs/ai/admin-interface.md`). Editing the JSON works as
+well; after that, `vbkb check`.
 
 ## Energy saving mode
 
@@ -512,8 +516,8 @@ counts as quiet window all day; `rules/time_rule.py`):
 
 | Mode | `times.rest_days` | What happens |
 |---|---|---|
-| **Continuous operation** (default) | `[5, 6]` | The heavy AI work (first fills, old stock, maintenance, the complete sweep, the full text) waits for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 6) and the weekend. The computer stays on. |
-| **Energy saving mode** | `[0, 1, 2, 3, 4, 5, 6]` | Every day is a rest day: vbkb works everything off as soon as the computer is awake, and the computer may sleep in between; vbkb wakes it at set times. What still holds the AI work back is the budget or the subscription and, if set, hours of their own for the old stock (`times.legacy_window_start`/`_end`). |
+| **Continuous operation** (default) | `[5, 6]` | The heavy AI work (first fills, archived cases, maintenance, the complete sweep, the full text) waits for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 6) and the weekend. The computer stays on. |
+| **Energy saving mode** | `[0, 1, 2, 3, 4, 5, 6]` | Every day is a rest day: vbkb works everything off as soon as the computer is awake, and the computer may sleep in between; vbkb wakes it at set times. What still holds the AI work back is the budget or the subscription and, if set, hours of their own for archived cases (`times.legacy_window_start`/`_end`). |
 
 All seven days = energy saving mode; anything else = continuous operation. "Which mode am I in?":
 `vbkb value times.rest_days`.
@@ -524,7 +528,7 @@ All seven days = energy saving mode; anything else = continuous operation. "Whic
 |---|---|---|
 | `times.wake_every_h` | 2 | working days, from `times.wake_window_start` (8) until before `times.wake_window_end` (20) |
 | `times.wake_free_day_every_h` | 2 | the free days in `times.legacy_rest_days` (Saturday and Sunday), same hours |
-| `times.wake_night_every_h` | 6 | every night, in the hours of their own for the old stock, without them in the quiet window |
+| `times.wake_night_every_h` | 6 | every night, in the hours of their own for archived cases, without them in the quiet window |
 
 `vbkb wake-times` shows the times this gives for each weekday, or why there are none. The operating
 system does the waking and learns the times only from the setup: **after every change of the mode or

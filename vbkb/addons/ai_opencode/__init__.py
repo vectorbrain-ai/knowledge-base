@@ -17,7 +17,8 @@ fills the display. The connector itself knows two calls and its setup questions:
 It recommends the quota calculator `budget` (`quota`), which counts in dollars; `vbkb ai-agent`
 sets it when this connector is chosen. Its display texts (label in that choice, check notices,
 questions) are in the catalog `wording.CATALOG`
-per language, which it hands over at the extension point (`wording=`).
+per language, which it hands over at the extension point (`wording=`). There are also the name and
+the sentence of the choice in the admin interface and the texts of its page (`ADMIN_PAGE`).
 """
 
 import dataclasses
@@ -55,6 +56,41 @@ def text_quantity_kb(settings, job: domain.AiJob, dossier_id: str | None) -> int
     return -(-size // KB)
 
 
+# The rows of the table on the page, in the order shown
+_TASKS = (
+    defaults.INITIAL_FILL,
+    defaults.UPDATE,
+    defaults.KEY_FACTS,
+    defaults.PARTIES,
+    defaults.DOCUMENTS,
+    defaults.CALIBRATION,
+    defaults.CHECK,
+    defaults.INQUIRY,
+)
+_CHOSEN = ("ai.connector", defaults.NAME)
+ADMIN_PAGE = domain.AdminPage(
+    name=defaults.ADDON,
+    into="ai",
+    order=20,
+    sections=(
+        domain.AdminSection(
+            name="model",
+            fields=(
+                domain.AdminField(key=defaults.MODEL),
+                domain.AdminField(key=defaults.PROGRAM, advanced=True),
+            ),
+            condition=_CHOSEN,
+        ),
+        domain.AdminSection(
+            name="tasks",
+            fields=tuple(domain.AdminField(key=defaults.model_key(task)) for task in _TASKS),
+            rows=_TASKS,
+            columns=("model",),
+            condition=_CHOSEN,
+        ),
+    ),
+)
+
 CONNECTOR = domain.AiConnector(
     name=defaults.NAME,
     launch=launch,
@@ -63,4 +99,5 @@ CONNECTOR = domain.AiConnector(
     wording=wording.CATALOG,
     quota="budget",
     questions=questions.questions,
+    admin_page=ADMIN_PAGE,
 )

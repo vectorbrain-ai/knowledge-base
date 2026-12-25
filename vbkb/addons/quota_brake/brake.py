@@ -452,6 +452,24 @@ def _title(name: str) -> str:
     return wording.text(f"{defaults.ADDON}.limit", name=name)
 
 
+def _rejecting(state: State, now: datetime) -> tuple[datetime, str] | None:
+    """The limit the provider rejects longest, with its end; an expired one no longer counts."""
+    found = [
+        (limit_end(limit), name)
+        for name, limit in state.limits.items()
+        if limit.rejected and not expired(limit, now)
+    ]
+    return max(found, default=None)
+
+
+def refusal(state: State, now: datetime) -> str:
+    """The sentence that the provider declines and until when (as in `display`), or empty."""
+    rejecting = _rejecting(state, now)
+    if rejecting is None:
+        return ""
+    return wording.text("quota_brake.display.rejects", time=time_fact(rejecting[0], now))
+
+
 # --- Release --------------------------------------------------------------------------------
 
 
@@ -471,9 +489,9 @@ def decide(
     category = domain.AiCategory(category)
     live = {name: limit for name, limit in state.limits.items() if not expired(limit, now)}
 
-    rejecting = [(limit_end(limit), name) for name, limit in live.items() if limit.rejected]
-    if rejecting:
-        until, name = max(rejecting)
+    rejecting = _rejecting(state, now)
+    if rejecting is not None:
+        until, name = rejecting
         return _no(until, wording.text("quota_brake.rejects", title=_title(name)))
 
     full = [

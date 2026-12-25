@@ -8,6 +8,7 @@ and is tested there.
 
 import ssl
 import urllib.error
+import urllib.parse
 
 import pytest
 
@@ -188,3 +189,47 @@ def test_file_not_handed_out(telegram):
 
 def test_bot_does_not_name_its_key():
     assert KEY not in repr(_bot())
+
+
+@pytest.mark.parametrize("sign", ["\t", "\x7f", " ", "\\", "'", "ü", "%", "/", "?", "\u200b"])
+def test_key_with_a_sign_no_key_has_is_never_sent(telegram, sign):
+    """Python would name the address in its message, the key written in another way."""
+    key = f"4711:Abcdefghij{sign}Klmnopqrst"
+    for call in (lambda b: b.i(), lambda b: b.document("1", "a", b""), lambda b: b.file("a")):
+        with pytest.raises(bot.TelegramError, match="key of the bot") as error:
+            call(bot.Bot(key, 30))
+        text = f"{error.value} {error.value!r}"
+        assert "Abcdef" not in text and "Klmnop" not in text
+        assert error.value.__cause__ is None and error.value.status is None
+    assert telegram.queries == []
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        KEY,
+        urllib.parse.quote(KEY, safe=""),
+        KEY.upper(),
+        KEY[: len(KEY) - 5],
+        KEY[6:],
+        KEY[8:20],
+        "".join(f"{sign}\n" if sign == ":" else sign for sign in KEY),
+    ],
+)
+def test_no_part_of_the_key_in_a_message(telegram, form):
+    telegram.fetch_fault = urllib.error.URLError(f"broken at <{form}> here")
+    with pytest.raises(bot.TelegramError) as error:
+        _bot().fetch()
+    text = str(error.value).lower()
+    secret = KEY.partition(":")[2].lower()
+    parts = {secret[i : i + bot.PART] for i in range(len(secret) - bot.PART + 1)}
+    assert not [part for part in parts if part in text]
+    assert "broken at <" in text and "> here" in text
+
+
+def test_file_path_that_is_no_address_is_a_fault(monkeypatch):
+    """The path comes from Telegram; the error of Python would carry the address."""
+    monkeypatch.setattr(bot.Bot, "_call", lambda *_: {"file_path": "voice/ü"})
+    with pytest.raises(bot.TelegramError) as error:
+        _bot().file("a")
+    assert "Probe-Bot" not in str(error.value)

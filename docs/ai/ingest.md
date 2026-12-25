@@ -159,7 +159,7 @@ sequenceDiagram
 ## Finding cases on the volumes (`run._candidates`, `_Walk`)
 
 - The sources are `location.sources` (composed from `storage.sources`). Each source has `volumes`, and only volumes whose `type` equals the source type are walked.
-- Per volume, `name_rule.checker(type, volume.path, storage.sources, storage.blocklist)` filters locked folders (blocklist entries `type`/`rel_path`/`identifier`) and excluded folders (source `exclude`). Filtered folders are skipped together with everything below them.
+- Per volume, `name_rule.checker(type, volume.path, storage.sources, storage.blocklist)` filters locked folders (blocklist entries `type`/`rel_path`/`identifier`) and excluded folders (source `exclude`). Filtered folders are skipped together with everything below them. A lock holds only for its own volume: a folder below it that is entered in `machine.volumes` itself is walked from there and needs a lock of its own. The same locks keep originals from being sent ([questions-on-the-road.md](questions-on-the-road.md)).
 - For each top folder (`file_store.subfolder`), `_Walk.top`:
   - Source `only_text` makes every folder a unit (free folder) of that source.
   - `name_rule.collection_folder(name, rule)` checks the first `collection_folder` rule whose `pattern` matches the start of the name (case-insensitive, empty patterns skipped). `starting_at_year` works only if the pattern has a named group `year`. On a match, the walk descends `depth` levels (checker applied). The candidates are the folders at that level, and their folder name is the relative path `a/b`. A collection folder that cannot be listed yields nothing for this run (warning `"Collection folder passed over"`).
@@ -203,7 +203,7 @@ Example from the demo data: `demo/projects/P-2026-014 …` is a case of the proj
    1. `read_pipeline.check_totals`.
    2. Series proposal (`series_rule.proposal`, with thresholds `read.threshold_series*`).
    3. Read the samples, then `series_rule.decide`.
-   4. Read all remaining files and archives. Series members outside the sample are not read and appear in the manifest with their name only.
+   4. Read all remaining files and packed files. Series members outside the sample are not read and appear in the manifest with their name only.
    5. `_classify` builds the manifest lines, `without_result`, `not_readable` and texts.
 4. Extras, each in `log.by_product`, so they never cost the case:
    - `occurrences` (parties, `parties_occurrences.find`, stored in the manifest; see [data-and-storage.md](data-and-storage.md))
@@ -234,7 +234,7 @@ flowchart TD
     K --> L
     L -- ok --> M["text_cache.store + WasRead"]
     L -- error --> N["_classify: Environment / Timeout / UnitError -> Without"]
-    E --> O["containers (archives, mails if archives on): one after another"]
+    E --> O["containers (packed files, mails if archives on): one after another"]
     O --> P["archives.content / mail reader -> members -> same path per member"]
 ```
 
@@ -249,22 +249,22 @@ flowchart TD
   - Everything else becomes `UnitError` (an error of the file).
 - `Without.warning` texts: `"took too long — …"`, `"… — not remembered, stays open for the next run"`, `"could not be read — …"`, `"unreadable — given up after N unsuccessful attempts (type)"`.
 - In `case_read._result_line`:
-  - Environment/timeout/first error: the file goes under `without_result`. An archive member is listed under its archive's path.
+  - Environment/timeout/first error: the file goes under `without_result`. A member of a packed file is listed under the path of the packed file.
   - First `ERROR`: the file is also marked "not readable".
   - Abandoned: a line with a warning, "not readable", and no `without_result` entry.
   - A file whose checksum could not be formed has no line at all.
 
-### Containers (archives and mails)
+### Containers (packed files and mails)
 
 - `_Engine.is_archive`: only at depth `beginning`. Extension in `archives.EXTENSIONS` = `zip, rar, 7z, tar, tgz, gz`, or, if `archives` is enabled, an extension in `read.mail_extensions` (default `msg`, `eml`). With `archives` off, a mail is a plain file.
-- Archives with `features.archives.enabled` off get an entry with warning `"feature archive off — content not read"` and text source `"baustein-aus"`. It is never cached.
+- Packed files with `features.archives.enabled` off get an entry with warning `"feature archive off — content not read"` and text source `"baustein-aus"`. It is never cached.
 - Nesting beyond `features.archives.depth` (default 3) gets `"nested too deeply, content not captured"`, text source `"zu-tief"`.
 - `archives.content` returns the table of contents (path, size, date, checksum; kind `archive`).
   - ZIP and TAR (`tar`, `tgz`, `gz`) are read in-process (`zipfile`/`tarfile`; text source `zipfile`/`tarfile`). Directories are not listed. ZIP member names without the UTF-8 flag are decoded as UTF-8, else CP850/CP1252 (more umlauts wins).
   - RAR, 7z and ZIP with rare methods go through `machine.tar` (text source `tar`): unpacked completely into a work folder, checksums formed there; deadline `features.archives.deadline_s` (default 1800). Symlinks and hardlinks are left out (warning `archives.links`). A missing program is `Environment`, an exceeded deadline `Timeout`.
-  - A broken archive gets an empty table of contents plus warning `archives.not_readable`. Encrypted ZIP members are dropped (warning `archives.encrypted`).
+  - A broken packed file gets an empty table of contents plus warning `archives.not_readable`. Encrypted ZIP members are dropped (warning `archives.encrypted`).
   - Members are stored without their folder part, each in a subfolder of its own (empty/`.`/`..` name becomes `file`).
-- Members are read like loose files under `<archive> › <path>` (`ARCHIVE_SEPARATOR = " › "`). A member that is itself an archive is opened recursively (level + 1, limit `features.archives.depth`). Only members that are missing in the cache, are not given up and have a reader are extracted (`_Fetch`, in one batch) into `<work_dir>/running/archives/tasks_<pid>_<hex>/h<n>/`. This folder is removed afterwards. Mail attachments are fetched with `reader.attachment_fetch`.
+- Members are read like loose files under `<packed file> › <path>` (`ARCHIVE_SEPARATOR = " › "`). A member that is itself a packed file is opened recursively (level + 1, limit `features.archives.depth`). Only members that are missing in the cache, are not given up and have a reader are extracted (`_Fetch`, in one batch) into `<work_dir>/running/archives/tasks_<pid>_<hex>/h<n>/`. This folder is removed afterwards. Mail attachments are fetched with `reader.attachment_fetch`.
 
 ### Readers (`vbkb/tasks/reader.py`)
 
@@ -395,7 +395,7 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
 | `vbkb/tasks/case_read.py` | per-case pass: scaffold, read, extras, publish, manifest |
 | `vbkb/tasks/read_pipeline.py` | checksums, cache, tally, parallelism, error classification, containers |
 | `vbkb/tasks/reader.py` | per-format text extraction, OCR, LibreOffice, mails |
-| `vbkb/tasks/archives.py` | archive table of contents and extraction |
+| `vbkb/tasks/archives.py` | packed files: table of contents and extraction |
 | `vbkb/rules/series_rule.py` | series detection and sampling |
 | `vbkb/tasks/clean_up.py` | sweep clean-up |
 | `vbkb/tasks/folder_directory.py` | folder directory |

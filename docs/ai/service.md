@@ -231,6 +231,9 @@ list, never aborts):
 The service is the **only writer** of both files; no lock, atomic whole-file replace, recomputed
 from ledger + config + time each time (no remembered state).
 
+The overview of the admin interface reads `_state.js` (`web_folder.state_read`) to say whether the
+service is alive, by the same comparison as the start page ([admin-interface.md](admin-interface.md)).
+
 `_pulse.json` (`vbkb/tasks/heartbeat.py` → `pulse_content`) keys: `base_scan`, `deep_scan`
 (last error-free run per trace, missing if none: `time`, `process` = case count; base scan = run types
 `case`/`sweep`/`poll`, deep scan = `deep_scan`), `window` (`start`, `end` as `"HH:00"`,
@@ -349,7 +352,7 @@ is up to the idle setting of the operating system.
 ### Two modes of operation
 
 - **Energy saving mode**: all seven weekdays are in `times.rest_days` (`time_rule.energy_saving`).
-  The quiet window is then open around the clock: no work waits for the night except legacy cases
+  The quiet window is then open around the clock: no work waits for the night except archived cases
   with hours of their own (`times.legacy_window_*`), the sweep is due 20 h after the last one
   (`SWEEP_INTERVAL`), the machine may sleep in between, and the wake plan applies.
 - **Continuous operation**: anything else. There is no wake plan.
@@ -428,7 +431,7 @@ distances 0) standard output stays empty, the reason goes to the error output an
 
 The setup turns the plan into `vbkb-wake`. It keeps the times of the last setup: after a change of a
 setting in `time_rule.WAKE_KEYS` (`times.rest_days`, `times.wake_*`, `times.legacy_*`,
-`times.quiet_window_*`) **run the setup again**; `vbkb set` says so. Without a plan the setup takes
+`times.quiet_window_*`) **run the setup again**; `vbkb set` and the admin interface say so. Without a plan the setup takes
 `vbkb-wake` out; if the plan cannot be read, a present one stays.
 
 - **Linux**: `vbkb-wake.timer` and `vbkb-wake.service` in `~/.config/systemd/user/`, beside the other
@@ -600,5 +603,6 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 - [faults-and-alerts.md](faults-and-alerts.md) — faults, alert, notices
 - [data-and-storage.md](data-and-storage.md) — ledger, heartbeat formats
 - [config-and-addons.md](config-and-addons.md) — settings, extension point
+- [admin-interface.md](admin-interface.md) — `vbkb admin`: sign of life, wake plan, settings (not part of the service)
 - [questions-on-the-road.md](questions-on-the-road.md) — mail/Telegram daemons
 - [reconcile.md](reconcile.md) — nightly reconcile task

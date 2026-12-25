@@ -19,7 +19,7 @@ from tests.environment.fake_clock import FakeClock
 from tests.environment.smtp_replace import SmtpReplace
 from vbkb import domain
 from vbkb.base import clock
-from vbkb.config import settings
+from vbkb.config import registry, settings
 from vbkb.render import wording
 from vbkb.rules import fault_state
 from vbkb.storage import ledger, mail_dispatch
@@ -212,12 +212,20 @@ def test_ai_off_mail_at_once(world):
 
 @pytest.mark.parametrize(
     ("switch", "trigger"),
-    [("logout", TRIGGER.LOGOUT), ("ai_from", TRIGGER.AI_FROM), ("quota", TRIGGER.QUOTA)],
+    [("ai_from", TRIGGER.AI_FROM), ("quota", TRIGGER.QUOTA)],
 )
 def test_switch_of_one_trigger(world, switch, trigger):
     world.alert(**{switch: False})
     world.notify(trigger)
     assert world.to(days=2) == []
+
+
+def test_logout_is_always_reported(world):
+    """ "KI abgemeldet" has no switch of its own: with the others off it still goes out at once."""
+    assert "features.alert.logout" not in registry.ENTRIES
+    world.alert(ai_from=False, quota=False)
+    world.notify(TRIGGER.LOGOUT)
+    assert world.to(seconds=0) == [HEADER + "KI abgemeldet"]
 
 
 def test_quota_mail_at_once_and_all_clear(world):

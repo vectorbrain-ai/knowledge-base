@@ -59,6 +59,12 @@ SYSTEM_FILE_NAMES: Mapping[str, str] = {
 SYSTEMS: tuple[str, ...] = tuple(processes.DEFAULTS_BY_SYSTEM)
 HEADER = "_config_reference"
 PARTS = "_parts"
+# The parts of the explanations in the core catalog that stand there as placeholders and have texts
+# of their own (`config_reference.hint.<name>`): `setup_again` and `setup_again_mode`, that the
+# setup has to run again after a change (the settings of `time_rule.WAKE_KEYS`), and `weekdays`,
+# which number is which day. Always filled in here; the admin interface leaves them out, because it
+# says the first once per section and shows weekdays as buttons.
+HINTS = ("setup_again", "setup_again_mode", "weekdays")
 # The shipped add-ons: every folder with `__init__.py` under `vbkb\addons`, loaded as at the
 # extension point (`module_directory`). Their services are only named, nothing is created.
 PACKAGES = Path(__file__).resolve().parent.parent / "addons"
@@ -114,8 +120,9 @@ def addon(
 
 def explanation(key: str, texts: catalog.Catalog) -> str:
     """The explanation of a setting of the core (field of a part: `part.<part>.<field>`) in the
-    configured language; a missing key is a `KeyError`."""
-    return texts.text(f"config.{key}")
+    configured language, complete with its `HINTS`; a missing key is a `KeyError`."""
+    hints = {hint: texts.text(f"config_reference.hint.{hint}") for hint in HINTS}
+    return texts.text(f"config.{key}", **hints)
 
 
 def _told(

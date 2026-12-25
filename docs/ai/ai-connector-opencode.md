@@ -41,6 +41,7 @@ CONNECTOR = domain.AiConnector(
     wording=wording.CATALOG,
     quota="budget",
     questions=questions.questions,
+    admin_page=ADMIN_PAGE,
 )
 ```
 
@@ -48,11 +49,15 @@ CONNECTOR = domain.AiConnector(
   instead of another.
 - Label in the choice of `vbkb ai-agent`: `ai_opencode.agent_label` from its catalog
   ("opencode – any model: API key, local or free").
+- `ADMIN_PAGE` puts its settings on the page `ai` of the admin interface (model for all tasks, model
+  per task), shown only while it is chosen; name and sentence of the choice there are
+  `admin.page.ai_opencode.title` and `.intro`. The page does not ask the setup questions of
+  `vbkb ai-agent` ([admin-interface.md](admin-interface.md)).
 
 The core call sites are the same as for every connector (table in
 [ai-connector-claude.md](ai-connector-claude.md#entry-points)): `launch` only from
 `vbkb/tasks/ai_call.py` `call()`, `check` from the overall check and the connector fault trigger;
-`may_launch`, `display` and `agents` come from the calculator. The connector holds no state in
+`may_launch`, `display`, `levels`, `refusal` and `agents` come from the calculator. The connector holds no state in
 memory and none on disk except the run folder during a session.
 
 ## Task types and profiles
@@ -328,7 +333,7 @@ Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.sta
 
 | File | Responsibility |
 |---|---|
-| `vbkb/addons/ai_opencode/__init__.py` | `launch`, `CONNECTOR`, text quantity |
+| `vbkb/addons/ai_opencode/__init__.py` | `launch`, `CONNECTOR`, `ADMIN_PAGE`, text quantity |
 | `vbkb/addons/ai_opencode/call.py` | command line, run configuration and rules per profile, environment, providers of the user, work dir, classification |
 | `vbkb/addons/ai_opencode/output.py` | event parsing, answer text, cost, the observer's stop decision |
 | `vbkb/addons/ai_opencode/check.py` | overall-check findings, central configuration, `~/.agents/skills` |
@@ -345,5 +350,6 @@ Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.sta
 - [quota-budget.md](quota-budget.md): the quota calculator `budget` this connector recommends
 - [ai-round.md](ai-round.md): the AI round that calls the gate, priorities, quota report
 - [config-and-addons.md](config-and-addons.md): extension point, `ai.connector`, `ai.quota`, `vbkb ai-agent`
+- [admin-interface.md](admin-interface.md): choosing connector and model in the browser
 - [faults-and-alerts.md](faults-and-alerts.md): connector fault trigger
 - [data-and-storage.md](data-and-storage.md): `running\ai` locks

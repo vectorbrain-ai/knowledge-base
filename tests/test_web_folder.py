@@ -185,6 +185,22 @@ def test_state_with_lone_surrogate_does_not_fail(web):
     assert _names(web) == ["_state.js"]
 
 
+def test_state_reads_back_what_was_written(web):
+    assert web_folder.state_read(web) is None
+    content = {"time": "2026-12-07T08:15:09", "incident": [{"text": "</script>\u2028\udc80;"}]}
+    web_folder.state_write(web, content)
+    assert web_folder.state_read(web) == content
+
+
+@pytest.mark.parametrize(
+    "text", ["", "window.VBKB_STATE = {broken;\n", "window.VBKB_STATE = [];\n", "null"]
+)
+def test_state_that_is_not_as_written_is_value_error(web, text):
+    (web / "_state.js").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        web_folder.state_read(web)
+
+
 def test_state_is_always_replaced_whole(web):
     web_folder.state_write(web, {"time": "old", "incident": [{"text": "x"}]})
     web_folder.state_write(web, {"time": "new"})

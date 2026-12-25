@@ -1,7 +1,7 @@
 # Adding a language
 
-Everything a person reads — pages, dossiers, commands, mails, answers — comes from language
-files. A new language is a set of new files, no code. vbkb ships English (`en`, US),
+Everything a person reads — pages, dossiers, commands, mails, answers, the admin interface —
+comes from language files. A new language is a set of new files, no code. vbkb ships English (`en`, US),
 British English (`en_gb`), German (`de`) and Spanish (`es`); one language per installation, chosen with `language` in the config.
 
 ## The files
@@ -27,7 +27,8 @@ no fallback to English.
 - `NAME` — the English name of the language (`"French"`); it tells the AI which language to
   write in.
 - `TEXTS` — every text shown, by key. Keep the keys and the placeholders in braces (`{case}`,
-  `{count}`) exactly as they are; translate only the text around them.
+  `{count}`) exactly as they are; translate only the text around them. Double braces
+  (`{{time}}`, texts of the admin interface) stay double.
 - `DEFAULTS` — settings that depend on the language: month names and date forms for finding
   dates in documents, postal code pattern, legal forms of companies (`ltd`, `gmbh` …), keywords
   for deadlines and amounts, role names, the names of the AI skills, and in `questions` the

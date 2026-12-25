@@ -615,7 +615,7 @@ def test_waiting_category_with_until_and_reason_not_after_the_reset(env, ai_proc
 
 @pytest.mark.parametrize("prepare", [False, True])
 def test_legacy_category_waits_with_and_without_preparing_the_legacy(build, fake_clock, prepare):
-    """Initial fills of active cases run in `legacy` without "Altbestand aufbereiten" too: a
+    """Initial fills of active cases run in `legacy` without `ai.legacy_prepare` too: a
     refusal of the brake shows its reason either way."""
     env = build({"ai": {"legacy_prepare": prepare}})
     no = example.connector(no=True)

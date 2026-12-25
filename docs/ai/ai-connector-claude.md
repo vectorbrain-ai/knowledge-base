@@ -20,7 +20,7 @@ directory puts both together. All other parts of the core stay the same when one
 | Whether AI is on, which connector, which quota calculator | core: settings `ai.connector` (default `"opencode"`; here `"claude"`) and `ai.quota` (default `"budget"`; here `"brake"`), `vbkb/config/module_directory.py` `connector()`, `calculator()` |
 | Choosing the connector, writing its recommended calculator | core: `vbkb ai-agent` (`vbkb/cli/__init__.py` `ai_agent`) |
 | Gate: ask, register running session, launch, deregister | core: `vbkb/tasks/ai_call.py` `call()` |
-| Category priority (request before maintenance/legacy), lock times after a refusal | core: `vbkb/flows/ai_round.py` (`_may_launch`, `decline`, `locked`), see [ai-round.md](ai-round.md) |
+| Category priority (`request` before `maintenance` and `legacy`), lock times after a refusal | core: `vbkb/flows/ai_round.py` (`_may_launch`, `decline`, `locked`), see [ai-round.md](ai-round.md) |
 | What an error type means for attempts, circuit breakers, faults | core callers, see [ai-round.md](ai-round.md), [faults-and-alerts.md](faults-and-alerts.md) |
 | Starting `claude`, tool profiles, parsing its output, mapping to error types, reporting the limits | connector: `call.py`, `output.py`, `__init__.py` |
 | Program/login check | connector: `check.py` |
@@ -43,11 +43,15 @@ CONNECTOR = domain.AiConnector(
     settings=(*defaults.SETTINGS, *check.SETTINGS),
     wording=wording.CATALOG,
     quota="brake",
+    admin_page=ADMIN_PAGE,
 )
 ```
 
 It asks no setup questions of its own (`questions` is `None`). Its label in the choice of
-`vbkb ai-agent` is `ai_claude.agent_label` ("Claude Code – with a Claude subscription").
+`vbkb ai-agent` is `ai_claude.agent_label` ("Claude Code – with a Claude subscription"). `ADMIN_PAGE`
+puts its settings on the page `ai` of the admin interface (models and effort per task, login), shown
+only while it is chosen; name and sentence of the choice there are `admin.page.ai_claude.title` and
+`.intro` ([admin-interface.md](admin-interface.md)).
 
 Core call sites (the composed connector from the module directory):
 
@@ -56,6 +60,7 @@ Core call sites (the composed connector from the module directory):
 | `may_launch(settings, category, size_kb, task_type)` (from the quota calculator) | `vbkb/tasks/ai_call.py` `call()`; `vbkb/flows/ai_round.py` `_may_launch()` and `maintenance_wait()` (preliminary question with `PRELIMINARY_QUESTION_KB`); read-only asks for the AI page: `vbkb/tasks/heartbeat.py` `ai_decline()` (all three categories), `vbkb/tasks/web_output.py` (`request`, per pending dossier request); the "hello" pre-test in `vbkb/tasks/circuit_breakers.py` (`HELLO_KB`) |
 | `launch(settings, job)` (connector, then `record` of the calculator) | only `vbkb/tasks/ai_call.py` `call()` |
 | `display(settings)` (from the quota calculator) | `vbkb/flows/ai_round.py` `quota_report()` (CLI `vbkb ai-run --quota-report`), `vbkb/tasks/heartbeat.py`, `vbkb/tasks/alert.py` `_display()` (mail) |
+| `levels(settings)`, `refusal(settings)` (from the quota calculator, optional) | only `vbkb/cli/admin/overview.py` (overview of the admin interface) |
 | `check(settings)` (both) | `vbkb/tasks/overall_check.py`; `vbkb/tasks/alert.py` `connector_check()` (fault trigger `domain.FaultTrigger.CONNECTOR`, only severity `FAULT` texts) |
 | `agents(settings)` (from the quota calculator, optional; the brake has none) | `vbkb/flows/ai_round.py` `_SideBySide.number()` through `_agents_number()` |
 
@@ -69,13 +74,14 @@ calculator (`quota_brake.json`), the running sessions in the `running\ai\*.lock`
 |---|---|---|
 | `name` | `str` | value of `ai.connector`; package must be `vbkb.addons.ai_<name>` |
 | `launch` | `(settings, AiJob) -> AiAnswer` | `AiJob(task_type, text, dossier_id, category)`; the gate fills in `dossier_id` (`None` for work without a dossier) and `category`. `AiAnswer` must carry exactly one of `text` or `error_type` (core raises `ValueError` otherwise); `limits`, `model`, `sent_kb`, `cost`, `calculated_cost` optional |
-| `may_launch`, `display`, `agents` | optional | not delivered by a connector; the module directory sets them from the quota calculator |
+| `may_launch`, `display`, `levels`, `refusal`, `agents` | optional | not delivered by a connector; the module directory sets them from the quota calculator |
 | `check` | `(settings) -> Sequence[CheckFinding]` or `None` | `CheckFinding(text, severity)`; `None` = nothing to report |
 | `tables` | `tuple[AddonTable, ...]` | own ledger tables (`addon_<name>`), none for this connector |
 | `settings` | `tuple[AddonSettings, ...]` | own config keys, registered only when this connector is chosen |
 | `wording` | `catalog.Catalog` or `None` | display texts, keys prefixed with the add-on name; the key `<add-on>.agent_label` is the label in the choice of `vbkb ai-agent` (without it: the name) |
 | `quota` | `str` | the quota calculator it recommends (a value of `ai.quota`), `""` = none; `vbkb ai-agent` writes it to `ai.quota` when the connector is newly chosen. Here `"brake"` |
 | `questions` | `(config_path, console) -> int` or `None` | its own setup questions, asked by `vbkb ai-agent` after the choice; `console` is a `domain.Console(ask, say)` (`ask` raises `EOFError` at the end of the input). Enter keeps a value, a wrong input asks again, only what changed is written (`config.write.set_values`, reason `vbkb ai-agent`); 0 done, otherwise nothing or not all written. `None` here |
+| `admin_page` | `domain.AdminPage` or `None` | layout of its settings in the admin interface (`into="ai"`); without it they get a simple page |
 
 `AiAnswer` fields besides `text`/`error_type`/`reason`: `limits` (tuple of `AiLimit`), `model`,
 `sent_kb`, `cost` (dollars of the session; this connector leaves it empty, the opencode connector
@@ -92,12 +98,17 @@ calculator's `record`.
 until, reason)` (`task_type` is that of the job, `None` if the question is for no particular
 session: preliminary question, AI page); `record(settings, job, answer, begin) -> None` (after
 every session; `begin` = time the launch started, taken by the composed `launch`);
-`display(settings) -> str`; optional `check`; optional `agents(settings) -> int` (how many
+`display(settings) -> str`; optional `levels(settings) -> tuple[QuotaLevel, ...]` (`label`, `percent`
+used, `legacy_mark` = percent at which archived cases stop, `until`: the bars of the admin interface;
+without it only the text of `display` stands there); optional `refusal(settings) -> str` (the sentence
+while no session at all may start, empty if nothing is declined); both only read and wait only
+briefly; optional `check`; optional `admin_page` (like the connector's, `into="quota"`);
+optional `agents(settings) -> int` (how many
 sessions may run side by side now; without it one; the core holds the number between 1 and
 `domain.AGENTS_AT_MOST`); `tables`, `settings`, `wording` (keys `quota_<name>.…`), `commands`
 (`AddonCommand`s, e.g. `ai-quota`, listed before the add-ons' commands). It starts no AI; what it
 learns about a session is the job (dossier and category: `job.dossier_id`, `job.category`) and the
-`AiAnswer`. `compose`: `may_launch`/`display`/`agents` from the calculator; `launch` = connector
+`AiAnswer`. `compose`: `may_launch`/`display`/`levels`/`refusal`/`agents` from the calculator; `launch` = connector
 `launch`, then `record` (exception → warning, answer unchanged); `check` = both lists.
 
 Error types (`domain.AiErrorType`), the only failure vocabulary the core understands:
@@ -130,7 +141,7 @@ configuration. It must:
    (dollars only calculated), plus `model` and `sent_kb`. It
    delivers no `may_launch` and no `display`: the quota calculator (`ai.quota`) decides and
    shows the state. The brake works on limits (a provider without limits: requests and
-   maintenance run, legacy halts after the first successful session, see "Quota brake"); the
+   maintenance run, archived cases halt after the first successful session, see "Quota brake"); the
    budget works on cost ([quota-budget.md](quota-budget.md)).
 3. Optionally `check`, `settings`, `wording` (with `<add-on>.agent_label` for the choice),
    `quota` (the calculator that fits what it reports) and `questions` (its setup questions in
@@ -303,7 +314,8 @@ goes back. If the chosen calculator cannot be loaded, is empty or does not fit, 
 (`connector` empty) and `vbkb check` says why. The brake knows no Claude names: it works on
 the `AiLimit`s the connector reports.
 
-Besides these calls the brake brings `check` (see "Check of the brake" below) and the command
+Besides these calls the brake brings `levels` and `refusal` (see "Display" below), `check` (see
+"Check of the brake" below), its `ADMIN_PAGE` (the three numbers, on the page `quota`) and the command
 `vbkb ai-quota`. It brings no `agents`, so with it the AI round runs one session after the other. Its
 `may_launch` takes `task_type` as part of the contract and uses neither it nor the size.
 
@@ -311,20 +323,21 @@ Three settings, in percent (`quota_brake.*`, `quota_brake/defaults.py`):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `quota_brake.legacy_share_5h` | 50 | legacy starts only while the shortest limit is below this |
-| `quota_brake.legacy_share_day` | 2 | share of the longest limit legacy may use per 24 hours from the start of the legacy window |
-| `quota_brake.legacy_week_limit` | 80 | from this level of the longest limit legacy stops |
+| `quota_brake.legacy_share_5h` | 50 | archived cases start only while the shortest limit is below this |
+| `quota_brake.legacy_share_day` | 2 | share of the longest limit archived cases may use per 24 hours from the start of their window |
+| `quota_brake.legacy_week_limit` | 80 | from this level of the longest limit archived cases stop |
 
 "5-hour window" = the reported limit with the shortest `length`, "week" = the longest; with only
 one limit both are the same. The brake holds back only `legacy`; `request` and `maintenance`
 stop only at a rejecting or full limit. Only the reported level is compared with the number.
 
-> **What `legacy` is.** The core decides by whether a case is running or resting
+> **What `legacy` is.** The category of the archived cases, as every text for people calls them. The core decides by whether a case is running or resting
 > (`times.active_days`, default 7), not by the kind of work (`vbkb/tasks/task_list.py` `Level`):
 > the steps of a running case, its initial fill included, are `maintenance`; those of a resting
 > case are `legacy`, except what a new note raises. Never prepared resting cases are taken only
 > with `ai.legacy_prepare` (default on), prepared ones also without it, so the heartbeat always
-> asks `legacy`. The three numbers can be adjusted any day: `vbkb ai-quota`, or
+> asks `legacy`. The three numbers can be adjusted any day: in the admin interface
+> (page Quota), with `vbkb ai-quota`, or
 > `vbkb set quota_brake.<key> <value> --reason "…"` (see below).
 
 Release (`brake.decide`), the first matching rule decides:
@@ -339,7 +352,7 @@ flowchart TD
     D -- yes --> YES["yes"]
     D -- no --> S{"last successful session without any level?"}
     S -- yes --> NO8["no, without a time"]
-    S -- no --> E{"inside the legacy window?"}
+    S -- no --> E{"inside the window for archived cases?"}
     E -- no --> NO3["no, until the next window start"]
     E -- yes --> F{"any limit known?"}
     F -- no --> G{"AI session running?"}
@@ -356,7 +369,7 @@ flowchart TD
 
 Details:
 
-- Legacy window (`brake.rest(settings)` → `time_rule.legacy_rest`, checked with
+- Window for archived cases (`brake.rest(settings)` → `time_rule.legacy_rest`, checked with
   `time_rule.in_quiet_window`): if `times.legacy_window_start` differs from
   `times.legacy_window_end` (both default 0), these hours, all day on `times.legacy_rest_days`
   and on holidays (`times.holiday`); `times.rest_days` then do not count. Otherwise the quiet
@@ -364,12 +377,12 @@ Details:
   and holidays. It may lie in the daytime.
 - A limit whose `reset` is in the past (without `reset`: measured + `length`) counts as empty
   and not rejected.
-- The "day" of the daily share is 24 hours from the start of the legacy window, not from
+- The "day" of the daily share is 24 hours from the start of the window for archived cases, not from
   midnight: its key is the date of (now − its start hour). Window 22–6, 1.5 % used at
   23:30, request at 01:00 with a share of 2 % → same day, 0.5 % left.
 - Search for the next window start: hour by hour, at most 8 days, otherwise no time.
 - Refusal reasons come from the texts of the package (`quota_brake.rejects`, `.full`,
-  `.silent`, `.outside_window`, `.outside_window_own` for a legacy window with hours of its own,
+  `.silent`, `.outside_window`, `.outside_window_own` for archived cases with hours of their own,
   `.unknown_running`, `.week_limit`, `.share_5h`, `.share_day`), with level and number where
   there is one.
 - Running sessions: `len(ai_ledger.run_end(work_dir))`. The asking session is not yet registered.
@@ -379,7 +392,7 @@ Details:
 The state is the JSON file `quota_brake.json` in the work folder (`settings.start.work_dir`),
 rewritten whole and atomically under a short lock. Content: per limit `used`, `measured`,
 `reset`, `rejected`, `length`; the day key and `legacy_used` (percent of the longest limit used
-by legacy on that day); a short series of marks of the longest limit (name, length, at most 20
+by archived cases on that day); a short series of marks of the longest limit (name, length, at most 20
 marks of `used`/`measured`/`reset`; a series of another name or length starts anew); `silent`
 (the last successful session reported no limit with a level). Read-modify-write
 happens under the short lock `quota_brake.lock` next to it. A missing file means "no known state";
@@ -400,24 +413,30 @@ a level (a kept level does not count). A failed session leaves it.
 ### Check of the brake
 
 `check(settings)` (`quota_brake/__init__.py`) returns one fault (`quota_brake.check.silent`) while
-`silent` is set: legacy is halted, requests and maintenance go on. It ends with the next
-successful session that reports a level; if only legacy is left, a dossier request triggers one.
+`silent` is set: archived cases are halted, requests and maintenance go on. It ends with the next
+successful session that reports a level; if only archived cases are left, a dossier request triggers one.
 
 ### Display
 
 `display(settings)` returns the text for the AI page, the heartbeat and `vbkb ai-run
 --quota-report`: every stored limit (shortest first) with level and reset, the three numbers,
-the day's share used and allowed, and whether legacy runs or why it waits (the reason of `decide`
-for legacy). The core adds its own part above it (see [ai-round.md](ai-round.md),
+the day's share used and allowed, and whether archived cases run or why they are paused (the reason of
+`decide` for `legacy`). The core adds its own part above it (see [ai-round.md](ai-round.md),
 `quota_report`).
+
+`levels(settings)` gives the measured limits as numbers, shortest first: an expired one is 0, a
+rejected one without a level 100, one never reported with a level is left out. `legacy_mark` is
+`legacy_share_5h` at the shortest and `legacy_week_limit` at the longest limit (a single limit: the
+lower of both). `refusal(settings)` is the sentence "The provider declines: …" with the end of the
+longest rejection, empty without one.
 
 ### Command `vbkb ai-quota` (`quota_brake/command.py`)
 
 First the warning, framed, lines of at most 80 columns, from the core (`ai_quota.warning` in
 the core texts), then the brake's sentence on the three numbers (`quota_brake.command.numbers`),
 then one question per number with the value in force as
-default, then the start and end hour of the quiet window (`times.quiet_window_*`). A legacy
-window with hours of its own (`times.legacy_window_*`) is listed with the values, not asked. Only what
+default, then the start and end hour of the quiet window (`times.quiet_window_*`). Hours of
+their own for archived cases (`times.legacy_window_*`) are listed with the values, not asked. Only what
 changed is written (`config.write.set_values`, reason `vbkb ai-quota`), then a hint line such as
 `vbkb set quota_brake.legacy_week_limit 100`; a change takes effect from the next
 round. `--show` (also without a console on stdin) only shows the warning and the values; `--config FILE`
@@ -478,12 +497,12 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 - Program missing / cannot start → `environment`; the answer carries no limits.
 - The quota calculator raising in `record` → warning in the log; the answer still goes back
   unchanged.
-- Exception in `may_launch` → `ai_round._may_launch` locks maintenance/legacy for the recheck
+- Exception in `may_launch` → `ai_round._may_launch` locks `maintenance` and `legacy` for the recheck
   period (not while other agents work) and re-raises; `circuit_breakers.protected` catches it: fault `quota` opened, `request`
-  allowed anyway, maintenance/legacy refused without a time (see [ai-round.md](ai-round.md)).
+  allowed anyway, `maintenance` and `legacy` refused without a time (see [ai-round.md](ai-round.md)).
 - A `quota` answer with a rejected limit makes every later `may_launch` of the brake refuse until
   that limit's reset (rule 1).
-- A successful session without any level halts legacy and is reported as a fault ("Check of the
+- A successful session without any level halts archived cases and is reported as a fault ("Check of the
   brake").
 - Unknown task type → `ValueError` (programming error).
 
@@ -491,13 +510,13 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 
 | File | Responsibility |
 |---|---|
-| `vbkb/addons/ai_claude/__init__.py` | `launch`, `CONNECTOR`, text quantity, translation of the windows into limits |
+| `vbkb/addons/ai_claude/__init__.py` | `launch`, `CONNECTOR`, `ADMIN_PAGE`, text quantity, translation of the windows into limits |
 | `vbkb/addons/ai_claude/call.py` | command line, tool profiles, work dir, env, error classification regexes |
 | `vbkb/addons/ai_claude/output.py` | stream-JSON parsing, window names |
 | `vbkb/addons/ai_claude/check.py` | overall-check findings |
 | `vbkb/addons/ai_claude/defaults.py` | task types, models, setting keys, token state |
 | `vbkb/addons/ai_claude/wording.py`, `texts/*.py` | texts per language (`en`, `en_gb`, `de`, `es`) |
-| `vbkb/addons/quota_brake/__init__.py` | `CALCULATOR`, `may_launch`, `record`, `check`, `display` |
+| `vbkb/addons/quota_brake/__init__.py` | `CALCULATOR`, `ADMIN_PAGE`, `may_launch`, `record`, `check`, `display`, `levels`, `refusal` |
 | `vbkb/addons/quota_brake/brake.py` | rules, state file, display of the brake |
 | `vbkb/addons/quota_brake/command.py` | `vbkb ai-quota` |
 | `vbkb/addons/quota_brake/defaults.py` | the three settings `quota_brake.*` |
@@ -513,5 +532,6 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 - [service.md](service.md): service and heartbeat that show the display
 - [faults-and-alerts.md](faults-and-alerts.md): connector fault trigger, alert mail with display
 - [config-and-addons.md](config-and-addons.md): extension point, `ai.connector`, `ai.quota`, add-on settings
+- [admin-interface.md](admin-interface.md): pages of connector and calculator, quota bars of the overview
 - [data-and-storage.md](data-and-storage.md): ledger, add-on tables, `running\ai` locks
 - [questions-on-the-road.md](questions-on-the-road.md): the `inquiry` task type in use
