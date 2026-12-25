@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="settings_title"></title>
+  <link rel="stylesheet" href="page.css">
+</head>
+<body>
+  <h1 data-i18n="settings_title"></h1>
+  <p data-i18n="settings_intro"></p>
+  <form id="form">
+    <label for="mails" data-i18n="mails_folder"></label>
+    <input id="mails" required spellcheck="false">
+    <label for="answers" data-i18n="answers_folder"></label>
+    <input id="answers" required spellcheck="false">
+    <label for="keep_days" data-i18n="keep_days"></label>
+    <input id="keep_days" type="number" min="0" required>
+    <button data-i18n="save"></button>
+  </form>
+  <p id="status" role="status"></p>
+  <script src="common.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

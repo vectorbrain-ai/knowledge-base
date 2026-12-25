@@ -1,0 +1,185 @@
+{
+  "app_name": {
+    "message": "Asistente de correo"
+  },
+  "app_description": {
+    "message": "Entrega un correo a la IA y abre su respuesta como borrador. Nunca envía nada por sí mismo."
+  },
+  "language": {
+    "message": "es"
+  },
+  "edit_with_ai": {
+    "message": "Editar con IA"
+  },
+  "fetch_answer": {
+    "message": "Obtener respuesta"
+  },
+  "helper_missing": {
+    "message": "El programa auxiliar falta o está anticuado. Vuelva a ejecutar la instalación."
+  },
+  "mail_saved": {
+    "message": "Correo guardado para la IA"
+  },
+  "mail_not_saved": {
+    "message": "Correo no guardado"
+  },
+  "attachments_failed": {
+    "message": "No guardados por separado, solo en mail.eml: {names}"
+  },
+  "select_one_mail": {
+    "message": "Seleccione exactamente un correo."
+  },
+  "answers_loading": {
+    "message": "Buscando respuestas …"
+  },
+  "answers_ready": {
+    "message": "Respuestas listas, la más reciente arriba:"
+  },
+  "answers_none": {
+    "message": "Todavía no hay respuestas."
+  },
+  "answer_opening": {
+    "message": "Abriendo …"
+  },
+  "answer_not_opened": {
+    "message": "No ha funcionado. El motivo figura en la entrada."
+  },
+  "reply_to": {
+    "message": "Para {to}"
+  },
+  "appointment": {
+    "message": "Cita: {title}"
+  },
+  "attachments": {
+    "message": "Adjuntos: {names}"
+  },
+  "attachment_incomplete": {
+    "message": "El adjunto «{name}» no se ha leído por completo."
+  },
+  "mail_not_found": {
+    "message": "No se ha encontrado el correo original en Thunderbird."
+  },
+  "settings_title": {
+    "message": "Asistente de correo – Ajustes"
+  },
+  "settings_intro": {
+    "message": "Dos carpetas en este equipo. Si no existen, se crean."
+  },
+  "mails_folder": {
+    "message": "Correos para la IA"
+  },
+  "answers_folder": {
+    "message": "Respuestas de la IA"
+  },
+  "keep_days": {
+    "message": "Eliminar después de estos días (0 = nunca)"
+  },
+  "save": {
+    "message": "Guardar"
+  },
+  "settings_saved": {
+    "message": "Guardado, ambas carpetas existen."
+  },
+  "error_answer_unreadable": {
+    "message": "El archivo «{file}» no se puede leer o ya no existe."
+  },
+  "error_attachment_missing": {
+    "message": "El adjunto «{name}» no se ha encontrado o no se puede leer."
+  },
+  "error_bad_address": {
+    "message": "Esto no es una única dirección de correo."
+  },
+  "error_bad_arguments": {
+    "message": "La llamada es incorrecta: {reason}"
+  },
+  "error_bad_file_name": {
+    "message": "El nombre de archivo no está permitido."
+  },
+  "error_bad_keep_days": {
+    "message": "El número de días debe ser 0 o mayor."
+  },
+  "error_bad_request": {
+    "message": "Error interno: el dato «{field}» no es válido."
+  },
+  "error_bad_time": {
+    "message": "La hora del campo «{field}» no es válida."
+  },
+  "error_bad_value": {
+    "message": "El valor del campo «{field}» no es válido."
+  },
+  "error_copy_incomplete": {
+    "message": "No se ha copiado por completo: {path}"
+  },
+  "error_folder_missing": {
+    "message": "No se puede acceder a la carpeta «{folder}»."
+  },
+  "error_folder_not_creatable": {
+    "message": "No se puede crear la carpeta «{folder}»."
+  },
+  "error_internal": {
+    "message": "Error inesperado: {reason}"
+  },
+  "error_mail_unreadable": {
+    "message": "El correo guardado en «{folder}» no se puede leer."
+  },
+  "error_missing_field": {
+    "message": "En el archivo falta el campo «{field}»."
+  },
+  "error_nested_folder": {
+    "message": "Una carpeta está dentro de la otra. Elija dos carpetas separadas."
+  },
+  "error_no_message_id": {
+    "message": "El correo no tiene identificador, por ejemplo porque es un borrador. Por eso no se puede entregar."
+  },
+  "error_no_such_attachment": {
+    "message": "Este adjunto ya no existe."
+  },
+  "error_not_a_mail": {
+    "message": "«{folder}» no es la carpeta de un correo guardado."
+  },
+  "error_not_an_appointment": {
+    "message": "El archivo «{file}» no contiene ninguna cita."
+  },
+  "error_not_configured": {
+    "message": "Las carpetas aún no están definidas. Indíquelas y guárdelas en los ajustes de este complemento."
+  },
+  "error_not_json": {
+    "message": "El archivo está dañado o incompleto."
+  },
+  "error_path_not_absolute": {
+    "message": "«{folder}» no es una ruta completa."
+  },
+  "error_same_folder": {
+    "message": "Ambas carpetas son la misma. Elija dos carpetas separadas."
+  },
+  "error_senders_unreadable": {
+    "message": "La lista de remitentes conocidos no se puede leer."
+  },
+  "error_settings_unreadable": {
+    "message": "Los ajustes no se pueden leer. Vuelva a indicarlos y guardarlos en los ajustes de este complemento."
+  },
+  "error_target_exists": {
+    "message": "Ya existe un archivo en el destino: {path}"
+  },
+  "error_target_folder_missing": {
+    "message": "La carpeta de destino «{folder}» no existe."
+  },
+  "error_too_large": {
+    "message": "El archivo es demasiado grande."
+  },
+  "error_unknown_command": {
+    "message": "Error interno: el programa auxiliar no conoce «{command}»."
+  },
+  "error_unknown_field": {
+    "message": "El archivo contiene el campo desconocido «{field}»."
+  },
+  "error_unknown_kind": {
+    "message": "El archivo no es ni una respuesta ni una cita."
+  },
+  "error_write_failed": {
+    "message": "No se ha podido escribir ({reason}): {path}"
+  },
+  "error_wrong_type": {
+    "message": "El campo «{field}» del archivo tiene un contenido no válido."
+  }
+}

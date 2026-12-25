@@ -581,14 +581,19 @@ def test_the_bench_notices_a_missing_stand_in_of_the_script(bench, name):
 
 
 def test_no_test_starts_the_script_past_the_bench():
-    """The script is started in one place, `_Bench.call`; no other test file names PowerShell."""
+    """The script is started in one place, `_Bench.call`. Besides this file, only the test of the
+    mail assistant names PowerShell: once, for `mail_setup.ps1`, always with a target of its own.
+    """
     program = re.compile(
         r"""["'](?:[^"'\n]*[\\/])?(?:powershell|pwsh)(?:\.exe)?["']""", re.IGNORECASE
     )
     files = sorted((CODE_FOLDER / "tests").rglob("*.py"))
     hits = {file.name: len(program.findall(file.read_text(encoding="utf-8"))) for file in files}
     # Here: the call itself, the comparison within the bench and one in a test of the script text.
-    assert {name: number for name, number in hits.items() if number} == {Path(__file__).name: 3}
+    assert {name: number for name, number in hits.items() if number} == {
+        Path(__file__).name: 3,
+        "test_mail_setup.py": 1,
+    }
 
 
 # --- The script itself --------------------------------------------------------------------------

@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_app_name__",
+  "description": "__MSG_app_description__",
+  "version": "1",
+  "default_locale": "en",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "vbkb-mail@vectorbrain.de",
+      "strict_min_version": "140.0"
+    }
+  },
+  "icons": { "16": "icon.svg", "32": "icon.svg", "64": "icon.svg" },
+  "permissions": [
+    "messagesRead",
+    "accountsRead",
+    "compose",
+    "nativeMessaging",
+    "notifications"
+  ],
+  "background": {
+    "scripts": ["common.js", "background.js"]
+  },
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  },
+  "message_display_action": {
+    "default_title": "__MSG_edit_with_ai__",
+    "default_icon": "icon.svg"
+  },
+  "action": {
+    "default_title": "__MSG_fetch_answer__",
+    "default_icon": "icon.svg"
+  }
+}

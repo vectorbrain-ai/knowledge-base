@@ -311,6 +311,18 @@ interruption loses nothing.
    - create the folders that are missing; existing ones stay as they are;
    - `setup.json` complete, and `README.md` in the config folder from `assets/config-readme.md`;
    - then, by `ai_agent`, section **"opencode"** or section **"Claude Code"** below.
+6. **Mail assistant, last of all**, right after "Check" has set `setup_state: "done"`; not again at
+   later checks, except when the user asks for it or it is damaged. Ask once:
+   "Do you use Thunderbird?" No → finished. Yes:
+   - Open the folder `<distributor>/vbkb-mail/assets` for the user (Windows `Invoke-Item`, Linux
+     `xdg-open`) and ask them to double-click `mail_setup.cmd`; on Linux to run
+     `sh mail_setup.sh` in a terminal in that folder. **Never start it yourself:** Thunderbird may
+     not see an entry made by a program the AI agent started.
+   - When it says it is finished: in Thunderbird "Add-ons and Themes", gear wheel, "Install Add-on
+     From File…", the file `vbkb-mail.xpi` in the folder `vbkb-mail` of the user's profile. The
+     settings page opens; the user checks the two folders there and saves.
+   - Then "Check", step 6. Running `mail_setup` again renews the mail assistant and keeps mails,
+     answers and settings.
 
 Not part of this setup, on purpose, with either AI agent: how the AI addresses the user, roles,
 write locks in the memory, automatic note-taking, and any rule on what the AI agent may read,
@@ -458,9 +470,19 @@ help except where noted:
    `.vbkb-managed`; `~/.claude/CLAUDE.md` has "My configuration" with the real path (no `{{`).
 5. **Workstation, both:** one probe with the user: they name a case or a folder they know, and
    `vbkb-navigation` finds it, including the original in its data source.
+6. **Mail assistant**, only on a workstation where `<home>` exists, the folder `vbkb-mail` in the
+   user's profile. `<python>` is the line in `<home>/program/python.txt` (in PowerShell put `& ` in
+   front):
+   ```text
+   "<python>" -I -X utf8 "<home>/program/helper" check
+   ```
+   `"settings": "saved"`: good. `missing` or `unreadable`: the user opens the settings of the
+   add-on in Thunderbird and saves them. No `python.txt`, or the command does not start: "Workstation",
+   step 6, once more. This step never changes `setup_state`: vbkb works without the mail assistant.
 
 Something fails: say in one sentence what and who can fix it; `setup_state` stays `written`. All
-good: `setup_state: "done"`, and say in one sentence where the settings are.
+good: `setup_state: "done"`, and say in one sentence where the settings are. If it was not `done`
+before, a workstation is not finished yet: go on with "Workstation", step 6 (mail assistant).
 
 ## Update
 

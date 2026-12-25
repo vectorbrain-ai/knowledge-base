@@ -1,0 +1,185 @@
+{
+  "app_name": {
+    "message": "Mail assistant"
+  },
+  "app_description": {
+    "message": "Hands a mail to the AI and opens its answer as a draft. Never sends anything itself."
+  },
+  "language": {
+    "message": "en"
+  },
+  "edit_with_ai": {
+    "message": "Edit with AI"
+  },
+  "fetch_answer": {
+    "message": "Get answer"
+  },
+  "helper_missing": {
+    "message": "The helper program is missing or out of date. Please run the setup again."
+  },
+  "mail_saved": {
+    "message": "Mail saved for the AI"
+  },
+  "mail_not_saved": {
+    "message": "Mail not saved"
+  },
+  "attachments_failed": {
+    "message": "Not saved separately, only inside mail.eml: {names}"
+  },
+  "select_one_mail": {
+    "message": "Please select exactly one mail."
+  },
+  "answers_loading": {
+    "message": "Looking for answers …"
+  },
+  "answers_ready": {
+    "message": "Finished answers, newest first:"
+  },
+  "answers_none": {
+    "message": "No answers yet."
+  },
+  "answer_opening": {
+    "message": "Opening …"
+  },
+  "answer_not_opened": {
+    "message": "That did not work. The reason is shown with the entry."
+  },
+  "reply_to": {
+    "message": "To {to}"
+  },
+  "appointment": {
+    "message": "Appointment: {title}"
+  },
+  "attachments": {
+    "message": "Attachments: {names}"
+  },
+  "attachment_incomplete": {
+    "message": "The attachment “{name}” was not read completely."
+  },
+  "mail_not_found": {
+    "message": "The original mail was not found in Thunderbird."
+  },
+  "settings_title": {
+    "message": "Mail assistant – Settings"
+  },
+  "settings_intro": {
+    "message": "Two folders on this computer. They are created if they do not exist."
+  },
+  "mails_folder": {
+    "message": "Mails for the AI"
+  },
+  "answers_folder": {
+    "message": "Answers from the AI"
+  },
+  "keep_days": {
+    "message": "Delete after this many days (0 = never)"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "settings_saved": {
+    "message": "Saved, both folders exist."
+  },
+  "error_answer_unreadable": {
+    "message": "The file “{file}” cannot be read or no longer exists."
+  },
+  "error_attachment_missing": {
+    "message": "The attachment “{name}” was not found or cannot be read."
+  },
+  "error_bad_address": {
+    "message": "This is not a single mail address."
+  },
+  "error_bad_arguments": {
+    "message": "The call is wrong: {reason}"
+  },
+  "error_bad_file_name": {
+    "message": "The file name is not allowed."
+  },
+  "error_bad_keep_days": {
+    "message": "The number of days must be 0 or more."
+  },
+  "error_bad_request": {
+    "message": "Internal error: the value “{field}” does not fit."
+  },
+  "error_bad_time": {
+    "message": "The time in the field “{field}” is invalid."
+  },
+  "error_bad_value": {
+    "message": "The value in the field “{field}” is invalid."
+  },
+  "error_copy_incomplete": {
+    "message": "Not copied completely: {path}"
+  },
+  "error_folder_missing": {
+    "message": "The folder “{folder}” cannot be reached."
+  },
+  "error_folder_not_creatable": {
+    "message": "The folder “{folder}” cannot be created."
+  },
+  "error_internal": {
+    "message": "Unexpected error: {reason}"
+  },
+  "error_mail_unreadable": {
+    "message": "The saved mail in “{folder}” cannot be read."
+  },
+  "error_missing_field": {
+    "message": "The file lacks the field “{field}”."
+  },
+  "error_nested_folder": {
+    "message": "One folder is inside the other. Please choose two separate folders."
+  },
+  "error_no_message_id": {
+    "message": "The mail has no ID, for example because it is a draft. That is why it cannot be handed over."
+  },
+  "error_no_such_attachment": {
+    "message": "This attachment no longer exists."
+  },
+  "error_not_a_mail": {
+    "message": "“{folder}” is not the folder of a saved mail."
+  },
+  "error_not_an_appointment": {
+    "message": "The file “{file}” does not contain an appointment."
+  },
+  "error_not_configured": {
+    "message": "The folders are not set yet. Please enter and save them in the settings of this add-on."
+  },
+  "error_not_json": {
+    "message": "The file is damaged or incomplete."
+  },
+  "error_path_not_absolute": {
+    "message": "“{folder}” is not a full path."
+  },
+  "error_same_folder": {
+    "message": "Both folders are the same. Please choose two separate folders."
+  },
+  "error_senders_unreadable": {
+    "message": "The list of known senders cannot be read."
+  },
+  "error_settings_unreadable": {
+    "message": "The settings cannot be read. Please enter and save them again in the settings of this add-on."
+  },
+  "error_target_exists": {
+    "message": "There already is a file at the target: {path}"
+  },
+  "error_target_folder_missing": {
+    "message": "The target folder “{folder}” does not exist."
+  },
+  "error_too_large": {
+    "message": "The file is too large."
+  },
+  "error_unknown_command": {
+    "message": "Internal error: the helper program does not know “{command}”."
+  },
+  "error_unknown_field": {
+    "message": "The file contains the unknown field “{field}”."
+  },
+  "error_unknown_kind": {
+    "message": "The file is neither a reply nor an appointment."
+  },
+  "error_write_failed": {
+    "message": "Writing failed ({reason}): {path}"
+  },
+  "error_wrong_type": {
+    "message": "The field “{field}” in the file has invalid content."
+  }
+}

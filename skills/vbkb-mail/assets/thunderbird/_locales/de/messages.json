@@ -1,0 +1,185 @@
+{
+  "app_name": {
+    "message": "Mailassistent"
+  },
+  "app_description": {
+    "message": "Gibt eine Mail an die KI und öffnet ihre Antwort als Entwurf. Sendet nie selbst."
+  },
+  "language": {
+    "message": "de"
+  },
+  "edit_with_ai": {
+    "message": "Mit KI bearbeiten"
+  },
+  "fetch_answer": {
+    "message": "Antwort holen"
+  },
+  "helper_missing": {
+    "message": "Das Hilfsprogramm fehlt oder ist veraltet. Bitte die Einrichtung noch einmal starten."
+  },
+  "mail_saved": {
+    "message": "Mail für die KI gespeichert"
+  },
+  "mail_not_saved": {
+    "message": "Mail nicht gespeichert"
+  },
+  "attachments_failed": {
+    "message": "Nicht einzeln gespeichert, nur in mail.eml: {names}"
+  },
+  "select_one_mail": {
+    "message": "Bitte genau eine Mail auswählen."
+  },
+  "answers_loading": {
+    "message": "Suche Antworten …"
+  },
+  "answers_ready": {
+    "message": "Fertige Antworten, die neueste oben:"
+  },
+  "answers_none": {
+    "message": "Noch keine Antwort da."
+  },
+  "answer_opening": {
+    "message": "Wird geöffnet …"
+  },
+  "answer_not_opened": {
+    "message": "Das hat nicht geklappt. Der Grund steht beim Eintrag."
+  },
+  "reply_to": {
+    "message": "An {to}"
+  },
+  "appointment": {
+    "message": "Termin: {title}"
+  },
+  "attachments": {
+    "message": "Anhänge: {names}"
+  },
+  "attachment_incomplete": {
+    "message": "Der Anhang „{name}“ wurde nicht vollständig gelesen."
+  },
+  "mail_not_found": {
+    "message": "Die ursprüngliche Mail wurde in Thunderbird nicht gefunden."
+  },
+  "settings_title": {
+    "message": "Mailassistent – Einstellungen"
+  },
+  "settings_intro": {
+    "message": "Zwei Ordner auf diesem Rechner. Fehlen sie, werden sie angelegt."
+  },
+  "mails_folder": {
+    "message": "Mails für die KI"
+  },
+  "answers_folder": {
+    "message": "Antworten der KI"
+  },
+  "keep_days": {
+    "message": "Nach so vielen Tagen löschen (0 = nie)"
+  },
+  "save": {
+    "message": "Speichern"
+  },
+  "settings_saved": {
+    "message": "Gespeichert, beide Ordner sind da."
+  },
+  "error_answer_unreadable": {
+    "message": "Die Datei „{file}“ ist nicht lesbar oder nicht mehr da."
+  },
+  "error_attachment_missing": {
+    "message": "Der Anhang „{name}“ wurde nicht gefunden oder ist nicht lesbar."
+  },
+  "error_bad_address": {
+    "message": "Das ist keine einzelne Mailadresse."
+  },
+  "error_bad_arguments": {
+    "message": "Der Aufruf ist falsch: {reason}"
+  },
+  "error_bad_file_name": {
+    "message": "Der Dateiname ist nicht erlaubt."
+  },
+  "error_bad_keep_days": {
+    "message": "Die Zahl der Tage muss 0 oder größer sein."
+  },
+  "error_bad_request": {
+    "message": "Interner Fehler: Die Angabe „{field}“ passt nicht."
+  },
+  "error_bad_time": {
+    "message": "Die Zeit im Feld „{field}“ ist ungültig."
+  },
+  "error_bad_value": {
+    "message": "Der Wert im Feld „{field}“ ist ungültig."
+  },
+  "error_copy_incomplete": {
+    "message": "Nicht vollständig kopiert: {path}"
+  },
+  "error_folder_missing": {
+    "message": "Der Ordner „{folder}“ ist nicht erreichbar."
+  },
+  "error_folder_not_creatable": {
+    "message": "Der Ordner „{folder}“ lässt sich nicht anlegen."
+  },
+  "error_internal": {
+    "message": "Unerwarteter Fehler: {reason}"
+  },
+  "error_mail_unreadable": {
+    "message": "Die gespeicherte Mail in „{folder}“ ist nicht lesbar."
+  },
+  "error_missing_field": {
+    "message": "In der Datei fehlt das Feld „{field}“."
+  },
+  "error_nested_folder": {
+    "message": "Ein Ordner liegt im anderen. Bitte zwei getrennte Ordner wählen."
+  },
+  "error_no_message_id": {
+    "message": "Die Mail hat keine Kennung, zum Beispiel weil sie ein Entwurf ist. Darum lässt sie sich nicht übergeben."
+  },
+  "error_no_such_attachment": {
+    "message": "Diesen Anhang gibt es nicht mehr."
+  },
+  "error_not_a_mail": {
+    "message": "„{folder}“ ist kein Ordner einer gespeicherten Mail."
+  },
+  "error_not_an_appointment": {
+    "message": "Die Datei „{file}“ enthält keinen Termin."
+  },
+  "error_not_configured": {
+    "message": "Die Ordner sind noch nicht festgelegt. Bitte in den Einstellungen dieses Add-ons eintragen und speichern."
+  },
+  "error_not_json": {
+    "message": "Die Datei ist beschädigt oder unvollständig."
+  },
+  "error_path_not_absolute": {
+    "message": "„{folder}“ ist kein vollständiger Pfad."
+  },
+  "error_same_folder": {
+    "message": "Beide Ordner sind gleich. Bitte zwei getrennte Ordner wählen."
+  },
+  "error_senders_unreadable": {
+    "message": "Die Liste der bekannten Absender ist nicht lesbar."
+  },
+  "error_settings_unreadable": {
+    "message": "Die Einstellungen sind nicht lesbar. Bitte in den Einstellungen dieses Add-ons neu eintragen und speichern."
+  },
+  "error_target_exists": {
+    "message": "Am Ziel gibt es schon eine Datei: {path}"
+  },
+  "error_target_folder_missing": {
+    "message": "Den Zielordner „{folder}“ gibt es nicht."
+  },
+  "error_too_large": {
+    "message": "Die Datei ist zu groß."
+  },
+  "error_unknown_command": {
+    "message": "Interner Fehler: Das Hilfsprogramm kennt „{command}“ nicht."
+  },
+  "error_unknown_field": {
+    "message": "Die Datei enthält das unbekannte Feld „{field}“."
+  },
+  "error_unknown_kind": {
+    "message": "Die Datei ist weder eine Antwort noch ein Termin."
+  },
+  "error_write_failed": {
+    "message": "Schreiben nicht möglich ({reason}): {path}"
+  },
+  "error_wrong_type": {
+    "message": "Das Feld „{field}“ in der Datei hat einen ungültigen Inhalt."
+  }
+}

@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; }
+body { font: 14px system-ui, sans-serif; margin: 20px; max-width: 640px; }
+h1 { font-size: 20px; }
+label { display: block; margin: 14px 0 4px; font-weight: 600; }
+input { width: 100%; box-sizing: border-box; padding: 6px; font: inherit; }
+input[type="number"] { width: 8em; }
+form button { display: block; margin-top: 16px; padding: 6px 16px; font: inherit; }
+#answers { list-style: none; padding: 0; margin: 0; }
+#answers button {
+  display: block; width: 100%; margin-bottom: 6px; padding: 8px 10px;
+  font: inherit; text-align: left; overflow-wrap: anywhere;
+}
+small { display: block; opacity: 0.8; }
+.error { color: light-dark(#b3261e, #ff9a92); opacity: 1; }
+.error:empty { display: none; }
