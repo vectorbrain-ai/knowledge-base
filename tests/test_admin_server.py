@@ -151,7 +151,7 @@ class Aside:
 
 def test_without_key_wrong_host_or_foreign_origin_no_access(world):
     port, key = world.server.port, world.server.key
-    for path in ("/", "/app.js", "/app.css", "/unknown"):
+    for path in ("/", "/app.js", "/editor.js", "/app.css", "/unknown"):
         assert world.request("GET", path)[0] == 403
         assert world.request("GET", f"{path}?k=wrong")[0] == 403
         assert world.request("GET", path, key=key)[0] == 403  # the header is only for the API
@@ -191,12 +191,13 @@ def test_security_headers(world):
     answers = [
         world.page(),
         world.page("/app.js"),
+        world.page("/editor.js"),
         world.page("/unknown"),
         world.request("GET", "/"),
         world.request("GET", "/api/state", key=world.server.key),
         world.request("PUT", "/api/save", key=world.server.key),
     ]
-    assert [status for status, _, _ in answers] == [200, 200, 404, 403, 200, 501]
+    assert [status for status, _, _ in answers] == [200, 200, 200, 404, 403, 200, 501]
     for _, head, _ in answers:
         assert head["Content-Security-Policy"] == (
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -209,8 +210,14 @@ def test_security_headers(world):
         assert "Access-Control-Allow-Origin" not in head
 
 
-def test_only_the_three_files_are_served(world):
-    kinds = {"/": "text/html", "/app.js": "text/javascript", "/app.css": "text/css"}
+def test_only_the_files_of_the_page_are_served(world):
+    kinds = {
+        "/": "text/html",
+        "/app.js": "text/javascript",
+        "/editor.js": "text/javascript",
+        "/app.css": "text/css",
+    }
+    assert set(server.FILES) == set(kinds)
     for path, kind in kinds.items():
         status, head, _ = world.page(path)
         assert status == 200 and head["Content-Type"] == f"{kind}; charset=utf-8"
@@ -233,7 +240,7 @@ def test_only_the_three_files_are_served(world):
 def test_the_page_hands_the_key_to_its_own_files(world):
     _, _, text = world.page()
     assert server.KEY_MARK not in text
-    for path in ("/app.js", "/app.css"):
+    for path in ("/app.js", "/editor.js", "/app.css"):
         assert f'"{path}?k={world.server.key}"' in text
 
 

@@ -369,12 +369,13 @@ class AdminSection:
     `condition` is a pair `(key, value)`: the section only counts while the setting has that
     value (for a list: contains it). `rows` and `columns` together make a table; its fields then
     stand row by row. `widget` names a view of its own ("mode", "week_plan", "waking",
-    "connector", "quota", "modules", "actions", "senders"), empty is none; "week_plan" shows only
-    the plan of the week, "waking" the same plan and, in continuous operation, above it the hint
-    that waking only happens in energy saving mode; "actions" has the buttons to check the
-    connection of a channel and to create its read pointer, "senders" lists who wrote without being
-    allowed to (`AdminPage.senders`). `secrets`: names of passwords and keys that are entered here,
-    shown behind the fields; their values stand only in the secrets file.
+    "connector", "quota", "modules", "actions", "senders", "dossier_editor"), empty is none;
+    "week_plan" shows only the plan of the week, "waking" the same plan and, in continuous
+    operation, above it the hint that waking only happens in energy saving mode; "actions" has the
+    buttons to check the connection of a channel and to create its read pointer, "senders" lists
+    who wrote without being allowed to (`AdminPage.senders`). `secrets`: names of passwords and
+    keys that are entered here, shown behind the fields; their values stand only in the secrets
+    file.
     """
 
     name: str

@@ -29,6 +29,20 @@ FIELD_TYPE = ("text", "texts", "date", "period", "value", "values", "case", "ent
 HEADER_TYPE = ("text", "value", "date")
 SOURCES = ("ai", "facts", "script", "fixed")
 BLOCKS = ("inventory", "further", "edit")
+# Fields of the header that the program sets; the company cannot overwrite them.
+PROGRAM_FIELDS = (
+    "num",
+    "name",
+    "folder_path",
+    "incorporated_until",
+    "change_incorporated_until",
+    "still_not_incorporated",
+    "count_documents",
+    "deep_scan_state",
+    "excluded",
+    "tags",
+    "base",
+)
 # `end` and `uncertain` are heads of the AI answer in lines (`rules.answer_lines`).
 RESERVED = (
     "state",

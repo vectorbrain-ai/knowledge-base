@@ -1,0 +1,785 @@
+{
+ "title": "Bauunternehmen",
+ "text": "Für Bauunternehmen im Hochbau und Umbau: Eine Akte je Bauvorhaben, vom Angebot bis zum Ende der Gewährleistung, mit Auftraggeber, Leistung, Vertrag, Nachträgen, Terminen, Nachunternehmern und Mängeln. Bauaufgabe, Gebäudeart und Stand sind feste Begriffe, danach lässt sich über alle Akten sicher suchen.",
+ "notes": [
+  "Personen- und Vertragsdaten: Läuft die KI bei einem Anbieter in der Cloud, verlassen Namen, Preise und Vertragsinhalte Ihre Firma. Klären Sie vorher, ob das mit dem Datenschutz und mit der Vertraulichkeit vereinbar ist, die Sie Auftraggebern und Nachunternehmern zugesagt haben. Auch interne Kalkulationen gehen an die KI, wenn sie als Kerndokument zählen, etwa weil sie im Angebotsordner liegen. Liegen sie in einem eigenen Ordner, tragen Sie ihn auf der Seite „Datenquellen“ unter „Ausgenommene Ordner“ ein, etwa **/Kalkulation: Dann wird nichts daraus gelesen. Das gilt nur für ganze Ordner, nicht für einzelne Dateien.",
+  "Die Termine und Fristen in der Akte sind eine Lesehilfe. Sie ersetzen keine Terminüberwachung, auch nicht für das Ende der Gewährleistung.",
+  "Abschnitte mit der Herkunft „KI aus den Dokumenten“ schreibt die KI nur aus den Kerndokumenten, und davon liest sie nur den Anfang. Listen wie Nachträge oder Mängel können deshalb unvollständig sein. Tragen Sie auf der Seite „Einlesen“ unter „Wortlisten der Firma“ in der Zeile „Kerndokumente“ Wortteile ein, die in Ihren Dateinamen oder im Ordner direkt darüber vorkommen, das Wichtigste zuerst, etwa: vertr, auftr, nachtr, angebot, schlussrechnung, bürgschaft, abnahme, mängel, mangel, behinderung, bedenken. Heißen Ihre Dateien „Maengel“ oder „Buergschaft“, auch diese Schreibweise."
+ ],
+ "settings": {
+  "dossier.page": [
+   {
+    "title": "Bearbeitung durch den Scan-Rechner",
+    "source": "script",
+    "script": "edit"
+   },
+   {
+    "title": "A. Bauvorhaben und Auftraggeber",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "bauvorhaben",
+      "instruction": "Welches Bauvorhaben es ist und wo gebaut wird. Leistungsumfang, Angebot, Auftrag, Nachträge, Rechnungen, Sicherheiten und Beträge haben eigene Abschnitte, die aus den Dokumenten geschrieben werden: hier und in den übrigen Teilen aus diesen Angaben weglassen, auch unter „misc“ (Sonstiges). Ihre Fristen, zum Beispiel die Bindefrist unseres Angebots, bleiben den weiteren Terminen und den Regeln dort überlassen. Termine gehören nur in die Teile für Termine. „misc“ ist hier höchstens für die Baustelle selbst da, zum Beispiel Zufahrt oder Grundstücksgröße.",
+      "fields": [
+       {
+        "name": "bauvorhaben",
+        "type": "text",
+        "caption": "Bauvorhaben",
+        "instruction": "Kurze Bezeichnung, wie sie in den Dokumenten oder im Ordnernamen steht, zum Beispiel „Neubau Mehrfamilienhaus Lindenstraße 12“.",
+        "header": true
+       },
+       {
+        "name": "adresse",
+        "type": "text",
+        "caption": "Adresse",
+        "instruction": "Straße und Hausnummer der Baustelle. Nie die Anschrift einer Firma."
+       },
+       {
+        "name": "ort",
+        "type": "text",
+        "caption": "Ort",
+        "instruction": "Postleitzahl und Ort der Baustelle."
+       }
+      ]
+     },
+     {
+      "part": "auftraggeber",
+      "instruction": "Für wen unsere Firma baut oder anbietet. Das kann auch ein anderes Bauunternehmen sein.",
+      "fields": [
+       {
+        "name": "auftraggeber",
+        "type": "text",
+        "caption": "Auftraggeber",
+        "instruction": "Name der Person oder Firma, die uns beauftragt oder anfragt.",
+        "header": true
+       },
+       {
+        "name": "anschrift",
+        "type": "text",
+        "caption": "Anschrift",
+        "instruction": "Postanschrift des Auftraggebers."
+       },
+       {
+        "name": "vertreten_durch",
+        "type": "text",
+        "caption": "Vertreten durch",
+        "instruction": "Wer nach seiner Rolle für den Auftraggeber handelt, zum Beispiel Geschäftsführung, Projektsteuerung oder Hausverwaltung. Name und Rolle, sonst leer."
+       },
+       {
+        "name": "zeichen_auftraggeber",
+        "type": "text",
+        "caption": "Zeichen des Auftraggebers",
+        "instruction": "Projekt-, Bestell- oder Vergabenummer des Auftraggebers. Nie unsere eigene Nummer; ist unklar, wessen Nummer es ist, leer."
+       }
+      ]
+     },
+     {
+      "part": "planung_auftraggeber",
+      "instruction": "Wer auf der Seite des Auftraggebers plant und den Bau überwacht.",
+      "fields": [
+       {
+        "name": "planer",
+        "type": "entries",
+        "caption": "Planer und Bauleitung des Auftraggebers",
+        "instruction": "Je Büro ein Eintrag; wer dort arbeitet, steht im selben Eintrag, nicht in einem eigenen. Eine Person bekommt nur dann einen Eintrag, wenn kein Büro bekannt ist. Nie der Bauleiter unserer Firma.",
+        "subfields": [
+         {
+          "name": "aufgabe",
+          "type": "text",
+          "caption": "Aufgabe",
+          "instruction": "Zum Beispiel Architekt, Tragwerksplaner oder Bauleitung des Auftraggebers."
+         },
+         {
+          "name": "name",
+          "type": "text",
+          "caption": "Name",
+          "instruction": "Büro und, soweit bekannt, die Person dort, zum Beispiel „(Büro), Ansprechpartner: (Person)“."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "B. Art der Bauaufgabe",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "bauaufgabe",
+      "instruction": "Was für ein Bauvorhaben es ist. Maßgeblich ist das ganze Vorhaben, nicht nur der Anteil unserer Firma.",
+      "fields": [
+       {
+        "name": "bauaufgabe",
+        "type": "value",
+        "value_list": "bauaufgaben",
+        "caption": "Bauaufgabe",
+        "instruction": "Genau ein Begriff, bei mehreren der Schwerpunkt. Passt keiner, „Sonstiges“.",
+        "header": true
+       },
+       {
+        "name": "gebaeudeart",
+        "type": "value",
+        "value_list": "gebaeudearten",
+        "caption": "Gebäudeart",
+        "instruction": "Genau ein Begriff, nach der Nutzung, die das Gebäude nach dem Bau hat. Passt keiner, „Sonstiges“.",
+        "header": true
+       },
+       {
+        "name": "beschreibung",
+        "type": "text",
+        "caption": "Beschreibung",
+        "instruction": "Ein bis drei Sätze zum Gebäude und zur Bauaufgabe, mit Größe, Geschossen oder Zahl der Wohnungen, soweit genannt."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "C. Leistung und Umfang",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "leistung",
+      "instruction": "Was unsere Firma laut Auftrag zu leisten hat; ohne Auftrag, was sie anbietet. Es gilt die neueste Fassung.",
+      "fields": [
+       {
+        "name": "ausfuehrung",
+        "type": "value",
+        "value_list": "ausfuehrungsarten",
+        "caption": "Ausführung",
+        "instruction": "Wie weit unsere Leistung insgesamt reicht. Passt kein Begriff, „Sonstiges“."
+       },
+       {
+        "name": "eigene_gewerke",
+        "type": "values",
+        "value_list": "gewerke",
+        "caption": "Eigene Gewerke",
+        "instruction": "Gewerke aus dem zuletzt vereinbarten Umfang, mit beauftragten Nachträgen; ohne Auftrag aus unserem neuesten Angebot. Nur, was nicht an Nachunternehmer vergeben ist. Was in keinen Begriff passt, „Sonstiges“."
+       },
+       {
+        "name": "umfang",
+        "type": "texts",
+        "caption": "Leistungsumfang",
+        "instruction": "Die wichtigsten Leistungen, je Punkt ein kurzer Satz, mit Mengen nur, wo sie den Umfang zeigen."
+       },
+       {
+        "name": "nicht_enthalten",
+        "type": "texts",
+        "caption": "Nicht enthalten",
+        "instruction": "Nur was Angebot oder Vertrag ausdrücklich ausschließt oder dem Auftraggeber überlässt. Nichts schließen aus dem, was fehlt."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "D. Vertrag und Vergütung",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "vertrag",
+      "instruction": "Auf welcher Grundlage unsere Firma für den Auftraggeber arbeitet. Verträge mit Nachunternehmern gehören nicht hierher.",
+      "fields": [
+       {
+        "name": "vertragsart",
+        "type": "value",
+        "value_list": "vertragsarten",
+        "caption": "Vertragsart",
+        "instruction": "„Bauvertrag mit VOB/B“, wenn die VOB/B vereinbart ist, auch neben dem BGB. „Bauvertrag nach BGB ohne VOB/B“ nur, wenn die Dokumente das BGB als Grundlage nennen und keine VOB/B vereinbaren. Nennen sie eine andere Grundlage, „Sonstiges“; nennen sie keine, leer."
+       },
+       {
+        "name": "verguetungsart",
+        "type": "values",
+        "value_list": "verguetungsarten",
+        "caption": "Vergütungsart",
+        "instruction": "Meist ein Begriff; mehrere nur, wenn Teile der Leistung verschieden vergütet werden."
+       },
+       {
+        "name": "besondere_bedingungen",
+        "type": "texts",
+        "caption": "Besondere Bedingungen",
+        "instruction": "Vereinbarungen, die man im Alltag kennen muss, zum Beispiel Vertragsstrafe, Skonto oder Zahlungsplan. Je Punkt ein kurzer Satz."
+       },
+       {
+        "name": "gewaehrleistungsfrist",
+        "type": "text",
+        "caption": "Gewährleistungsfrist",
+        "instruction": "Dauer, wie mit dem Auftraggeber vereinbart, zum Beispiel „5 Jahre ab Abnahme“. Nie die Frist eines Nachunternehmers."
+       },
+       {
+        "name": "baubeginn_vereinbart",
+        "type": "date",
+        "caption": "Baubeginn vereinbart",
+        "instruction": "Beginn unserer Arbeiten, wie zuletzt von beiden Seiten vereinbart. Einen neuen Termin, den nur eine Seite nennt, nicht übernehmen. Der vereinbarte Termin bleibt stehen, auch wenn er nicht eingehalten wurde."
+       },
+       {
+        "name": "fertigstellung_vereinbart",
+        "type": "date",
+        "caption": "Fertigstellung vereinbart",
+        "instruction": "Fertigstellung unserer Leistung, wie zuletzt von beiden Seiten vereinbart. Einen neuen Termin, den nur eine Seite nennt, nicht übernehmen. Der vereinbarte Termin bleibt stehen, auch wenn er nicht eingehalten wurde."
+       }
+      ]
+     },
+     {
+      "part": "auftragssumme",
+      "instruction": "Für welche Summe unsere Firma dem Auftraggeber anbietet und von ihm beauftragt ist. Keine Angebote und Verträge von Nachunternehmern und Lieferanten. Beträge mit Währung und „netto“ oder „brutto“, soweit genannt. Nichts zusammenrechnen.",
+      "fields": [
+       {
+        "name": "angebotssumme",
+        "type": "text",
+        "caption": "Angebotssumme",
+        "instruction": "Summe unseres neuesten Angebots für die Hauptleistung, ohne Nachträge."
+       },
+       {
+        "name": "auftragssumme",
+        "type": "text",
+        "caption": "Auftragssumme",
+        "instruction": "Summe aus Auftrag oder Vertrag, ohne Nachträge. Ohne Auftrag leer, nie die Angebotssumme eintragen."
+       },
+       {
+        "name": "auftrag_vom",
+        "type": "date",
+        "caption": "Auftrag vom",
+        "instruction": "Datum des Auftragsschreibens oder Vertrags."
+       }
+      ]
+     },
+     {
+      "part": "nachtraege",
+      "instruction": "Nachträge unserer Firma an den Auftraggeber, der älteste zuerst. Gibt es keine, bleibt die Liste leer.",
+      "fields": [
+       {
+        "name": "nachtraege",
+        "type": "entries",
+        "caption": "Nachträge",
+        "instruction": "Je Nachtrag ein Eintrag mit dem neuesten Stand, nicht je Schreiben.",
+        "subfields": [
+         {
+          "name": "nachtrag",
+          "type": "text",
+          "caption": "Nachtrag",
+          "instruction": "Nummer und Inhalt in wenigen Worten."
+         },
+         {
+          "name": "betrag",
+          "type": "text",
+          "caption": "Betrag",
+          "instruction": "Mit Währung und „netto“ oder „brutto“, soweit genannt. Beauftragter Betrag, sonst der angebotene."
+         },
+         {
+          "name": "stand",
+          "type": "value",
+          "value_list": "nachtragsstaende",
+          "caption": "Stand",
+          "instruction": "„Beauftragt“ nur, wenn der Auftraggeber Leistung und Preis zugestimmt hat; dabei bleibt es, auch wenn er später Nachweise verlangt oder die Rechnung dazu beanstandet. Das gehört dann zu den offenen Punkten. „Dem Grunde nach anerkannt“, wenn er die Leistung anerkannt hat, der Preis aber offen oder strittig ist. „Strittig“ nur, wenn auch die Leistung nicht anerkannt ist und die Seiten verschiedener Ansicht sind. Passt kein Begriff, „Sonstiges“."
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Stand vom",
+          "instruction": "Datum des Dokuments, aus dem der Stand hervorgeht."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "schlussrechnung",
+      "instruction": "Die Schlussrechnung unserer Firma an den Auftraggeber. Keine Abschlagsrechnungen und keine Rechnungen von Nachunternehmern oder Lieferanten. Gibt es keine Schlussrechnung, bleiben die Felder leer.",
+      "fields": [
+       {
+        "name": "betrag",
+        "type": "text",
+        "caption": "Schlussrechnung",
+        "instruction": "Gesamtbetrag der Schlussrechnung vor Abzug der Abschlagszahlungen, mit Währung und „netto“ oder „brutto“, soweit genannt."
+       },
+       {
+        "name": "datum",
+        "type": "date",
+        "caption": "Schlussrechnung vom",
+        "instruction": "Datum der Schlussrechnung."
+       }
+      ]
+     },
+     {
+      "part": "sicherheiten",
+      "instruction": "Sicherheiten zwischen Auftraggeber und unserer Firma. Gibt es keine, bleibt die Liste leer.",
+      "fields": [
+       {
+        "name": "sicherheiten",
+        "type": "entries",
+        "caption": "Sicherheiten",
+        "subfields": [
+         {
+          "name": "art",
+          "type": "text",
+          "caption": "Art",
+          "instruction": "Zum Beispiel Vertragserfüllungsbürgschaft, Gewährleistungsbürgschaft oder Sicherheitseinbehalt."
+         },
+         {
+          "name": "hoehe",
+          "type": "text",
+          "caption": "Höhe",
+          "instruction": "Betrag oder Prozentsatz, wie genannt."
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Datum",
+          "instruction": "Datum des Dokuments, das die Sicherheit nennt."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "E. Termine und Fristen",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "termine",
+      "instruction": "Die Haupttermine unserer Leistung. Nur was in einem Dokument steht, nie selbst berechnen. Baubeginn, Fertigstellung und Abnahme nur, wenn sie stattgefunden haben; ein nur vereinbarter oder geplanter Tag gehört nicht hierher.",
+      "fields": [
+       {
+        "name": "baubeginn_tatsaechlich",
+        "type": "date",
+        "caption": "Baubeginn tatsächlich",
+        "instruction": "Nur wenn aus den Angaben hervorgeht, dass an diesem Tag begonnen wurde. Sonst leer."
+       },
+       {
+        "name": "fertigstellung_tatsaechlich",
+        "type": "date",
+        "caption": "Fertigstellung tatsächlich",
+        "instruction": "Nur wenn aus den Angaben hervorgeht, dass die Leistung an diesem Tag fertig war. Sonst leer."
+       },
+       {
+        "name": "abnahme",
+        "type": "date",
+        "caption": "Abnahme",
+        "instruction": "Tag, an dem der Auftraggeber die gesamte Leistung abgenommen hat. Eine Teilabnahme gehört zu den weiteren Terminen."
+       },
+       {
+        "name": "gewaehrleistung_bis",
+        "type": "date",
+        "caption": "Ende der Gewährleistung",
+        "instruction": "Ende der Gewährleistung unserer Firma, nur wenn ein Dokument das Datum selbst nennt. Nie aus Abnahme und Dauer berechnen, dann leer."
+       }
+      ]
+     },
+     {
+      "part": "weitere_termine",
+      "instruction": "Nur Termine und Fristen, die jemand im Blick haben muss oder die sonst nirgends in der Akte stehen, der früheste zuerst. Was schon bei den Hauptterminen steht, nicht wiederholen. Keine Ereignisse, die in andere Abschnitte gehören, zum Beispiel Anfrage, Angebot, Auftrag, beauftragte Nachträge, Rechnungen, Bürgschaften oder erledigte Mängel. Eine Frist zur Beseitigung von Mängeln oder für Restarbeiten gehört hierher, solange die Angaben nicht zeigen, dass alle erledigt sind, ebenso Ablauf oder Rückgabe einer Bürgschaft. Der Baubeginn und die Fertigstellung, die unsere Firma mit dem Auftraggeber vereinbart hat, gehören nicht hierher, sie stehen beim Vertrag. Ein zugesagter Termin eines Nachunternehmers oder Lieferanten gehört hierher. Die Abnahme nur, solange die Angaben nicht zeigen, dass sie stattgefunden hat, und als geplant bezeichnet. Eine Teilabnahme gehört hierher. Keine Rechnungsdaten und keine Zahlungsziele, weil die Angaben nicht sagen, wessen Rechnung es ist. Was hier ausgeschlossen ist, ganz weglassen, auch unter „misc“ (Sonstiges).",
+      "fields": [
+       {
+        "name": "weitere_termine",
+        "type": "entries",
+        "caption": "Weitere Termine und Fristen",
+        "subfields": [
+         {
+          "name": "was",
+          "type": "text",
+          "caption": "Wofür",
+          "instruction": "Zum Beispiel „Bindefrist unseres Angebots“, „Rohbau fertig“ oder „Abnahme geplant“. Betrifft der Termin einen Nachunternehmer oder Lieferanten, die Firma nennen, zum Beispiel „Bindefrist des Angebots von (Firma)“. Zeigen die Angaben nicht, wen eine Frist betrifft, den Eintrag weglassen, außer bei Mängeln, Restarbeiten und Bürgschaften."
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Datum",
+          "instruction": "Bei einem Zeitraum das Ende."
+         },
+         {
+          "name": "dokument_vom",
+          "type": "date",
+          "caption": "Laut Dokument vom",
+          "instruction": "Datum des Dokuments, das den Termin nennt."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "F. Nachunternehmer und Lieferanten",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "nachunternehmer",
+      "instruction": "Firmen, die unsere Firma für dieses Bauvorhaben beauftragt hat. Wer nur angefragt wurde oder angeboten hat, gehört nicht hierher, ebenso wenig Firmen, die der Auftraggeber selbst beauftragt.",
+      "fields": [
+       {
+        "name": "nachunternehmer",
+        "type": "entries",
+        "caption": "Nachunternehmer und Lieferanten",
+        "instruction": "Je Firma ein Eintrag.",
+        "subfields": [
+         {
+          "name": "firma",
+          "type": "text",
+          "caption": "Firma"
+         },
+         {
+          "name": "gewerke",
+          "type": "values",
+          "value_list": "gewerke",
+          "caption": "Gewerk",
+          "instruction": "Bei Lieferanten das Gewerk, für das sie liefern. Passt kein Begriff, „Sonstiges“."
+         },
+         {
+          "name": "leistung",
+          "type": "text",
+          "caption": "Leistung",
+          "instruction": "Was die Firma ausführt oder liefert, in einem kurzen Satz."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "G. Bauablauf und Besonderheiten",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "behinderungen",
+      "instruction": "Behinderungen und Unterbrechungen des Bauablaufs. Sachlich und ohne Bewertung, wer schuld ist; was nur eine Seite behauptet, als Behauptung kennzeichnen.",
+      "fields": [
+       {
+        "name": "behinderungen",
+        "type": "entries",
+        "caption": "Behinderungen",
+        "instruction": "Je Behinderung ein Eintrag mit dem neuesten Stand, nicht je Schreiben.",
+        "subfields": [
+         {
+          "name": "was",
+          "type": "text",
+          "caption": "Was",
+          "instruction": "Ursache und Folge in einem Satz, mit altem und neuem Termin, soweit genannt, zum Beispiel „Laut unserer Anzeige fehlen Ausführungspläne, die Maurerarbeiten ruhen“."
+         },
+         {
+          "name": "von",
+          "type": "text",
+          "caption": "Angezeigt von",
+          "instruction": "Firma oder Person, die die Behinderung angezeigt hat."
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Angezeigt am"
+         },
+         {
+          "name": "stand",
+          "type": "value",
+          "value_list": "klaerungsstaende",
+          "caption": "Stand",
+          "instruction": "„Erledigt“ nur, wenn ein Dokument das Ende der Behinderung belegt."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "bedenken",
+      "instruction": "Bedenken, die eine Baufirma gegen die vorgesehene Ausführung, gelieferte Stoffe oder Vorleistungen anderer angemeldet hat. Als Ansicht dieser Firma wiedergeben, nicht als Tatsache.",
+      "fields": [
+       {
+        "name": "bedenken",
+        "type": "entries",
+        "caption": "Bedenken",
+        "instruction": "Je Bedenken ein Eintrag mit dem neuesten Stand, nicht je Schreiben.",
+        "subfields": [
+         {
+          "name": "was",
+          "type": "text",
+          "caption": "Was",
+          "instruction": "Wogegen sich die Bedenken richten und was der Empfänger geantwortet hat, in ein bis zwei Sätzen."
+         },
+         {
+          "name": "von",
+          "type": "text",
+          "caption": "Angemeldet von"
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Angemeldet am"
+         },
+         {
+          "name": "stand",
+          "type": "value",
+          "value_list": "klaerungsstaende",
+          "caption": "Stand",
+          "instruction": "„Erledigt“ nur, wenn ein Dokument zeigt, wie entschieden wurde."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "maengel",
+      "instruction": "Mängel, die gerügt oder im Abnahmeprotokoll festgehalten sind, vor und nach der Abnahme. Eine Rüge ist eine Behauptung: nur dann als Tatsache schreiben, wenn beide Seiten den Mangel anerkennen.",
+      "fields": [
+       {
+        "name": "maengel",
+        "type": "entries",
+        "caption": "Mängel",
+        "instruction": "Je Mangel ein Eintrag mit dem neuesten Stand, nicht je Schreiben. Viele kleine Mängel derselben Liste zusammenfassen.",
+        "subfields": [
+         {
+          "name": "was",
+          "type": "text",
+          "caption": "Was",
+          "instruction": "Mangel und Ort im Gebäude in einem Satz, zum Beispiel „Laut Auftraggeber Risse im Putz, Treppenhaus 2. Obergeschoss“."
+         },
+         {
+          "name": "von",
+          "type": "text",
+          "caption": "Gerügt von"
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Gerügt am"
+         },
+         {
+          "name": "stand",
+          "type": "value",
+          "value_list": "klaerungsstaende",
+          "caption": "Stand",
+          "instruction": "„Erledigt“ nur, wenn ein Dokument die Beseitigung oder eine Einigung belegt."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "H. Stand des Vorhabens",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "stand_vorhaben",
+      "instruction": "Wo das Bauvorhaben für unsere Firma heute steht.",
+      "fields": [
+       {
+        "name": "stand",
+        "type": "value",
+        "value_list": "vorhabensstaende",
+        "caption": "Stand",
+        "instruction": "Der Stand nach dem neuesten Dokument. „Fertiggestellt“ heißt fertig, aber noch nicht abgenommen; ab der Abnahme „In Gewährleistung“. „Abgeschlossen“ nur, wenn ein Dokument das Ende belegt.",
+        "header": true
+       },
+       {
+        "name": "zuletzt",
+        "type": "text",
+        "caption": "Zuletzt geschehen",
+        "instruction": "Der letzte Schritt mit Datum, in einem Satz."
+       },
+       {
+        "name": "offen",
+        "type": "texts",
+        "caption": "Offene Punkte",
+        "instruction": "Was als Nächstes ansteht und bei wem es liegt."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "I. Dokumente und Ordner",
+    "source": "script",
+    "script": "inventory"
+   },
+   {
+    "title": "J. Verknüpfungen",
+    "source": "ai",
+    "links": true,
+    "snippet": [
+     {
+      "part": "verknuepfungen",
+      "instruction": "Beziehungen zu anderen Akten: dasselbe Gebäude oder Grundstück, ein weiterer Bauabschnitt, ein Folgeauftrag, derselbe Auftraggeber. Je Beziehung eine Zeile. Keine Dokumente aufzählen, sie stehen alle im Inventar.",
+      "fields": [
+       {
+        "name": "verknuepfungen",
+        "type": "entries",
+        "subfields": [
+         {
+          "name": "akte",
+          "type": "case",
+          "caption": "Akte"
+         },
+         {
+          "name": "grund",
+          "type": "text",
+          "caption": "Grund",
+          "instruction": "Kurz, worin die Beziehung besteht."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Weiteres",
+    "source": "script",
+    "script": "further"
+   }
+  ],
+  "dossier.header_fields": [
+   {
+    "name": "bauleiter",
+    "type": "text",
+    "caption": "Bauleiter",
+    "instruction": "Bauleiterin oder Bauleiter der eigenen Firma. Nie die Bauleitung des Auftraggebers oder eines Nachunternehmers."
+   },
+   {
+    "name": "anfrage_vom",
+    "type": "date",
+    "caption": "Anfrage vom",
+    "instruction": "Datum der Anfrage oder Ausschreibung des Auftraggebers, sonst des ersten Dokuments zu diesem Bauvorhaben."
+   }
+  ],
+  "dossier.value_lists": [
+   {
+    "name": "bauaufgaben",
+    "values": [
+     "Neubau",
+     "Anbau",
+     "Aufstockung",
+     "Umbau",
+     "Sanierung oder Modernisierung",
+     "Reparatur oder Instandhaltung",
+     "Abbruch",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "gebaeudearten",
+    "values": [
+     "Ein- oder Zweifamilienhaus",
+     "Doppel- oder Reihenhaus",
+     "Mehrfamilienhaus",
+     "Wohn- und Geschäftshaus",
+     "Wohnheim",
+     "Bürogebäude",
+     "Laden oder Gaststätte",
+     "Hotel",
+     "Produktions- oder Lagerhalle",
+     "Schule oder Kindertagesstätte",
+     "Gesundheits- oder Pflegeeinrichtung",
+     "Verwaltungs- oder Kulturgebäude",
+     "Sportstätte",
+     "Landwirtschaftliches Gebäude",
+     "Garage oder Nebengebäude",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "ausfuehrungsarten",
+    "values": [
+     "Schlüsselfertig",
+     "Rohbau",
+     "Rohbau mit einzelnen Ausbaugewerken",
+     "Einzelne Gewerke",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "gewerke",
+    "values": [
+     "Baustelleneinrichtung",
+     "Gerüstarbeiten",
+     "Abbrucharbeiten",
+     "Erdarbeiten",
+     "Entwässerungsarbeiten",
+     "Maurerarbeiten",
+     "Beton- und Stahlbetonarbeiten",
+     "Fertigteile",
+     "Stahlbauarbeiten",
+     "Zimmer- und Holzbauarbeiten",
+     "Abdichtungsarbeiten",
+     "Dachdeckungsarbeiten",
+     "Klempnerarbeiten",
+     "Fassade und Wärmedämmung",
+     "Fenster und Außentüren",
+     "Putz- und Stuckarbeiten",
+     "Trockenbauarbeiten",
+     "Estricharbeiten",
+     "Fliesen- und Plattenarbeiten",
+     "Naturwerksteinarbeiten",
+     "Bodenbelag- und Parkettarbeiten",
+     "Tischlerarbeiten",
+     "Metallbauarbeiten",
+     "Maler- und Lackierarbeiten",
+     "Heizung",
+     "Sanitär",
+     "Lüftung und Klima",
+     "Elektroarbeiten",
+     "Aufzüge",
+     "Außenanlagen",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "vertragsarten",
+    "values": [
+     "Bauvertrag mit VOB/B",
+     "Bauvertrag nach BGB ohne VOB/B",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "verguetungsarten",
+    "values": [
+     "Einheitspreise",
+     "Pauschalpreis",
+     "Stundenlohn",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "nachtragsstaende",
+    "values": [
+     "Angekündigt",
+     "Angeboten",
+     "Dem Grunde nach anerkannt",
+     "Beauftragt",
+     "Abgelehnt",
+     "Strittig",
+     "Zurückgezogen",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "klaerungsstaende",
+    "values": [
+     "Offen",
+     "In Bearbeitung",
+     "Strittig",
+     "Erledigt"
+    ]
+   },
+   {
+    "name": "vorhabensstaende",
+    "values": [
+     "Anfrage",
+     "Angebot abgegeben",
+     "Nicht beauftragt",
+     "Beauftragt",
+     "In Ausführung",
+     "Unterbrochen",
+     "Fertiggestellt",
+     "In Gewährleistung",
+     "Abgeschlossen",
+     "Vorzeitig beendet"
+    ]
+   }
+  ]
+ }
+}

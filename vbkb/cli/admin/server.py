@@ -1,10 +1,11 @@
 """The web server of the admin interface: takes requests, checks who asks, calls the logic
 (`logic.Admin`, `overview`) and answers with JSON. It knows no setting but its own idle time.
 
-**Paths:** `/`, `/app.js` and `/app.css` are the three files in `static`, nothing else of that
-folder. `GET /api/state`, `/api/overview` and `/api/backups` read; `POST /api/plan`, `/api/save`,
-`/api/secret`, `/api/backup`, `/api/backup-comment`, `/api/backup-compare`, `/api/restore`,
-`/api/action` and `/api/stop` take a JSON object with exactly the fields in `FIELDS`.
+**Paths:** `/`, `/app.js`, `/editor.js` and `/app.css` are the files in `static`, nothing
+else of that folder. `GET /api/state`, `/api/overview` and `/api/backups` read; `POST /api/plan`,
+`/api/save`, `/api/secret`, `/api/backup`, `/api/backup-comment`, `/api/backup-compare`,
+`/api/restore`, `/api/action` and `/api/stop` take a JSON object with exactly the fields in
+`FIELDS`.
 
 **Protection:** listens only on 127.0.0.1; the lock is the login at the scan computer. A random
 start key and the check of the Host and Origin headers keep foreign web pages in the same browser
@@ -71,6 +72,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 FILES = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
+    "/editor.js": ("editor.js", "text/javascript"),
     "/app.css": ("app.css", "text/css"),
 }
 SECURITY_HEADERS = {

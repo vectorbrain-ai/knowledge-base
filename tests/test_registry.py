@@ -373,11 +373,11 @@ def test_times_of_the_energy_saving_mode_with_their_defaults():
 
 
 def test_new_key_incident_days_in_the_registry():
-    """What was fixed stays green for 7 days on the home page: a number, the explanation names the
-    home page."""
+    """What was fixed stays green for 7 days on the overview for staff: a number, the explanation
+    names that page as the admin interface does."""
     entry = registry.ENTRIES["times.incident_days"]
     assert entry.default == 7 and entry.type is registry.Type.FIGURE
-    assert "Startseite" in _explanation("times.incident_days")
+    assert "Übersicht für die Mitarbeiter" in _explanation("times.incident_days")
 
 
 def test_suspicion_last_attempts_and_share():

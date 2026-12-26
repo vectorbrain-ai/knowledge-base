@@ -1475,9 +1475,11 @@ TEXTS: dict[str, str] = {
         "Ohne Änderung in so vielen Tagen zählt ein Vorgang zu den Archiven. Aktive Vorgänge "
         "bearbeitet die KI zuerst."
     ),
-    "config.times.overview_days": "Zeitraum des Aktivitätslogs auf der Startseite in Tagen.",
+    "config.times.overview_days": (
+        "Zeitraum des Aktivitätslogs auf der Übersicht für die Mitarbeiter, in Tagen."
+    ),
     "config.times.incident_days": (
-        "So viele Tage steht Behobenes grün in den Vorkommnissen der Startseite."
+        "So viele Tage steht Behobenes grün in den Vorkommnissen der Übersicht für die Mitarbeiter."
     ),
     "config.reconcile.report_keep": (
         "So viele neueste Berichte des Nacht-Abgleichs bleiben liegen; ältere werden gelöscht."
@@ -2447,16 +2449,15 @@ TEXTS: dict[str, str] = {
     "admin.label.features.sidecar.identifier_pattern": "Suchmuster der Kennung",
     "admin.label.features.sidecar.name_identifier": "Wort für Dateien ohne Kennung",
     # Page dossier
-    "admin.page.dossier.title": "Akte und Projektseite",
+    "admin.page.dossier.title": "Akte",
     "admin.page.dossier.intro": (
-        "Zu jedem Vorgang schreibt die KI eine Akte: worum es geht, wer beteiligt ist, was "
-        "zuletzt passiert ist. Daraus entsteht die Projektseite, die Ihre Mitarbeiter lesen. "
-        "Hier legen Sie fest, was darin steht."
+        "Zu jedem Vorgang schreibt die KI eine Akte. Daraus entsteht die Projektseite, die Ihre "
+        "Mitarbeiter lesen. Hier legen Sie fest, was darin steht und wie es gefunden wird."
     ),
     "admin.section.dossier.page.title": "Projektseite",
     "admin.section.dossier.page.text": (
-        "Die Abschnitte der Seite von oben nach unten. Einen Teil schreibt die KI, einen Teil "
-        "füllt das Programm."
+        "Die Abschnitte erscheinen auf der Projektseite in dieser Reihenfolge. Einen Teil schreibt "
+        "die KI, einen Teil füllt das Programm."
     ),
     "admin.label.dossier.page": "Abschnitte der Seite",
     "admin.label.dossier.page.title": "Überschrift",
@@ -2480,7 +2481,7 @@ TEXTS: dict[str, str] = {
     "admin.label.dossier.list_columns.field": "Kopffeld",
     "admin.label.dossier.list_columns.title": "Überschrift",
     "admin.label.dossier.list_columns.filter": "Mit Filter",
-    "admin.section.dossier.header.title": "Angaben im Kopf der Akte",
+    "admin.section.dossier.header.title": "Kopf der Akte",
     "admin.section.dossier.header.text": (
         "Feste Angaben, die jede Akte haben soll, etwa Ansprechpartner oder Auftragssumme. Stehen "
         "sie auch als Spalte in den Listen, lassen sich Vorgänge danach sortieren und nach einer "
@@ -2509,7 +2510,7 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.misc_caption": "Beschriftung",
     "admin.label.dossier.misc": "Feldname",
-    "admin.section.dossier.start_page.title": "Startseite",
+    "admin.section.dossier.start_page.title": "Übersicht für die Mitarbeiter",
     "admin.section.dossier.start_page.text": (
         "Was die Übersicht für die Mitarbeiter zeigt. Vorsicht beim ersten Wert: Er entscheidet "
         "auch, welcher Vorgang als laufend gilt. Laufende Vorgänge bearbeitet die KI vor den "
@@ -2527,14 +2528,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Ordner der Webseiten",
     "admin.label.dossier.field_type": "Kopffeld der Vorgangsart",
-    # Page facts
-    "admin.page.facts.title": "Angaben und Beteiligte",
-    "admin.page.facts.intro": (
-        "Aus den Dokumenten zieht die KI die wichtigsten Angaben: Termine, Beträge, Firmen und "
-        "ihre Rollen. Hier geben Sie ihr Begriffe vor und sagen, worauf sie achten soll."
-    ),
-    "admin.section.facts.terms.title": "Erlaubte Begriffe",
-    "admin.section.facts.terms.text": (
+    "admin.section.dossier.terms.title": "Erlaubte Begriffe",
+    "admin.section.dossier.terms.text": (
         "Ohne Vorgabe wählt die KI ihre Begriffe selbst, dann heißt dasselbe einmal „Kunde“ und "
         "einmal „Auftraggeber“. Mit einer Liste nimmt sie nur diese. Bleibt eine der ersten vier "
         "Listen leer, ist dort alles erlaubt."
@@ -2545,19 +2540,18 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.roles": "Rollen",
     "admin.label.features.facts.single_role": "Rollen mit nur einer Firma",
     "admin.label.features.facts.own_roles": "Rollen des eigenen Betriebs",
-    "admin.section.facts.hints.title": "Hinweise an die KI",
-    "admin.section.facts.hints.text": (
+    "admin.section.dossier.hints.title": "Hinweise an die KI",
+    "admin.section.dossier.hints.text": (
         "Sätze, die die KI beim Lesen der Dokumente oder beim Schreiben der Akte mitbekommt. Gut "
         "für Eigenheiten Ihrer Firma, die sie nicht wissen kann."
     ),
     "admin.label.features.facts.hints": "Beim Lesen der Dokumente",
     "admin.label.features.facts.hint_dossier": "Beim Schreiben der Akte",
     "admin.label.features.facts.reference": "Bezug je Dokument",
-    "admin.section.facts.parties.title": "Beteiligte",
-    "admin.section.facts.parties.text": (
-        "Sammelt aus den Dokumenten eines Vorgangs, wer mitwirkt und in welcher Rolle. Daraus wird "
-        "die Liste der Beteiligten in der Akte. Welche Angaben zu jedem darin stehen, bestimmen "
-        "die Felder."
+    "admin.section.dossier.parties.title": "Beteiligtenliste",
+    "admin.section.dossier.parties.text": (
+        "Eine eigene Liste je Projekt, unabhängig von den Abschnitten der Projektseite. Das "
+        "Programm sucht Fundstellen, die KI macht daraus Einträge."
     ),
     "admin.label.features.parties.enabled": "Fundstellen möglicher Beteiligter sammeln",
     "admin.label.features.parties.fields": "Felder je Beteiligtem",
@@ -2573,8 +2567,8 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.parties.context_char": "Zeichen",
     "admin.label.features.parties.postal_code_pattern": "Suchmuster der Postleitzahl",
     "admin.label.features.parties.case_genitive": "Wort für den Vorgang",
-    "admin.section.facts.predecessor.title": "Vorgänger finden",
-    "admin.section.facts.predecessor.text": (
+    "admin.section.dossier.predecessor.title": "Vorgänger finden",
+    "admin.section.dossier.predecessor.text": (
         "Aus einem Angebot wird oft ein Auftrag mit eigener Nummer. Der Scan-Rechner erkennt das "
         "an gemeinsamen Dateien und verweist vom einen auf das andere."
     ),
@@ -2587,10 +2581,21 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.quote_search.min_rarely": "Stück",
     "admin.label.features.quote_search.rarely_limit": "Eine Datei gilt als selten in höchstens",
     "admin.unit.features.quote_search.rarely_limit": "Vorgängen",
-    "admin.section.facts.recognition.title": "Erkennung",
-    "admin.section.facts.recognition.text": (
-        "Feineinstellungen, mit denen Datumsangaben, Firmennamen und Summen erkannt werden. Die "
-        "Vorgaben passen zur eingestellten Sprache."
+    "admin.section.dossier.recognition.title": "Vergleichen und nachlesen",
+    "admin.section.dossier.recognition.text": (
+        "Wann zwei Firmennamen als gleich gelten, wo eine fehlende Summe nachgelesen wird und was "
+        "eine Akte nicht erneuert."
+    ),
+    "admin.section.dossier.patterns.title": "Suchmuster",
+    "admin.section.dossier.patterns.text": (
+        "Damit sucht das Programm selbst im Text, ohne KI. An jedem Muster steht, wofür es da ist. "
+        "Datum, Postleitzahl und E-Mail-Adresse können Sie an einem eigenen Text ausprobieren. Die "
+        "Felder der Schnipsel haben keine eigenen Muster: Die füllt die KI nach ihrer Anweisung."
+    ),
+    "admin.section.dossier.lists.title": "Wertelisten",
+    "admin.section.dossier.lists.text": (
+        "Feste Begriffe, aus denen die KI wählt. Nur so steht überall dasselbe Wort, und nur so "
+        "lässt sich sicher danach suchen."
     ),
     "admin.label.features.facts.keywords": "Ausschnitte rund um diese Wörter",
     "admin.label.features.facts.total_from": "Summe nachlesen bei",
@@ -3231,4 +3236,365 @@ TEXTS: dict[str, str] = {
         "Beim Lesen oder Schreiben der Sicherungen ist ein Fehler aufgetreten."
     ),
     "admin.ui.error.restore_failed": "Beim Zurückspielen ist ein Fehler aufgetreten.",
+    "admin.ui.error.shape_invalid": (
+        "Die Akte wäre danach nicht mehr gültig, die Projektseiten würden nicht mehr neu gebaut."
+    ),
+    "admin.ui.error.parties_invalid": (
+        "Die Felder der Beteiligtenliste wären danach nicht mehr gültig."
+    ),
+    # The editor of the dossier
+    "admin.ui.editor.intro": (
+        "Links wählen, rechts ändern. Abschnitte, Schnipsel und Felder lassen sich auch an ihren "
+        "Platz ziehen."
+    ),
+    "admin.ui.editor.rest": "Weitere Einstellungen",
+    "admin.ui.editor.fine": "Feineinstellungen ({{n}})",
+    "admin.ui.editor.right": "Gewählte Stelle",
+    "admin.ui.editor.undo": "Rückgängig",
+    "admin.ui.editor.due": (
+        "Nach dem Speichern werden alle Akten einmal geprüft und ihre Seiten neu gebaut. Das "
+        "allein startet keine KI."
+    ),
+    "admin.ui.editor.unfold": "Alles aufklappen",
+    "admin.ui.editor.fold": "Alles zuklappen",
+    "admin.ui.editor.copy": "Aufbau als Text kopieren",
+    "admin.ui.editor.text.title": "Aufbau der Akte",
+    "admin.ui.editor.templates": "Vorlagen",
+    "admin.ui.editor.flawed": "Hier fehlt etwas",
+    "admin.ui.editor.unnamed": "Ohne Namen",
+    "admin.ui.editor.new_entry": "Neuer Eintrag",
+    "admin.ui.editor.instruction": "Anweisung an die KI",
+    "admin.ui.editor.remove": "„{{name}}“ entfernen",
+    "admin.ui.editor.add.section": "Neuer Abschnitt",
+    "admin.ui.editor.add.snippet": "Neuer Schnipsel",
+    "admin.ui.editor.add.field": "Neues Feld",
+    "admin.ui.editor.add.subfield": "Neues Unterfeld",
+    "admin.ui.editor.add.list": "Neue Werteliste",
+    "admin.ui.editor.add.pattern": "Neues Datumsmuster",
+    "admin.ui.editor.see.used": "Wirkt bei:",
+    "admin.ui.editor.see.used_when_on": "Wirkt erst, wenn die Liste eingeschaltet ist:",
+    "admin.ui.editor.see.searched": "Gesucht wird nach:",
+    "admin.ui.editor.see.found": "Dabei helfen diese Suchmuster:",
+    "admin.ui.editor.legend.section": "Abschnitt",
+    "admin.ui.editor.legend.section.text": "eine Überschrift auf der Projektseite",
+    "admin.ui.editor.legend.snippet": "Schnipsel",
+    "admin.ui.editor.legend.snippet.text": "eine Datei, die die KI in einem Zug schreibt",
+    "admin.ui.editor.legend.field": "Feld",
+    "admin.ui.editor.legend.field.text": "eine einzelne Angabe darin",
+    "admin.ui.editor.legend.pattern": "Suchmuster",
+    "admin.ui.editor.legend.pattern.text": "findet Stellen im Text, ohne KI",
+    "admin.ui.editor.legend.program": "Programm",
+    "admin.ui.editor.legend.program.text": "schreibt das Programm selbst, ohne KI",
+    "admin.ui.editor.about.title": "Was ist ein Schnipsel?",
+    "admin.ui.editor.about.text": (
+        "Eine Akte besteht aus Schnipseln. Jeder ist eine kleine Datei zu einem Thema, die die "
+        "KI mit einer eigenen Anweisung füllt. Die Projektseite setzt sie unter ihren "
+        "Überschriften zusammen."
+    ),
+    "admin.ui.editor.about.advice": (
+        "Ein Schnipsel beantwortet am besten genau eine Frage. Was Sie später sicher finden "
+        "wollen, gehört in ein Feld mit festen Begriffen oder Datum, nicht in freien Text."
+    ),
+    "admin.ui.editor.header.note": (
+        "Diese Angaben stehen oben in jeder Akte. Um die Listen danach zu sortieren und zu "
+        "filtern, tragen Sie sie unter „{{columns}}“ ein."
+    ),
+    "admin.ui.editor.parties.search": "Suche nach Fundstellen",
+    "admin.ui.editor.parties.search.note": (
+        "Damit findet das Programm Stellen, an denen ein Beteiligter stehen kann. Nur der Text "
+        "rundherum geht an die KI."
+    ),
+    "admin.ui.editor.parties.off": (
+        "Die Liste ist ausgeschaltet. Was Sie hier einstellen, wirkt erst, wenn sie eingeschaltet "
+        "ist."
+    ),
+    "admin.ui.editor.reading.title": "Wie die KI Dokumente liest",
+    "admin.ui.editor.reading.note": (
+        "Bevor eine Akte entsteht, liest die KI jedes Dokument einzeln und hält Angaben fest. "
+        "Diese Einstellungen gelten für alle Schnipsel."
+    ),
+    "admin.ui.editor.section.title": "Überschrift",
+    "admin.ui.editor.section.source": "Woher kommt der Inhalt?",
+    "admin.ui.editor.section.block": "Programmblock",
+    "admin.ui.editor.section.links": "Verweise auf andere Akten hier",
+    "admin.ui.editor.section.links.hint": (
+        "Genau ein Abschnitt zeigt sie. Schalten Sie ihn hier ein, geht er beim anderen aus."
+    ),
+    "admin.ui.editor.source.ai": "KI aus den Dokumenten",
+    "admin.ui.editor.source.facts": "KI aus den Angaben",
+    "admin.ui.editor.source.script": "Programm",
+    "admin.ui.editor.source.fixed": "Fester Text",
+    "admin.ui.editor.source.none": "Ohne Herkunft",
+    "admin.ui.editor.source.ai.note": (
+        "Die KI schreibt die Schnipsel dieses Abschnitts mit Blick auf die Dokumente."
+    ),
+    "admin.ui.editor.source.facts.note": (
+        "Die KI schreibt die Schnipsel dieses Abschnitts aus den Angaben, die sie vorher je "
+        "Dokument festgehalten hat."
+    ),
+    "admin.ui.editor.source.facts.limit": (
+        "Die KI kennt hier nur die Angaben aus den Dokumenten: Termine, Beteiligte, Adresse, "
+        "Nummern, Beträge, Fristen und Bedingungen, Leistung, meist mit dem Datum des "
+        "Dokuments. Ein Thema, das dort nicht vorkommt, bleibt leer. Dafür einen Abschnitt "
+        "„{{source}}“ oder einen eigenen neuen Abschnitt nehmen."
+    ),
+    "admin.ui.editor.source.script.note": (
+        "Diesen Abschnitt schreibt das Programm selbst. Er hat keine Felder."
+    ),
+    "admin.ui.editor.source.fixed.note": "Dieser Text steht auf jeder Projektseite gleich.",
+    "admin.ui.editor.unused.one": (
+        "In der Konfiguration steht in diesem Abschnitt trotzdem 1 Schnipsel. Bei dieser Herkunft "
+        "wirkt er nicht."
+    ),
+    "admin.ui.editor.unused.many": (
+        "In der Konfiguration stehen in diesem Abschnitt trotzdem {{n}} Schnipsel. Bei dieser "
+        "Herkunft wirken sie nicht."
+    ),
+    "admin.ui.editor.block.edit": "Bearbeitung durch den Scan-Rechner",
+    "admin.ui.editor.block.inventory": "Dokumente und Ordner",
+    "admin.ui.editor.block.further": "Weiteres",
+    "admin.ui.editor.snippet.part": "Dateiname",
+    "admin.ui.editor.snippet.part.hint": (
+        "Mit einem anderen Dateinamen ist es ein neuer Schnipsel: Die KI füllt ihn in allen "
+        "fertigen Akten."
+    ),
+    "admin.ui.editor.snippet.instruction.hint": (
+        "Sagen Sie, was hier stehen soll und was nicht. Eine geänderte Anweisung gilt ab dem "
+        "nächsten Schreiben, sie startet nichts von selbst."
+    ),
+    "admin.ui.editor.snippet.update": "Bei neuen Dokumenten neu schreiben",
+    "admin.ui.editor.snippet.update.hint": (
+        "Aus: Der Schnipsel bleibt, wie er beim ersten Mal geschrieben wurde."
+    ),
+    "admin.ui.editor.field.caption": "Beschriftung",
+    "admin.ui.editor.field.type": "Art",
+    "admin.ui.editor.field.list": "Werteliste",
+    "admin.ui.editor.field.new_list": "Neue Werteliste",
+    "admin.ui.editor.field.header": "Auch im Kopf der Akte",
+    "admin.ui.editor.field.header.hint": (
+        "Um die Listen danach zu sortieren und zu filtern, tragen Sie das Feld auch unter "
+        "„{{columns}}“ ein."
+    ),
+    "admin.ui.editor.field.name": "Technischer Name",
+    "admin.ui.editor.field.name.hint": (
+        "So heißt das Feld in der Datei. Mit einem anderen Namen ist es ein neues Feld."
+    ),
+    "admin.ui.editor.field.instruction.hint": (
+        "Nur nötig, wenn die Beschriftung allein nicht reicht."
+    ),
+    "admin.ui.editor.type.text": "Text",
+    "admin.ui.editor.type.texts": "Mehrere Texte",
+    "admin.ui.editor.type.date": "Datum",
+    "admin.ui.editor.type.period": "Zeitraum",
+    "admin.ui.editor.type.value": "Ein Begriff aus einer Liste",
+    "admin.ui.editor.type.values": "Mehrere Begriffe aus einer Liste",
+    "admin.ui.editor.type.case": "Andere Akte",
+    "admin.ui.editor.type.entries": "Tabelle",
+    "admin.ui.editor.type.none": "Ohne Art",
+    "admin.ui.editor.find.title": "Was sich sicher finden lässt",
+    "admin.ui.editor.find.firm": "Sicher zu finden: Hier stehen nur feste Begriffe oder Formen.",
+    "admin.ui.editor.find.free": "Freier Text: Finden hängt vom Wortlaut ab.",
+    "admin.ui.editor.find.table": "Eine Tabelle: Es kommt auf ihre Unterfelder an.",
+    "admin.ui.editor.find.certain": "Sicher zu finden: {{names}}",
+    "admin.ui.editor.find.wording": "Nur über den Wortlaut: {{names}}",
+    "admin.ui.editor.find.nothing": "nichts",
+    "admin.ui.editor.find.many": (
+        "Dieser Schnipsel hat {{n}} Felder. Ab etwa fünf ist er geteilt oft besser: Die KI "
+        "antwortet genauer, und beim Neuschreiben ändert sich weniger."
+    ),
+    "admin.ui.editor.stored.title": "So liegt es in der Datei",
+    "admin.ui.editor.lists.name": "Name der Liste",
+    "admin.ui.editor.lists.terms": "{{n}} Begriffe",
+    "admin.ui.editor.lists.allowed": "Erlaubte Begriffe",
+    "admin.ui.editor.lists.per_line": "Ein Begriff je Zeile.",
+    "admin.ui.editor.lists.shared": (
+        "Ein Begriff je Zeile. {{n}} Felder benutzen diese Liste, die Änderung gilt für alle."
+    ),
+    "admin.ui.editor.lists.used": "Benutzt von: {{names}}. Darum lässt sie sich nicht entfernen.",
+    "admin.ui.editor.lists.unused": "Kein Feld benutzt diese Liste.",
+    "admin.ui.editor.pattern.postal_code": "Postleitzahl mit Ort",
+    "admin.ui.editor.pattern.postal_code.why": (
+        "Wo eine Postleitzahl mit Ort steht, steht meist eine Anschrift, also ein möglicher "
+        "Beteiligter."
+    ),
+    "admin.ui.editor.pattern.postal_code.note": (
+        "Einstellbar ist nur das Muster der Postleitzahl. Den Ort dahinter sucht das Programm "
+        "immer mit."
+    ),
+    "admin.ui.editor.pattern.address": "E-Mail-Adresse",
+    "admin.ui.editor.pattern.fixed": (
+        "Dieses Muster ist im Programm fest und wird hier nur gezeigt."
+    ),
+    "admin.ui.editor.pattern.date": "Datumsmuster {{n}}",
+    "admin.ui.editor.pattern.date.like": "Wie „{{text}}“",
+    "admin.ui.editor.pattern.date.examples": "13.05.2025\n3. Mai 2025",
+    "admin.ui.editor.pattern.dates": "Datum",
+    "admin.ui.editor.pattern.dates.note": (
+        "So erkennt das Programm Datumsangaben im Text. Ein Datum wie 2025-05-03 findet es immer, "
+        "alle anderen Schreibweisen stehen hier. Die KI trägt nur Termine ein, deren Datum "
+        "gefunden wurde."
+    ),
+    "admin.ui.editor.pattern.keywords": "Stichwörter in langen Dokumenten",
+    "admin.ui.editor.pattern.for_dates": "für Termine",
+    "admin.ui.editor.pattern.for_parties": "für Beteiligte",
+    "admin.ui.editor.pattern.for_reading": "für das Lesen",
+    "admin.ui.editor.pattern.whole": "So sucht das Programm",
+    "admin.ui.editor.pattern.try": "An einem Text ausprobieren",
+    "admin.ui.editor.pattern.hits": "Treffer: {{n}}",
+    "admin.ui.editor.pattern.empty": "Ohne Muster wird danach nicht gesucht.",
+    "admin.ui.editor.pattern.untranslatable": (
+        "Dieses Muster lässt sich im Browser nicht ausprobieren. Entweder ist es noch "
+        "unvollständig, oder es enthält etwas, das nur das Programm versteht. Ob es gültig ist,"
+        " zeigt das Speichern."
+    ),
+    "admin.ui.editor.pattern.sample": (
+        "Beispiel GmbH, Musterweg 12, 12345 Musterstadt\n"
+        "E-Mail: info@example.com\n"
+        "Schreiben vom 03.05.2025, Termin am 7. Juni 2025"
+    ),
+    "admin.ui.editor.effect.new_snippet": (
+        "Neuer Schnipsel: Nach dem Speichern füllt ihn die KI in allen fertigen Akten nach. Das"
+        " kostet Kontingent."
+    ),
+    "admin.ui.editor.effect.new_snippet_facts": (
+        "Neuer Schnipsel: Nach dem Speichern schreibt die KI in allen fertigen Akten alle Teile "
+        "aus den Angaben neu, nicht nur diesen. Das kostet Kontingent."
+    ),
+    "admin.ui.editor.effect.new_field": (
+        "Neu an dieser Stelle: In fertigen Akten bleibt das Feld leer, bis die KI diesen Teil "
+        "das nächste Mal schreibt."
+    ),
+    "admin.ui.editor.effect.never_filled": (
+        "Neu an dieser Stelle: Der Schnipsel wird bei neuen Dokumenten nicht neu geschrieben. "
+        "In fertigen Akten bleibt das Feld deshalb leer."
+    ),
+    "admin.ui.editor.effect.invalid": (
+        "Passt der bisherige Inhalt einer fertigen Akte nicht mehr, schreibt die KI diesen Teil"
+        " dort neu. Das kostet Kontingent."
+    ),
+    "admin.ui.editor.effect.invalid_facts": (
+        "Passt der bisherige Inhalt einer fertigen Akte nicht mehr, schreibt die KI dort alle "
+        "Teile aus den Angaben neu, nicht nur diesen. Das kostet Kontingent."
+    ),
+    "admin.ui.editor.effect.parties": (
+        "Vorhandene Einträge der Beteiligtenliste bleiben, wie sie sind. Die Änderung gilt für "
+        "neu gefundene Beteiligte."
+    ),
+    "admin.ui.editor.flaw.no_section": "Die Projektseite hat keinen Abschnitt.",
+    "admin.ui.editor.flaw.no_links": (
+        "Kein Abschnitt zeigt die Verweise auf andere Akten. Schalten Sie sie bei einem "
+        "Abschnitt ein."
+    ),
+    "admin.ui.editor.flaw.many_links": (
+        "Mehrere Abschnitte zeigen die Verweise auf andere Akten. Es darf nur einer sein."
+    ),
+    "admin.ui.editor.flaw.no_title": "Die Überschrift fehlt.",
+    "admin.ui.editor.flaw.no_source": "Es ist nicht gewählt, woher der Inhalt kommt.",
+    "admin.ui.editor.flaw.no_snippet": "Der Abschnitt braucht mindestens einen Schnipsel.",
+    "admin.ui.editor.flaw.no_text": "Der feste Text fehlt.",
+    "admin.ui.editor.flaw.no_block": "Es ist kein Programmblock gewählt.",
+    "admin.ui.editor.flaw.block_twice": (
+        "Dieser Programmblock steht schon in einem anderen Abschnitt."
+    ),
+    "admin.ui.editor.flaw.no_instruction": "Die Anweisung an die KI fehlt.",
+    "admin.ui.editor.flaw.no_fields": "Es braucht mindestens ein Feld.",
+    "admin.ui.editor.flaw.no_name": "Der Name fehlt.",
+    "admin.ui.editor.flaw.name_twice": "Den Namen „{{name}}“ gibt es hier schon.",
+    "admin.ui.editor.flaw.header_twice": "„{{name}}“ steht schon im Kopf der Akte.",
+    "admin.ui.editor.flaw.program_name": (
+        "Den Namen „{{name}}“ verwendet im Kopf der Akte das Programm selbst. Ein eigenes Feld, "
+        "das so heißt, erscheint dort nie. Geben Sie ihm einen anderen technischen Namen."
+    ),
+    "admin.ui.editor.flaw.no_type": "Diese Art ist hier nicht möglich.",
+    "admin.ui.editor.flaw.no_subfields": "Die Tabelle braucht mindestens ein Unterfeld.",
+    "admin.ui.editor.flaw.no_list": "Es ist keine vorhandene Werteliste gewählt.",
+    "admin.ui.editor.flaw.no_terms": "Die Werteliste hat noch keine Begriffe.",
+    "admin.ui.editor.flaw.part_letters": (
+        "Erlaubt sind nur Buchstaben ohne Umlaute, Ziffern, Binde- und Unterstrich."
+    ),
+    "admin.ui.editor.flaw.part_taken": (
+        "Der Dateiname „{{name}}“ ist vergeben oder vom Programm belegt."
+    ),
+    "admin.ui.editor.move.to": "Verschieben nach",
+    "admin.ui.editor.move.button": "Verschieben",
+    "admin.ui.editor.move.name_there": "„{{name}}“ gibt es dort schon.",
+    "admin.ui.editor.move.not_in_header": (
+        "„{{name}}“ passt nicht in den Kopf der Akte: Dort sind nur Text, Datum und ein "
+        "einzelner Begriff möglich."
+    ),
+    "admin.ui.editor.said.added": "Eintrag angelegt.",
+    "admin.ui.editor.said.columns": "Diese Spalten der Listen bleiben damit leer: {{names}}.",
+    "admin.ui.editor.said.copied": "Der Aufbau ist kopiert.",
+    "admin.ui.editor.said.not_copied": "Der Browser hat das Kopieren nicht erlaubt.",
+    "admin.ui.editor.said.moved": "„{{name}}“ verschoben.",
+    "admin.ui.editor.said.moved_field": (
+        "„{{name}}“ verschoben. In fertigen Akten zeigt die Projektseite den bisherigen Inhalt "
+        "nicht mehr. Er bleibt am alten Platz in der Datei, bis die KI diesen Teil das nächste "
+        "Mal schreibt."
+    ),
+    "admin.ui.editor.said.moved_kept": (
+        "„{{name}}“ verschoben. In fertigen Akten steht der Inhalt weiter am alten Platz in der"
+        " Datei, die Projektseite zeigt ihn dort nicht mehr."
+    ),
+    "admin.ui.editor.said.removed": "„{{name}}“ entfernt.",
+    "admin.ui.editor.said.removed_field": (
+        "„{{name}}“ entfernt. In fertigen Akten verschwindet es von der Seite. Der Inhalt bleibt "
+        "in der Datei, bis die KI diesen Teil das nächste Mal schreibt."
+    ),
+    "admin.ui.editor.said.removed_kept": (
+        "„{{name}}“ entfernt. In fertigen Akten verschwindet es von der Seite, der Inhalt "
+        "bleibt in der Datei."
+    ),
+    "admin.ui.editor.said.snippet": "Schnipsel „{{name}}“ angelegt.",
+    "admin.ui.editor.said.snippet_renamed": (
+        "Schnipsel „{{name}}“ angelegt. Weil Namen schon vergeben waren, heißt neu: {{names}}"
+    ),
+    "admin.ui.editor.said.template": "Aufbau „{{name}}“ übernommen.",
+    "admin.ui.editor.said.undone": "Der letzte Schritt ist zurückgenommen.",
+    "admin.ui.editor.said.reset": "„{{name}}“ steht wieder auf der Vorgabe.",
+    "admin.ui.editor.guide.title": "Neuer Schnipsel in fünf Schritten",
+    "admin.ui.editor.guide.template": "Oder übernehmen Sie einen fertigen:",
+    "admin.ui.editor.guide.question": "1. Welche Frage soll die Akte beantworten?",
+    "admin.ui.editor.guide.question.hint": (
+        "Nur eine Notiz für Sie, sie wird nicht gespeichert. Zum Beispiel: Welche Verfahren "
+        "kamen vor?"
+    ),
+    "admin.ui.editor.guide.topic": "2. Wie heißt das Thema?",
+    "admin.ui.editor.guide.topic.hint": "Ein oder zwei Wörter. Daraus wird der Dateiname.",
+    "admin.ui.editor.guide.ask": "3. Was soll die KI heraussuchen?",
+    "admin.ui.editor.guide.ask.hint": (
+        "Schreiben Sie es wie für einen neuen Kollegen, auch, was nicht hineingehört."
+    ),
+    "admin.ui.editor.guide.fields": "4. Welche Angaben gehören hinein?",
+    "admin.ui.editor.guide.field": "Beschriftung von Feld {{n}}",
+    "admin.ui.editor.guide.rule": "Regel für die KI (nicht nötig)",
+    "admin.ui.editor.guide.rule.hint": "Zum Beispiel: nur, was wirklich ausgeführt wurde.",
+    "admin.ui.editor.guide.remove": "Feld {{n}} weglassen",
+    "admin.ui.editor.guide.place": "5. Unter welche Überschrift kommt es?",
+    "admin.ui.editor.guide.new_section": "Eigener neuer Abschnitt",
+    "admin.ui.editor.guide.create": "Schnipsel anlegen",
+    "admin.ui.editor.guide.cancel": "Abbrechen",
+    "admin.ui.editor.guide.no_topic": "Schritt 2: Das Thema fehlt.",
+    "admin.ui.editor.guide.no_ask": "Schritt 3: Die Anweisung an die KI fehlt.",
+    "admin.ui.editor.guide.no_caption": "Schritt 4: Ein Feld hat keine Beschriftung.",
+    "admin.ui.editor.guide.same_caption": "Schritt 4: Zwei Felder haben dieselbe Beschriftung.",
+    "admin.ui.editor.guide.no_terms": "Schritt 4: Eine neue Werteliste hat noch keine Begriffe.",
+    "admin.ui.editor.template.choice": "Vorlage",
+    "admin.ui.editor.template.whole": "Ganzen Aufbau übernehmen",
+    "admin.ui.editor.template.snippet": "Schnipsel „{{name}}“ übernehmen",
+    "admin.ui.editor.template.ask": "Aufbau „{{name}}“ übernehmen?",
+    "admin.ui.editor.template.replaces": (
+        "Das ersetzt alle Abschnitte, Kopffelder und Wertelisten. Die Beteiligtenliste und ihre"
+        " Wertelisten bleiben."
+    ),
+    "admin.ui.editor.template.dossiers": (
+        "Gibt es schon fertige Akten, füllt die KI nach dem Speichern alle neuen Schnipsel in "
+        "jeder davon nach. Das kann viel Kontingent kosten."
+    ),
+    "admin.ui.editor.template.columns": (
+        "Diese Spalten der Listen verlieren ihr Kopffeld: {{names}}"
+    ),
+    "admin.ui.editor.template.unsaved": (
+        "Gespeichert ist damit noch nichts. Sie können den Schritt danach zurücknehmen."
+    ),
 }

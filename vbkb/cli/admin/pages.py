@@ -321,26 +321,25 @@ PAGES: tuple[domain.AdminPage, ...] = (
             ),
         ),
     ),
+    # One view: the tree of the editor shows the settings of all sections, in this order.
     domain.AdminPage(
         name="dossier",
         group="dossiers",
         order=10,
         sections=(
             domain.AdminSection(
-                name="page",
-                fields=(
-                    _field("dossier.page"),
-                    _field("dossier.list_columns"),
-                ),
-            ),
-            domain.AdminSection(
                 name="header",
                 fields=(
                     _field("dossier.header_fields"),
-                    _field("dossier.value_lists"),
                     _field("dossier.required_facts"),
+                    _field("dossier.list_columns"),
                     _field("dossier.tags"),
                 ),
+            ),
+            domain.AdminSection(
+                name="page",
+                fields=(_field("dossier.page"),),
+                widget="dossier_editor",
             ),
             domain.AdminSection(
                 name="misc",
@@ -350,28 +349,15 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 ),
             ),
             domain.AdminSection(
-                name="start_page",
+                name="parties",
                 fields=(
-                    _field("times.active_days"),
-                    _field("times.overview_days"),
-                    _field("times.incident_days"),
+                    _field("features.parties.enabled"),
+                    _field("features.parties.fields"),
+                    _field("features.parties.template", advanced=True),
+                    _field("features.parties.context_char", advanced=True),
+                    _field("features.parties.case_genitive", advanced=True),
                 ),
             ),
-            domain.AdminSection(
-                name="technical",
-                fields=(
-                    _field("dossier.web_folder", advanced=True),
-                    _field("dossier.field_type", advanced=True),
-                ),
-                advanced=True,
-            ),
-        ),
-    ),
-    domain.AdminPage(
-        name="facts",
-        group="dossiers",
-        order=20,
-        sections=(
             domain.AdminSection(
                 name="terms",
                 fields=(
@@ -392,15 +378,29 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 ),
             ),
             domain.AdminSection(
-                name="parties",
+                name="recognition",
                 fields=(
-                    _field("features.parties.enabled"),
-                    _field("features.parties.fields"),
-                    _field("features.parties.template", advanced=True),
-                    _field("features.parties.context_char", advanced=True),
-                    _field("features.parties.postal_code_pattern", advanced=True),
-                    _field("features.parties.case_genitive", advanced=True),
+                    _field("features.facts.total_from", advanced=True),
+                    _field("features.facts.legal_forms", advanced=True),
+                    _field("features.facts.similar", advanced=True),
+                    _field("features.facts.without_fingerprint", advanced=True),
+                    _field("features.facts.case", advanced=True),
                 ),
+                advanced=True,
+            ),
+            domain.AdminSection(
+                name="patterns",
+                fields=(
+                    _field("features.facts.date_patterns", advanced=True),
+                    _field("features.facts.months", advanced=True),
+                    _field("features.parties.postal_code_pattern", advanced=True),
+                    _field("features.facts.keywords", advanced=True),
+                ),
+                advanced=True,
+            ),
+            domain.AdminSection(
+                name="lists",
+                fields=(_field("dossier.value_lists"),),
             ),
             domain.AdminSection(
                 name="predecessor",
@@ -414,16 +414,18 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 ),
             ),
             domain.AdminSection(
-                name="recognition",
+                name="start_page",
                 fields=(
-                    _field("features.facts.keywords", advanced=True),
-                    _field("features.facts.total_from", advanced=True),
-                    _field("features.facts.legal_forms", advanced=True),
-                    _field("features.facts.similar", advanced=True),
-                    _field("features.facts.without_fingerprint", advanced=True),
-                    _field("features.facts.case", advanced=True),
-                    _field("features.facts.months", advanced=True),
-                    _field("features.facts.date_patterns", advanced=True),
+                    _field("times.active_days"),
+                    _field("times.overview_days"),
+                    _field("times.incident_days"),
+                ),
+            ),
+            domain.AdminSection(
+                name="technical",
+                fields=(
+                    _field("dossier.web_folder", advanced=True),
+                    _field("dossier.field_type", advanced=True),
                 ),
                 advanced=True,
             ),

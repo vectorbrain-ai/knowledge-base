@@ -17,20 +17,6 @@ from typing import Any
 from vbkb.config import page_shape
 from vbkb.render import wording
 
-# Fields of the header that the program sets; the company cannot overwrite them.
-_SCRIPT_FIELD = (
-    "num",
-    "name",
-    "folder_path",
-    "incorporated_until",
-    "change_incorporated_until",
-    "still_not_incorporated",
-    "count_documents",
-    "deep_scan_state",
-    "excluded",
-    "tags",
-    "base",
-)
 # Boxes of the key facts: field of the state, type of the box, key of the header line (`{count}` =
 # count), key of the line per entry (`None`: list).
 _BOX = (
@@ -106,7 +92,7 @@ def _header(
         f"num: {_json_or_null(state.get('num'))}",
         f"name: {_json_or_null(state.get('name'))}",
     ]
-    allocate = {field_type, *_SCRIPT_FIELD}
+    allocate = {field_type, *page_shape.PROGRAM_FIELDS}
     values = (
         {}
         if shape.header_missing(header)

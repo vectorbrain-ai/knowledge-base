@@ -159,11 +159,24 @@ def test_word_lists_are_a_table():
         ("ai", "connector", "connector", ["ai.connector"]),
         ("quota", "calculator", "quota", ["ai.quota"]),
         ("modules", "modules", "modules", ["features.addons"]),
+        ("dossier", "page", "dossier_editor", ["dossier.page"]),
     ],
 )
 def test_views_of_their_own(page, section, widget, keys):
     found = _section(page, section)
     assert (found.widget, [f.key for f in found.fields]) == (widget, keys)
+
+
+def test_dossier_is_set_up_on_one_page():
+    """Every setting of the dossier, its facts and its parties stands on the page of the tree, none
+    twice; the page of facts and parties is gone."""
+    assert "facts" not in {page.name for page in pages.PAGES}
+    (page,) = [page for page in pages.PAGES if page.name == "dossier"]
+    found = [field.key for section in page.sections for field in section.fields]
+    prefixes = ("dossier.", "features.facts.", "features.parties.", "features.quote_search.")
+    overview = {"times.active_days", "times.overview_days", "times.incident_days"}
+    assert set(found) == {key for key in registry.ENTRIES if key.startswith(prefixes)} | overview
+    assert len(found) == len(set(found)) == 42
 
 
 def test_suspected_encryption_is_not_hidden():

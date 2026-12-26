@@ -54,6 +54,7 @@ STATE = {
     "modules",
     "secrets",
     "secrets_file",
+    "dossier_editor",
     "texts",
 }
 # What is there of it when the config cannot be read

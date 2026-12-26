@@ -89,6 +89,8 @@ const MESSAGE_TEXTS = {
   read_only: "admin.ui.error.read_only",
   unknown_setting: "admin.ui.error.unknown_setting",
   set_and_removed: "admin.ui.error.set_and_removed",
+  shape_invalid: "admin.ui.error.shape_invalid",
+  parties_invalid: "admin.ui.error.parties_invalid",
   module_unusable: "admin.ui.error.module_unusable",
   config_unusable: "admin.ui.error.config_unusable",
   aborted: "admin.ui.error.aborted",
@@ -194,14 +196,18 @@ function change(key, value) {
 }
 
 // Back to the default: saving takes the entry out of the config instead of writing the default.
-function reset(key) {
-  const value = copy(state.settings[key].default);
+const reset = (key) => changeFromView(key, copy(state.settings[key].default), true);
+
+// For everything that writes a setting from outside its own field: the field shows the new value at
+// once. `byDefault`: the value is the default again.
+function changeFromView(key, value, byDefault = false) {
+  hideNotice("refused");
   const id = inputId(key);
   for (const other of [...rejections.keys()]) {
     if (other === id || other.startsWith(`${id}/`)) rejections.delete(other);
   }
   if (sameValue(key, value, state.values[key])) drafts.delete(key);
-  else drafts.set(key, { value, reset: true });
+  else drafts.set(key, { value, reset: byDefault });
   drawn.get(key)?.redraw();
   afterChange(key);
 }
@@ -1002,7 +1008,8 @@ function keepRejection() {
 // Views of their own, per `widget` of a section:
 //   name: { covers: ["times.holiday"], draw(section, page) { return element or null; } }
 // The view stands above the fields of the section, with `below` under them; those in `covers` it
-// draws itself. For a widget that is not here, the fields appear like all others. A view that
+// draws itself; `title` replaces the heading and the introduction of the section. For a widget that
+// is not here, the fields appear like all others. A view that
 // depends on settings puts a function into `watchers`; it is called with the key after every
 // change.
 const WIDGETS = {
@@ -1015,7 +1022,21 @@ const WIDGETS = {
   actions: { below: true, draw: drawActions },
   senders: { below: true, draw: drawSenders },
   backups: { draw: drawBackups },
+  // In `editor.js`; it also shows the other sections of its page, see `isInEditor`.
+  dossier_editor: {
+    covers: ["dossier.page"],
+    title: () => t("admin.ui.editor.text.title"),
+    draw: () => editor.draw(),
+  },
 };
+
+// Whether the tree of the editor shows this section. Only one with a view or passwords of its own,
+// as an add-on may bring it, stands below the tree like on every other page.
+const isInEditor = (page, section) =>
+  section.widget === "dossier_editor" ||
+  (page.sections.some((other) => other.widget === "dossier_editor") &&
+    !section.widget &&
+    !section.secrets.length);
 
 // One card per option, exactly one is chosen. `extra` are further lines of a card.
 function drawCards(id, label, options, chosen, choose) {
@@ -2644,8 +2665,8 @@ function drawSection(page, section) {
   const element = h(
     "section",
     { id, class: locked ? "locked" : null, "aria-labelledby": `title-${id}` },
-    h("h2", { id: `title-${id}` }, section.title),
-    section.text ? h("p", { class: "text" }, explained(section.text)) : null,
+    h("h2", { id: `title-${id}` }, widget?.title?.() || section.title),
+    section.text && !widget?.title ? h("p", { class: "text" }, explained(section.text)) : null,
     reason,
     content,
   );
@@ -2655,7 +2676,9 @@ function drawSection(page, section) {
 // --- Pages ----------------------------------------------------------------------------------
 
 function drawPage(page) {
-  const parts = page.sections.map((section) => drawSection(page, section));
+  const parts = page.sections
+    .filter((section) => section.widget || !isInEditor(page, section))
+    .map((section) => drawSection(page, section));
   const waiting = parts.reduce((sum, part) => sum + part.waiting, 0);
   const more =
     waiting === 1 ? t("admin.ui.advanced.one") : t("admin.ui.advanced.many", { n: waiting });
@@ -2758,7 +2781,7 @@ function focusOn(id) {
   const element = document.getElementById(id);
   if (!element || element === document.activeElement) return;
   const selector = "input, select, textarea, button, summary";
-  const target = element.matches(`${selector}, a[href]`)
+  const target = element.matches(`${selector}, a[href], [role=treeitem]`)
     ? element
     : element.querySelector("[type=radio]:checked") || element.querySelector(selector);
   target?.focus({ preventScroll: true });
@@ -2797,10 +2820,16 @@ function goTo(name) {
 }
 
 // Shows a setting on its page, with the advanced view if it needs that; `id` names a field or an
-// entry in its object list.
+// entry in its object list. On the page of the dossier the tree leads there.
 function jump(key, id = inputId(key)) {
   const place = places.get(key);
   if (!place) return;
+  if (isInEditor(place.page, place.section)) {
+    unfold(id);
+    goTo(place.page.name);
+    editor.show(id);
+    return;
+  }
   if ((place.field.advanced || place.section.advanced) && !advanced) setAdvanced(true);
   unfold(id);
   goTo(place.page.name);

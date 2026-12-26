@@ -1,0 +1,762 @@
+{
+ "title": "Foodservice equipment supplier",
+ "text": "For companies that supply and install commercial kitchen equipment: one dossier per job, from the quote through delivery and installation to the final invoice, with the client, equipment, order, change orders, dates, suppliers and punch list. Type of site, type of work and status are fixed terms, so you can search reliably for them across all dossiers.",
+ "notes": [
+  "Personal and contract data: if the AI runs with a cloud provider, names, prices and contract terms leave your company. Check beforehand that this is compatible with the privacy rules that apply to you and with any confidentiality you have promised to clients and suppliers. Internal cost sheets go to the AI too if they count as core documents, for example because they are in the quote folder. If they are in a folder of their own, enter it on the page “Data sources” under “Excluded folders”, for example **/Cost sheets: nothing in it is read then. This works only for whole folders, not for single files.",
+  "The dates in the dossier are there to help you read it. They do not replace your own calendar or project schedule, nor do they keep track of when a warranty ends.",
+  "The AI writes sections with the origin “AI from the documents” only from the core documents, and it reads only the beginning of each. Lists such as change orders, punch list items or suppliers may therefore be incomplete. On the page “Reading”, under “Word lists of the company”, in the row “Core documents”, enter words or parts of words that occur in your file names or in the name of the folder the file is in, the most important first, for example: acknowledg, purchase order, change order, final invoice, quot, proposal, terms, punch, startup, start-up, turnover, credit memo, dispute, past due, delay, subcontract, packing slip, inquir, request for. Add the names of the subcontractors you use regularly, so that the AI reads their documents too. All words must be spelled as in your file names: “purchase order” does not find “purchase_order”. If your orders are only called “PO-1234”, enter “po-” with the hyphen, because “po” also occurs in “report”."
+ ],
+ "settings": {
+  "dossier.page": [
+   {
+    "title": "Edited by the scan computer",
+    "source": "script",
+    "script": "edit"
+   },
+   {
+    "title": "A. Project and client",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "project",
+      "instruction": "Which job this is and where the equipment is installed. Scope, equipment, quote, order, change orders, invoices and amounts have their own sections, which are written from the documents: leave them out here and in the other parts from these facts, under “misc” too. Their deadlines, for example how long our quote is valid, are left to the other dates and the rules there. Dates belong only in the parts for dates. Here, “misc” is at most for the site itself, for example access or room size.",
+      "fields": [
+       {
+        "name": "project",
+        "type": "text",
+        "caption": "Project",
+        "instruction": "Short name as used in the documents or the folder name, for example “Kitchen remodel, Park Hotel”.",
+        "header": true
+       },
+       {
+        "name": "site_address",
+        "type": "text",
+        "caption": "Site address",
+        "instruction": "Building and street where the equipment is installed. Never the office address of a company, unless the kitchen is there."
+       },
+       {
+        "name": "site_town",
+        "type": "text",
+        "caption": "City, state and ZIP code",
+        "instruction": "City, state and ZIP code of the site."
+       }
+      ]
+     },
+     {
+      "part": "client",
+      "instruction": "Who our company is quoting or working for. This may also be a general contractor or another equipment dealer.",
+      "fields": [
+       {
+        "name": "client",
+        "type": "text",
+        "caption": "Client",
+        "instruction": "Name of the company or person that sent us the inquiry or placed the order.",
+        "header": true
+       },
+       {
+        "name": "client_address",
+        "type": "text",
+        "caption": "Address",
+        "instruction": "Mailing address of the client."
+       },
+       {
+        "name": "contact",
+        "type": "text",
+        "caption": "Contact",
+        "instruction": "The client's contact for this job, with name and title. Only if the role shows that the person belongs to the client, otherwise empty."
+       }
+      ]
+     },
+     {
+      "part": "consultants",
+      "instruction": "Who plans or advises on the project without supplying anything.",
+      "fields": [
+       {
+        "name": "consultants",
+        "type": "entries",
+        "caption": "Kitchen designer and other consultants",
+        "instruction": "One entry per firm, with the people who work there in the same entry, not in one of their own. A person gets an entry only if no firm is known. Never employees of our own company.",
+        "subfields": [
+         {
+          "name": "role",
+          "type": "text",
+          "caption": "Role",
+          "instruction": "For example foodservice consultant, architect, MEP engineer or the client's project manager."
+         },
+         {
+          "name": "name",
+          "type": "text",
+          "caption": "Name",
+          "instruction": "Firm and, if known, the person there, for example “(firm), contact: (person)”."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "B. Type of work",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "work_type",
+      "instruction": "What kind of site it is and what kind of work our company is doing there.",
+      "fields": [
+       {
+        "name": "site_type",
+        "type": "value",
+        "value_list": "site_types",
+        "caption": "Type of site",
+        "instruction": "Exactly one term, for the business as a whole: a restaurant inside a hotel is “Hotel”. If none fits, “Other”.",
+        "header": true
+       },
+       {
+        "name": "work_types",
+        "type": "values",
+        "value_list": "work_types",
+        "caption": "Type of work",
+        "instruction": "Everything the latest agreed scope covers, with approved change orders; without an order, our latest quote. Include work we subcontract. The most important first. “Other” for anything that fits no term."
+       },
+       {
+        "name": "description",
+        "type": "text",
+        "caption": "Description",
+        "instruction": "One to three sentences on the kitchen and the job, for example new kitchen, remodel or replacement of single items, with the number of seats or meals if stated."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "C. Scope and equipment",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "equipment",
+      "instruction": "The main equipment our company supplies for this job, according to the latest agreed scope; without an order, according to our latest quote.",
+      "fields": [
+       {
+        "name": "equipment",
+        "type": "entries",
+        "caption": "Main equipment",
+        "instruction": "One entry per piece of equipment or group of identical pieces. Leave out accessories and smallwares. If an item was replaced by another model, list only the new one.",
+        "subfields": [
+         {
+          "name": "item",
+          "type": "text",
+          "caption": "Item",
+          "instruction": "For example “Combi oven, 10-pan, electric”."
+         },
+         {
+          "name": "model",
+          "type": "text",
+          "caption": "Make and model",
+          "instruction": "As stated in the documents. Empty if they do not name it."
+         },
+         {
+          "name": "quantity",
+          "type": "text",
+          "caption": "Quantity",
+          "instruction": "With the unit if it is not a number of pieces, for example “48 linear ft”."
+         },
+         {
+          "name": "status",
+          "type": "value",
+          "value_list": "equipment_statuses",
+          "caption": "Status",
+          "instruction": "The latest status a document shows. “On order” from the moment the client has ordered the item from us. If no term fits, “Other”."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "exclusions",
+      "instruction": "What our company does not supply or do on this job.",
+      "fields": [
+       {
+        "name": "exclusions",
+        "type": "texts",
+        "caption": "Excluded or by others",
+        "instruction": "Only what the quote, order or drawings expressly exclude or leave to the client or others, for example general construction or final electrical connections. Say who does it, if stated. Do not infer anything from what is missing."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "D. Quote, order and price",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "quotation",
+      "instruction": "Our company's quote or proposal to the client. No quotes from suppliers or subcontractors, and no cost prices or margins from internal cost sheets.",
+      "fields": [
+       {
+        "name": "quotation",
+        "type": "text",
+        "caption": "Current quote",
+        "instruction": "Number and revision, for example “Q-1042 Rev B”. The revision both sides agreed on; if there is no agreement yet or the documents disagree, the latest one."
+       },
+       {
+        "name": "quotation_date",
+        "type": "date",
+        "caption": "Quote dated",
+        "instruction": "Date of this revision, not of the first quote."
+       },
+       {
+        "name": "quotation_amount",
+        "type": "text",
+        "caption": "Quote amount",
+        "instruction": "Total of this revision without options that are priced separately, with currency and “before tax” or “including tax” if stated. Add nothing up."
+       },
+       {
+        "name": "options",
+        "type": "texts",
+        "caption": "Options",
+        "instruction": "Options or alternates priced in addition to the total, each with its amount and, if known, whether the client accepted it."
+       }
+      ]
+     },
+     {
+      "part": "order",
+      "instruction": "The client's order to our company and how we acknowledged it. Our own purchase orders to suppliers do not belong here. Without an order, the fields stay empty.",
+      "fields": [
+       {
+        "name": "order_number",
+        "type": "text",
+        "caption": "Client's PO number",
+        "instruction": "Number of the client's purchase order. If the order was placed without one, say how, for example “by email” or “signed quote”."
+       },
+       {
+        "name": "order_date",
+        "type": "date",
+        "caption": "Ordered on",
+        "instruction": "Date of the client's order."
+       },
+       {
+        "name": "order_amount",
+        "type": "text",
+        "caption": "Order amount",
+        "instruction": "Amount as it appears in the client's order, even if our quote or order acknowledgment says something else, with currency and “before tax” or “including tax” if stated. Never enter the quote amount instead."
+       },
+       {
+        "name": "acknowledged_amount",
+        "type": "text",
+        "caption": "Amount acknowledged",
+        "instruction": "Contract amount in our order acknowledgment, without later change orders, with currency and “before tax” or “including tax” if stated. Empty if there is no acknowledgment."
+       }
+      ]
+     },
+     {
+      "part": "agreed_dates",
+      "instruction": "When our company is to deliver and install according to its agreement with the client: order, order acknowledgment or a later agreement. Not the dates suppliers or subcontractors have promised us. If our order acknowledgment gives other dates than the client's order and the client has not objected, the dates in the acknowledgment apply; the difference also goes with the questions, disputes and discrepancies. Without an order, the fields stay empty.",
+      "fields": [
+       {
+        "name": "delivery_agreed",
+        "type": "period",
+        "caption": "Delivery agreed",
+        "instruction": "The delivery to the site as last agreed by both sides. A new date that only one side has announced after the order acknowledgment belongs with the delays and does not replace it. The agreed date stays even if it was not met. For a single day, enter it as both start and end; for “week of”, enter only the start."
+       },
+       {
+        "name": "installation_agreed",
+        "type": "period",
+        "caption": "Installation agreed",
+        "instruction": "The installation period as last agreed by both sides, on the same rules as the delivery."
+       }
+      ]
+     },
+     {
+      "part": "terms",
+      "instruction": "What our company and the client have agreed on payment and warranty. Not the terms of suppliers or subcontractors.",
+      "fields": [
+       {
+        "name": "payment_terms",
+        "type": "texts",
+        "caption": "Payment terms",
+        "instruction": "For example deposit, progress payments, retainage or “net 30”, one short point each. If our terms and the client's order differ, give both and say whose they are."
+       },
+       {
+        "name": "warranty",
+        "type": "text",
+        "caption": "Warranty",
+        "instruction": "Length and start as agreed, for example “1 year parts and labor from startup”. Do not work out an end date."
+       }
+      ]
+     },
+     {
+      "part": "variations",
+      "instruction": "Change orders to the client's order, the oldest first. If there are none, the list stays empty.",
+      "fields": [
+       {
+        "name": "variations",
+        "type": "entries",
+        "caption": "Change orders",
+        "instruction": "One entry per change order with its latest status, not one per document. Revisions of the quote before the order are not change orders.",
+        "subfields": [
+         {
+          "name": "variation",
+          "type": "text",
+          "caption": "Change order",
+          "instruction": "Number and content in a few words."
+         },
+         {
+          "name": "amount",
+          "type": "text",
+          "caption": "Amount",
+          "instruction": "With currency and “before tax” or “including tax” if stated; a reduction with a minus sign. The approved amount, otherwise the quoted one."
+         },
+         {
+          "name": "status",
+          "type": "value",
+          "value_list": "variation_statuses",
+          "caption": "Status",
+          "instruction": "“Approved” only if a document shows that the client agreed, for example a signed change order; it stays “Approved” even if the client later questions it or its invoice, and that question goes with the questions, disputes and discrepancies. “Disputed” if no document shows that the client agreed and the two sides differ on whether it was ordered or at what price, and also if the client ordered the work but the price was never agreed and is in dispute. If no term fits, “Other”."
+         },
+         {
+          "name": "date",
+          "type": "date",
+          "caption": "Status as of",
+          "instruction": "Date of the document that shows the status."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "final_invoice",
+      "instruction": "Our company's final invoice to the client. No deposit or progress invoices and no invoices from suppliers or subcontractors. If there is no final invoice, the fields stay empty.",
+      "fields": [
+       {
+        "name": "invoice_amount",
+        "type": "text",
+        "caption": "Final invoice",
+        "instruction": "Total for the whole job before earlier invoices are deducted, with currency and “before tax” or “including tax” if stated. If the invoice shows only the remaining balance, enter that and add “balance”. Do not deduct credit memos."
+       },
+       {
+        "name": "invoice_date",
+        "type": "date",
+        "caption": "Final invoice dated",
+        "instruction": "Date on the final invoice itself. If it was reissued, the date of the new invoice, but only if that invoice is among the documents; a reissue that is merely mentioned elsewhere does not count."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "E. Dates",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "main_dates",
+      "instruction": "The days on which our work for the client actually took place. Only what a document states; never work out a date. A date that was only agreed or planned does not belong here. Deliveries from a supplier to our own warehouse do not belong here.",
+      "fields": [
+       {
+        "name": "delivery_actual",
+        "type": "period",
+        "caption": "Delivery actual",
+        "instruction": "Only if the facts show that equipment was delivered to the site. If it came in several deliveries, from the first to the last; for a single day, enter it as both start and end."
+       },
+       {
+        "name": "installation_actual",
+        "type": "period",
+        "caption": "Installation actual",
+        "instruction": "Only if the facts show that installation started or finished on these days. If only one of the two is known, enter only that one. If it all took place on one day, enter it as both start and end."
+       },
+       {
+        "name": "commissioning",
+        "type": "date",
+        "caption": "Startup completed on",
+        "instruction": "Day on which startup and testing of the equipment were completed."
+       },
+       {
+        "name": "handover",
+        "type": "date",
+        "caption": "Turned over on",
+        "instruction": "Only if the facts show that the finished installation was turned over to the client on this day; otherwise empty. Delivery of the equipment, startup on its own or a planned date do not count."
+       }
+      ]
+     },
+     {
+      "part": "other_dates",
+      "instruction": "Only dates and deadlines that someone has to keep in view or that appear nowhere else in the dossier, the earliest first. Do not repeat what is already among the main dates. No events that belong in other sections, for example inquiry, quote, order, signed change orders, invoices, credit memos or punch list items that have been dealt with. A deadline for completing punch list items or outstanding work does belong here as long as the facts do not show that all of it is done. The dates for delivery and installation that our company has agreed with the client or postponed do not belong here; they are with the order and the delays. A delivery date promised by a supplier does belong here. Startup or turnover only as long as the facts do not show that it has taken place, marked as planned. No invoice dates and no payment deadlines, because the facts do not say whose invoice it is. What is excluded here is left out altogether, under “misc” too.",
+      "fields": [
+       {
+        "name": "other_dates",
+        "type": "entries",
+        "caption": "Other dates and deadlines",
+        "subfields": [
+         {
+          "name": "what",
+          "type": "text",
+          "caption": "What",
+          "instruction": "For example “Our quote valid until”, “Turnover planned”, “Staff training” or “Kitchen reopens”. If the date concerns a supplier or subcontractor, name the company, for example “Quote from (company) valid until”. If the facts do not show whom a deadline concerns, leave the entry out, except for punch list items and outstanding work."
+         },
+         {
+          "name": "date",
+          "type": "date",
+          "caption": "Date",
+          "instruction": "For a period, the end."
+         },
+         {
+          "name": "document_date",
+          "type": "date",
+          "caption": "According to document dated",
+          "instruction": "Date of the document that gives the date."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "F. Suppliers and subcontractors",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "suppliers",
+      "instruction": "Companies our company buys from or has hired for this job. Not companies that were only asked for a price, and not companies the client hires directly.",
+      "fields": [
+       {
+        "name": "suppliers",
+        "type": "entries",
+        "caption": "Suppliers and subcontractors",
+        "instruction": "One entry per company. A make that is only named with a piece of equipment is not an entry.",
+        "subfields": [
+         {
+          "name": "company",
+          "type": "text",
+          "caption": "Company"
+         },
+         {
+          "name": "role",
+          "type": "value",
+          "value_list": "supplier_roles",
+          "caption": "Role",
+          "instruction": "Only what a document shows. “Supplier” if it shows only that the company supplies something. “Manufacturer” or “Distributor” only if a document says so, “Subcontractor” only if the company also works on site. “Other” only if really none of the terms fits, not because the role is unclear."
+         },
+         {
+          "name": "supplies",
+          "type": "text",
+          "caption": "Supplies or does",
+          "instruction": "What the company supplies or does on this job, in one short sentence. No purchase prices."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "G. Problems and punch list",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "delays",
+      "instruction": "Delays to delivery, installation or completion. Stick to the facts and do not judge who is to blame; mark what only one side says as its statement.",
+      "fields": [
+       {
+        "name": "delays",
+        "type": "entries",
+        "caption": "Delays",
+        "instruction": "One entry per delay with its latest status, not one per letter or email.",
+        "subfields": [
+         {
+          "name": "what",
+          "type": "text",
+          "caption": "What",
+          "instruction": "Cause and effect in one sentence, with the old and the new date if stated, for example “According to the manufacturer the combi oven will arrive nine days late; turnover is not affected”."
+         },
+         {
+          "name": "reported_by",
+          "type": "text",
+          "caption": "Reported by"
+         },
+         {
+          "name": "date",
+          "type": "date",
+          "caption": "Reported on"
+         },
+         {
+          "name": "status",
+          "type": "value",
+          "value_list": "issue_statuses",
+          "caption": "Status",
+          "instruction": "“Resolved” only if a document shows that the delay is over."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "snags",
+      "instruction": "Punch list items and defects from the punch list, the turnover or later complaints. A complaint is one side's statement: write it as a fact only if both sides accept it.",
+      "fields": [
+       {
+        "name": "snags",
+        "type": "entries",
+        "caption": "Punch list and defects",
+        "instruction": "One entry per item with its latest status. Minor items from the same list that have been taken care of can share one entry; every open item gets its own.",
+        "subfields": [
+         {
+          "name": "what",
+          "type": "text",
+          "caption": "What",
+          "instruction": "Equipment and defect in one sentence, for example “Walk-in cooler: evaporator drain pan missing”."
+         },
+         {
+          "name": "raised_by",
+          "type": "text",
+          "caption": "Raised by"
+         },
+         {
+          "name": "date",
+          "type": "date",
+          "caption": "Raised on"
+         },
+         {
+          "name": "status",
+          "type": "value",
+          "value_list": "issue_statuses",
+          "caption": "Status",
+          "instruction": "“Resolved” only if a document shows that the item was taken care of or settled. A promise to fix it is not enough. Nor is a credit memo on its own, as long as the repair or missing part is still promised."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "disputes",
+      "instruction": "Points on which the two sides or the documents do not agree. Name the contradiction with both versions and their documents; do not smooth it over and do not decide who is right.",
+      "fields": [
+       {
+        "name": "disputes",
+        "type": "entries",
+        "caption": "Questions, disputes and discrepancies",
+        "instruction": "For example a question about an invoice, payment on hold, a credit memo, or a quote, order and invoice that differ in amount, revision, dates, reference or address. One entry per point with its latest status, not one per letter or email.",
+        "subfields": [
+         {
+          "name": "what",
+          "type": "text",
+          "caption": "What",
+          "instruction": "Who says what, or which document says what, in one or two sentences, for example “The order states 18,200.00, our acknowledgment 18,900.00”. Do not work out the difference."
+         },
+         {
+          "name": "date",
+          "type": "date",
+          "caption": "Date",
+          "instruction": "Date of the document in which the point first came up."
+         },
+         {
+          "name": "status",
+          "type": "value",
+          "value_list": "issue_statuses",
+          "caption": "Status",
+          "instruction": "“Open” if nobody has taken up the point yet. “In progress” if someone is dealing with it and neither side objects. “Disputed” if the two sides hold different positions, also when one has replied and the other has not yet agreed. “Resolved” only if a document shows how it was settled; one side's reply alone is not enough."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "H. Status",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "job_status",
+      "instruction": "Where the job stands for our company today.",
+      "fields": [
+       {
+        "name": "status",
+        "type": "value",
+        "value_list": "job_statuses",
+        "caption": "Status",
+        "instruction": "The status according to the latest document. “Ordered” until the first delivery or the start of work on site. “Turned over” as long as punch list items, the final invoice or payment are still outstanding, or if nothing shows that they are settled; for supply only, from the last delivery. “Completed” only if a document shows that nothing is outstanding.",
+        "header": true
+       },
+       {
+        "name": "latest",
+        "type": "text",
+        "caption": "Latest event",
+        "instruction": "The last step with its date, in one sentence."
+       },
+       {
+        "name": "open_points",
+        "type": "texts",
+        "caption": "Open items",
+        "instruction": "What has to happen next and who has to do it."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "I. Documents and folders",
+    "source": "script",
+    "script": "inventory"
+   },
+   {
+    "title": "J. Links",
+    "source": "ai",
+    "links": true,
+    "snippet": [
+     {
+      "part": "links",
+      "instruction": "Relations to other dossiers: the same site, an earlier or follow-up job, another location of the same client. One line per relation. Do not list documents; they are all in the inventory.",
+      "fields": [
+       {
+        "name": "links",
+        "type": "entries",
+        "subfields": [
+         {
+          "name": "case",
+          "type": "case",
+          "caption": "Dossier"
+         },
+         {
+          "name": "identifier",
+          "type": "text",
+          "caption": "Reference number",
+          "instruction": "Project or order number of another party that both dossiers share; otherwise empty."
+         },
+         {
+          "name": "reason",
+          "type": "text",
+          "caption": "Reason",
+          "instruction": "Briefly, what the relation is."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Further",
+    "source": "script",
+    "script": "further"
+   }
+  ],
+  "dossier.header_fields": [
+   {
+    "name": "project_manager",
+    "type": "text",
+    "caption": "Project manager",
+    "instruction": "Who runs the job in our own company, for example as project manager or project coordinator. Never the client's or a consultant's project manager."
+   },
+   {
+    "name": "request_date",
+    "type": "date",
+    "caption": "Inquiry dated",
+    "instruction": "Date of the client's inquiry or request for proposal, only if the document itself is there or another one gives its date. Never use the date of some other document instead; otherwise empty."
+   }
+  ],
+  "dossier.value_lists": [
+   {
+    "name": "site_types",
+    "values": [
+     "Hotel",
+     "Restaurant or café",
+     "Bar or brewery",
+     "Quick-service restaurant",
+     "Workplace cafeteria",
+     "School or daycare",
+     "College or university",
+     "Hospital",
+     "Senior living or nursing home",
+     "Event or conference venue",
+     "Sports or recreation venue",
+     "Commissary kitchen",
+     "Grocery store or bakery",
+     "Other"
+    ]
+   },
+   {
+    "name": "work_types",
+    "values": [
+     "Kitchen design",
+     "Cooking equipment",
+     "Food preparation equipment",
+     "Refrigeration",
+     "Walk-in coolers and freezers",
+     "Exhaust hoods and ventilation",
+     "Fire suppression",
+     "Warewashing",
+     "Stainless steel fabrication",
+     "Serving lines and display cases",
+     "Bar and beverage equipment",
+     "Gas work",
+     "Electrical work",
+     "Plumbing and drainage",
+     "Wall panels and flooring",
+     "Removal and disposal",
+     "Installation and startup",
+     "Service and maintenance",
+     "Other"
+    ]
+   },
+   {
+    "name": "equipment_statuses",
+    "values": [
+     "Quoted",
+     "On order",
+     "Delivered",
+     "Installed",
+     "Startup complete",
+     "Canceled",
+     "Other"
+    ]
+   },
+   {
+    "name": "variation_statuses",
+    "values": [
+     "Requested",
+     "Quoted",
+     "Approved",
+     "Rejected",
+     "Disputed",
+     "Withdrawn",
+     "Other"
+    ]
+   },
+   {
+    "name": "supplier_roles",
+    "values": [
+     "Supplier",
+     "Manufacturer",
+     "Distributor",
+     "Subcontractor",
+     "Freight carrier",
+     "Other"
+    ]
+   },
+   {
+    "name": "issue_statuses",
+    "values": [
+     "Open",
+     "In progress",
+     "Disputed",
+     "Resolved"
+    ]
+   },
+   {
+    "name": "job_statuses",
+    "values": [
+     "Inquiry",
+     "Quoted",
+     "Not awarded",
+     "Ordered",
+     "Delivery and installation",
+     "On hold",
+     "Turned over",
+     "Completed",
+     "Canceled"
+    ]
+   }
+  ]
+ }
+}

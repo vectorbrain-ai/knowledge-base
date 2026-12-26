@@ -1451,9 +1451,9 @@ TEXTS: dict[str, str] = {
         "Without a change within this many days, a case counts as archived. The AI works on active "
         "cases first."
     ),
-    "config.times.overview_days": "Period of the activity log on the start page, in days.",
+    "config.times.overview_days": "Period of the activity log on the overview for staff, in days.",
     "config.times.incident_days": (
-        "For this many days, resolved items stay green in the incidents on the start page."
+        "For this many days, resolved items stay green in the incidents on the overview for staff."
     ),
     "config.reconcile.report_keep": (
         "This many of the newest reconcile reports are kept; older ones are deleted."
@@ -2415,16 +2415,15 @@ TEXTS: dict[str, str] = {
     "admin.label.features.sidecar.identifier_pattern": "Search pattern of the identifier",
     "admin.label.features.sidecar.name_identifier": "Word for files without an identifier",
     # Page dossier
-    "admin.page.dossier.title": "Dossier and project page",
+    "admin.page.dossier.title": "Dossier",
     "admin.page.dossier.intro": (
-        "For every case the AI writes a dossier: what it is about, who is involved, what "
-        "happened last. The project page that your staff read is made from it. Here you set what "
-        "it contains."
+        "For every case the AI writes a dossier. The project page that your staff read is made "
+        "from it. Here you set what it contains and how it is found."
     ),
     "admin.section.dossier.page.title": "Project page",
     "admin.section.dossier.page.text": (
-        "The sections of the page from top to bottom. The AI writes some of them, the program "
-        "fills the others."
+        "The sections appear on the project page in this order. The AI writes some of them, the "
+        "program fills the others."
     ),
     "admin.label.dossier.page": "Sections of the page",
     "admin.label.dossier.page.title": "Heading",
@@ -2448,7 +2447,7 @@ TEXTS: dict[str, str] = {
     "admin.label.dossier.list_columns.field": "Header field",
     "admin.label.dossier.list_columns.title": "Heading",
     "admin.label.dossier.list_columns.filter": "With filter",
-    "admin.section.dossier.header.title": "Facts in the header of the dossier",
+    "admin.section.dossier.header.title": "Head of the dossier",
     "admin.section.dossier.header.text": (
         "Fixed facts that every dossier should have, such as contact person or order total. If "
         "they are also a column in the lists, cases can be sorted by them and filtered by one of "
@@ -2477,7 +2476,7 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.misc_caption": "Caption",
     "admin.label.dossier.misc": "Field name",
-    "admin.section.dossier.start_page.title": "Start page",
+    "admin.section.dossier.start_page.title": "Overview for staff",
     "admin.section.dossier.start_page.text": (
         "What the overview for staff shows. Be careful with the first value: it also decides "
         "which case counts as active. The AI works on active cases before the archived ones."
@@ -2494,14 +2493,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Folder of the web pages",
     "admin.label.dossier.field_type": "Header field of the case type",
-    # Page facts
-    "admin.page.facts.title": "Facts and parties",
-    "admin.page.facts.intro": (
-        "From the documents the AI extracts the most important facts: appointments, amounts, "
-        "companies and their roles. Here you give it terms and say what it should look out for."
-    ),
-    "admin.section.facts.terms.title": "Allowed terms",
-    "admin.section.facts.terms.text": (
+    "admin.section.dossier.terms.title": "Allowed terms",
+    "admin.section.dossier.terms.text": (
         "Without guidance the AI chooses its own terms, and the same thing is called “customer” in "
         "one place and “client” in another. With a list it uses only those terms. If one of the "
         "first four lists stays empty, everything is allowed there."
@@ -2512,19 +2505,18 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.roles": "Roles",
     "admin.label.features.facts.single_role": "Roles with only one company",
     "admin.label.features.facts.own_roles": "Roles of your own company",
-    "admin.section.facts.hints.title": "Hints to the AI",
-    "admin.section.facts.hints.text": (
+    "admin.section.dossier.hints.title": "Hints to the AI",
+    "admin.section.dossier.hints.text": (
         "Sentences the AI is given when reading the documents or when writing the dossier. Good "
         "for particularities of your company that it cannot know."
     ),
     "admin.label.features.facts.hints": "When reading the documents",
     "admin.label.features.facts.hint_dossier": "When writing the dossier",
     "admin.label.features.facts.reference": "Reference per document",
-    "admin.section.facts.parties.title": "Parties",
-    "admin.section.facts.parties.text": (
-        "Collects from the documents of a case who takes part and in which role. This becomes the "
-        "list of parties in the dossier. The fields determine which facts it holds about each of "
-        "them."
+    "admin.section.dossier.parties.title": "List of parties",
+    "admin.section.dossier.parties.text": (
+        "A list of its own per project, independent of the sections of the project page. The "
+        "program looks for places in the text, the AI turns them into entries."
     ),
     "admin.label.features.parties.enabled": "Collect places that may name parties",
     "admin.label.features.parties.fields": "Fields per party",
@@ -2540,8 +2532,8 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.parties.context_char": "characters",
     "admin.label.features.parties.postal_code_pattern": "Search pattern of the postal code",
     "admin.label.features.parties.case_genitive": "Word for the case",
-    "admin.section.facts.predecessor.title": "Find the predecessor",
-    "admin.section.facts.predecessor.text": (
+    "admin.section.dossier.predecessor.title": "Find the predecessor",
+    "admin.section.dossier.predecessor.text": (
         "A quote often becomes an order with a number of its own. The scan computer recognizes "
         "this by shared files and links one to the other."
     ),
@@ -2554,10 +2546,21 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.quote_search.min_rarely": "items",
     "admin.label.features.quote_search.rarely_limit": "A file counts as rare in at most",
     "admin.unit.features.quote_search.rarely_limit": "cases",
-    "admin.section.facts.recognition.title": "Recognition",
-    "admin.section.facts.recognition.text": (
-        "Fine settings by which dates, company names and totals are recognized. The defaults "
-        "match the language set."
+    "admin.section.dossier.recognition.title": "Comparing and looking up",
+    "admin.section.dossier.recognition.text": (
+        "When two company names count as the same, where a missing total is looked up again and "
+        "what does not renew a dossier."
+    ),
+    "admin.section.dossier.patterns.title": "Search patterns",
+    "admin.section.dossier.patterns.text": (
+        "With these the program itself searches the text, without AI. Each pattern says what it is "
+        "for. You can try out date, postal code and email address on a text of your own. The "
+        "fields of the snippets have no patterns of their own: the AI fills them as instructed."
+    ),
+    "admin.section.dossier.lists.title": "Value lists",
+    "admin.section.dossier.lists.text": (
+        "Fixed terms the AI chooses from. Only then is the same word used everywhere, and only "
+        "then can it be searched for reliably."
     ),
     "admin.label.features.facts.keywords": "Excerpts around these words",
     "admin.label.features.facts.total_from": "Look up the total for",
@@ -3164,4 +3167,351 @@ TEXTS: dict[str, str] = {
     "admin.ui.error.backup_unusable": "The backup is damaged or incomplete.",
     "admin.ui.error.backup_failed": "An error occurred while reading or writing the backups.",
     "admin.ui.error.restore_failed": "An error occurred while restoring.",
+    "admin.ui.error.shape_invalid": (
+        "The dossier would no longer be valid afterwards, the project pages would no longer be "
+        "rebuilt."
+    ),
+    "admin.ui.error.parties_invalid": (
+        "The fields of the list of parties would no longer be valid afterwards."
+    ),
+    # The editor of the dossier
+    "admin.ui.editor.intro": (
+        "Choose on the left, change on the right. Sections, snippets and fields can also be "
+        "dragged to where they belong."
+    ),
+    "admin.ui.editor.rest": "More settings",
+    "admin.ui.editor.fine": "Fine settings ({{n}})",
+    "admin.ui.editor.right": "Chosen place",
+    "admin.ui.editor.undo": "Undo",
+    "admin.ui.editor.due": (
+        "After saving, all dossiers are checked once and their pages rebuilt. That alone does "
+        "not start the AI."
+    ),
+    "admin.ui.editor.unfold": "Unfold all",
+    "admin.ui.editor.fold": "Fold all",
+    "admin.ui.editor.copy": "Copy structure as text",
+    "admin.ui.editor.text.title": "Structure of the dossier",
+    "admin.ui.editor.templates": "Templates",
+    "admin.ui.editor.flawed": "Something is missing here",
+    "admin.ui.editor.unnamed": "Without a name",
+    "admin.ui.editor.new_entry": "New entry",
+    "admin.ui.editor.instruction": "Instruction to the AI",
+    "admin.ui.editor.remove": "Remove “{{name}}”",
+    "admin.ui.editor.add.section": "New section",
+    "admin.ui.editor.add.snippet": "New snippet",
+    "admin.ui.editor.add.field": "New field",
+    "admin.ui.editor.add.subfield": "New subfield",
+    "admin.ui.editor.add.list": "New value list",
+    "admin.ui.editor.add.pattern": "New date pattern",
+    "admin.ui.editor.see.used": "Takes effect in:",
+    "admin.ui.editor.see.used_when_on": "Only takes effect once the list is switched on:",
+    "admin.ui.editor.see.searched": "It searches for:",
+    "admin.ui.editor.see.found": "These search patterns help with it:",
+    "admin.ui.editor.legend.section": "Section",
+    "admin.ui.editor.legend.section.text": "a heading on the project page",
+    "admin.ui.editor.legend.snippet": "Snippet",
+    "admin.ui.editor.legend.snippet.text": "a file the AI writes in one go",
+    "admin.ui.editor.legend.field": "Field",
+    "admin.ui.editor.legend.field.text": "a single fact in it",
+    "admin.ui.editor.legend.pattern": "Search pattern",
+    "admin.ui.editor.legend.pattern.text": "finds places in the text, without AI",
+    "admin.ui.editor.legend.program": "Program",
+    "admin.ui.editor.legend.program.text": "written by the program itself, without AI",
+    "admin.ui.editor.about.title": "What is a snippet?",
+    "admin.ui.editor.about.text": (
+        "A dossier consists of snippets. Each one is a small file on one topic, filled by the "
+        "AI with its own instruction. The project page puts them together under its headings."
+    ),
+    "admin.ui.editor.about.advice": (
+        "A snippet is best when it answers exactly one question. Whatever you want to find "
+        "reliably later belongs in a field with fixed terms or a date, not in free text."
+    ),
+    "admin.ui.editor.header.note": (
+        "These facts are at the top of every dossier. To sort and filter the lists by them, add "
+        "them under “{{columns}}”."
+    ),
+    "admin.ui.editor.parties.search": "Search for places in the text",
+    "admin.ui.editor.parties.search.note": (
+        "This is how the program finds places where a party may be named. Only the text around "
+        "them goes to the AI."
+    ),
+    "admin.ui.editor.parties.off": (
+        "The list is switched off. What you set here only takes effect once it is switched on."
+    ),
+    "admin.ui.editor.reading.title": "How the AI reads documents",
+    "admin.ui.editor.reading.note": (
+        "Before a dossier is written, the AI reads each document on its own and records facts. "
+        "These settings apply to all snippets."
+    ),
+    "admin.ui.editor.section.title": "Heading",
+    "admin.ui.editor.section.source": "Where does the content come from?",
+    "admin.ui.editor.section.block": "Program block",
+    "admin.ui.editor.section.links": "Links to other dossiers here",
+    "admin.ui.editor.section.links.hint": (
+        "Exactly one section shows them. Turning it on here turns it off at the other one."
+    ),
+    "admin.ui.editor.source.ai": "AI from the documents",
+    "admin.ui.editor.source.facts": "AI from the facts",
+    "admin.ui.editor.source.script": "Program",
+    "admin.ui.editor.source.fixed": "Fixed text",
+    "admin.ui.editor.source.none": "Without an origin",
+    "admin.ui.editor.source.ai.note": (
+        "The AI writes the snippets of this section by looking at the documents."
+    ),
+    "admin.ui.editor.source.facts.note": (
+        "The AI writes the snippets of this section from the facts it has recorded per document"
+        " beforehand."
+    ),
+    "admin.ui.editor.source.facts.limit": (
+        "Here the AI knows only the facts from the documents: appointments, parties, address, "
+        "numbers, amounts, deadlines and conditions, performance, mostly with the date of the "
+        "document. A topic that is not among them stays empty. For that, use a section "
+        "“{{source}}” or a new section of its own."
+    ),
+    "admin.ui.editor.source.script.note": (
+        "The program writes this section itself. It has no fields."
+    ),
+    "admin.ui.editor.source.fixed.note": "This text is the same on every project page.",
+    "admin.ui.editor.unused.one": (
+        "The configuration still has 1 snippet in this section. With this origin it has no effect."
+    ),
+    "admin.ui.editor.unused.many": (
+        "The configuration still has {{n}} snippets in this section. With this origin they have no "
+        "effect."
+    ),
+    "admin.ui.editor.block.edit": "Processing by the scan computer",
+    "admin.ui.editor.block.inventory": "Documents and folders",
+    "admin.ui.editor.block.further": "Further information",
+    "admin.ui.editor.snippet.part": "File name",
+    "admin.ui.editor.snippet.part.hint": (
+        "With another file name it is a new snippet: the AI fills it in all finished dossiers."
+    ),
+    "admin.ui.editor.snippet.instruction.hint": (
+        "Say what belongs here and what does not. A changed instruction applies from the next "
+        "writing on, it starts nothing by itself."
+    ),
+    "admin.ui.editor.snippet.update": "Rewrite when there are new documents",
+    "admin.ui.editor.snippet.update.hint": (
+        "Off: the snippet stays as it was written the first time."
+    ),
+    "admin.ui.editor.field.caption": "Caption",
+    "admin.ui.editor.field.type": "Type",
+    "admin.ui.editor.field.list": "Value list",
+    "admin.ui.editor.field.new_list": "New value list",
+    "admin.ui.editor.field.header": "Also in the head of the dossier",
+    "admin.ui.editor.field.header.hint": (
+        "To sort and filter the lists by it, also add the field under “{{columns}}”."
+    ),
+    "admin.ui.editor.field.name": "Technical name",
+    "admin.ui.editor.field.name.hint": (
+        "This is the name of the field in the file. With another name it is a new field."
+    ),
+    "admin.ui.editor.field.instruction.hint": "Only needed if the caption alone is not enough.",
+    "admin.ui.editor.type.text": "Text",
+    "admin.ui.editor.type.texts": "Several texts",
+    "admin.ui.editor.type.date": "Date",
+    "admin.ui.editor.type.period": "Period",
+    "admin.ui.editor.type.value": "One term from a list",
+    "admin.ui.editor.type.values": "Several terms from a list",
+    "admin.ui.editor.type.case": "Another dossier",
+    "admin.ui.editor.type.entries": "Table",
+    "admin.ui.editor.type.none": "Without a type",
+    "admin.ui.editor.find.title": "What can be found reliably",
+    "admin.ui.editor.find.firm": (
+        "Can be found reliably: only fixed terms or forms are entered here."
+    ),
+    "admin.ui.editor.find.free": "Free text: finding it depends on the wording.",
+    "admin.ui.editor.find.table": "A table: it depends on its subfields.",
+    "admin.ui.editor.find.certain": "Can be found reliably: {{names}}",
+    "admin.ui.editor.find.wording": "Only by the wording: {{names}}",
+    "admin.ui.editor.find.nothing": "nothing",
+    "admin.ui.editor.find.many": (
+        "This snippet has {{n}} fields. From about five on it is often better divided: the AI "
+        "answers more precisely, and less changes when it is rewritten."
+    ),
+    "admin.ui.editor.stored.title": "How it is stored in the file",
+    "admin.ui.editor.lists.name": "Name of the list",
+    "admin.ui.editor.lists.terms": "{{n}} terms",
+    "admin.ui.editor.lists.allowed": "Allowed terms",
+    "admin.ui.editor.lists.per_line": "One term per line.",
+    "admin.ui.editor.lists.shared": (
+        "One term per line. {{n}} fields use this list, the change applies to all of them."
+    ),
+    "admin.ui.editor.lists.used": "Used by: {{names}}. That is why it cannot be removed.",
+    "admin.ui.editor.lists.unused": "No field uses this list.",
+    "admin.ui.editor.pattern.postal_code": "Postal code with place",
+    "admin.ui.editor.pattern.postal_code.why": (
+        "Where there is a postal code with a place, there is usually an address, and so a possible "
+        "party."
+    ),
+    "admin.ui.editor.pattern.postal_code.note": (
+        "Only the pattern of the postal code can be set. The program always looks for the place"
+        " after it as well."
+    ),
+    "admin.ui.editor.pattern.address": "Email address",
+    "admin.ui.editor.pattern.fixed": "This pattern is fixed in the program and is only shown here.",
+    "admin.ui.editor.pattern.date": "Date pattern {{n}}",
+    "admin.ui.editor.pattern.date.like": "Like “{{text}}”",
+    "admin.ui.editor.pattern.date.examples": "May 3, 2025\n3 May 2025\n05/13/2025\n13/05/2025",
+    "admin.ui.editor.pattern.dates": "Date",
+    "admin.ui.editor.pattern.dates.note": (
+        "This is how the program recognizes dates in the text. It always finds a date such as "
+        "2025-05-03, all other forms are listed here. The AI only enters appointments whose date "
+        "was found."
+    ),
+    "admin.ui.editor.pattern.keywords": "Keywords in long documents",
+    "admin.ui.editor.pattern.for_dates": "for appointments",
+    "admin.ui.editor.pattern.for_parties": "for parties",
+    "admin.ui.editor.pattern.for_reading": "for reading",
+    "admin.ui.editor.pattern.whole": "This is what the program searches for",
+    "admin.ui.editor.pattern.try": "Try it on a text",
+    "admin.ui.editor.pattern.hits": "Matches: {{n}}",
+    "admin.ui.editor.pattern.empty": "Without a pattern this is not searched for.",
+    "admin.ui.editor.pattern.untranslatable": (
+        "This pattern cannot be tried out in the browser. Either it is still incomplete, or it "
+        "contains something only the program understands. Saving shows whether it is valid."
+    ),
+    "admin.ui.editor.pattern.sample": (
+        "Example Ltd, 12 Sample Street, London SW1A 1AA\n"
+        "Office: 12345 Sampletown, email: info@example.com\n"
+        "Letter of 3 May 2025, meeting on 06/07/2025"
+    ),
+    "admin.ui.editor.effect.new_snippet": (
+        "New snippet: after saving, the AI fills it in all finished dossiers. That uses quota."
+    ),
+    "admin.ui.editor.effect.new_snippet_facts": (
+        "New snippet: after saving, the AI rewrites all parts from the facts in all finished "
+        "dossiers, not only this one. That uses quota."
+    ),
+    "admin.ui.editor.effect.new_field": (
+        "New in this place: in finished dossiers the field stays empty until the AI writes this"
+        " part the next time."
+    ),
+    "admin.ui.editor.effect.never_filled": (
+        "New in this place: the snippet is not rewritten when there are new documents. In "
+        "finished dossiers the field therefore stays empty."
+    ),
+    "admin.ui.editor.effect.invalid": (
+        "If the content of a finished dossier no longer fits, the AI rewrites this part there. "
+        "That uses quota."
+    ),
+    "admin.ui.editor.effect.invalid_facts": (
+        "If the content of a finished dossier no longer fits, the AI rewrites all parts from the "
+        "facts there, not only this one. That uses quota."
+    ),
+    "admin.ui.editor.effect.parties": (
+        "Existing entries of the list of parties stay as they are. The change applies to newly "
+        "found parties."
+    ),
+    "admin.ui.editor.flaw.no_section": "The project page has no section.",
+    "admin.ui.editor.flaw.no_links": (
+        "No section shows the links to other dossiers. Turn them on at one section."
+    ),
+    "admin.ui.editor.flaw.many_links": (
+        "Several sections show the links to other dossiers. There may be only one."
+    ),
+    "admin.ui.editor.flaw.no_title": "The heading is missing.",
+    "admin.ui.editor.flaw.no_source": "It is not chosen where the content comes from.",
+    "admin.ui.editor.flaw.no_snippet": "The section needs at least one snippet.",
+    "admin.ui.editor.flaw.no_text": "The fixed text is missing.",
+    "admin.ui.editor.flaw.no_block": "No program block is chosen.",
+    "admin.ui.editor.flaw.block_twice": "This program block is already in another section.",
+    "admin.ui.editor.flaw.no_instruction": "The instruction to the AI is missing.",
+    "admin.ui.editor.flaw.no_fields": "At least one field is needed.",
+    "admin.ui.editor.flaw.no_name": "The name is missing.",
+    "admin.ui.editor.flaw.name_twice": "The name “{{name}}” already exists here.",
+    "admin.ui.editor.flaw.header_twice": "“{{name}}” is already in the head of the dossier.",
+    "admin.ui.editor.flaw.program_name": (
+        "The program itself uses the name “{{name}}” in the head of the dossier. A field of your "
+        "own with this name never appears there. Give it another technical name."
+    ),
+    "admin.ui.editor.flaw.no_type": "This type is not possible here.",
+    "admin.ui.editor.flaw.no_subfields": "The table needs at least one subfield.",
+    "admin.ui.editor.flaw.no_list": "No existing value list is chosen.",
+    "admin.ui.editor.flaw.no_terms": "The value list has no terms yet.",
+    "admin.ui.editor.flaw.part_letters": (
+        "Only letters without accents, digits, hyphens and underscores are allowed."
+    ),
+    "admin.ui.editor.flaw.part_taken": "The file name “{{name}}” is taken or used by the program.",
+    "admin.ui.editor.move.to": "Move to",
+    "admin.ui.editor.move.button": "Move",
+    "admin.ui.editor.move.name_there": "“{{name}}” already exists there.",
+    "admin.ui.editor.move.not_in_header": (
+        "“{{name}}” does not fit into the head of the dossier: only text, date and a single "
+        "term are possible there."
+    ),
+    "admin.ui.editor.said.added": "Entry added.",
+    "admin.ui.editor.said.columns": "These columns of the lists stay empty now: {{names}}.",
+    "admin.ui.editor.said.copied": "The structure has been copied.",
+    "admin.ui.editor.said.not_copied": "The browser did not allow copying.",
+    "admin.ui.editor.said.moved": "“{{name}}” moved.",
+    "admin.ui.editor.said.moved_field": (
+        "“{{name}}” moved. In finished dossiers the project page no longer shows the previous "
+        "content. It stays in its old place in the file until the AI writes this part the next "
+        "time."
+    ),
+    "admin.ui.editor.said.moved_kept": (
+        "“{{name}}” moved. In finished dossiers the content stays in its old place in the file,"
+        " the project page no longer shows it there."
+    ),
+    "admin.ui.editor.said.removed": "“{{name}}” removed.",
+    "admin.ui.editor.said.removed_field": (
+        "“{{name}}” removed. In finished dossiers it disappears from the page. The content stays "
+        "in the file until the AI writes this part the next time."
+    ),
+    "admin.ui.editor.said.removed_kept": (
+        "“{{name}}” removed. In finished dossiers it disappears from the page, the content "
+        "stays in the file."
+    ),
+    "admin.ui.editor.said.snippet": "Snippet “{{name}}” added.",
+    "admin.ui.editor.said.snippet_renamed": (
+        "Snippet “{{name}}” added. Because names were already taken, these are new: {{names}}"
+    ),
+    "admin.ui.editor.said.template": "Structure “{{name}}” taken over.",
+    "admin.ui.editor.said.undone": "The last step has been taken back.",
+    "admin.ui.editor.said.reset": "“{{name}}” is back to its default.",
+    "admin.ui.editor.guide.title": "A new snippet in five steps",
+    "admin.ui.editor.guide.template": "Or take over a finished one:",
+    "admin.ui.editor.guide.question": "1. Which question should the dossier answer?",
+    "admin.ui.editor.guide.question.hint": (
+        "Only a note for you, it is not saved. For example: which methods were used?"
+    ),
+    "admin.ui.editor.guide.topic": "2. What is the topic called?",
+    "admin.ui.editor.guide.topic.hint": "One or two words. They become the file name.",
+    "admin.ui.editor.guide.ask": "3. What should the AI look for?",
+    "admin.ui.editor.guide.ask.hint": (
+        "Write it as you would for a new colleague, including what does not belong."
+    ),
+    "admin.ui.editor.guide.fields": "4. Which facts belong in it?",
+    "admin.ui.editor.guide.field": "Caption of field {{n}}",
+    "admin.ui.editor.guide.rule": "Rule for the AI (optional)",
+    "admin.ui.editor.guide.rule.hint": "For example: only what was actually carried out.",
+    "admin.ui.editor.guide.remove": "Leave out field {{n}}",
+    "admin.ui.editor.guide.place": "5. Under which heading does it go?",
+    "admin.ui.editor.guide.new_section": "A new section of its own",
+    "admin.ui.editor.guide.create": "Add snippet",
+    "admin.ui.editor.guide.cancel": "Cancel",
+    "admin.ui.editor.guide.no_topic": "Step 2: the topic is missing.",
+    "admin.ui.editor.guide.no_ask": "Step 3: the instruction to the AI is missing.",
+    "admin.ui.editor.guide.no_caption": "Step 4: a field has no caption.",
+    "admin.ui.editor.guide.same_caption": "Step 4: two fields have the same caption.",
+    "admin.ui.editor.guide.no_terms": "Step 4: a new value list has no terms yet.",
+    "admin.ui.editor.template.choice": "Template",
+    "admin.ui.editor.template.whole": "Take over the whole structure",
+    "admin.ui.editor.template.snippet": "Take over snippet “{{name}}”",
+    "admin.ui.editor.template.ask": "Take over structure “{{name}}”?",
+    "admin.ui.editor.template.replaces": (
+        "This replaces all sections, header fields and value lists. The list of parties and its"
+        " value lists stay."
+    ),
+    "admin.ui.editor.template.dossiers": (
+        "If there are finished dossiers already, the AI fills all new snippets in each of them "
+        "after saving. That can use a lot of quota."
+    ),
+    "admin.ui.editor.template.columns": (
+        "These columns of the lists lose their header field: {{names}}"
+    ),
+    "admin.ui.editor.template.unsaved": (
+        "Nothing is saved by this yet. You can undo the step afterwards."
+    ),
 }

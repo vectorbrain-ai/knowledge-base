@@ -50,7 +50,6 @@ CORE_PAGES = (
     "reading",
     "deep_scan",
     "dossier",
-    "facts",
     "notices",
     "company",
     "machine",

@@ -67,8 +67,8 @@ Every setting with its default and explanation: the core first, then the fields 
 | `times.wake_window_end` | `20` | Whole number (0 to 23). During the day the computer is woken only before this hour; equal to the first wake time = around the clock. Only applies in energy saving mode; if the time runs past midnight, the interval of the day on which it began still holds. Run the setup again after a change, otherwise the old plan wakes the computer. |
 | `times.afterglow_min` | `15` | Whole number (at least 0). The computer stays awake this many minutes after an add-on has finished its work, such as for follow-up questions. Only applies in energy saving mode, under Linux in continuous operation too. |
 | `times.active_days` | `7` | Whole number (at least 1). Without a change within this many days, a case counts as archived. The AI works on active cases first. |
-| `times.overview_days` | `30` | Whole number (at least 1). Period of the activity log on the start page, in days. |
-| `times.incident_days` | `7` | Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page. |
+| `times.overview_days` | `30` | Whole number (at least 1). Period of the activity log on the overview for staff, in days. |
+| `times.incident_days` | `7` | Whole number (at least 0). For this many days, resolved items stay green in the incidents on the overview for staff. |
 
 ### `reconcile`
 

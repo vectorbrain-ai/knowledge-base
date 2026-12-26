@@ -871,9 +871,10 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "the overview itself says why.",
     ),
     ("file_name", "vbkb/cli/admin/server.py"): (
-        2,
-        "`FILES`: `index.html` and `app.js` lie next to the module in the program and are only "
-        "read; they are neither memory nor state, so no module of the storage owns them.",
+        3,
+        "`FILES`: `index.html`, `app.js` and `editor.js` lie next to the module in the "
+        "program and are only read; they are neither memory nor state, so no module of the storage "
+        "owns them.",
     ),
     ("legacy", "vbkb/cli/admin/logic.py"): (
         4,

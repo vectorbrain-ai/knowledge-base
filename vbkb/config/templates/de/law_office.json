@@ -1,0 +1,467 @@
+{
+ "title": "Kanzlei",
+ "text": "Für Anwaltskanzleien: Eine Akte je Mandat, mit Parteien, Rechtsgebiet, Gericht, Sachverhalt, Fristen, Kosten und Verfahrensstand. Rechtsgebiet und Stand sind feste Begriffe, danach lässt sich über alle Akten sicher suchen.",
+ "notes": [
+  "Verschwiegenheit: Läuft die KI bei einem Anbieter in der Cloud, verlassen Mandatsdaten die Kanzlei. Klären Sie vorher, ob das mit Ihrer anwaltlichen Schweigepflicht (§ 43e BRAO, § 203 StGB) und dem Datenschutz vereinbar ist.",
+  "Die Fristen in der Akte sind eine Lesehilfe. Sie ersetzen keinen Fristenkalender.",
+  "Abschnitte mit der Herkunft „KI aus den Dokumenten“ schreibt die KI nur aus den Kerndokumenten, und davon liest sie nur den Anfang. Sachverhalt, Streitpunkte, Streitwert, Kosten und offene Punkte können deshalb unvollständig sein. Rechnungen, Kostenentscheidungen und Schreiben der Versicherung fehlen in der Akte, wenn sie nicht als Kerndokumente zählen. Tragen Sie auf der Seite „Einlesen“ unter „Wortlisten der Firma“ in der Zeile „Kerndokumente“ Wortteile ein, die in Ihren Dateinamen oder im Ordner direkt darüber vorkommen, das Wichtigste zuerst, etwa: klage, erwiderung, schrifts, berufung, urteil, beschl, vergleich, bescheid, widerspr, vollmacht, kündigung, vertr, streitwert, kosten, rechnung, vorschuss, deckung. Heißen Ihre Dateien „Kuendigung“, auch diese Schreibweise."
+ ],
+ "settings": {
+  "dossier.page": [
+   {
+    "title": "Bearbeitung durch den Scan-Rechner",
+    "source": "script",
+    "script": "edit"
+   },
+   {
+    "title": "A. Mandant und Gegner",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "mandant",
+      "instruction": "Wen die Kanzlei in dieser Sache vertritt. Sachverhalt, Gericht, Fristen und Termine gehören nicht hierher, auch nicht unter „misc“ (Sonstiges); sie haben eigene Abschnitte. Streitwert, Rechnungen und andere Beträge haben einen Abschnitt, der aus den Dokumenten geschrieben wird: hier und in den übrigen Teilen aus diesen Angaben weglassen, auch unter „misc“. Zahlungsfristen bleiben in der Liste der Fristen.",
+      "fields": [
+       {
+        "name": "mandant",
+        "type": "text",
+        "caption": "Mandant",
+        "instruction": "Name der Person oder Firma, die wir vertreten, so wie sie in der Vollmacht oder im ersten Schreiben steht.",
+        "header": true
+       },
+       {
+        "name": "vertreten_durch",
+        "type": "text",
+        "caption": "Vertreten durch",
+        "instruction": "Bei Firmen die Geschäftsführung, bei Minderjährigen die Eltern. Sonst leer."
+       }
+      ]
+     },
+     {
+      "part": "gegner",
+      "instruction": "Gegen wen sich die Sache richtet und wer ihn vertritt.",
+      "fields": [
+       {
+        "name": "gegner",
+        "type": "texts",
+        "caption": "Gegner",
+        "instruction": "Jede gegnerische Partei einzeln, nur der Name."
+       },
+       {
+        "name": "gegenanwalt",
+        "type": "texts",
+        "caption": "Gegenanwalt",
+        "instruction": "Je Kanzlei der Gegenseite ein Eintrag, der Name des Anwalts dazu, nicht in einem eigenen Eintrag. Nie die eigene Kanzlei."
+       },
+       {
+        "name": "zeichen_gegenanwalt",
+        "type": "text",
+        "caption": "Zeichen der Gegenseite",
+        "instruction": "Geschäftszeichen aus den Schreiben des Gegenanwalts."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "B. Rechtsgebiet",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "rechtsgebiet",
+      "instruction": "In welches Rechtsgebiet die Sache gehört. Maßgeblich ist der Kern des Streits, nicht jedes berührte Thema.",
+      "fields": [
+       {
+        "name": "rechtsgebiet",
+        "type": "value",
+        "value_list": "rechtsgebiete",
+        "caption": "Rechtsgebiet",
+        "instruction": "Genau ein Rechtsgebiet. Passt keines, „Sonstiges“.",
+        "header": true
+       },
+       {
+        "name": "thema",
+        "type": "text",
+        "caption": "Thema",
+        "instruction": "Das Thema in wenigen Worten, zum Beispiel „Kündigung wegen Eigenbedarfs“."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "C. Gericht und Aktenzeichen",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "gericht",
+      "instruction": "Bei welchem Gericht oder welcher Behörde die Sache liegt. Außergerichtlich bleiben alle Felder leer.",
+      "fields": [
+       {
+        "name": "gericht",
+        "type": "text",
+        "caption": "Gericht",
+        "instruction": "Name mit Ort, bei mehreren Instanzen das zuletzt befasste Gericht."
+       },
+       {
+        "name": "aktenzeichen",
+        "type": "text",
+        "caption": "Aktenzeichen",
+        "instruction": "Aktenzeichen dieses Gerichts, genau wie im Schreiben. Nie das eigene Zeichen der Kanzlei."
+       },
+       {
+        "name": "instanz",
+        "type": "value",
+        "value_list": "instanzen",
+        "caption": "Instanz",
+        "instruction": "Die Instanz, in der die Sache jetzt ist."
+       }
+      ]
+     },
+     {
+      "part": "fruehere_instanzen",
+      "instruction": "Abgeschlossene Instanzen dieser Sache, die älteste zuerst. Gab es keine, bleibt die Liste leer.",
+      "fields": [
+       {
+        "name": "instanzen",
+        "type": "entries",
+        "caption": "Frühere Instanzen",
+        "subfields": [
+         {
+          "name": "gericht",
+          "type": "text",
+          "caption": "Gericht"
+         },
+         {
+          "name": "aktenzeichen",
+          "type": "text",
+          "caption": "Aktenzeichen"
+         },
+         {
+          "name": "entscheidung",
+          "type": "text",
+          "caption": "Entscheidung",
+          "instruction": "Art der Entscheidung und Ergebnis in einem Satz."
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Datum"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "D. Sachverhalt",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "sachverhalt",
+      "instruction": "Worum gestritten wird. Sachlich und ohne Bewertung der Erfolgsaussichten; was nur eine Seite behauptet, als Behauptung kennzeichnen.",
+      "fields": [
+       {
+        "name": "zusammenfassung",
+        "type": "text",
+        "instruction": "Drei bis sechs Sätze: was geschehen ist, was der Mandant will, was die Gegenseite entgegnet."
+       },
+       {
+        "name": "streitpunkte",
+        "type": "texts",
+        "caption": "Streitpunkte",
+        "instruction": "Je Punkt ein kurzer Satz."
+       },
+       {
+        "name": "ziel",
+        "type": "text",
+        "caption": "Ziel des Mandanten",
+        "instruction": "Was der Mandant erreichen will, zum Beispiel Zahlung, Räumung oder Weiterbeschäftigung."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "E. Fristen und Termine",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "fristen",
+      "instruction": "Fristen und Termine der Sache, der nächste zuerst. Nur was in einem Dokument steht, nie selbst berechnen. Keine Frist weglassen, auch wenn unklar ist, wen sie betrifft oder welche Art passt; dann die Unklarheit nennen oder die Art leer lassen. Eine unklare Frist steht immer hier in der Liste, nicht nur unter „uncertain“.",
+      "fields": [
+       {
+        "name": "fristen",
+        "type": "entries",
+        "caption": "Fristen und Termine",
+        "subfields": [
+         {
+          "name": "art",
+          "type": "value",
+          "value_list": "fristarten",
+          "caption": "Art"
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Datum"
+         },
+         {
+          "name": "was",
+          "type": "text",
+          "caption": "Wofür",
+          "instruction": "Zum Beispiel „Berufungsbegründung“ oder „mündliche Verhandlung, Saal 12“. Bei einer Frist auch, wer sie einhalten muss, etwa der Mandant oder die Gegenseite. Zeigen die Angaben das nicht, „unklar, für wen“ dazuschreiben. Das gilt auch für Zahlungsfristen."
+         },
+         {
+          "name": "dokument_vom",
+          "type": "date",
+          "caption": "Laut Dokument vom",
+          "instruction": "Datum des Dokuments, das die Frist oder den Termin nennt."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "F. Kosten und Streitwert",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "streitwert",
+      "instruction": "Um welchen Wert gestritten wird.",
+      "fields": [
+       {
+        "name": "streitwert",
+        "type": "text",
+        "caption": "Streitwert",
+        "instruction": "Betrag mit Währung. Bei mehreren Angaben die des Gerichts. Nennt ihn nur eine Seite, dazuschreiben, welche."
+       },
+       {
+        "name": "festgesetzt",
+        "type": "date",
+        "caption": "Festgesetzt am",
+        "instruction": "Datum des Beschlusses, falls das Gericht den Wert festgesetzt hat."
+       }
+      ]
+     },
+     {
+      "part": "kosten",
+      "instruction": "Was die Sache kostet und wer zahlt. Bei jedem Betrag muss erkennbar sein, wer ihn fordert und wer ihn zahlen muss; zeigt kein Dokument das, „unklar“. Kosten der Gegenseite, etwa eine Rechnung des Gegenanwalts, nie als eigene Kosten darstellen.",
+      "fields": [
+       {
+        "name": "kostentraeger",
+        "type": "values",
+        "value_list": "kostentraeger",
+        "caption": "Kosten trägt",
+        "instruction": "Nur was ein Dokument zeigt, zum Beispiel eine Deckungszusage, eine Kostenentscheidung oder ein Vergleich. Sonst leer."
+       },
+       {
+        "name": "versicherung",
+        "type": "text",
+        "caption": "Versicherung",
+        "instruction": "Rechtsschutzversicherung mit Schadennummer und Stand der Deckungszusage."
+       },
+       {
+        "name": "betraege",
+        "type": "entries",
+        "caption": "Rechnungen und Vorschüsse",
+        "instruction": "Je Rechnung, Vorschuss oder Kostenforderung ein Eintrag, auch die der Gegenseite, des Gerichts und von Sachverständigen, der älteste zuerst. Nicht der Betrag, um den gestritten wird.",
+        "subfields": [
+         {
+          "name": "was",
+          "type": "text",
+          "caption": "Was"
+         },
+         {
+          "name": "betrag",
+          "type": "text",
+          "caption": "Betrag",
+          "instruction": "Mit Währung und „netto“ oder „brutto“, soweit genannt."
+         },
+         {
+          "name": "gefordert_von",
+          "type": "text",
+          "caption": "Gefordert von",
+          "instruction": "Wer den Betrag verlangt, zum Beispiel unsere Kanzlei, der Gegenanwalt oder das Gericht. Zeigt kein Dokument das, „unklar“."
+         },
+         {
+          "name": "zu_zahlen_von",
+          "type": "text",
+          "caption": "Zu zahlen von",
+          "instruction": "Wer den Betrag zahlen muss, zum Beispiel der Mandant, die Rechtsschutzversicherung oder der Gegner. Zeigt kein Dokument das, „unklar“."
+         },
+         {
+          "name": "datum",
+          "type": "date",
+          "caption": "Datum"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "G. Verfahrensstand",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "verfahrensstand",
+      "instruction": "Wo die Sache heute steht.",
+      "fields": [
+       {
+        "name": "stand",
+        "type": "value",
+        "value_list": "verfahrensstaende",
+        "caption": "Stand",
+        "instruction": "Der Stand nach dem neuesten Dokument.",
+        "header": true
+       },
+       {
+        "name": "zuletzt",
+        "type": "text",
+        "caption": "Zuletzt geschehen",
+        "instruction": "Der letzte Schritt mit Datum, in einem Satz."
+       },
+       {
+        "name": "offen",
+        "type": "texts",
+        "caption": "Offene Punkte",
+        "instruction": "Was als Nächstes ansteht und bei wem es liegt."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "H. Dokumente und Ordner",
+    "source": "script",
+    "script": "inventory"
+   },
+   {
+    "title": "I. Verknüpfungen",
+    "source": "ai",
+    "links": true,
+    "snippet": [
+     {
+      "part": "verknuepfungen",
+      "instruction": "Beziehungen zu anderen Akten: derselbe Mandant, derselbe Gegner, Folgesachen. Je Beziehung eine Zeile. Keine Dokumente aufzählen, sie stehen alle im Inventar.",
+      "fields": [
+       {
+        "name": "verknuepfungen",
+        "type": "entries",
+        "subfields": [
+         {
+          "name": "akte",
+          "type": "case",
+          "caption": "Akte"
+         },
+         {
+          "name": "grund",
+          "type": "text",
+          "caption": "Grund",
+          "instruction": "Kurz, worin die Beziehung besteht."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Weiteres",
+    "source": "script",
+    "script": "further"
+   }
+  ],
+  "dossier.header_fields": [
+   {
+    "name": "sachbearbeiter",
+    "type": "text",
+    "caption": "Zuständig",
+    "instruction": "Anwältin oder Anwalt der eigenen Kanzlei, die oder der die Sache führt."
+   },
+   {
+    "name": "mandat_seit",
+    "type": "date",
+    "caption": "Mandat seit",
+    "instruction": "Datum der Vollmacht, sonst des ersten Schreibens des Mandanten."
+   }
+  ],
+  "dossier.value_lists": [
+   {
+    "name": "rechtsgebiete",
+    "values": [
+     "Arbeitsrecht",
+     "Bank- und Kapitalmarktrecht",
+     "Bau- und Architektenrecht",
+     "Erbrecht",
+     "Familienrecht",
+     "Gewerblicher Rechtsschutz",
+     "Handels- und Gesellschaftsrecht",
+     "Insolvenzrecht",
+     "IT-Recht",
+     "Medizinrecht",
+     "Miet- und Wohnungseigentumsrecht",
+     "Sozialrecht",
+     "Steuerrecht",
+     "Strafrecht",
+     "Verkehrsrecht",
+     "Versicherungsrecht",
+     "Vertragsrecht",
+     "Verwaltungsrecht",
+     "Sonstiges"
+    ]
+   },
+   {
+    "name": "instanzen",
+    "values": [
+     "Erste Instanz",
+     "Berufung",
+     "Revision",
+     "Beschwerde",
+     "Behördliches Verfahren",
+     "Zwangsvollstreckung"
+    ]
+   },
+   {
+    "name": "fristarten",
+    "values": [
+     "Gesetzliche Frist",
+     "Richterliche Frist",
+     "Vereinbarte Frist",
+     "Gerichtstermin",
+     "Besprechung",
+     "Wiedervorlage"
+    ]
+   },
+   {
+    "name": "kostentraeger",
+    "values": [
+     "Mandant",
+     "Rechtsschutzversicherung",
+     "Gegner",
+     "Prozess- oder Verfahrenskostenhilfe",
+     "Staatskasse"
+    ]
+   },
+   {
+    "name": "verfahrensstaende",
+    "values": [
+     "Beratung",
+     "Außergerichtlich",
+     "Klage vorbereitet",
+     "Gerichtlich anhängig",
+     "Verhandelt",
+     "Entscheidung liegt vor",
+     "Rechtsmittel läuft",
+     "Verglichen",
+     "Vollstreckung",
+     "Abgeschlossen"
+    ]
+   }
+  ]
+ }
+}

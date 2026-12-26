@@ -27,7 +27,8 @@ MAIL = "mail"
 POSTAL_CODE = "postal_code"
 
 # Part before the @: at most 64 characters, no whitespace, so it cannot run across a paragraph.
-_MAIL_ADDRESS = re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63})+")
+MAIL_EXPRESSION = r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63})+"
+_MAIL_ADDRESS = re.compile(MAIL_EXPRESSION)
 # Place name after the postal code: one capitalized word with a cap, never across a line.
 _LOCATION_NAME = r"[ \t]+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß\-]{1,40}"
 _WHITESPACE = re.compile(r"\s+")
@@ -138,10 +139,16 @@ class _Excerpt:
     key: tuple[str, ...]
 
 
+def postal_code_expression(postal_code_pattern: str) -> str:
+    """What is searched for a postal code: the pattern of the config, no digit before or after it,
+    then the name of a place."""
+    return rf"(?<!\d)(?:{postal_code_pattern})(?!\d){_LOCATION_NAME}"
+
+
 def _pattern(postal_code_pattern: str) -> re.Pattern[str] | None:
     if not postal_code_pattern.strip():
         return None
-    return re.compile(rf"(?<!\d)(?:{postal_code_pattern})(?!\d){_LOCATION_NAME}")
+    return re.compile(postal_code_expression(postal_code_pattern))
 
 
 def _hit(text: str, postal_code: re.Pattern[str] | None) -> list[_Hit]:

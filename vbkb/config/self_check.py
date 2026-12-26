@@ -42,7 +42,7 @@ def check(
         *_lists(values),
         *_features(values, depth_extensions),
         *_tag(values),
-        *_page(values),
+        *page(values),
     ]
     warning = domain.Severity.WARNING
     return tuple(domain.CheckFinding(text=text, severity=warning) for text in texts)
@@ -235,8 +235,7 @@ def _features(values: Mapping[str, Any], depth_extensions: Collection[str]) -> I
     if values["features.parties.enabled"]:
         if not values["features.parties.template"].strip():
             yield _required("features.parties.template")
-        value_lists = {items["name"]: items["values"] for items in values["dossier.value_lists"]}
-        yield from page_shape.party_field_check(values["features.parties.fields"], value_lists)
+        yield from party_fields(values)
 
 
 # --- Company tag ------------------------------------------------------------------------------
@@ -263,10 +262,16 @@ def _tag(values: Mapping[str, Any]) -> Iterator[str]:
             )
 
 
-# --- Project page -----------------------------------------------------------------------------
+# --- Project page and parties list ------------------------------------------------------------
 
 
-def _page(values: Mapping[str, Any]) -> tuple[str, ...]:
+def party_fields(values: Mapping[str, Any]) -> tuple[str, ...]:
+    """The check rules of the fields of the parties list."""
+    value_lists = {items["name"]: items["values"] for items in values["dossier.value_lists"]}
+    return page_shape.party_field_check(values["features.parties.fields"], value_lists)
+
+
+def page(values: Mapping[str, Any]) -> tuple[str, ...]:
     """The check rules of the project page as in the run; the shape reads only values."""
     start = settings.Start(config=Path(), memory=Path(), work_dir=Path(), log_folder=Path())
     return page_shape.shape(settings.Settings(start=start, _values=values)).error

@@ -91,9 +91,9 @@
     "afterglow_min": 15,
     "_active_days": "Whole number (at least 1). Without a change within this many days, a case counts as archived. The AI works on active cases first.",
     "active_days": 7,
-    "_overview_days": "Whole number (at least 1). Period of the activity log on the start page, in days.",
+    "_overview_days": "Whole number (at least 1). Period of the activity log on the overview for staff, in days.",
     "overview_days": 30,
-    "_incident_days": "Whole number (at least 0). For this many days, resolved items stay green in the incidents on the start page.",
+    "_incident_days": "Whole number (at least 0). For this many days, resolved items stay green in the incidents on the overview for staff.",
     "incident_days": 7
   },
   "reconcile": {

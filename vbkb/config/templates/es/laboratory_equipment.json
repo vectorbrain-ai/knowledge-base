@@ -1,0 +1,820 @@
+{
+ "title": "Equipamiento de laboratorio",
+ "text": "Para empresas que suministran y montan equipamiento de laboratorio: un expediente por encargo, desde el presupuesto hasta la factura final, con el cliente, los equipos, el pedido, las modificaciones, las fechas, los proveedores, las pruebas y los repasos. El tipo de centro, el tipo de trabajo y el estado son términos fijos: con ellos puedes buscar de forma fiable en todos los expedientes.",
+ "notes": [
+  "Datos personales y contractuales: si la IA funciona con un proveedor en la nube, los nombres, los precios y las condiciones del contrato salen de tu empresa. Comprueba antes que eso sea compatible con la protección de datos y con la confidencialidad que hayas prometido a clientes y proveedores. También llegan a la IA los escandallos y otros cálculos internos si cuentan como documentos clave, por ejemplo porque están en la carpeta del presupuesto. Si están en una carpeta propia, escríbela en la página «Fuentes de datos», en «Carpetas excluidas», por ejemplo **/Escandallos: entonces no se lee nada de ella. Solo sirve para carpetas enteras, no para archivos sueltos.",
+  "Las fechas del expediente son una ayuda para leerlo. No sustituyen tu agenda ni tu planificación, y nadie vigila con ellas cuándo termina una garantía o toca una revisión.",
+  "En las secciones con el origen «IA a partir de los documentos», la IA solo usa los documentos clave, y de cada uno lee solo el principio. Por eso pueden quedar incompletas las listas, por ejemplo las de modificaciones, repasos, pruebas o proveedores. Que una prueba no aparezca, o aparezca como «Mencionada en otro documento», no significa que falte el acta o el certificado: compruébalo en la carpeta. En la página «Lectura», en «Listas de palabras de la empresa», fila «Documentos clave», escribe palabras o partes de palabras que aparezcan en el nombre de tus archivos o de la carpeta en la que están, las más importantes primero, por ejemplo: confirmaci, pedido, modificaci, factura final, presupuesto, condiciones, repasos, puesta en marcha, rectificativ, consulta, recordatorio, retraso, albar, estanqueidad, certificado, protocolo, ensayo, subcontrat.",
+  "Las palabras deben estar escritas como en tus archivos, también con sus acentos: «modificación» no encuentra «modificacion», pero «modificaci» encuentra las dos, y «albar» encuentra «albarán» y «albaran». «Puesta en marcha» tampoco encuentra «puesta_en_marcha». Si tus archivos solo llevan una abreviatura, escríbela con el guion, por ejemplo «om-» para «OM-01». Añade los nombres de tus subcontratas habituales, para que la IA lea también sus documentos, y las palabras con las que tu empresa nombra las pruebas y las actas."
+ ],
+ "settings": {
+  "dossier.page": [
+   {
+    "title": "Editado por el equipo de escaneo",
+    "source": "script",
+    "script": "edit"
+   },
+   {
+    "title": "A. Proyecto y cliente",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "proyecto",
+      "instruction": "De qué encargo se trata y dónde se monta el equipamiento. El alcance, los equipos, el presupuesto, el pedido, las modificaciones, las pruebas, las facturas y los importes tienen sus propias secciones, que se escriben a partir de los documentos: no ponerlos aquí ni en las demás partes que salen de estos datos, tampoco en «misc». Sus plazos, por ejemplo la validez de nuestro presupuesto, quedan para las otras fechas y las reglas de esa parte. Las fechas van solo en las partes de fechas. Aquí, «misc» sirve como mucho para el propio lugar, por ejemplo el acceso o las medidas de la sala.",
+      "fields": [
+       {
+        "name": "proyecto",
+        "type": "text",
+        "caption": "Proyecto",
+        "instruction": "Nombre breve, como figura en los documentos o en el nombre de la carpeta, por ejemplo «Reforma del laboratorio de control de calidad».",
+        "header": true
+       },
+       {
+        "name": "direccion_montaje",
+        "type": "text",
+        "caption": "Lugar de montaje",
+        "instruction": "Edificio, calle y número del laboratorio en el que se monta. Nunca la dirección de las oficinas de una empresa, salvo que el laboratorio esté allí."
+       },
+       {
+        "name": "localidad",
+        "type": "text",
+        "caption": "Código postal y localidad",
+        "instruction": "Código postal y localidad del lugar de montaje."
+       }
+      ]
+     },
+     {
+      "part": "cliente",
+      "instruction": "Para quién presupuesta o trabaja nuestra empresa. También puede ser una constructora u otra empresa de equipamiento.",
+      "fields": [
+       {
+        "name": "cliente",
+        "type": "text",
+        "caption": "Cliente",
+        "instruction": "Nombre de la empresa, entidad o persona que nos envió la consulta o nos hizo el pedido.",
+        "header": true
+       },
+       {
+        "name": "direccion_cliente",
+        "type": "text",
+        "caption": "Dirección",
+        "instruction": "Dirección postal del cliente."
+       },
+       {
+        "name": "contacto",
+        "type": "text",
+        "caption": "Persona de contacto",
+        "instruction": "Persona del cliente que lleva este encargo, con nombre y cargo. Solo si su papel muestra que pertenece al cliente; si no, vacío."
+       }
+      ]
+     },
+     {
+      "part": "asesores",
+      "instruction": "Quién proyecta o asesora sin suministrar nada.",
+      "fields": [
+       {
+        "name": "asesores",
+        "type": "entries",
+        "caption": "Ingeniería y otros asesores",
+        "instruction": "Una entrada por empresa, con las personas que trabajan en ella en la misma entrada, no en otra aparte. Una persona solo tiene entrada propia si no se conoce su empresa. Nunca empleados de nuestra propia empresa.",
+        "subfields": [
+         {
+          "name": "papel",
+          "type": "text",
+          "caption": "Papel",
+          "instruction": "Por ejemplo ingeniería, arquitectura, dirección de obra o servicio de prevención."
+         },
+         {
+          "name": "nombre",
+          "type": "text",
+          "caption": "Nombre",
+          "instruction": "Empresa y, si se conoce, la persona, por ejemplo «(empresa), contacto: (persona)»."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "B. Tipo de trabajo",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "tipo_trabajo",
+      "instruction": "Qué clase de centro es y qué trabajos hace allí nuestra empresa.",
+      "fields": [
+       {
+        "name": "tipo_centro",
+        "type": "value",
+        "value_list": "tipos_centro",
+        "caption": "Tipo de centro",
+        "instruction": "Exactamente un término, según la entidad que usa el laboratorio: el laboratorio de análisis de un hospital es «Hospital o centro sanitario» y el de control de calidad de una fábrica, la industria correspondiente. «Laboratorio de análisis» solo para laboratorios independientes. Si no encaja ninguno, «Otro».",
+        "header": true
+       },
+       {
+        "name": "tipos_trabajo",
+        "type": "values",
+        "value_list": "tipos_trabajo",
+        "caption": "Tipo de trabajo",
+        "instruction": "Todo lo que abarca el último alcance acordado, con las modificaciones aprobadas; sin pedido, nuestro último presupuesto. Incluido lo que subcontratamos. Lo más importante primero. «Otro» para lo que no encaje en ningún término."
+       },
+       {
+        "name": "descripcion",
+        "type": "text",
+        "caption": "Descripción",
+        "instruction": "De una a tres frases sobre el laboratorio y el encargo, por ejemplo laboratorio nuevo, reforma o sustitución de equipos sueltos, con la superficie o los puestos de trabajo si constan."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "C. Alcance y equipos",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "equipos",
+      "instruction": "Los equipos y muebles principales que suministra nuestra empresa en este encargo, según el último alcance acordado; sin pedido, según nuestro último presupuesto.",
+      "fields": [
+       {
+        "name": "equipos",
+        "type": "entries",
+        "caption": "Equipos principales",
+        "instruction": "Una entrada por equipo o grupo de equipos iguales. Sin accesorios ni piezas pequeñas. Si un equipo se cambió por otro modelo, solo el nuevo.",
+        "subfields": [
+         {
+          "name": "equipo",
+          "type": "text",
+          "caption": "Equipo",
+          "instruction": "Por ejemplo «Vitrina de gases de 1200 mm» o «Mesa mural con encimera de gres»."
+         },
+         {
+          "name": "modelo",
+          "type": "text",
+          "caption": "Marca y modelo",
+          "instruction": "Como figuran en los documentos. Vacío si no los nombran."
+         },
+         {
+          "name": "cantidad",
+          "type": "text",
+          "caption": "Cantidad",
+          "instruction": "Con la unidad si no son piezas, por ejemplo «8,5 m»."
+         },
+         {
+          "name": "estado",
+          "type": "value",
+          "value_list": "estados_equipo",
+          "caption": "Estado",
+          "instruction": "El último estado que muestre un documento. «Pedido» desde que el cliente nos ha encargado el equipo. Si no encaja ningún término, «Otro»."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "no_incluido",
+      "instruction": "Lo que nuestra empresa no suministra ni hace en este encargo.",
+      "fields": [
+       {
+        "name": "no_incluido",
+        "type": "texts",
+        "caption": "No incluido o por cuenta de otros",
+        "instruction": "Solo lo que el presupuesto, el pedido o los planos excluyen expresamente o dejan al cliente o a otros, por ejemplo obra civil, desagües o acometidas de gas y electricidad. Con quién lo hace, si consta. No deducir nada de lo que falta."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "D. Presupuesto, pedido y precio",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "presupuesto",
+      "instruction": "El presupuesto de nuestra empresa al cliente. Sin ofertas de proveedores ni subcontratas y sin precios de compra ni márgenes de escandallos internos.",
+      "fields": [
+       {
+        "name": "presupuesto",
+        "type": "text",
+        "caption": "Presupuesto vigente",
+        "instruction": "Número y revisión, por ejemplo «PR-1042 Rev. B». La revisión que ambas partes acordaron; si aún no hay acuerdo o los documentos se contradicen, la última."
+       },
+       {
+        "name": "presupuesto_fecha",
+        "type": "date",
+        "caption": "Fecha del presupuesto",
+        "instruction": "Fecha de esa revisión, no la del primer presupuesto."
+       },
+       {
+        "name": "presupuesto_importe",
+        "type": "text",
+        "caption": "Importe del presupuesto",
+        "instruction": "Total de esa revisión sin las opciones valoradas aparte, con la moneda y «sin IVA» o «IVA incluido» si consta. No sumar nada."
+       },
+       {
+        "name": "opciones",
+        "type": "texts",
+        "caption": "Opciones",
+        "instruction": "Opciones valoradas aparte del total, cada una con su importe y, si se sabe, si el cliente la encargó."
+       }
+      ]
+     },
+     {
+      "part": "pedido",
+      "instruction": "El pedido del cliente a nuestra empresa y cómo lo confirmamos. Nuestros pedidos a proveedores no van aquí. Sin pedido, los campos quedan vacíos.",
+      "fields": [
+       {
+        "name": "pedido_numero",
+        "type": "text",
+        "caption": "Número de pedido del cliente",
+        "instruction": "Número que el cliente dio a su pedido. Si encargó el trabajo sin número, cómo lo hizo, por ejemplo «por correo»."
+       },
+       {
+        "name": "pedido_fecha",
+        "type": "date",
+        "caption": "Fecha del pedido",
+        "instruction": "Fecha del pedido del cliente."
+       },
+       {
+        "name": "pedido_importe",
+        "type": "text",
+        "caption": "Importe del pedido",
+        "instruction": "Importe que figura en el pedido del cliente, aunque nuestro presupuesto o nuestra confirmación digan otra cosa, con la moneda y «sin IVA» o «IVA incluido» si consta. Nunca poner en su lugar el importe del presupuesto."
+       },
+       {
+        "name": "importe_confirmado",
+        "type": "text",
+        "caption": "Importe confirmado",
+        "instruction": "Importe del contrato según nuestra confirmación de pedido, sin modificaciones posteriores, con la moneda y «sin IVA» o «IVA incluido» si consta. Vacío si no hay confirmación."
+       }
+      ]
+     },
+     {
+      "part": "fechas_acordadas",
+      "instruction": "Cuándo debe entregar y montar nuestra empresa según lo acordado con el cliente: pedido, confirmación de pedido o un acuerdo posterior. No las fechas que nos han prometido proveedores o subcontratas. Si nuestra confirmación de pedido da otras fechas que el pedido y el cliente no se ha opuesto, valen las de la confirmación; la diferencia va además con las contradicciones. Sin pedido, los campos quedan vacíos.",
+      "fields": [
+       {
+        "name": "entrega_acordada",
+        "type": "period",
+        "caption": "Entrega acordada de equipos",
+        "instruction": "La entrega de los equipos en el lugar de montaje, según el último acuerdo entre ambas partes. Una fecha nueva que solo ha anunciado una parte después de la confirmación de pedido va con los retrasos y no sustituye a la acordada, que se mantiene aunque no se haya cumplido. Si es un solo día, ponerlo como inicio y como fin; si es «semana del», solo el inicio."
+       },
+       {
+        "name": "montaje_acordado",
+        "type": "period",
+        "caption": "Montaje acordado",
+        "instruction": "El período de montaje según el último acuerdo entre ambas partes, con las mismas reglas que la entrega."
+       }
+      ]
+     },
+     {
+      "part": "condiciones",
+      "instruction": "Lo que nuestra empresa y el cliente han acordado sobre el pago y la garantía. No las condiciones de proveedores ni subcontratas.",
+      "fields": [
+       {
+        "name": "forma_pago",
+        "type": "texts",
+        "caption": "Forma de pago",
+        "instruction": "Por ejemplo anticipo, pagos parciales o plazo de pago, cada punto por separado y en pocas palabras. Una retención, solo si un documento la nombra. Si nuestras condiciones y el pedido del cliente difieren, las dos versiones y de quién es cada una."
+       },
+       {
+        "name": "garantia",
+        "type": "text",
+        "caption": "Garantía",
+        "instruction": "Duración e inicio según lo acordado, por ejemplo «24 meses desde la puesta en marcha». No calcular la fecha final."
+       }
+      ]
+     },
+     {
+      "part": "modificaciones",
+      "instruction": "Modificaciones del pedido del cliente, la más antigua primero. Si no hay ninguna, la lista queda vacía.",
+      "fields": [
+       {
+        "name": "modificaciones",
+        "type": "entries",
+        "caption": "Modificaciones",
+        "instruction": "Una entrada por modificación con su último estado, no una por documento. Las revisiones del presupuesto anteriores al pedido no son modificaciones.",
+        "subfields": [
+         {
+          "name": "modificacion",
+          "type": "text",
+          "caption": "Modificación",
+          "instruction": "Número de la orden de modificación, si lo tiene, y contenido en pocas palabras."
+         },
+         {
+          "name": "importe",
+          "type": "text",
+          "caption": "Importe",
+          "instruction": "Con la moneda y «sin IVA» o «IVA incluido» si consta; una reducción, con signo menos. El importe aprobado; si no lo hay, el presupuestado."
+         },
+         {
+          "name": "estado",
+          "type": "value",
+          "value_list": "estados_modificacion",
+          "caption": "Estado",
+          "instruction": "«Solicitada» mientras no tenga precio. «Presupuestada» si tiene precio y falta la respuesta del cliente. «Aprobada» solo si un documento muestra que el cliente la aceptó, por ejemplo una orden de modificación firmada; se mantiene aunque el cliente pregunte después por ella o por su factura, y esa consulta va con las discrepancias. «Rechazada» si el cliente la descartó. «En disputa» si ningún documento muestra que la aceptó y las partes no coinciden en si se encargó o en su precio, y también si el cliente la encargó, pero el precio nunca se acordó y se discute. «Retirada» si quien la propuso renunció a ella. Si no encaja ningún término, «Otro»."
+         },
+         {
+          "name": "fecha",
+          "type": "date",
+          "caption": "Según documento del",
+          "instruction": "Fecha del documento que muestra ese estado."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "factura_final",
+      "instruction": "La factura final de nuestra empresa al cliente. Sin facturas de anticipo ni parciales y sin facturas de proveedores o subcontratas. Si no hay factura final, los campos quedan vacíos.",
+      "fields": [
+       {
+        "name": "factura_importe",
+        "type": "text",
+        "caption": "Factura final",
+        "instruction": "Total de todo el encargo antes de descontar las facturas anteriores, con la moneda y «sin IVA» o «IVA incluido» si consta. Si la factura solo muestra lo que queda por pagar, ese importe con la indicación «saldo». No descontar facturas rectificativas."
+       },
+       {
+        "name": "factura_fecha",
+        "type": "date",
+        "caption": "Fecha de la factura final",
+        "instruction": "Fecha que lleva la propia factura final. Si se emitió de nuevo, la fecha de la nueva, pero solo si esa factura está entre los documentos; no cuenta una nueva emisión que solo se menciona en otro documento."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "E. Fechas",
+    "source": "facts",
+    "snippet": [
+     {
+      "part": "fechas_principales",
+      "instruction": "Los días en que se hizo de verdad nuestro trabajo para el cliente. Solo lo que dice un documento; nunca calcular una fecha. Una fecha solo acordada o prevista no va aquí. Las entregas de un proveedor en nuestras propias instalaciones no van aquí.",
+      "fields": [
+       {
+        "name": "entrega_real",
+        "type": "period",
+        "caption": "Entrega real de equipos",
+        "instruction": "Solo si los datos muestran que se entregaron equipos en el lugar de montaje. Si hubo varias entregas, desde la primera hasta la última; si fue un solo día, ponerlo como inicio y como fin."
+       },
+       {
+        "name": "montaje_real",
+        "type": "period",
+        "caption": "Montaje real",
+        "instruction": "Solo si los datos muestran que el montaje empezó o terminó esos días. Si solo se conoce uno de los dos, únicamente ese. Si todo se hizo en un día, ponerlo como inicio y como fin."
+       },
+       {
+        "name": "puesta_en_marcha",
+        "type": "date",
+        "caption": "Puesta en marcha",
+        "instruction": "Día en que terminó la puesta en marcha."
+       },
+       {
+        "name": "recepcion",
+        "type": "date",
+        "caption": "Recepción por el cliente",
+        "instruction": "Solo si los datos muestran que ese día se entregó al cliente la instalación terminada; si no, vacío. No valen la entrega de los equipos, la puesta en marcha por sí sola ni una fecha prevista."
+       }
+      ]
+     },
+     {
+      "part": "otras_fechas",
+      "instruction": "Solo fechas y plazos que alguien debe tener presentes o que no constan en ninguna otra parte del expediente, lo más antiguo primero. No repetir lo que ya está en las fechas principales. Sin hechos que van en otras secciones, por ejemplo consulta, presupuesto, pedido, modificaciones firmadas, pruebas hechas, facturas, facturas rectificativas o repasos ya resueltos. Un plazo para resolver repasos o trabajos pendientes sí va aquí mientras los datos no muestren que todos están resueltos. No van aquí las fechas de entrega y montaje que nuestra empresa ha acordado con el cliente o aplazado: están con el pedido y los retrasos. La fecha de entrega que promete un proveedor sí va aquí. La puesta en marcha o la recepción, solo mientras los datos no muestren que ya tuvo lugar, e indicada como prevista. Sin fechas de facturas ni vencimientos de pago, porque los datos no dicen de quién es la factura. Lo que aquí se excluye se omite del todo, también en «misc».",
+      "fields": [
+       {
+        "name": "otras_fechas",
+        "type": "entries",
+        "caption": "Otras fechas y plazos",
+        "subfields": [
+         {
+          "name": "que",
+          "type": "text",
+          "caption": "Qué",
+          "instruction": "Por ejemplo «Nuestro presupuesto válido hasta», «Recepción prevista», «Formación del personal» o «Reapertura del laboratorio». Si la fecha afecta a un proveedor o a una subcontrata, nombrar la empresa, por ejemplo «Oferta de (empresa) válida hasta». Si los datos no muestran a quién afecta un plazo, omitir la entrada, salvo que sea para repasos o trabajos pendientes."
+         },
+         {
+          "name": "fecha",
+          "type": "date",
+          "caption": "Fecha",
+          "instruction": "Si es un período, el final."
+         },
+         {
+          "name": "documento_del",
+          "type": "date",
+          "caption": "Según documento del",
+          "instruction": "Fecha del documento que da la fecha."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "F. Proveedores y subcontratas",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "proveedores",
+      "instruction": "Empresas a las que nuestra empresa compra o encarga algo para este trabajo. No las que solo dieron precio ni las que contrata directamente el cliente.",
+      "fields": [
+       {
+        "name": "proveedores",
+        "type": "entries",
+        "caption": "Proveedores y subcontratas",
+        "instruction": "Una entrada por empresa. Una marca que solo se nombra junto a un equipo no es una entrada.",
+        "subfields": [
+         {
+          "name": "empresa",
+          "type": "text",
+          "caption": "Empresa"
+         },
+         {
+          "name": "papel",
+          "type": "value",
+          "value_list": "papeles_proveedor",
+          "caption": "Papel",
+          "instruction": "Solo lo que muestre un documento. «Proveedor» si solo muestra que la empresa suministra algo. «Fabricante» o «Distribuidor» solo si un documento lo dice; «Subcontrata» solo si la empresa también trabaja en el lugar de montaje. «Otro» solo si de verdad no encaja ningún término, no porque el papel no esté claro."
+         },
+         {
+          "name": "prestacion",
+          "type": "text",
+          "caption": "Qué suministra o hace",
+          "instruction": "Lo que la empresa suministra o hace en este encargo, en una frase corta. Sin precios de compra."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "G. Pruebas y documentación",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "pruebas",
+      "instruction": "Qué pruebas de la instalación constan y en qué documento, y qué certificados u otros justificantes técnicos hay aunque no recojan ninguna prueba. Solo lo que nombran los documentos; no juzgar si las pruebas bastan. Nunca escribir que falta una prueba, un acta o un certificado: aquí solo se ve una parte de los documentos.",
+      "fields": [
+       {
+        "name": "pruebas",
+        "type": "entries",
+        "caption": "Pruebas",
+        "instruction": "Una entrada por prueba y equipo con su última situación, no una por documento: si el parte de trabajo, una factura y el acta nombran la misma prueba, es una sola entrada. Si un acta reúne pruebas de varios equipos, una entrada por equipo. Una prueba repetida otro día tiene su propia entrada, pero solo si los documentos muestran que se repitió; no basta que lleven fechas distintas. Un certificado que no recoge ninguna prueba tiene su propia entrada.",
+        "subfields": [
+         {
+          "name": "prueba",
+          "type": "text",
+          "caption": "Prueba",
+          "instruction": "Qué se comprobó, no el nombre del documento, por ejemplo «Estanqueidad», «Velocidad frontal y alarma» o «Filtros y flujo de aire». Si el documento no lo detalla, como lo llame, por ejemplo «Puesta en marcha». Si es un certificado sin prueba, su nombre."
+         },
+         {
+          "name": "equipo",
+          "type": "text",
+          "caption": "Equipo o instalación",
+          "instruction": "A qué equipo o instalación se refiere, con el número de serie si consta."
+         },
+         {
+          "name": "fecha",
+          "type": "date",
+          "caption": "Fecha",
+          "instruction": "Día en que se hizo la prueba o, si no consta, fecha del acta, protocolo o certificado que la recoge. Vacío si la prueba solo está pedida o prevista, o si otro documento la menciona sin dar su fecha."
+         },
+         {
+          "name": "resultado",
+          "type": "text",
+          "caption": "Resultado",
+          "instruction": "Como figura en el documento, con el valor medido si consta. Vacío si no se indica. No valorar el resultado."
+         },
+         {
+          "name": "documento",
+          "type": "text",
+          "caption": "Consta en",
+          "instruction": "El documento que mejor recoge la prueba, con su fecha: el acta, protocolo o certificado; si no se conoce, el documento que la menciona. Si la prueba está pedida o prevista, también para qué día, por ejemplo «Correo del 3 de marzo: prevista para el 20 de abril»."
+         },
+         {
+          "name": "situacion",
+          "type": "value",
+          "value_list": "situaciones_prueba",
+          "caption": "Situación",
+          "instruction": "«Documentada» si el acta, protocolo o certificado que la recoge está entre los documentos leídos o figura en el índice de documentos; buscarlo allí antes de elegir otro término. «Pendiente» si, según el documento más reciente que habla de la prueba, aún está por hacer, también si solo la pide o la anuncia. «Mencionada en otro documento» solo si, según otro documento, la prueba ya se hizo o el certificado ya existe; no significa que falte el justificante."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "H. Retrasos, repasos y discrepancias",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "retrasos",
+      "instruction": "Retrasos en la entrega, el montaje o la terminación. Ceñirse a los hechos y no juzgar quién tiene la culpa; lo que solo dice una parte, indicarlo como afirmación suya.",
+      "fields": [
+       {
+        "name": "retrasos",
+        "type": "entries",
+        "caption": "Retrasos",
+        "instruction": "Una entrada por retraso con su último estado, no una por carta o correo.",
+        "subfields": [
+         {
+          "name": "que",
+          "type": "text",
+          "caption": "Qué",
+          "instruction": "Causa y efecto en una frase, con la fecha antigua y la nueva si constan, por ejemplo «Según el fabricante, la vitrina llegará una semana más tarde; la puesta en marcha no se ve afectada»."
+         },
+         {
+          "name": "comunicado_por",
+          "type": "text",
+          "caption": "Comunicado por"
+         },
+         {
+          "name": "fecha",
+          "type": "date",
+          "caption": "Comunicado el"
+         },
+         {
+          "name": "estado",
+          "type": "value",
+          "value_list": "estados_incidencia",
+          "caption": "Estado",
+          "instruction": "«Abierto» si aún no hay nueva fecha ni solución. «En curso» si la hay, pero todavía no se ha cumplido. «En disputa» si las partes no coinciden en la causa, la nueva fecha o las consecuencias. «Resuelto» solo si un documento muestra que lo retrasado ya se entregó o se hizo y no queda desacuerdo."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "repasos",
+      "instruction": "Repasos y defectos de la lista de repasos, de la puesta en marcha, de la recepción o de reclamaciones posteriores. Una reclamación es la afirmación de una parte: presentarla como un hecho solo si ambas la aceptan.",
+      "fields": [
+       {
+        "name": "repasos",
+        "type": "entries",
+        "caption": "Repasos y defectos",
+        "instruction": "Una entrada por repaso con su último estado. Los repasos menores de una misma lista que ya estén resueltos pueden ir juntos en una entrada; los demás, cada uno en la suya.",
+        "subfields": [
+         {
+          "name": "que",
+          "type": "text",
+          "caption": "Qué",
+          "instruction": "Equipo y defecto en una frase, por ejemplo «Mesa central: un cajón no cierra»."
+         },
+         {
+          "name": "detectado_por",
+          "type": "text",
+          "caption": "Detectado por"
+         },
+         {
+          "name": "fecha",
+          "type": "date",
+          "caption": "Detectado el"
+         },
+         {
+          "name": "estado",
+          "type": "value",
+          "value_list": "estados_incidencia",
+          "caption": "Estado",
+          "instruction": "«Abierto» si nadie se ha ocupado aún del repaso. «En curso» si se está arreglando o se ha prometido arreglarlo. «En disputa» si las partes no coinciden en si es un defecto o en quién debe arreglarlo. «Resuelto» solo si un documento muestra que se arregló o que ambas partes lo dieron por zanjado. No basta una promesa, ni tampoco una factura rectificativa mientras siga prometida la reparación o la pieza que falta."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "part": "discrepancias",
+      "instruction": "Puntos en los que las partes o los documentos no coinciden. Nombrar la contradicción con las dos versiones y sus documentos; no suavizarla ni decidir quién tiene razón.",
+      "fields": [
+       {
+        "name": "discrepancias",
+        "type": "entries",
+        "caption": "Consultas, disputas y contradicciones",
+        "instruction": "Por ejemplo una consulta sobre una factura, un pago retenido, una factura rectificativa, o un presupuesto, un pedido y una factura con distinto importe, revisión, fechas, referencia o dirección. Una entrada por punto con su último estado, no una por carta o correo.",
+        "subfields": [
+         {
+          "name": "que",
+          "type": "text",
+          "caption": "Qué",
+          "instruction": "Quién dice qué, o qué documento dice qué, en una o dos frases, por ejemplo «El pedido indica 18.200,00 €; nuestra confirmación, 18.900,00 €». No calcular la diferencia."
+         },
+         {
+          "name": "fecha",
+          "type": "date",
+          "caption": "Fecha",
+          "instruction": "Fecha del documento en el que surgió el punto por primera vez."
+         },
+         {
+          "name": "estado",
+          "type": "value",
+          "value_list": "estados_incidencia",
+          "caption": "Estado",
+          "instruction": "«Abierto» si nadie se ha ocupado aún del punto. «En curso» si alguien se ocupa de él y ninguna parte se opone. «En disputa» si las partes mantienen posturas distintas, también cuando una ha respondido y la otra aún no ha aceptado. «Resuelto» solo si un documento muestra cómo se zanjó; no basta la respuesta de una sola parte."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "I. Estado",
+    "source": "ai",
+    "snippet": [
+     {
+      "part": "estado_encargo",
+      "instruction": "En qué punto está hoy el encargo para nuestra empresa.",
+      "fields": [
+       {
+        "name": "estado",
+        "type": "value",
+        "value_list": "estados_encargo",
+        "caption": "Estado",
+        "instruction": "El estado según el último documento. «Pedido recibido» hasta la primera entrega o el inicio de los trabajos en el lugar de montaje; después, «Entrega y montaje» hasta que el cliente recibe la instalación o termina la puesta en marcha. «Instalación entregada» desde entonces, mientras falten repasos, la factura final o el pago, o si nada muestra que estén resueltos; si solo hay suministro, desde la última entrega. «Cerrado» solo si un documento muestra que no queda nada pendiente. «No adjudicado» si el cliente no nos dio el encargo; «Anulado» si se canceló después del pedido.",
+        "header": true
+       },
+       {
+        "name": "ultimo",
+        "type": "text",
+        "caption": "Último paso",
+        "instruction": "El último paso con su fecha, en una frase."
+       },
+       {
+        "name": "puntos_abiertos",
+        "type": "texts",
+        "caption": "Puntos abiertos",
+        "instruction": "Qué hay que hacer ahora y quién tiene que hacerlo."
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "J. Documentos y carpetas",
+    "source": "script",
+    "script": "inventory"
+   },
+   {
+    "title": "K. Relaciones",
+    "source": "ai",
+    "links": true,
+    "snippet": [
+     {
+      "part": "relaciones",
+      "instruction": "Relaciones con otros expedientes: el mismo laboratorio, un encargo anterior o posterior, otro centro del mismo cliente. Una línea por relación. No enumerar documentos; todos están en el inventario.",
+      "fields": [
+       {
+        "name": "relaciones",
+        "type": "entries",
+        "subfields": [
+         {
+          "name": "expediente",
+          "type": "case",
+          "caption": "Expediente"
+         },
+         {
+          "name": "motivo",
+          "type": "text",
+          "caption": "Motivo",
+          "instruction": "En pocas palabras, cuál es la relación."
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Más",
+    "source": "script",
+    "script": "further"
+   }
+  ],
+  "dossier.header_fields": [
+   {
+    "name": "responsable",
+    "type": "text",
+    "caption": "Responsable del proyecto",
+    "instruction": "Quién lleva el encargo en nuestra propia empresa, por ejemplo como jefe o coordinadora de proyectos. Nunca el responsable del cliente o de la ingeniería."
+   },
+   {
+    "name": "fecha_consulta",
+    "type": "date",
+    "caption": "Fecha de la consulta",
+    "instruction": "Fecha de la consulta o petición de oferta del cliente, solo si el propio documento está o si otro da su fecha. Nunca poner en su lugar la fecha de otro documento; si no, vacío."
+   }
+  ],
+  "dossier.value_lists": [
+   {
+    "name": "tipos_centro",
+    "values": [
+     "Laboratorio de análisis",
+     "Hospital o centro sanitario",
+     "Universidad",
+     "Centro de investigación",
+     "Colegio o instituto",
+     "Centro de formación profesional",
+     "Industria farmacéutica",
+     "Industria química",
+     "Industria alimentaria",
+     "Otra industria",
+     "Administración pública",
+     "Centro veterinario",
+     "Otro"
+    ]
+   },
+   {
+    "name": "tipos_trabajo",
+    "values": [
+     "Diseño y distribución",
+     "Mobiliario de laboratorio",
+     "Vitrinas de gases",
+     "Extracción y ventilación",
+     "Cabinas de seguridad biológica",
+     "Armarios de seguridad",
+     "Duchas y lavaojos de emergencia",
+     "Gases técnicos",
+     "Detección y corte de gas",
+     "Aparatos de laboratorio",
+     "Electricidad",
+     "Fontanería y desagües",
+     "Suelos y revestimientos",
+     "Desmontaje y retirada",
+     "Traslado de laboratorio",
+     "Montaje y puesta en marcha",
+     "Mantenimiento y servicio",
+     "Otro"
+    ]
+   },
+   {
+    "name": "estados_equipo",
+    "values": [
+     "Presupuestado",
+     "Pedido",
+     "Entregado",
+     "Montado",
+     "En servicio",
+     "Anulado",
+     "Otro"
+    ]
+   },
+   {
+    "name": "estados_modificacion",
+    "values": [
+     "Solicitada",
+     "Presupuestada",
+     "Aprobada",
+     "Rechazada",
+     "En disputa",
+     "Retirada",
+     "Otro"
+    ]
+   },
+   {
+    "name": "papeles_proveedor",
+    "values": [
+     "Proveedor",
+     "Fabricante",
+     "Distribuidor",
+     "Subcontrata",
+     "Transportista",
+     "Otro"
+    ]
+   },
+   {
+    "name": "situaciones_prueba",
+    "values": [
+     "Documentada",
+     "Mencionada en otro documento",
+     "Pendiente"
+    ]
+   },
+   {
+    "name": "estados_incidencia",
+    "values": [
+     "Abierto",
+     "En curso",
+     "En disputa",
+     "Resuelto"
+    ]
+   },
+   {
+    "name": "estados_encargo",
+    "values": [
+     "Consulta",
+     "Presupuestado",
+     "No adjudicado",
+     "Pedido recibido",
+     "Entrega y montaje",
+     "En pausa",
+     "Instalación entregada",
+     "Cerrado",
+     "Anulado"
+    ]
+   }
+  ]
+ }
+}

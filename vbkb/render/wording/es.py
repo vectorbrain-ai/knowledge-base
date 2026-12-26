@@ -1519,10 +1519,11 @@ TEXTS: dict[str, str] = {
         "los casos activos."
     ),
     "config.times.overview_days": (
-        "Período del registro de actividad en la página de inicio, en días."
+        "Período del registro de actividad en la vista general para el personal, en días."
     ),
     "config.times.incident_days": (
-        "Durante estos días, las incidencias resueltas siguen en verde en la página de inicio."
+        "Durante estos días, las incidencias resueltas siguen en verde en la vista general para "
+        "el personal."
     ),
     "config.reconcile.report_keep": (
         "Se conservan tantos de los informes de conciliación más recientes; los más antiguos se "
@@ -2533,16 +2534,15 @@ TEXTS: dict[str, str] = {
     "admin.label.features.sidecar.identifier_pattern": "Patrón de búsqueda del identificador",
     "admin.label.features.sidecar.name_identifier": "Palabra para archivos sin identificador",
     # Page dossier
-    "admin.page.dossier.title": "Expediente y página del caso",
+    "admin.page.dossier.title": "Expediente",
     "admin.page.dossier.intro": (
-        "Para cada caso, la IA escribe un expediente: de qué trata, quién participa, qué ha pasado "
-        "últimamente. Con él se hace la página del caso que lee tu personal. Aquí fijas lo que "
-        "contiene."
+        "Para cada caso, la IA escribe un expediente. Con él se hace la página del caso que lee tu "
+        "personal. Aquí fijas lo que contiene y cómo se encuentra."
     ),
     "admin.section.dossier.page.title": "Página del caso",
     "admin.section.dossier.page.text": (
-        "Las secciones de la página, de arriba abajo. Algunas las escribe la IA, las demás las "
-        "rellena el programa."
+        "Las secciones aparecen en la página del caso en este orden. Algunas las escribe la IA, "
+        "las demás las rellena el programa."
     ),
     "admin.label.dossier.page": "Secciones de la página",
     "admin.label.dossier.page.title": "Título",
@@ -2566,7 +2566,7 @@ TEXTS: dict[str, str] = {
     "admin.label.dossier.list_columns.field": "Campo de cabecera",
     "admin.label.dossier.list_columns.title": "Título",
     "admin.label.dossier.list_columns.filter": "Con filtro",
-    "admin.section.dossier.header.title": "Datos en la cabecera del expediente",
+    "admin.section.dossier.header.title": "Cabecera del expediente",
     "admin.section.dossier.header.text": (
         "Datos fijos que debería tener cada expediente, como la persona de contacto o el importe "
         "del pedido. Si además son una columna en las listas, los casos se pueden ordenar por "
@@ -2595,9 +2595,9 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.misc_caption": "Rótulo",
     "admin.label.dossier.misc": "Nombre del campo",
-    "admin.section.dossier.start_page.title": "Página de inicio",
+    "admin.section.dossier.start_page.title": "Vista general para el personal",
     "admin.section.dossier.start_page.text": (
-        "Lo que muestra la página de inicio para el personal. Ten cuidado con el primer valor: "
+        "Lo que muestra la vista general para el personal. Ten cuidado con el primer valor: "
         "también decide qué caso cuenta como activo. La IA trabaja en los casos activos antes que "
         "en los archivados."
     ),
@@ -2613,14 +2613,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Carpeta de las páginas web",
     "admin.label.dossier.field_type": "Campo de cabecera del tipo de caso",
-    # Page facts
-    "admin.page.facts.title": "Datos y partes",
-    "admin.page.facts.intro": (
-        "La IA extrae de los documentos los datos más importantes: citas, importes, empresas y sus "
-        "roles. Aquí le das términos y le dices en qué debe fijarse."
-    ),
-    "admin.section.facts.terms.title": "Términos permitidos",
-    "admin.section.facts.terms.text": (
+    "admin.section.dossier.terms.title": "Términos permitidos",
+    "admin.section.dossier.terms.text": (
         "Sin indicaciones, la IA elige sus propios términos, y lo mismo se llama «cliente» en un "
         "sitio y «comprador» en otro. Con una lista usa solo esos términos. Si una de las cuatro "
         "primeras listas queda vacía, ahí se permite todo."
@@ -2631,18 +2625,18 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.roles": "Roles",
     "admin.label.features.facts.single_role": "Roles con una sola empresa",
     "admin.label.features.facts.own_roles": "Roles de tu propia empresa",
-    "admin.section.facts.hints.title": "Indicaciones a la IA",
-    "admin.section.facts.hints.text": (
+    "admin.section.dossier.hints.title": "Indicaciones a la IA",
+    "admin.section.dossier.hints.text": (
         "Frases que recibe la IA al leer los documentos o al escribir el expediente. Útiles para "
         "particularidades de tu empresa que no puede conocer."
     ),
     "admin.label.features.facts.hints": "Al leer los documentos",
     "admin.label.features.facts.hint_dossier": "Al escribir el expediente",
     "admin.label.features.facts.reference": "Referencia por documento",
-    "admin.section.facts.parties.title": "Partes",
-    "admin.section.facts.parties.text": (
-        "Reúne de los documentos de un caso quién participa y con qué rol. Con ello se hace la "
-        "lista de partes del expediente. Los campos fijan qué datos contiene de cada una."
+    "admin.section.dossier.parties.title": "Lista de partes",
+    "admin.section.dossier.parties.text": (
+        "Una lista propia por proyecto, independiente de las secciones de la página del proyecto. "
+        "El programa busca pasajes y la IA los convierte en entradas."
     ),
     "admin.label.features.parties.enabled": "Reunir pasajes que pueden nombrar partes",
     "admin.label.features.parties.fields": "Campos por parte",
@@ -2658,8 +2652,8 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.parties.context_char": "caracteres",
     "admin.label.features.parties.postal_code_pattern": "Patrón de búsqueda del código postal",
     "admin.label.features.parties.case_genitive": "Palabra para el caso",
-    "admin.section.facts.predecessor.title": "Encontrar el antecesor",
-    "admin.section.facts.predecessor.text": (
+    "admin.section.dossier.predecessor.title": "Encontrar el antecesor",
+    "admin.section.dossier.predecessor.text": (
         "De una oferta sale a menudo un pedido con número propio. El equipo de escaneo lo reconoce "
         "por los archivos comunes y enlaza el uno con el otro."
     ),
@@ -2674,10 +2668,22 @@ TEXTS: dict[str, str] = {
         "Un archivo cuenta como poco frecuente si está como máximo en"
     ),
     "admin.unit.features.quote_search.rarely_limit": "casos",
-    "admin.section.facts.recognition.title": "Reconocimiento",
-    "admin.section.facts.recognition.text": (
-        "Ajustes finos para reconocer fechas, nombres de empresas y totales. Los valores por "
-        "defecto encajan con el idioma fijado."
+    "admin.section.dossier.recognition.title": "Comparar y volver a buscar",
+    "admin.section.dossier.recognition.text": (
+        "Cuándo dos nombres de empresa cuentan como el mismo, dónde se vuelve a buscar un total "
+        "que falta y qué no renueva un expediente."
+    ),
+    "admin.section.dossier.patterns.title": "Patrones de búsqueda",
+    "admin.section.dossier.patterns.text": (
+        "Con ellos busca el propio programa en el texto, sin IA. Cada patrón dice para qué sirve. "
+        "Puedes probar la fecha, el código postal y la dirección de correo con un texto tuyo. Los "
+        "campos de los fragmentos no tienen patrones propios: los rellena la IA según su "
+        "instrucción."
+    ),
+    "admin.section.dossier.lists.title": "Listas de valores",
+    "admin.section.dossier.lists.text": (
+        "Términos fijos entre los que elige la IA. Solo así aparece siempre la misma palabra y se "
+        "puede buscar con seguridad."
     ),
     "admin.label.features.facts.keywords": "Extractos alrededor de estas palabras",
     "admin.label.features.facts.total_from": "Buscar el total en",
@@ -3319,4 +3325,356 @@ TEXTS: dict[str, str] = {
         "Se ha producido un error al leer o escribir las copias de seguridad."
     ),
     "admin.ui.error.restore_failed": "Se ha producido un error al restaurar.",
+    "admin.ui.error.shape_invalid": (
+        "El expediente dejaría de ser válido y las páginas de proyecto ya no se volverían a crear."
+    ),
+    "admin.ui.error.parties_invalid": "Los campos de la lista de partes dejarían de ser válidos.",
+    # The editor of the dossier
+    "admin.ui.editor.intro": (
+        "Elige a la izquierda y cambia a la derecha. Las secciones, los fragmentos y los campos "
+        "también se pueden arrastrar a su sitio."
+    ),
+    "admin.ui.editor.rest": "Más ajustes",
+    "admin.ui.editor.fine": "Ajustes finos ({{n}})",
+    "admin.ui.editor.right": "Lugar elegido",
+    "admin.ui.editor.undo": "Deshacer",
+    "admin.ui.editor.due": (
+        "Después de guardar se revisan una vez todos los expedientes y se vuelven a crear sus "
+        "páginas. Eso por sí solo no pone en marcha la IA."
+    ),
+    "admin.ui.editor.unfold": "Desplegar todo",
+    "admin.ui.editor.fold": "Plegar todo",
+    "admin.ui.editor.copy": "Copiar la estructura como texto",
+    "admin.ui.editor.text.title": "Estructura del expediente",
+    "admin.ui.editor.templates": "Plantillas",
+    "admin.ui.editor.flawed": "Aquí falta algo",
+    "admin.ui.editor.unnamed": "Sin nombre",
+    "admin.ui.editor.new_entry": "Entrada nueva",
+    "admin.ui.editor.instruction": "Instrucción a la IA",
+    "admin.ui.editor.remove": "Quitar «{{name}}»",
+    "admin.ui.editor.add.section": "Sección nueva",
+    "admin.ui.editor.add.snippet": "Fragmento nuevo",
+    "admin.ui.editor.add.field": "Campo nuevo",
+    "admin.ui.editor.add.subfield": "Subcampo nuevo",
+    "admin.ui.editor.add.list": "Lista de valores nueva",
+    "admin.ui.editor.add.pattern": "Patrón de fecha nuevo",
+    "admin.ui.editor.see.used": "Tiene efecto en:",
+    "admin.ui.editor.see.used_when_on": "Solo tiene efecto cuando la lista está activada:",
+    "admin.ui.editor.see.searched": "Se busca:",
+    "admin.ui.editor.see.found": "Ayudan estos patrones de búsqueda:",
+    "admin.ui.editor.legend.section": "Sección",
+    "admin.ui.editor.legend.section.text": "un título en la página del proyecto",
+    "admin.ui.editor.legend.snippet": "Fragmento",
+    "admin.ui.editor.legend.snippet.text": "un archivo que la IA escribe de una vez",
+    "admin.ui.editor.legend.field": "Campo",
+    "admin.ui.editor.legend.field.text": "un dato concreto dentro de él",
+    "admin.ui.editor.legend.pattern": "Patrón de búsqueda",
+    "admin.ui.editor.legend.pattern.text": "encuentra pasajes en el texto, sin IA",
+    "admin.ui.editor.legend.program": "Programa",
+    "admin.ui.editor.legend.program.text": "lo escribe el propio programa, sin IA",
+    "admin.ui.editor.about.title": "¿Qué es un fragmento?",
+    "admin.ui.editor.about.text": (
+        "Un expediente se compone de fragmentos. Cada uno es un archivo pequeño sobre un tema, "
+        "que la IA rellena con su propia instrucción. La página del proyecto los reúne bajo sus"
+        " títulos."
+    ),
+    "admin.ui.editor.about.advice": (
+        "Lo mejor es que cada fragmento responda a una sola pregunta. Lo que quieras encontrar "
+        "con seguridad más tarde va en un campo con términos fijos o con fecha, no en texto "
+        "libre."
+    ),
+    "admin.ui.editor.header.note": (
+        "Estos datos están al principio de cada expediente. Para ordenar y filtrar las listas "
+        "por ellos, añádelos en «{{columns}}»."
+    ),
+    "admin.ui.editor.parties.search": "Búsqueda de pasajes",
+    "admin.ui.editor.parties.search.note": (
+        "Así encuentra el programa los pasajes donde puede figurar una parte. Solo el texto de "
+        "alrededor va a la IA."
+    ),
+    "admin.ui.editor.parties.off": (
+        "La lista está desactivada. Lo que ajustes aquí solo tendrá efecto cuando la actives."
+    ),
+    "admin.ui.editor.reading.title": "Cómo lee la IA los documentos",
+    "admin.ui.editor.reading.note": (
+        "Antes de crear un expediente, la IA lee cada documento por separado y anota los datos."
+        " Estos ajustes valen para todos los fragmentos."
+    ),
+    "admin.ui.editor.section.title": "Título",
+    "admin.ui.editor.section.source": "¿De dónde viene el contenido?",
+    "admin.ui.editor.section.block": "Bloque del programa",
+    "admin.ui.editor.section.links": "Enlaces a otros expedientes aquí",
+    "admin.ui.editor.section.links.hint": (
+        "Los muestra exactamente una sección. Si lo activas aquí, se desactiva en la otra."
+    ),
+    "admin.ui.editor.source.ai": "IA a partir de los documentos",
+    "admin.ui.editor.source.facts": "IA a partir de los datos",
+    "admin.ui.editor.source.script": "Programa",
+    "admin.ui.editor.source.fixed": "Texto fijo",
+    "admin.ui.editor.source.none": "Sin origen",
+    "admin.ui.editor.source.ai.note": (
+        "La IA escribe los fragmentos de esta sección mirando los documentos."
+    ),
+    "admin.ui.editor.source.facts.note": (
+        "La IA escribe los fragmentos de esta sección con los datos que antes ha anotado de "
+        "cada documento."
+    ),
+    "admin.ui.editor.source.facts.limit": (
+        "Aquí la IA solo conoce los datos sacados de los documentos: citas, partes, dirección, "
+        "números, importes, plazos y condiciones, prestación, casi siempre con la fecha del "
+        "documento. Un tema que no aparece ahí se queda vacío. Para eso, usa una sección "
+        "«{{source}}» o una sección nueva propia."
+    ),
+    "admin.ui.editor.source.script.note": (
+        "Esta sección la escribe el propio programa. No tiene campos."
+    ),
+    "admin.ui.editor.source.fixed.note": "Este texto es igual en todas las páginas de proyecto.",
+    "admin.ui.editor.unused.one": (
+        "Aun así, la configuración tiene 1 fragmento en esta sección. Con este origen no tiene "
+        "efecto."
+    ),
+    "admin.ui.editor.unused.many": (
+        "Aun así, la configuración tiene {{n}} fragmentos en esta sección. Con este origen no "
+        "tienen efecto."
+    ),
+    "admin.ui.editor.block.edit": "Tratamiento por el equipo de escaneo",
+    "admin.ui.editor.block.inventory": "Documentos y carpetas",
+    "admin.ui.editor.block.further": "Más información",
+    "admin.ui.editor.snippet.part": "Nombre de archivo",
+    "admin.ui.editor.snippet.part.hint": (
+        "Con otro nombre de archivo es un fragmento nuevo: la IA lo rellena en todos los "
+        "expedientes terminados."
+    ),
+    "admin.ui.editor.snippet.instruction.hint": (
+        "Di qué debe figurar aquí y qué no. Una instrucción cambiada vale a partir de la "
+        "próxima escritura; por sí sola no inicia nada."
+    ),
+    "admin.ui.editor.snippet.update": "Reescribir cuando haya documentos nuevos",
+    "admin.ui.editor.snippet.update.hint": (
+        "Desactivado: el fragmento se queda como se escribió la primera vez."
+    ),
+    "admin.ui.editor.field.caption": "Rótulo",
+    "admin.ui.editor.field.type": "Tipo",
+    "admin.ui.editor.field.list": "Lista de valores",
+    "admin.ui.editor.field.new_list": "Lista de valores nueva",
+    "admin.ui.editor.field.header": "También en la cabecera del expediente",
+    "admin.ui.editor.field.header.hint": (
+        "Para ordenar y filtrar las listas por él, añade el campo también en «{{columns}}»."
+    ),
+    "admin.ui.editor.field.name": "Nombre técnico",
+    "admin.ui.editor.field.name.hint": (
+        "Así se llama el campo en el archivo. Con otro nombre es un campo nuevo."
+    ),
+    "admin.ui.editor.field.instruction.hint": "Solo hace falta si el rótulo no basta.",
+    "admin.ui.editor.type.text": "Texto",
+    "admin.ui.editor.type.texts": "Varios textos",
+    "admin.ui.editor.type.date": "Fecha",
+    "admin.ui.editor.type.period": "Período",
+    "admin.ui.editor.type.value": "Un término de una lista",
+    "admin.ui.editor.type.values": "Varios términos de una lista",
+    "admin.ui.editor.type.case": "Otro expediente",
+    "admin.ui.editor.type.entries": "Tabla",
+    "admin.ui.editor.type.none": "Sin tipo",
+    "admin.ui.editor.find.title": "Qué se puede encontrar con seguridad",
+    "admin.ui.editor.find.firm": (
+        "Se encuentra con seguridad: aquí solo hay términos o formas fijas."
+    ),
+    "admin.ui.editor.find.free": "Texto libre: encontrarlo depende de cómo esté redactado.",
+    "admin.ui.editor.find.table": "Una tabla: depende de sus subcampos.",
+    "admin.ui.editor.find.certain": "Se encuentra con seguridad: {{names}}",
+    "admin.ui.editor.find.wording": "Solo por la redacción: {{names}}",
+    "admin.ui.editor.find.nothing": "nada",
+    "admin.ui.editor.find.many": (
+        "Este fragmento tiene {{n}} campos. A partir de unos cinco suele ser mejor dividirlo: "
+        "la IA responde con más precisión y cambia menos al reescribirlo."
+    ),
+    "admin.ui.editor.stored.title": "Así queda en el archivo",
+    "admin.ui.editor.lists.name": "Nombre de la lista",
+    "admin.ui.editor.lists.terms": "{{n}} términos",
+    "admin.ui.editor.lists.allowed": "Términos permitidos",
+    "admin.ui.editor.lists.per_line": "Un término por línea.",
+    "admin.ui.editor.lists.shared": (
+        "Un término por línea. {{n}} campos usan esta lista; el cambio vale para todos."
+    ),
+    "admin.ui.editor.lists.used": "La usan: {{names}}. Por eso no se puede quitar.",
+    "admin.ui.editor.lists.unused": "Ningún campo usa esta lista.",
+    "admin.ui.editor.pattern.postal_code": "Código postal con localidad",
+    "admin.ui.editor.pattern.postal_code.why": (
+        "Donde hay un código postal con localidad suele haber una dirección, es decir, una posible "
+        "parte."
+    ),
+    "admin.ui.editor.pattern.postal_code.note": (
+        "Solo se puede ajustar el patrón del código postal. El programa busca siempre también "
+        "la localidad que sigue."
+    ),
+    "admin.ui.editor.pattern.address": "Dirección de correo",
+    "admin.ui.editor.pattern.fixed": "Este patrón es fijo en el programa y aquí solo se muestra.",
+    "admin.ui.editor.pattern.date": "Patrón de fecha {{n}}",
+    "admin.ui.editor.pattern.date.like": "Como «{{text}}»",
+    "admin.ui.editor.pattern.date.examples": "3 de mayo de 2025\n13/05/2025\n13-05-2025",
+    "admin.ui.editor.pattern.dates": "Fecha",
+    "admin.ui.editor.pattern.dates.note": (
+        "Así reconoce el programa las fechas en el texto. Una fecha como 2025-05-03 la encuentra "
+        "siempre; todas las demás formas están aquí. La IA solo anota las citas cuya fecha se ha "
+        "encontrado."
+    ),
+    "admin.ui.editor.pattern.keywords": "Palabras clave en documentos largos",
+    "admin.ui.editor.pattern.for_dates": "para citas",
+    "admin.ui.editor.pattern.for_parties": "para partes",
+    "admin.ui.editor.pattern.for_reading": "para la lectura",
+    "admin.ui.editor.pattern.whole": "Así busca el programa",
+    "admin.ui.editor.pattern.try": "Probarlo con un texto",
+    "admin.ui.editor.pattern.hits": "Coincidencias: {{n}}",
+    "admin.ui.editor.pattern.empty": "Sin patrón no se busca.",
+    "admin.ui.editor.pattern.untranslatable": (
+        "Este patrón no se puede probar en el navegador. O bien está incompleto, o bien "
+        "contiene algo que solo entiende el programa. Al guardar se ve si es válido."
+    ),
+    "admin.ui.editor.pattern.sample": (
+        "Ejemplo S.L., Calle Muestra 12, 28001 Madrid\n"
+        "Correo: info@example.com\n"
+        "Carta del 03/05/2025, reunión el 7 de junio de 2025"
+    ),
+    "admin.ui.editor.effect.new_snippet": (
+        "Fragmento nuevo: después de guardar, la IA lo rellena en todos los expedientes "
+        "terminados. Eso consume cuota."
+    ),
+    "admin.ui.editor.effect.new_snippet_facts": (
+        "Fragmento nuevo: después de guardar, la IA vuelve a escribir en todos los expedientes "
+        "terminados todas las partes hechas a partir de los datos, no solo esta. Eso consume "
+        "cuota."
+    ),
+    "admin.ui.editor.effect.new_field": (
+        "Nuevo en este lugar: en los expedientes terminados el campo queda vacío hasta que la "
+        "IA vuelva a escribir esta parte."
+    ),
+    "admin.ui.editor.effect.never_filled": (
+        "Nuevo en este lugar: el fragmento no se reescribe cuando hay documentos nuevos. Por "
+        "eso el campo queda vacío en los expedientes terminados."
+    ),
+    "admin.ui.editor.effect.invalid": (
+        "Si el contenido de un expediente terminado ya no encaja, la IA vuelve a escribir allí "
+        "esta parte. Eso consume cuota."
+    ),
+    "admin.ui.editor.effect.invalid_facts": (
+        "Si el contenido de un expediente terminado ya no encaja, la IA vuelve a escribir allí "
+        "todas las partes hechas a partir de los datos, no solo esta. Eso consume cuota."
+    ),
+    "admin.ui.editor.effect.parties": (
+        "Las entradas ya existentes de la lista de partes se quedan como están. El cambio vale "
+        "para las partes que se encuentren a partir de ahora."
+    ),
+    "admin.ui.editor.flaw.no_section": "La página del proyecto no tiene ninguna sección.",
+    "admin.ui.editor.flaw.no_links": (
+        "Ninguna sección muestra los enlaces a otros expedientes. Actívalos en una sección."
+    ),
+    "admin.ui.editor.flaw.many_links": (
+        "Varias secciones muestran los enlaces a otros expedientes. Solo puede haber una."
+    ),
+    "admin.ui.editor.flaw.no_title": "Falta el título.",
+    "admin.ui.editor.flaw.no_source": "No se ha elegido de dónde viene el contenido.",
+    "admin.ui.editor.flaw.no_snippet": "La sección necesita al menos un fragmento.",
+    "admin.ui.editor.flaw.no_text": "Falta el texto fijo.",
+    "admin.ui.editor.flaw.no_block": "No se ha elegido ningún bloque del programa.",
+    "admin.ui.editor.flaw.block_twice": "Este bloque del programa ya está en otra sección.",
+    "admin.ui.editor.flaw.no_instruction": "Falta la instrucción a la IA.",
+    "admin.ui.editor.flaw.no_fields": "Hace falta al menos un campo.",
+    "admin.ui.editor.flaw.no_name": "Falta el nombre.",
+    "admin.ui.editor.flaw.name_twice": "El nombre «{{name}}» ya existe aquí.",
+    "admin.ui.editor.flaw.header_twice": "«{{name}}» ya está en la cabecera del expediente.",
+    "admin.ui.editor.flaw.program_name": (
+        "El propio programa usa el nombre «{{name}}» en la cabecera del expediente. Un campo tuyo "
+        "que se llame así nunca aparece allí. Dale otro nombre técnico."
+    ),
+    "admin.ui.editor.flaw.no_type": "Este tipo no es posible aquí.",
+    "admin.ui.editor.flaw.no_subfields": "La tabla necesita al menos un subcampo.",
+    "admin.ui.editor.flaw.no_list": "No se ha elegido ninguna lista de valores existente.",
+    "admin.ui.editor.flaw.no_terms": "La lista de valores aún no tiene términos.",
+    "admin.ui.editor.flaw.part_letters": (
+        "Solo se permiten letras sin tilde, cifras, guiones y guiones bajos."
+    ),
+    "admin.ui.editor.flaw.part_taken": (
+        "El nombre de archivo «{{name}}» ya existe o lo usa el programa."
+    ),
+    "admin.ui.editor.move.to": "Mover a",
+    "admin.ui.editor.move.button": "Mover",
+    "admin.ui.editor.move.name_there": "«{{name}}» ya existe allí.",
+    "admin.ui.editor.move.not_in_header": (
+        "«{{name}}» no cabe en la cabecera del expediente: allí solo se admiten texto, fecha y "
+        "un único término."
+    ),
+    "admin.ui.editor.said.added": "Entrada añadida.",
+    "admin.ui.editor.said.columns": "Estas columnas de las listas se quedan vacías: {{names}}.",
+    "admin.ui.editor.said.copied": "La estructura se ha copiado.",
+    "admin.ui.editor.said.not_copied": "El navegador no ha permitido copiar.",
+    "admin.ui.editor.said.moved": "«{{name}}» movido.",
+    "admin.ui.editor.said.moved_field": (
+        "«{{name}}» movido. En los expedientes terminados, la página del proyecto ya no muestra "
+        "el contenido anterior. Sigue en su antiguo lugar del archivo hasta que la IA vuelva a "
+        "escribir esta parte."
+    ),
+    "admin.ui.editor.said.moved_kept": (
+        "«{{name}}» movido. En los expedientes terminados el contenido sigue en su antiguo "
+        "lugar del archivo; la página del proyecto ya no lo muestra allí."
+    ),
+    "admin.ui.editor.said.removed": "«{{name}}» quitado.",
+    "admin.ui.editor.said.removed_field": (
+        "«{{name}}» quitado. En los expedientes terminados desaparece de la página. El contenido "
+        "se queda en el archivo hasta que la IA vuelva a escribir esta parte."
+    ),
+    "admin.ui.editor.said.removed_kept": (
+        "«{{name}}» quitado. En los expedientes terminados desaparece de la página, pero el "
+        "contenido se queda en el archivo."
+    ),
+    "admin.ui.editor.said.snippet": "Fragmento «{{name}}» añadido.",
+    "admin.ui.editor.said.snippet_renamed": (
+        "Fragmento «{{name}}» añadido. Como había nombres ya ocupados, son nuevos: {{names}}"
+    ),
+    "admin.ui.editor.said.template": "Estructura «{{name}}» aplicada.",
+    "admin.ui.editor.said.undone": "Se ha deshecho el último paso.",
+    "admin.ui.editor.said.reset": "«{{name}}» vuelve a tener el valor por defecto.",
+    "admin.ui.editor.guide.title": "Un fragmento nuevo en cinco pasos",
+    "admin.ui.editor.guide.template": "O usa uno ya preparado:",
+    "admin.ui.editor.guide.question": "1. ¿Qué pregunta debe responder el expediente?",
+    "admin.ui.editor.guide.question.hint": (
+        "Es solo una nota para ti, no se guarda. Por ejemplo: ¿qué métodos se usaron?"
+    ),
+    "admin.ui.editor.guide.topic": "2. ¿Cómo se llama el tema?",
+    "admin.ui.editor.guide.topic.hint": "Una o dos palabras. De ahí sale el nombre de archivo.",
+    "admin.ui.editor.guide.ask": "3. ¿Qué debe buscar la IA?",
+    "admin.ui.editor.guide.ask.hint": (
+        "Escríbelo como para un compañero nuevo, también lo que no debe incluirse."
+    ),
+    "admin.ui.editor.guide.fields": "4. ¿Qué datos lleva?",
+    "admin.ui.editor.guide.field": "Rótulo del campo {{n}}",
+    "admin.ui.editor.guide.rule": "Regla para la IA (opcional)",
+    "admin.ui.editor.guide.rule.hint": "Por ejemplo: solo lo que se hizo de verdad.",
+    "admin.ui.editor.guide.remove": "Omitir el campo {{n}}",
+    "admin.ui.editor.guide.place": "5. ¿Bajo qué título va?",
+    "admin.ui.editor.guide.new_section": "Una sección nueva propia",
+    "admin.ui.editor.guide.create": "Añadir fragmento",
+    "admin.ui.editor.guide.cancel": "Cancelar",
+    "admin.ui.editor.guide.no_topic": "Paso 2: falta el tema.",
+    "admin.ui.editor.guide.no_ask": "Paso 3: falta la instrucción a la IA.",
+    "admin.ui.editor.guide.no_caption": "Paso 4: un campo no tiene rótulo.",
+    "admin.ui.editor.guide.same_caption": "Paso 4: dos campos tienen el mismo rótulo.",
+    "admin.ui.editor.guide.no_terms": "Paso 4: una lista de valores nueva aún no tiene términos.",
+    "admin.ui.editor.template.choice": "Plantilla",
+    "admin.ui.editor.template.whole": "Usar toda la estructura",
+    "admin.ui.editor.template.snippet": "Usar el fragmento «{{name}}»",
+    "admin.ui.editor.template.ask": "¿Usar la estructura «{{name}}»?",
+    "admin.ui.editor.template.replaces": (
+        "Esto sustituye todas las secciones, los campos de cabecera y las listas de valores. La"
+        " lista de partes y sus listas de valores se conservan."
+    ),
+    "admin.ui.editor.template.dossiers": (
+        "Si ya hay expedientes terminados, después de guardar la IA rellena todos los "
+        "fragmentos nuevos en cada uno. Eso puede consumir mucha cuota."
+    ),
+    "admin.ui.editor.template.columns": (
+        "Estas columnas de las listas pierden su campo de cabecera: {{names}}"
+    ),
+    "admin.ui.editor.template.unsaved": (
+        "Con esto aún no se guarda nada. Después puedes deshacer el paso."
+    ),
 }

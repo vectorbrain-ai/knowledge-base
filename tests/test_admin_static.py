@@ -6,6 +6,7 @@ How the page behaves is checked in a browser, not here.
 """
 
 import ast
+import importlib
 import re
 from pathlib import Path
 
@@ -14,12 +15,13 @@ import pytest
 from vbkb.base import catalog
 from vbkb.cli import admin
 from vbkb.cli.admin import logic, overview, pages
-from vbkb.config import backup, registry, secret_store
+from vbkb.config import backup, page_shape, registry, secret_store
 from vbkb.flows import deep_scan_trace, run
 from vbkb.render import web_pages, wording
 from vbkb.rules import time_rule
 
 FOLDER = Path(admin.__file__).parent / "static"
+SCRIPTS = ("app.js", "editor.js")
 UI_KEY = re.compile(r"admin\.ui\.\w[\w.]*")
 # A key put together from parts: it could not be compared here
 COMPOSED = re.compile(r"""admin\.ui\.[\w.]*(?:\$\{|["'`]\s*\+)""")
@@ -27,6 +29,10 @@ COMPOSED = re.compile(r"""admin\.ui\.[\w.]*(?:\$\{|["'`]\s*\+)""")
 
 def _file(name):
     return (FOLDER / name).read_text(encoding="utf-8")
+
+
+def _scripts():
+    return "\n".join(_file(name) for name in SCRIPTS)
 
 
 def _block(name):
@@ -83,25 +89,29 @@ def _ui_texts(language):
     return {key: text for key, text in texts.items() if key.startswith(logic.UI_TEXTS)}
 
 
+def test_every_file_is_checked_here():
+    assert {path.name for path in FOLDER.iterdir()} == {*SCRIPTS, "app.css", "index.html"}
+
+
 def test_static_uses_no_html_strings():
-    script, page = _file("app.js"), _file("index.html")
+    script, page = _scripts(), _file("index.html")
     for word in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval"):
         assert word not in script, word
     for word in ("new Function", "DOMParser", "createContextualFragment", "srcdoc", "setHTML"):
         assert word not in script, word
     assert not re.search(r"\son\w+\s*=", page)
     assert not re.search(r"\sstyle\s*=|<style", page)
-    assert re.findall(r"<script[^>]*>(.*?)</script>", page, re.S) == [""]
-    for name in ("app.js", "app.css", "index.html"):
+    assert re.findall(r"<script[^>]*>(.*?)</script>", page, re.S) == ["", ""]
+    for name in (*SCRIPTS, "app.css", "index.html"):
         assert not FOREIGN.search(_file(name)), (name, FOREIGN.search(_file(name)))
     assert not COMPOSED_NAME.search(script), COMPOSED_NAME.search(script)
 
 
 @pytest.mark.parametrize("language", catalog.languages())
 def test_every_ui_text_exists(language):
-    named = set(UI_KEY.findall(_file("app.js")))
+    named = set(UI_KEY.findall(_scripts()))
     assert named
-    assert not COMPOSED.search(_file("app.js"))
+    assert not COMPOSED.search(_scripts())
     assert set(_ui_texts(language)) == named
 
 
@@ -212,7 +222,63 @@ def test_script_names_no_module():
     names = {part.name for part in folder.iterdir() if (part / "__init__.py").exists()}
     assert names
     for name in names | {name.partition("_")[2] for name in names} - {""}:
-        assert not re.search(rf"\b{name}\b", _file("app.js"), re.I), name
+        assert not re.search(rf"\b{name}\b", _scripts(), re.I), name
+
+
+def test_editor_has_a_text_for_each_word_of_the_page_shape():
+    """A new type, source or block would otherwise stand there with its technical name."""
+    script = _file("editor.js")
+    for name, words in {
+        "TYPE_TEXTS": page_shape.FIELD_TYPE,
+        "SOURCE_TEXTS": page_shape.SOURCES,
+        "SOURCE_NOTES": page_shape.SOURCES,
+        "BLOCK_TEXTS": page_shape.BLOCKS,
+    }.items():
+        (block,) = re.findall(rf"^  const {name} = {{(.*?)^  }}", script, re.M | re.S)
+        assert set(re.findall(r'^    (\w+): "', block, re.M)) == set(words), name
+
+
+def test_editor_names_only_settings_that_have_a_page():
+    named = set(re.findall(r'"((?:dossier|features)\.[\w.]+)"', _file("editor.js")))
+    placed = {
+        field.key for page in pages.PAGES for section in page.sections for field in section.fields
+    }
+    assert named and named <= placed
+
+
+def test_tree_replaces_the_single_settings():
+    """Only the tree draws the page of the dossier; search, links and refused values lead into it,
+    and what no branch names stands in the last one."""
+    script = _file("editor.js")
+    assert "return { draw, show };" in script and "...restBranch(all)" in script
+    assert "!isInEditor(page, section)" in _plain_function("drawPage")
+    body = _plain_function("jump")
+    assert body.index("isInEditor(place.page") < body.index("setAdvanced(true)")
+    assert "editor.show(id)" in body
+
+
+def test_editor_leads_only_to_nodes_that_exist():
+    script = _file("editor.js")
+    ids = set(re.findall(r'\bid: "([\w-]+)"', script))
+    ids |= set(re.findall(r'(?:branch|settingsGroup|single)\("([\w-]+)"', script))
+    named = {
+        name
+        for call in re.findall(r"seeAlso\((.*?)\);?,?$", script, re.M)
+        for name in re.findall(r'"([\w-]+)"', call)
+    }
+    assert {"parties", "reading", "dates", "postal-code"} <= named <= ids
+
+
+@pytest.mark.parametrize("language", ["de", "en", "en_gb", "es"])
+def test_overview_for_staff_has_one_name_on_its_page(language):
+    texts = importlib.import_module(f"vbkb.render.wording.{language}").TEXTS
+    name = texts["admin.section.dossier.start_page.title"].lower()
+    for key in (
+        "admin.section.dossier.start_page.text",
+        "config.times.overview_days",
+        "config.times.incident_days",
+    ):
+        assert name in texts[key].lower(), key
 
 
 def test_every_entry_of_a_list_has_a_heading():

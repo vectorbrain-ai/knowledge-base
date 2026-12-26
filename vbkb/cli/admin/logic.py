@@ -31,6 +31,9 @@ English reason. The codes:
 
 - `invalid_value`: wrong type, outside the limits, not allowed; `label` names the place too.
 - `read_only`, `unknown_setting`, `set_and_removed`: the key cannot be changed like this.
+- `shape_invalid`: the project page was valid and would not be afterwards, the pages would not be
+  rebuilt any more.
+- `parties_invalid`: the same for the fields of the parties list.
 - `module_unusable`: this add-on would run afterwards, but the config has a wrong value for it.
 - `config_unusable`: the config cannot be read or written, or would be invalid afterwards.
 - `aborted`: writing failed on the way; whether the change was saved is not certain.
@@ -75,7 +78,7 @@ from typing import Any, TypeVar
 
 from vbkb import domain
 from vbkb.base import catalog, clock, files, log, processes
-from vbkb.cli.admin import pages
+from vbkb.cli.admin import dossier_editor, pages
 from vbkb.config import (
     admin_shape,
     backup,
@@ -84,6 +87,7 @@ from vbkb.config import (
     module_directory,
     registry,
     secret_store,
+    self_check,
     settings,
     write,
 )
@@ -95,6 +99,12 @@ CALCULATOR = "ai.quota"
 ARCHIVE = "ai.legacy_prepare"
 # The settings `Admin.plan` reads; other changes do not matter to it.
 PLAN_KEYS = time_rule.WAKE_KEYS | {"times.holiday", ARCHIVE}
+# The settings that say what stands in a dossier; `Admin.save` checks them together.
+PARTIES = "features.parties.enabled"
+PARTY_FIELDS = "features.parties.fields"
+SHAPE_KEYS = frozenset(
+    {"dossier.page", "dossier.header_fields", "dossier.value_lists", PARTIES, PARTY_FIELDS}
+)
 # The commands of the add-ons that `Admin.action` may run: `<add-on>-<action>`, only the release is
 # called the same everywhere and gets the name of the add-on as its first argument.
 CHECK = "check"
@@ -118,6 +128,8 @@ _PREFIX = {
     "connector": module_directory.CONNECTOR_PREFIX,
     "calculator": module_directory.QUOTA_PREFIX,
 }
+# The section a message of `config.page_shape` names, counted from 0.
+_SHAPE_PLACE = re.compile(r"dossier\.page entry (\d+)(?:\.\d+)?(?: \(„.*?“\))?: ")
 _PLACE = re.compile(r"\[(\d+)\]|\.(\w+)")
 
 _T = TypeVar("_T")
@@ -191,8 +203,9 @@ class Admin:
     def state(self) -> dict[str, Any]:
         """Everything the interface shows except the overview: `stamp`, `language`, `groups`,
         `pages`, `settings`, `values`, `modules`, `secrets`, `secrets_file` (whether the config
-        names one), `texts`; or only `problem`, why the config cannot be read, with `language` and
-        `texts`. Term lists come without their supplement, secrets never with a value."""
+        names one), `dossier_editor` (`dossier_editor.data`), `texts`; or only `problem`, why
+        the config cannot be read, with `language` and `texts`. Term lists come without their
+        supplement, secrets never with a value."""
         read, problem = _attempt(self._read)
         if read is not None:
             return read.state
@@ -277,6 +290,8 @@ class Admin:
         def before_writing(raw: Mapping[str, Any]) -> bool:
             nonlocal released
             messages = _afterwards(read, self.config, raw)
+            if not messages and SHAPE_KEYS & {*changes, *remove}:
+                messages = _shape_messages(read, load.evaluate(self.config, raw).values)
             if self.stamp() != stamp:
                 refused.append(_refused("changed_meanwhile"))
             elif messages:
@@ -584,6 +599,7 @@ class Admin:
             "modules": modules,
             "secrets": _secrets(shown, offers, round_),
             "secrets_file": _attempt(lambda: secret_store.location(round_)) != (None, None),
+            "dossier_editor": dossier_editor.data(values["language"]),
             "texts": _ui_texts(),
         }
         return _Read(state=state, round=round_, addons=addons, written={**below, **own})
@@ -1279,6 +1295,42 @@ def _afterwards(read: _Read, config: Path, raw: Mapping[str, Any]) -> list[dict[
         if part is not None and (reason := check(part.settings)) is not None
     ]
     return messages or [_message("config_unusable", detail=problem)]
+
+
+def _shape_messages(read: _Read, after: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Why the project page or the parties list would no longer be valid. Each is judged on its
+    own, and only if it was valid before: whoever has mistakes in it can correct them one by one."""
+    before = read.state["values"]
+    messages = []
+    if not self_check.page(before):
+        messages += [
+            _shape_message(read, "shape_invalid", "dossier.page", error)
+            for error in self_check.page(after)
+        ]
+    if not _party_errors(before):
+        messages += [
+            _shape_message(read, "parties_invalid", PARTY_FIELDS, error)
+            for error in _party_errors(after)
+        ]
+    return messages
+
+
+def _party_errors(values: Mapping[str, Any]) -> tuple[str, ...]:
+    return self_check.party_fields(values) if values[PARTIES] else ()
+
+
+def _shape_message(read: _Read, code: str, key: str, error: str) -> dict[str, str]:
+    """The message about an error of `config.page_shape` in the setting `key`."""
+    shapes = read.state["settings"]
+    place = _SHAPE_PLACE.match(error)
+    if place is not None:
+        label = f"{shapes[key]['label']}{PART}{int(place[1]) + 1}"
+        return _message(code, key, label, error[place.end() :])
+    # Without a section the message begins with its setting, if it is about one.
+    name, _, detail = error.partition(": ")
+    if name in SHAPE_KEYS:
+        return _message(code, name, shapes[name]["label"], detail)
+    return _message(code, key, shapes[key]["label"], error)
 
 
 def _upfront(
