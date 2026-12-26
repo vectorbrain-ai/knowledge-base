@@ -242,6 +242,13 @@ def test_reply_goes_to_the_reply_address(desk):
     assert draft["to"] == "office@example.com"
 
 
+@pytest.mark.parametrize("name", ["Mail-Reply-To", "Mail-Followup-To"])
+def test_reply_names_the_other_reply_headers(desk, name):
+    desk.save_mail(reply_to=f"{name}: office@example.com\r\n")
+    [draft] = desk.run({"reply": {"text": "Hello"}})["drafts"]
+    assert draft["to"] == desk.written(draft)["to"] == "office@example.com"
+
+
 @pytest.mark.parametrize(
     ("subject", "expected"),
     [

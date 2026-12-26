@@ -248,7 +248,6 @@ class Element {
     if (this.tag === "select") this.value ||= this.children[0]?.value ?? "";
   }
   replaceChildren(...nodes) { this.children = nodes; }
-  get selectedOptions() { return this.children.filter(({ value }) => value === this.value); }
   addEventListener(name, listener) { this.listeners[name] = listener; }
   fire(name, event = {}) { return this.listeners[name]?.({ preventDefault() {}, ...event }); }
   click() { if (!this.disabled) this.fire("click"); }
@@ -312,6 +311,8 @@ async function reply(from, { command, ...fields }) {
 
 // One mail per tab, with the number of the tab.
 const mails = { attachments: 2, encryption: {}, read: [], author: "anna@example.com" };
+// Headers of an attachment, by its index.
+mails.headers = {};
 const accounts = [{ id: "a1", identities: [{ email: "ben@example.com" }] }];
 const focused = [], clicked = {};
 let windows = new Map(), listeners = new Map(), background = false, lastWindow = 100;
@@ -321,6 +322,8 @@ function closeWindow(id) { windows = without(windows, id); listeners = without(l
 
 function browserOf(name, id = name) {
   if (name === "background") background = true;
+  // Closing a window ends its connection.
+  const closed = () => name === "window" && !windows.has(id);
   return {
     i18n: { getMessage: key => TEXTS[key] ?? "" },
     runtime: {
@@ -343,12 +346,13 @@ function browserOf(name, id = name) {
           onDisconnect: { addListener: listener => (gone = listener) },
           async postMessage(message) {
             if (!open) throw new Error("disconnected port");
+            if (closed()) return;
             const one = await reply(name, structuredClone(message));
             if (one.ok === LOST) {
               open = false;
               gone();
             }
-            if (open) answer(one);
+            if (open && !closed()) answer(one);
           },
           disconnect: () => (open = false),
         };
@@ -365,7 +369,9 @@ function browserOf(name, id = name) {
       getRaw: async id => (mails.read.push(["raw", id]), new Blob(["x"])),
       getAttachmentFile: async id => (mails.read.push(["attachment", id]), new Blob(["x"])),
       listAttachments: async () =>
-        Array.from({ length: mails.attachments }, (_, n) => ({ name: `${n}`, contentType: "a/b" })),
+        Array.from({ length: mails.attachments }, (_, n) =>
+          ({ name: `${n}`, contentType: "a/b", partName: `${n}`,
+             headers: mails.headers[n] ?? {} })),
     },
     accounts: { list: async () => accounts },
     messengerUtilities: {
@@ -398,12 +404,24 @@ function lines(element) {
 }
 const all = element => [element, ...(element.children ?? []).flatMap(all)];
 
+// Not a fixed time: a busy computer takes longer.
+async function until(done, what) {
+  for (const end = Date.now() + 20000; !done(); await pause(5)) {
+    if (Date.now() > end) throw new Error(`waited in vain: ${what}`);
+  }
+}
+
 async function openWindow(mail = 1) {
   if (!background) startBackground();
+  const before = lastWindow;
   clicked.tab({ id: mail });
-  await pause();
+  await until(() => lastWindow > before, "no new window");
   const page = windows.get(lastWindow);
   const $ = id => page.getElementById(id);
+  // Its start is over, successful or not, or stands still because the test holds the mail back.
+  const busy = () => $("stage").children.some(({ className }) => className === "busy");
+  const failed = () => $("stage").children.some(({ className }) => className === "error");
+  await until(() => !$("file_mail").disabled || failed() || (mails.wait && busy()), "no start");
   const inside = () => [...all($("drafts")), ...all($("stage"))];
   return {
     $,
@@ -438,13 +456,18 @@ def test_first_mail_of_a_sender_is_filed_after_one_confirmation():
     """
     case = {"folder": "m1", "case": "Projects/3715_Riverside"}
     assert run_window(code) == {
-        "question": ["3715 Riverside, right?", "why", "[Yes, file it]", "[Another project]"],
+        "question": [
+            "3715 Riverside (Projects), right?",
+            "why",
+            "[Yes, file it]",
+            "[Another project]",
+        ],
         # The AI through the window's own connection: closing the window ends it. Saving and copying
         # through the background page, which goes on.
         "before": ["background: mail_save", "window: case_find"],
-        "commands": ["window: case_remember", "window: folders_choose", "background: put_files"],
+        "commands": ["window: folders_choose", "background: put_files", "window: case_remember"],
         "filed": [
-            "Filed under 3715 Riverside",
+            "Filed under 3715 Riverside (Projects)",
             "+ 0.x in Letters",
             "remembered: the next mail from this sender goes there by itself.",
             "[Belongs somewhere else]",
@@ -468,7 +491,7 @@ def test_known_sender_is_filed_at_once():
     """
     label, shown, commands, what, confirmed = run_window(code)
     assert label == "File attachments (2)"
-    assert shown[0] == "Filed under 3715 Riverside"
+    assert shown[0] == "Filed under 3715 Riverside (Projects)"
     assert "as with earlier mails from this sender" in shown
     assert "window: case_remember" not in commands
     assert (what, confirmed) == ("attachments", False)
@@ -489,12 +512,12 @@ def test_doubt_about_a_known_sender_asks_before_anything_is_copied():
     """
     assert run_window(code) == [
         [
-            "This does not quite fit 3715 Riverside. File it there anyway?",
+            "This does not quite fit 3715 Riverside (Projects). File it there anyway?",
             "[Yes, file it there]",
             "[Another project]",
         ],
         0,
-        "Filed under 3715 Riverside",
+        "Filed under 3715 Riverside (Projects)",
         1,
     ]
 
@@ -512,21 +535,67 @@ def test_choice_and_another_project():
     await window.answer(" 3820 ");
     const typed = [window.shown()[0], asked("case_find")[1].hint];
     await window.start("file_mail");
-    await window.click("3715 Riverside");
+    await window.click("3715 Riverside (Projects)");
     const result = { choice, question, typed, clicked: window.shown()[0] };
     """
     assert run_window(code) == {
         "choice": [
             "Which project is it?",
-            "[3715 Riverside]",
-            "[3820 Harbour]",
+            "[3715 Riverside (Projects)]",
+            "[3820 Harbour (Projects)]",
             "[Another project]",
             "Both have a railing.",
         ],
         "question": ["Which project does the mail belong to?", "<>", "[Continue]"],
         # Whoever types the case is not asked again.
-        "typed": ["Filed under 3820 Harbour", "3820"],
-        "clicked": "Filed under 3715 Riverside",
+        "typed": ["Filed under 3820 Harbour (Projects)", "3820"],
+        "clicked": "Filed under 3715 Riverside (Projects)",
+    }
+
+
+def test_projects_of_the_same_name_can_be_told_apart():
+    code = """
+    const offer = { ...riverside, id: "Offers/3715_Riverside" };
+    const twins = [offer, riverside];
+    helper.case_find = () => ({ state: "choose", cases: twins, reason: "" });
+    helper.case_list = () => twins.map(({ id }) => id);
+    helper.folders_choose = ({ case: id, confirmed }) => ({
+      state: confirmed ? "done" : "doubt", case: twins.find(one => one.id === id),
+      folders: ["."], files: [place(0, "mail.eml", ".")], ai_error: null });
+    const put = helper.put_files;
+    let window, progress;
+    helper.put_files = fields => (progress = window.shown(), put(fields));
+    window = await openWindow();
+    await window.start("file_mail");
+    const choice = window.shown().slice(1, 3);
+    await window.click("3715 Riverside (Offers)");
+    const chosen = [asked("folders_choose")[0].case, progress, window.shown()[0]];
+    helper.case_find = () =>
+      ({ state: "sure", cases: [riverside], by: "ai", reason: "", known: false });
+    await window.start("file_mail");
+    const question = window.shown()[0];
+    helper.case_find = () =>
+      ({ state: "sure", cases: [offer], by: "sender", reason: "", known: true });
+    await window.start("file_mail");
+    const doubt = window.shown()[0];
+    helper.case_find = () => problem("ai_missing", { program: "X" });
+    await window.start("file_mail");
+    const list = window.shown()[2];
+    window.choose(riverside.id);
+    await window.click("File");
+    const result = { choice, chosen, question, doubt, list, listed: window.shown()[0] };
+    """
+    assert run_window(code) == {
+        "choice": ["[3715 Riverside (Offers)]", "[3715 Riverside (Projects)]"],
+        "chosen": [
+            "Offers/3715_Riverside",
+            ["~ Filing under 3715 Riverside (Offers) …"],
+            "Filed under 3715 Riverside (Offers)",
+        ],
+        "question": "3715 Riverside (Projects), right?",
+        "doubt": "This does not quite fit 3715 Riverside (Offers). File it there anyway?",
+        "list": "<3715 Riverside (Offers)|3715 Riverside (Projects)>",
+        "listed": "Filed under 3715 Riverside (Projects)",
     }
 
 
@@ -546,7 +615,11 @@ def test_unknown_twice_leads_to_the_list():
             "[Continue]",
             "No project is named.",
         ],
-        ["Please choose the project:", "<3715 Riverside|3820 Harbour>", "[File]"],
+        [
+            "Please choose the project:",
+            "<3715 Riverside (Projects)|3820 Harbour (Projects)>",
+            "[File]",
+        ],
     ]
 
 
@@ -570,10 +643,10 @@ def test_without_ai_the_user_chooses_from_the_list():
     assert listed[0].startswith("! X was not found on this computer.")
     assert listed[1:] == [
         "Please choose the project:",
-        "<3715 Riverside|3820 Harbour>",
+        "<3715 Riverside (Projects)|3820 Harbour (Projects)>",
         "[File]",
     ]
-    assert (filed, case) == ("Filed under 3820 Harbour", "Projects/3820_Harbour")
+    assert (filed, case) == ("Filed under 3820 Harbour (Projects)", "Projects/3820_Harbour")
     assert no_setup == [f"! {messages('en')['error_no_setup']}"]
     # The AI is not the only reason: the user can still say where the mail belongs.
     reason = messages("en")["error_mail_unreadable"].replace("{folder}", "m1")
@@ -600,10 +673,10 @@ def test_a_project_out_of_reach_leads_to_the_list():
         [
             f"! {reason.replace('{folder}', 'P/3715')}",
             "Please choose the project:",
-            "<3715 Riverside|3820 Harbour>",
+            "<3715 Riverside (Projects)|3820 Harbour (Projects)>",
             "[File]",
         ],
-        "Filed under 3820 Harbour",
+        "Filed under 3820 Harbour (Projects)",
         [f"! {reason.replace('{folder}', 'M')}"],
     ]
 
@@ -632,7 +705,7 @@ def test_belongs_elsewhere_takes_out_only_what_this_window_noted(added):
             "It will be filed there again. Please delete the wrong copies yourself:",
             "P/Letters",
         ],
-        "Filed under 3820 Harbour",
+        "Filed under 3820 Harbour (Projects)",
         [[riverside, ""], [harbour, riverside if added else ""]],
     ]
 
@@ -691,7 +764,7 @@ def test_belongs_elsewhere_leaves_the_other_project_of_this_window():
     await window.click("Belongs somewhere else");
     helper.case_find = () => ({ state: "choose", cases: [riverside], reason: "" });
     await window.answer("the other one");
-    await window.click("3715 Riverside");
+    await window.click("3715 Riverside (Projects)");
     const result = asked("case_remember").map(one => one.instead_of);
     """
     assert run_window(code) == ["", ""]
@@ -716,7 +789,7 @@ def test_every_result_has_its_line_and_the_ai_error_is_a_small_one():
     const result = window.shown();
     """
     assert run_window(code) == [
-        "Filed under 3715 Riverside",
+        "Filed under 3715 Riverside (Projects)",
         "The AI took too long and was stopped.",
         "+ mail.eml in the project folder",
         "+ a.pdf was already in Plans",
@@ -725,7 +798,7 @@ def test_every_result_has_its_line_and_the_ai_error_is_a_small_one():
         "<Project folder|Plans>",
         "[File]",
         "logo.png: picture from the text, not filed",
-        "! d.pdf: could not be read from the mail",
+        "! d.pdf: not filed, missing from the mail or could not be read",
         "remembered: the next mail from this sender goes there by itself.",
         "[Belongs somewhere else]",
     ]
@@ -768,7 +841,8 @@ def test_cancel_is_offered_only_while_the_ai_runs():
     code = """
     const seen = [];
     let window;
-    for (const command of ["mail_save", "case_find", "folders_choose", "put_files"]) {
+    const steps = ["mail_save", "case_find", "folders_choose", "put_files", "case_remember"];
+    for (const command of steps) {
       const real = helper[command];
       helper[command] = async fields => {
         await pause(20);
@@ -778,9 +852,9 @@ def test_cancel_is_offered_only_while_the_ai_runs():
     }
     window = await openWindow();
     await window.start("file_mail");
-    await pause(100);
+    await until(() => window.button("Yes, file it"), "no question");
     await window.click("Yes, file it");
-    await pause(100);
+    await until(() => window.button("Belongs somewhere else"), "no result");
     const result = seen;
     """
     assert run_window(code) == [
@@ -788,6 +862,58 @@ def test_cancel_is_offered_only_while_the_ai_runs():
         ["case_find", True],
         ["folders_choose", True],
         ["put_files", False],
+        ["case_remember", False],
+    ]
+
+
+def test_after_cancel_nothing_is_remembered():
+    code = """
+    const choose = helper.folders_choose;
+    helper.folders_choose = async fields => (await pause(50), choose(fields));
+    const window = await openWindow();
+    await window.start("file_mail");
+    window.button("Yes, file it").click();
+    await pause(20);
+    window.button("Cancel").click();
+    await pause(100);
+    const result = [windows.has(lastWindow), commands().slice(2)];
+    """
+    assert run_window(code) == [False, ["window: folders_choose"]]
+
+
+def test_a_failure_to_remember_does_not_hide_what_was_filed():
+    code = """
+    helper.case_remember = () => problem("folder_missing", { folder: "M" });
+    const window = await openWindow();
+    await window.start("file_mail");
+    await window.click("Yes, file it");
+    const result = window.shown();
+    """
+    assert run_window(code) == [
+        "Filed under 3715 Riverside (Projects)",
+        "+ 0.x in Letters",
+        "not remembered: The folder “M” cannot be reached.",
+        "[Belongs somewhere else]",
+    ]
+
+
+def test_a_project_is_remembered_before_a_folder_is_chosen_by_hand():
+    code = """
+    helper.folders_choose = () => ({ state: "done", case: riverside, folders: [".", "Plans"],
+      ai_error: null, files: [{ file: 0, name: "mail.eml", state: "no_place" }] });
+    const remember = helper.case_remember;
+    let window, during;
+    helper.case_remember = fields => (during = window.shown(), remember(fields));
+    window = await openWindow();
+    await window.start("file_mail");
+    await window.click("Yes, file it");
+    const result = [during, commands().slice(2), window.shown().at(-2)];
+    """
+    assert run_window(code) == [
+        # Too late for "Cancel".
+        ["~ Filing under 3715 Riverside (Projects) …"],
+        ["window: folders_choose", "window: case_remember"],
+        messages("en")["remembered"],
     ]
 
 
@@ -905,8 +1031,8 @@ def test_an_instruction_files_at_once_only_on_the_users_own_words(now):
     result.next = window.drafts();
     """
     assert run_window(code % json.dumps(now)) == {
-        "first": ["Filed under 3715 Riverside", 1] if now else ["[File everything]", 0],
-        "then": "Filed under 3715 Riverside",
+        "first": ["Filed under 3715 Riverside (Projects)", 1] if now else ["[File everything]", 0],
+        "then": "Filed under 3715 Riverside (Projects)",
         "what": "both",
         "copied": 1,
         # Still in view next to the result, until something new begins.
@@ -943,7 +1069,8 @@ def test_the_target_named_in_the_text_field_counts(now, case, folder, hint):
     target = {"file_now": now, "file_case": case, "file_folder": folder}
     shown, find, choose, remember = run_window(NAMED + code % json.dumps(target))
     one = "Projects/3820_Harbour" if case else "Projects/3715_Riverside"
-    assert shown == ("Filed under 3820 Harbour" if case else "Filed under 3715 Riverside")
+    name = "3820 Harbour" if case else "3715 Riverside"
+    assert shown == f"Filed under {name} (Projects)"
     assert find == [case]
     # Only a named project is a confirmation, a folder is none.
     assert choose == [[one, hint, bool(case)]]
@@ -965,15 +1092,15 @@ def test_in_doubt_a_known_sender_is_asked_about(now):
     """
     assert run_window(NAMED + code % json.dumps(now)) == [
         [
-            "3715 Riverside, right?",
+            "3715 Riverside (Projects), right?",
             messages("en")["why_sender"],
             "[Yes, file it]",
             "[Another project]",
         ],
         0,
-        "Filed under 3820 Harbour",
+        "Filed under 3820 Harbour (Projects)",
         # The button at the top is not in doubt.
-        "Filed under 3715 Riverside",
+        "Filed under 3715 Riverside (Projects)",
     ]
 
 
@@ -992,7 +1119,7 @@ def test_a_named_folder_outlasts_the_question_about_the_project():
       asked("folders_choose").map(({ hint }) => hint)];
     """
     assert run_window(NAMED + code) == [
-        "3715 Riverside, right?",
+        "3715 Riverside (Projects), right?",
         ["", "3820", ""],
         # The button at the top begins something new.
         ["Plans", "3820, Plans", ""],
@@ -1031,9 +1158,28 @@ def test_handing_over_always_saves_afresh():
         [
             "+ The mail has been handed over.",
             "Now tell your AI: “Take the mail.”",
-            "Not saved separately, only inside mail.eml: a.pdf",
+            "Not saved, missing from the mail or could not be read: a.pdf",
         ],
     ]
+
+
+def test_an_attachment_missing_from_the_mail_is_not_saved_as_a_file():
+    # Detached, deleted or replaced by a link: Thunderbird hands out a placeholder instead.
+    code = """
+    mails.attachments = 4;
+    mails.headers = {
+      0: { "x-mozilla-altered": ["AttachmentDetached"] },
+      1: { "x-mozilla-external-attachment-url": ["file:///tmp/a"] },
+      2: { "x-mozilla-cloud-part": ["cloudFile; url=https://example.com/a"] },
+      3: { "content-type": ["a/b"] },
+    };
+    const window = await openWindow();
+    await window.start("hand_over");
+    const result = [asked("mail_save")[0].attachments.map(one => [one.name, "content" in one,
+      "error" in one]), mails.read.filter(([what]) => what === "attachment").map(([, id]) => id)];
+    """
+    saved = [["0", False, True], ["1", False, True], ["2", False, True], ["3", True, False]]
+    assert run_window(code) == [saved, [1]]
 
 
 def test_second_click_while_a_mail_is_saved_is_ignored():
@@ -1059,24 +1205,18 @@ def test_second_click_while_a_mail_is_saved_is_ignored():
 def test_one_window_per_mail_also_after_the_background_page_was_unloaded():
     code = """
     startBackground();
-    clicked.tab({ id: 1 });
-    clicked.tab({ id: 1 });
-    await pause();
+    await Promise.all([clicked.tab({ id: 1 }), clicked.tab({ id: 1 })]);
     const double = [[...windows.keys()], [...focused]];
     stopBackground();
     startBackground();
-    clicked.tab({ id: 1 });
-    await pause();
+    await clicked.tab({ id: 1 });
     const restarted = [[...windows.keys()], [...focused]];
-    clicked.tab({ id: 2 });
-    await pause();
+    await clicked.tab({ id: 2 });
     const other = [...windows.keys()];
     closeWindow(101);
-    clicked.tab({ id: 1 });
-    await pause();
+    await clicked.tab({ id: 1 });
     const closed = [...windows.keys()];
-    clicked.tab({ id: 0 });
-    await pause();
+    await clicked.tab({ id: 0 });
     const result = { double, restarted, other, closed, notes };
     """
     assert run_window(code) == {
@@ -1094,9 +1234,9 @@ def test_a_window_goes_on_with_a_restarted_background_page():
     await window.start("file_mail");
     stopBackground();
     await window.click("Yes, file it");
-    const result = [window.shown()[0], commands().at(-1)];
+    const result = [window.shown()[0], commands().at(-2)];
     """
-    assert run_window(code) == ["Filed under 3715 Riverside", "background: put_files"]
+    assert run_window(code) == ["Filed under 3715 Riverside (Projects)", "background: put_files"]
 
 
 def test_an_encrypted_mail_is_refused_before_anything_is_read():
@@ -1289,7 +1429,7 @@ def test_a_lost_helper_is_reported_and_started_again():
     const result = [lost, again, window.shown()];
     """
     missing = [f"! {messages('en')['helper_missing']}"]
-    assert run_window(code) == [missing, "3715 Riverside, right?", missing]
+    assert run_window(code) == [missing, "3715 Riverside (Projects), right?", missing]
 
 
 @pytest.mark.parametrize("then", ["open", "closed", "opened again"])

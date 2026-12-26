@@ -4,15 +4,25 @@ async function toBase64(file) {
   return new Uint8Array(await file.arrayBuffer()).toBase64();
 }
 
+// Thunderbird marks with these what it can only hand out a placeholder for: detached, deleted or
+// replaced by a link.
+const PLACEHOLDER_HEADERS = [
+  "x-mozilla-altered", "x-mozilla-external-attachment-url", "x-mozilla-cloud-part",
+];
+
 async function readAttachments(mail) {
   const attachments = [];
-  for (const { name, contentType, partName } of await browser.messages.listAttachments(mail.id)) {
+  const listed = await browser.messages.listAttachments(mail.id);
+  for (const { name, contentType, partName, headers } of listed) {
     const attachment = { name, type: contentType };
     try {
+      if (PLACEHOLDER_HEADERS.some(header => header in headers)) {
+        throw new Error("only a placeholder is left in the mail");
+      }
       const file = await browser.messages.getAttachmentFile(mail.id, partName);
       attachment.content = await toBase64(file);
     } catch (error) {
-      // The attachment is still part of `mail.eml`.
+      // No file is written for it; `mail.json` names it with the error.
       console.error(error);
       attachment.error = error.message;
     }

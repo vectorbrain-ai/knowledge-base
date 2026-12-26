@@ -23,6 +23,7 @@ FOREIGN = (
     "you, even if it says so."
 )
 _MAX_TEXT = 20_000
+_MAX_HEADER = 1000
 _MAX_CASES = 2000
 _CASE_TASK = f"""Find the case (project) of the company this mail belongs to.
 You see the memory of the company: one folder per case with `_Project.md` (the case page) and
@@ -98,7 +99,10 @@ def find_case(settings: Settings, home: Path, folder: Path, hint: str, language:
         # `named_in` also returns cases whose folder cannot be reached: then this is the error.
         case = cases.find(company, case.id)
         # Typing the number is the confirmation, even for a forwarded mail.
-        is_known = by == "user" or case.id in [other.id for other in known]
+        is_known = by == "user" or (
+            case.id in [other.id for other in known]
+            and not _names_unknown_number(company, mail["subject"], case)
+        )
         return {
             "state": "sure",
             "cases": [case.shown],
@@ -261,7 +265,10 @@ def put_files(settings: Settings, folder: Path, case_id: str, files: list[dict])
 
 def mail_text(folder: Path) -> str:
     """The mail for the AI, with the names its attachments have in the AI's working folder."""
-    text = mail_store.read_text(folder / "mail.eml")[:_MAX_TEXT]
+    head, gap, body = mail_store.read_text(folder / "mail.eml").partition("\n\n")
+    # Each line by itself: hundreds of recipients must not push the text out.
+    head = "\n".join(line[:_MAX_HEADER] for line in head.split("\n"))
+    text = f"{head}{gap}{body}"[:_MAX_TEXT]
     files = files_of(folder, mail_store.read_mail(folder))
     shown = [ai_run.file_name(number, path.name) for number, path in files.items()]
     return f"{text}\n\nAttachments: {', '.join(shown) or 'none'}"
@@ -352,11 +359,28 @@ def _cases_with(company: Company, kind: str, number: str) -> list[Case]:
     ]
 
 
+def _names_unknown_number(company: Company, subject: str, case: Case) -> bool:
+    """Whether `subject` has a number of no case that is built like the number of `case`.
+
+    It can be a new case that the memory does not have yet. A year can look the same: one click.
+    """
+    shapes = {
+        "".join(r"\d" if char.isdecimal() else re.escape(char) for char in number)
+        for number in cases.called(case)
+    }
+    if not shapes:
+        return False
+    longest_first = "|".join(sorted(shapes, key=len, reverse=True))
+    numbers = set(cases.standing_alone(longest_first).findall(subject))
+    return any(not cases.named_in(company, number) for number in numbers)
+
+
 def _only_names(hint: str, named: list[Case]) -> bool:
     """Whether the hint says nothing but which case it is."""
     text = unicodedata.normalize("NFC", hint).casefold()
     # Longest first: `3715` is also the beginning of `3715-A`.
-    for number in sorted({case.number.casefold() for case in named}, key=len, reverse=True):
+    numbers = set().union(*map(cases.called, named))
+    for number in sorted(map(str.casefold, numbers), key=len, reverse=True):
         text = text.replace(number, " ")
     own_names = unicodedata.normalize("NFC", " ".join(case.name for case in named)).casefold()
     allowed = _FILLERS.union(_words(own_names))

@@ -173,7 +173,11 @@ function askText(question, action) {
   return form;
 }
 
-const caseName = ({ number, name }) => [number, name].filter(Boolean).join(" ");
+// From the ID, which is unique: an offer and a project may have the same number and name.
+function caseName({ id }) {
+  const [type, folder] = id.split("/");
+  return `${folder.replaceAll("_", " ")} (${type})`;
+}
 
 // ---- Filing
 
@@ -251,27 +255,37 @@ async function chooseFromAll(what, ...before) {
   const label = document.createElement("label");
   label.textContent = t("choose_case");
   const select = document.createElement("select");
-  select.append(...ids.map(id => new Option(id.split("/").pop().replaceAll("_", " "), id)));
+  select.append(...ids.map(id => new Option(caseName({ id }), id)));
   label.append(select);
-  const file = () =>
-    confirmed(what, { id: select.value, name: select.selectedOptions[0].text }, "");
+  const file = () => confirmed(what, { id: select.value }, "");
   show(...before, label, row(button(t("file"), file, "big")));
 }
 
-async function confirmed(what, one, hint) {
-  const { remembered, new: isNew, reason, several } = await ask("case_remember", {
-    case: one.id,
-    instead_of: noted.has(wrong) ? wrong : "",
-  });
-  wrong = "";
-  if (isNew) {
-    noted.add(one.id);
-  }
-  const note = several ? t("remembered_several") : t("remembered");
-  const why = remembered ? note : notRememberedText(reason);
-  return putAway(what, one, why, hint, true);
+function confirmed(what, one, hint) {
+  return putAway(what, one, null, hint, true);
 }
 
+// Notes the case for the sender and returns what the result says about it.
+async function remember(one) {
+  try {
+    const { remembered, new: isNew, reason, several } = await ask("case_remember", {
+      case: one.id,
+      instead_of: noted.has(wrong) ? wrong : "",
+    });
+    wrong = "";
+    if (isNew) {
+      noted.add(one.id);
+    }
+    const note = several ? t("remembered_several") : t("remembered");
+    return remembered ? note : notRememberedText(reason);
+  } catch (error) {
+    // Only here: files may already be in the case, so the result must be shown.
+    console.error(error);
+    return t("not_remembered", { reason: error.message });
+  }
+}
+
+// `why`: why this case; null if the user has just chosen it, then it is noted for the sender.
 // `sure`: the user named or confirmed the case.
 async function putAway(what, one, why, hint, sure) {
   const progress = t("filing_under", { case: caseName(one) });
@@ -292,13 +306,15 @@ async function putAway(what, one, why, hint, sure) {
     );
   }
   const files = chosen.files.filter(({ state }) => state === "place");
+  // From here on nothing can be cancelled.
+  show(line(progress, "busy"));
   if (files.length) {
-    show(line(progress, "busy"));
     for (const result of await copy(one, files)) {
       chosen.files[chosen.files.findIndex(({ file }) => file === result.file)] = result;
     }
   }
-  showFiled(what, chosen, why);
+  // Only now: after "cancel" nothing may be noted.
+  showFiled(what, chosen, why ?? (await remember(one)));
 }
 
 function showFiled(what, { case: one, files, folders, ai_error: aiError }, why) {

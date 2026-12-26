@@ -18,7 +18,7 @@
     "message": "The helper program is missing or out of date. Please run the setup again."
   },
   "attachments_failed": {
-    "message": "Not saved separately, only inside mail.eml: {names}"
+    "message": "Not saved, missing from the mail or could not be read: {names}"
   },
   "select_one_mail": {
     "message": "Please select exactly one mail."
@@ -201,7 +201,7 @@
     "message": "{name}: picture from the text, not filed"
   },
   "attachment_not_read": {
-    "message": "{name}: could not be read from the mail"
+    "message": "{name}: not filed, missing from the mail or could not be read"
   },
   "not_filed": {
     "message": "{name} not filed: {reason}"
@@ -265,6 +265,9 @@
   },
   "ai_model_hint": {
     "message": "Name of the model as the AI program knows it. Leave it empty to use the default."
+  },
+  "not_remembered": {
+    "message": "not remembered: {reason}"
   },
   "not_remembered_own_mail": {
     "message": "not remembered, because the mail is from you."

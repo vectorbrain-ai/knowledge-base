@@ -156,7 +156,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `dossier.list_columns` | `[]` | List of objects (fields under _parts.list_column). Extra columns of the web lists, taken from the dossier header. |
 | `dossier.web_folder` | `"Web"` | Text. Folder of the web pages in the memory. |
 | `dossier.field_type` | `"type"` | Text. Name of the header field holding the case type; the skills depend on it, change only together. |
-| `dossier.refill` | `[]` | List of objects (fields under _parts.refill). Orders to fill one part anew in all finished dossiers. The scan computer deletes the part there once, then the AI writes it again bit by bit. This uses AI quota. An entry that is done may stay; a new text for the same part is a new order. Whoever changes the structure of the dossier directly in the config file has to enter the order themselves. |
+| `dossier.refill` | `[]` | List of objects (fields under _parts.refill). Orders to fill one part anew in all finished dossiers. The scan computer notes the part there once, then the AI writes it again bit by bit. Until then the text so far stays. This uses AI quota. An entry that is done may stay; a new text for the same part is a new order. If a part is removed in the administration or with vbkb set, its entry is removed with it. Whoever changes the structure of the dossier directly in the config file has to enter the order themselves. |
 
 ### `features`
 
@@ -324,7 +324,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `field.type` | Text, default "". text, texts, date, period, value, values, case or entries; in the header of the dossier only text, value or date. |
 | `field.value_list` | Text, default "". For the types value and values: name of the value list with the allowed terms. |
 | `field.instruction` | Text, default "". Instruction to the AI for this field. |
-| `field.caption` | Text, default "". Heading of the field on the page; empty = none. |
+| `field.caption` | Text, default "". Heading of the field on the page; empty = none. The AI gets it too, to understand the field. |
 | `field.header` | Switch (true or false), default false. The field also appears in the header of the dossier. |
 | `field.subfields` | List of objects (fields under _parts.field), default []. For the type entries: the fields per entry. |
 

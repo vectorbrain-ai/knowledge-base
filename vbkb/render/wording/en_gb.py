@@ -1217,7 +1217,10 @@ TEXTS: dict[str, str] = {
         "When the AI writes one snippet “AI from the facts” anew in a dossier, it writes all "
         "snippets of this origin anew there."
     ),
-    "refill.note.emptied": "Until the AI gets to it, these places say “not captured yet”.",
+    "refill.note.emptied": (
+        "Until the AI gets to it, the text so far stays in these places. If it no longer fits the "
+        "structure, it says “not captured yet” there."
+    ),
     "refill.note.nothing": "Nothing changes for finished dossiers.",
     "refill.note.invalid": (
         "The structure is not valid yet. Until it is, the program rebuilds no project page and "
@@ -1739,10 +1742,12 @@ TEXTS: dict[str, str] = {
         "together."
     ),
     "config.dossier.refill": (
-        "Orders to fill one part anew in all finished dossiers. The scan computer deletes the part "
-        "there once, then the AI writes it again bit by bit. This uses AI quota. An entry that is "
-        "done may stay; a new text for the same part is a new order. Whoever changes the structure "
-        "of the dossier directly in the config file has to enter the order themselves."
+        "Orders to fill one part anew in all finished dossiers. The scan computer notes the part "
+        "there once, then the AI writes it again bit by bit. Until then the text so far stays. "
+        "This uses AI quota. An entry that is done may stay; a new text for the same part is a new "
+        "order. If a part is removed in the administration or with vbkb set, its entry is removed "
+        "with it. Whoever changes the structure of the dossier directly in the config file has to "
+        "enter the order themselves."
     ),
     "config.features.archives.enabled": (
         "The scan computer also reads the content of ZIP, RAR, 7z and TAR files and of mail "
@@ -2092,7 +2097,10 @@ TEXTS: dict[str, str] = {
         "For the types value and values: name of the value list with the allowed terms."
     ),
     "config.part.field.instruction": "Instruction to the AI for this field.",
-    "config.part.field.caption": "Heading of the field on the page; empty = none.",
+    "config.part.field.caption": (
+        "Heading of the field on the page; empty = none. The AI gets it too, to understand the "
+        "field."
+    ),
     "config.part.field.header": "The field also appears in the header of the dossier.",
     "config.part.field.subfields": "For the type entries: the fields per entry.",
     "config.part.value_list.name": "Name of the value list that fields refer to.",
@@ -3485,7 +3493,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.refill.button": "Fill anew in all finished dossiers",
     "admin.ui.editor.refill.note": (
         "The AI then writes this part anew in all finished dossiers. That uses quota. Until the AI "
-        "gets to it, it says “not captured yet” there."
+        "gets to it, the text so far stays there."
     ),
     "admin.ui.editor.refill.facts": (
         "In doing so it writes all snippets with the origin “{{source}}” anew, not only this one."

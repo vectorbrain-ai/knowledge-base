@@ -92,7 +92,9 @@ def test_configuration_can_only_read(tmp_path):
     run = Run()
     _answer(run, tmp_path, readable=["/memory"])
     config = run.calls[0][3]
-    assert config.keys() == {"$schema", "provider", "permissions", "agents"}
+    assert config.keys() == {"$schema", "provider", "snapshots", "permissions", "agents"}
+    # The working folder is a Git project: opencode would keep copies of the attachments.
+    assert config["snapshots"] is False
     assert config["provider"] == {"local": {"options": {"apiKey": "k"}}}
     assert config["permissions"] == [DENY_ALL]
     assert list(config["agents"]) == ["vbkb-mail"]

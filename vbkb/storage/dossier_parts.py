@@ -41,6 +41,8 @@ EDIT = "edit"
 ERRORS = "errors"
 HEADER = "header"
 PARTIES = "parties_list"
+# Field of the state: names of the parts that are still to be written anew (`dossier_refill`).
+REWRITE = "rewrite"
 RESERVED = frozenset({"state", HEADER, INVENTORY, "further", EDIT, "key", PARTIES})
 PART_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -58,6 +60,7 @@ _TEXT_LIST = frozenset(
         "facts_uncertain",
         "facts_from_notes",
         "facts_not_adopt",
+        REWRITE,
     }
 )
 _DAYS = frozenset({"still_not_incorporated", "incorporated_until", "excluded"})

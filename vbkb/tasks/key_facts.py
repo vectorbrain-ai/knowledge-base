@@ -36,7 +36,7 @@ from vbkb.config import page_shape, registry, settings
 from vbkb.render import ai_jobs, wording
 from vbkb.rules import answer_lines, document_rule, facts_list
 from vbkb.storage import ai_cache, dossier_parts, human_task, ledger, manifest, text_cache
-from vbkb.tasks import ai_session, attempt, dossier_publish, task_list
+from vbkb.tasks import ai_session, attempt, dossier_publish, dossier_refill, task_list
 
 TASK_TYPE = str(domain.AiStep.KEY_FACTS)
 UNCERTAIN_AT_MOST = 5
@@ -135,7 +135,11 @@ def execute(
         def calculate(today: dossier_parts.Parts) -> dossier_parts.Change:
             nonlocal line_removed
             line_removed = today.edit is not None
-            return dossier_parts.Change(state=state, parts=parts, texts={dossier_parts.EDIT: None})
+            return dossier_parts.Change(
+                state={**state, **dossier_refill.done(today.state, parts)},
+                parts=parts,
+                texts={dossier_parts.EDIT: None},
+            )
 
         dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=page)
         dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=page)

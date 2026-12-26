@@ -1,22 +1,25 @@
-"""Refill order: empties parts in all dossiers so that the refill writes them anew.
+"""Refill order: marks parts in all dossiers so that the refill writes them anew.
 
 An order is an entry of `dossier.refill`: a part (file name of a snippet or `header`) and a free
 text (`mark`). It is carried out once: afterwards a system event stands in the ledger with part
 and mark, and a new mark is a new order. Nobody has to take the entry out again.
 
+No content is taken away: the part stays as it is, only its name is noted in the state of the
+dossier (`dossier_parts.REWRITE`). A noted part is due like a missing one (`task_list`), as long as
+the shape has it (`marked`). The step that delivers it replaces it and removes the note in one go
+(`done`); until then, however long the AI takes or fails, the old content stands there.
+
 `work` belongs at the beginning of a round, before its task list and before its first session: all
 dossiers first, then the event. If it breaks off before, no quota has been used, and the next round
 repeats it. A dossier that cannot be changed is named in the log and does not hold up the event;
 if a location is no longer reachable, there is none. Nor is there one while prepared dossiers, or
-others with something to empty, lie in the memory but their manifests are missing (work folder
+others with something to note, lie in the memory but their manifests are missing (work folder
 created anew): the order waits for them. Without any such dossier it is through at once.
 
-Only the machine part and with it the page change; state, notes and the parties list stay.
-In dossiers without an initial fill only the parts with source `facts` are emptied, if they are
-there: the key facts step may have run before it and writes them anew. AI parts and header stay
-there, since the initial fill writes them with the shape of today anyway. In a resting case this
-happens only on request while `ai.legacy_prepare` is off. Untouched are dossiers without documents
-(nothing is due on them, their text would never come back).
+In dossiers without an initial fill only the parts with source `facts` are noted, if they are
+there: the key facts step may have run before it and writes them anew. AI parts and header are not,
+since the initial fill writes them with the shape of today anyway. Dossiers without documents get
+no note either (nothing is due on them).
 
 An order for a part that the shape does not have is passed over without an event (`vbkb check`
 names it), likewise every order while the shape is faulty and `header` without header fields.
@@ -26,8 +29,9 @@ inputs of its steps.
 
 import contextlib
 import json
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 from vbkb import domain
 from vbkb.base import log, processes
@@ -59,11 +63,28 @@ def open_orders(round_: settings.Settings, book: ledger.Ledger) -> tuple[Order, 
     shape = page_shape.shape(round_)
     if not shape.valid:
         return ()
+    parts = _parts(shape)
+    through = {e.text for e in ledger.events(book, event=domain.Event.DOSSIER_REFILL)}
+    return tuple(o for o in wanted if o[0] in parts and _text(o) not in through)
+
+
+def marked(state: Mapping[str, Any] | None, shape: page_shape.PageShape) -> frozenset[str]:
+    """The parts noted in the state that the shape still has."""
+    return _parts(shape).intersection((state or {}).get(dossier_parts.REWRITE) or ())
+
+
+def done(state: Mapping[str, Any] | None, written: Collection[str]) -> dict[str, list[str]]:
+    """The change of the state after these parts were written anew: the note without them; empty if
+    none of them was noted."""
+    noted = (state or {}).get(dossier_parts.REWRITE) or []
+    left = [name for name in noted if name not in written]
+    return {dossier_parts.REWRITE: left} if left != noted else {}
+
+
+def _parts(shape: page_shape.PageShape) -> frozenset[str]:
+    """The parts an order can be for: all snippets, the header only with fields."""
     parts = {s.part for source in page_shape.WITH_SNIPPETS for s in shape.snippet(source)}
-    if shape.header_fields:
-        parts.add(dossier_parts.HEADER)
-    done = {e.text for e in ledger.events(book, event=domain.Event.DOSSIER_REFILL)}
-    return tuple(o for o in wanted if o[0] in parts and _text(o) not in done)
+    return frozenset(parts | {dossier_parts.HEADER} if shape.header_fields else parts)
 
 
 def work(
@@ -72,7 +93,7 @@ def work(
     location: locations.Locations,
     open_: Iterable[Order],
 ) -> str | None:
-    """Empties the parts of these orders in all dossiers (`_to_empty`) and then enters the events.
+    """Notes the parts of these orders in all dossiers (`_to_mark`) and then enters the events.
     `None`: done, or the orders wait for the manifests; otherwise the location that is no longer
     reachable (no event)."""
     open_ = tuple(open_)
@@ -95,10 +116,10 @@ def work(
     count = 0
     with processes.awake_held() if dossiers else contextlib.nullcontext():
         for dossier_id, dossier in dossiers:
-            emptied = False
+            noted = False
             try:
-                emptied = _empty(dossier, dossier_id, names, values)
-                if emptied:
+                noted = _mark(dossier, dossier_id, names, values)
+                if noted:
                     count += 1
                     dossier_publish.web_page(dossier, dossier_id=dossier_id, values=values)
             except ledger.NotReadable:
@@ -111,9 +132,9 @@ def work(
                 _log.warning(
                     "[AI] %s: %s (%s)",
                     dossier.name,
-                    "emptied for the refill, but its web page was not rebuilt"
-                    if emptied
-                    else "not emptied for the refill",
+                    "noted for the refill, but its web page was not rebuilt"
+                    if noted
+                    else "not noted for the refill",
                     log.error_text(error),
                     exc_info=None if isinstance(error, _EXPECTED) else error,
                 )
@@ -124,25 +145,30 @@ def work(
             event=domain.Event.DOSSIER_REFILL,
             text=_text(order),
         )
-    _log.info("[AI] Refill of %s: emptied in %d dossiers.", ", ".join(names), count)
+    _log.info("[AI] Refill of %s: noted in %d dossiers.", ", ".join(names), count)
     return None
 
 
-def _empty(
+def _mark(
     dossier: Path, dossier_id: str, names: tuple[str, ...], values: dossier_publish.Values
 ) -> bool:
-    """Removes the parts of a dossier (`_to_empty`); whether there was one."""
+    """Notes the parts of a dossier (`_to_mark`) in its state; whether there was one."""
     there: list[str] = []
 
     def calculate(parts: dossier_parts.Parts) -> dossier_parts.Change | None:
-        there.extend(_to_empty(parts, names, values.shape))
-        return dossier_parts.Change(parts=dict.fromkeys(there)) if there else None
+        there.extend(_to_mark(parts, names, values.shape))
+        if not there:
+            return None
+        noted = parts.state.get(dossier_parts.REWRITE) or ()
+        return dossier_parts.Change(
+            state={dossier_parts.REWRITE: list(dict.fromkeys([*noted, *there]))}
+        )
 
     dossier_publish.change(dossier, calculate, dossier_id=dossier_id, values=values, names=names)
     return bool(there)
 
 
-def _to_empty(
+def _to_mark(
     parts: dossier_parts.Parts, names: Iterable[str], shape: page_shape.PageShape
 ) -> tuple[str, ...]:
     """Those of the parts that are there and that a later step writes anew; before the initial
@@ -158,7 +184,7 @@ def _to_empty(
 def _prepared_there(
     location: locations.Locations, names: tuple[str, ...], shape: page_shape.PageShape
 ) -> bool:
-    """Whether a prepared dossier, or one with parts to empty before its initial fill, lies in the
+    """Whether a prepared dossier, or one with parts to note before its initial fill, lies in the
     memory, also without a manifest; a dossier folder that cannot be read counts as yes."""
     for source in location.sources:
         if source.dossier_folder is None:
@@ -166,7 +192,7 @@ def _prepared_there(
         try:
             for entry in dossier_key.dossiers_of_type(source.dossier_folder, source.type):
                 parts = dossier_parts.read(entry.dossier, names)
-                if dossier_parts.is_filled(parts.state) or _to_empty(parts, names, shape):
+                if dossier_parts.is_filled(parts.state) or _to_mark(parts, names, shape):
                     return True
         except FileNotFoundError:
             continue  # not created yet; whether the memory is gone, the caller checks

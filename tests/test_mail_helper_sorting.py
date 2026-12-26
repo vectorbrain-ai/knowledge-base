@@ -192,6 +192,22 @@ def test_long_mail_is_cut_but_keeps_the_attachments(world):
     assert text.endswith("attachments/1_a.pdf")
 
 
+def test_mark_up_does_not_use_up_the_space_for_the_text(world):
+    style = b"<style>" + b"p { color: red }\n" * 3000 + b"</style>"
+    eml = b"Subject: x\r\nContent-Type: text/html\r\n\r\n" + style + b"<p>The text</p>"
+    text = sorting.mail_text(world.mail(eml=eml))
+    assert "The text" in text
+    assert "color" not in text
+
+
+def test_many_recipients_do_not_use_up_the_space_for_the_text(world):
+    many = b",\r\n ".join(b"person%d@example.com" % number for number in range(2000))
+    eml = b"To: " + many + b"\r\nSubject: Offer\r\n\r\nThe text\r\n\r\n" + b"y" * 2000
+    text = sorting.mail_text(world.mail(eml=eml))
+    assert "To: person0@example.com" in text
+    assert "\nSubject: Offer\n\nThe text\n\n" + "y" * 2000 in text
+
+
 # find_case
 
 
@@ -212,6 +228,85 @@ def test_remembered_sender_needs_no_question(world):
 def test_subject_names_another_case_than_the_remembered_one(world):
     world.assign("3715")
     assert world.find(world.mail("3719: plans")) == sure(HILLTOP, "number", False)
+
+
+def test_number_hidden_behind_a_prefix_is_not_unique(world):
+    world.assign("3719")
+    world.case("3719_Offer", "AN-3719", "Offer")
+    world.answers(sure=False, cases=["3719_Hilltop", "3719_Offer"], reason="r")
+    found = world.find(world.mail("3719: plans"))
+    assert [case["number"] for case in found["cases"]] == ["3719", "AN-3719"]
+    assert world.find(world.mail(), "3719")["state"] == "choose"
+
+
+def test_typed_number_as_in_the_folder_name_is_the_confirmation(world):
+    world.case("3720_Offer", "AN-3720", "Offer")
+    offer = {"id": "Projects/3720_Offer", "number": "AN-3720", "name": "Offer"}
+    for hint in ("3720", "it is AN-3720"):
+        assert world.find(world.mail(), hint) == sure(offer, "user", True)
+    assert world.asked is None
+
+
+def test_folder_name_with_more_than_the_number(world):
+    world.case("3716-2._Part_Quay", "3716", "Quay")
+    quay = {"id": "Projects/3716-2._Part_Quay", "number": "3716", "name": "Quay"}
+    world.assign("3715")
+    folder = world.mail("3716: plan")
+    assert world.find(folder) == sure(quay, "number", False)
+    world.remember(folder, quay["id"], RIVERSIDE["id"])
+    assert world.find(world.mail()) == sure(quay, "sender", True)
+    assert world.asked is None
+
+
+@pytest.mark.parametrize(
+    "number, subject, known",
+    [
+        ("3800", "3820: plan", False),
+        ("3800", "Plan (3820)", False),
+        ("3800", "Accounts 2026", False),
+        ("3800", "Plans of 14.03.2026", True),
+        ("3800", "1.500,00 EUR", True),
+        ("3800", "Invoice 10482", True),
+        ("3800", "Invoice RE-2026-015", True),
+        ("P-2026-014", "p-2026-015: plan", False),
+        ("P-2026-014", "RE-2026-015", True),
+        ("P-2026-014", "Accounts 2026", True),
+        ("P-2026-014", "XP-2026-015", True),
+    ],
+)
+def test_unknown_number_like_the_one_of_the_remembered_case(world, number, subject, known):
+    world.case(f"{number}_Quay", number, "Quay")
+    world.assign(number)
+    quay = {"id": f"Projects/{number}_Quay", "number": number, "name": "Quay"}
+    assert world.find(world.mail(subject)) == sure(quay, "sender", known)
+    assert world.asked is None
+
+
+def test_unknown_number_like_the_one_in_the_folder_name(world):
+    world.case("3800_Quay", "AN-3800", "Quay")
+    world.assign("AN-3800")
+    assert not world.find(world.mail("3820: plan"))["known"]
+    assert world.find(world.mail("Invoice 10482"))["known"]
+
+
+def test_unknown_number_beside_the_remembered_case(world):
+    world.assign("3715")
+    assert world.find(world.mail("3715 and 3820")) == sure(RIVERSIDE, "number", False)
+    assert world.find(world.mail("3820: plan"), "3715") == sure(RIVERSIDE, "user", True)
+
+
+def test_unknown_number_when_the_ai_decides(world):
+    world.assign("3715")
+    world.assign("3719")
+    world.answers(sure=True, cases=["3715_Riverside"], reason="r")
+    assert world.find(world.mail("3820: plan")) == sure(RIVERSIDE, "ai", False, "r")
+    # Both numbers belong to a case.
+    assert world.find(world.mail("3715 and 3719")) == sure(RIVERSIDE, "ai", True, "r")
+
+
+def test_remembered_case_without_a_number_stays_known(world):
+    world.assign("Office")
+    assert world.find(world.mail("3820: plan")) == sure(OFFICE, "sender", True)
 
 
 def test_typed_number_is_the_confirmation(world):
@@ -451,6 +546,8 @@ SENDER_SAYS_NOTHING = {
             "sender": "ben@example.com <anna@example.com>",
             "reply_to": "anna@example.com <ben@example.com>",
         },
+        {"subject": "3715", "eml": b"Mail-Reply-To: other@example.com\r\n\r\nThe text\r\n"},
+        {"subject": "3715", "eml": b"Mail-Followup-To: other@example.com\r\n\r\nThe text\r\n"},
     ],
 }
 

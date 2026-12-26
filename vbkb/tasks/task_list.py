@@ -12,7 +12,8 @@ there is no queue and no memo list.
 2. running: documents, key facts, updates, parties — category `maintenance`. Also of a resting
    case what a note raises: documents and key facts as long as it is not yet read or not yet
    incorporated into the key facts, the update as long as a correction is open.
-3. running: refill missing or invalid AI parts — category `maintenance`.
+3. running: refill AI parts that are missing, invalid or noted by a refill order
+   (`dossier_refill`) — category `maintenance`.
 4. running: initial fills — category `maintenance`.
 5. resting, dossier already prepared (it had its initial fill): all steps — category `legacy`.
 6. resting, never prepared: initial fills — category `legacy`, only with `ai.legacy_prepare`.
@@ -717,7 +718,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
     was_read = _read_result_corrections(dossier, context)
     if switch.facts and shape.snippet("facts"):
         fingerprint = _facts_list(dossier, notes, context).fingerprint
-        missing = shape.missing("facts", dossier.parts)
+        missing = _missing(dossier, shape, "facts")
         change = fingerprint != state.get("facts_fingerprint")
         # If facts or a total are still to be read, the step is provisional when building; before
         # the session `still_open` recomputes it with the facts then read, without anything
@@ -777,8 +778,10 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
                     raised=bool(corrections),
                 )
             )
-        missing = shape.missing("ai", dossier.parts)
-        if shape.header_missing(dossier.parts.get(dossier_parts.HEADER)):
+        missing = _missing(dossier, shape, "ai")
+        if shape.header_missing(
+            dossier.parts.get(dossier_parts.HEADER)
+        ) or dossier_parts.HEADER in dossier_refill.marked(state, shape):
             missing += (dossier_parts.HEADER,)
         if missing:
             steps.append(
@@ -794,6 +797,13 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
             if imprint != state.get("parties_base") or items is None:
                 steps.append(_Step(step=domain.AiStep.PARTIES, inputs=_total([imprint])))
     return steps
+
+
+def _missing(dossier: _Dossier, shape: page_shape.PageShape, source: str) -> tuple[str, ...]:
+    """The parts of a source that are to be written, in page order: missing or invalid ones and
+    those that a refill order has noted."""
+    open_ = {*shape.missing(source, dossier.parts), *dossier_refill.marked(dossier.state, shape)}
+    return tuple(s.part for s in shape.snippet(source) if s.part in open_)
 
 
 def _look_up_step(dossier: _Dossier, context: "_Context") -> _Step | None:

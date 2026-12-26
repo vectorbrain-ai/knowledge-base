@@ -526,6 +526,7 @@ def test_command_without_target_writes_the_slip_of_every_system(tmp_path, monkey
     for name in config_reference.addon_names():
         (tmp_path / "vbkb" / "addons" / name).mkdir(parents=True)
     monkeypatch.setattr(config_reference, "SHIP", ship)
+    monkeypatch.setattr(config_reference, "OVERVIEW", tmp_path / "configuration.md")
 
     assert cli.main(["config-reference"]) == 0
 

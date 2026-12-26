@@ -457,7 +457,7 @@ def _attachments(company: cases.Company | None, answer: dict, not_done: list[dic
 def _reply(
     settings: Settings, file_name: str, mail: dict, reply: dict, attachments: list[str]
 ) -> dict:
-    # Thunderbird chooses the recipient itself, by the same rule; here it is only shown.
+    # Thunderbird chooses the recipient itself; this only shows where the answer may go.
     to = _line(mail.get("reply_to") or mail["from"])
     subject = _line(mail["subject"])
     if subject and not re.match(r"(re|aw)(\[\d+\])?\s*:", subject, re.IGNORECASE):

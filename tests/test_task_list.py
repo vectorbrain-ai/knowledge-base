@@ -1085,6 +1085,21 @@ def test_invalid_header_gives_refill_of_the_header(world: World):
     )
 
 
+def test_part_noted_by_a_refill_order_is_due_like_a_missing_one(world: World):
+    """Same parts, same inputs: a noted part counts its attempts like a missing one."""
+    dossier = world.dossier(3301, filled=True, parts={"about_what": None})
+    missing = _item(world.items(), dossier, STEP.REFILL)
+    world.parts(3301, {"about_what": {"description": "x"}})
+    assert world.items().item == ()
+    world.state(3301, rewrite=["about_what"])
+    noted = _item(world.items(), dossier, STEP.REFILL)
+    assert (noted.parts, noted.inputs, noted.level) == (
+        missing.parts,
+        missing.inputs,
+        missing.level,
+    )
+
+
 def test_new_section_does_not_make_a_filled_dossier_an_initial_fill(
     tmp_path: Path, fake_clock: FakeClock
 ):

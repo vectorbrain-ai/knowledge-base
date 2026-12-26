@@ -338,6 +338,13 @@ _ONLY_CHANGES = (
     "empty it, write its line without a value. If nothing changes at all, write only the line "
     "`=== end`."
 )
+_KEEP = (
+    "The extracts do not hold everything the parts were written from. So their previous content "
+    "is given below. Take over from it everything that is still correct and fits the fields and "
+    "instructions of today; put the content of a field that has another name now under the new "
+    "name. Content that the extracts do not mention counts as correct; leave it out only if they "
+    "contradict it. What you leave out is lost."
+)
 _IN_ONE_PIECE = (
     "Read everything you need first. Then write the whole answer in one piece as your last "
     "message; only this last message counts."
@@ -458,8 +465,64 @@ def _today(
     return ["Current content:", "", *content, ""]
 
 
-def refill(dossier: Dossier, *, missing: Sequence[str], header_missing: bool = False) -> str:
-    """Only the missing parts (and the header, if it is missing), with instruction and fields."""
+def fitting(
+    value: Mapping[str, Any],
+    fields: Sequence[page_shape.Field],
+    value_lists: Mapping[str, Sequence[str]],
+) -> dict[str, Any]:
+    """The fields of the value that the config knows and whose content fits it completely."""
+    return {
+        field.name: value[field.name]
+        for field in fields
+        if field.name in value
+        and not page_shape.value_check({field.name: value[field.name]}, (field,), value_lists)
+    }
+
+
+def _previous(
+    value: Any, fields: Sequence[page_shape.Field], shape: page_shape.PageShape
+) -> list[str]:
+    """The content of today for a refill: what fits in the lines of the answer, below it the fields
+    the config no longer knows or whose content no longer fits, under their old names."""
+    if not page_shape.has_content(value):
+        return []
+    fits = fitting(value, fields, shape.value_lists)
+    lines = []
+    if content := answer_lines.page_lines(fields, shape.value_lists, fits):
+        lines += ["Previous content:", "", *content, ""]
+    old = [
+        f"{_fold(name)}: {text}"
+        for name, content in value.items()
+        if name not in fits
+        for entry in (content if isinstance(content, list) else [content])
+        for text in _plain(entry).splitlines()
+        if text.strip()
+    ]
+    if old:
+        lines += ["Previous content that does not fit the fields of today:", "", *old, ""]
+    return lines
+
+
+def _plain(value: Any) -> str:
+    """Any stored value as text; an object names its fields."""
+    if isinstance(value, Mapping):
+        return "; ".join(f"{key}: {_fold(_plain(v))}" for key, v in value.items() if v)
+    if isinstance(value, list):
+        return ", ".join(_fold(_plain(entry)) for entry in value)
+    return "" if value is None else str(value)
+
+
+def refill(
+    dossier: Dossier,
+    *,
+    missing: Sequence[str],
+    header_missing: bool = False,
+    today: Mapping[str, Any] | None = None,
+) -> str:
+    """Only the parts to be written (and the header, if it is one of them), with instruction and
+    fields. `today` is their content so far, also with fields the config no longer knows; it is
+    given only if the extract does not hold everything they were written from."""
+    today = today or {}
     lines = [*_header_lines(dossier, "Refill"), *_skill(dossier), *_files(dossier)]
     lines += [
         "## Parts",
@@ -468,14 +531,18 @@ def refill(dossier: Dossier, *, missing: Sequence[str], header_missing: bool = F
         "",
         language_line(),
         "",
-        "The following parts are missing from the dossier; write only these.",
+        "Write only the following parts, each completely.",
         "",
     ]
+    if any(page_shape.has_content(value) for value in today.values()):
+        lines += [_KEEP, ""]
     for snippet in dossier.shape.snippet("ai"):
         if snippet.part in missing:
             lines += _part(snippet, dossier.shape)
+            lines += _previous(today.get(snippet.part), snippet.fields, dossier.shape)
     if header_missing:
         lines += _header(dossier.shape)
+        lines += _previous(today.get(HEADER), dossier.shape.header_fields, dossier.shape)
     lines += _end(dossier, dossier_heads(dossier.shape, missing, header=header_missing))
     return _paragraph(lines)
 

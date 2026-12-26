@@ -1265,7 +1265,10 @@ TEXTS: dict[str, str] = {
         "Cuando la IA vuelve a escribir en un expediente un fragmento «IA a partir de los datos»,"
         " vuelve a escribir allí todos los fragmentos de ese origen."
     ),
-    "refill.note.emptied": "Hasta que le toque a la IA, en esos lugares pone «aún sin registrar».",
+    "refill.note.emptied": (
+        "Hasta que le toque a la IA, en esos lugares se queda el texto anterior. Si ya no encaja "
+        "en la estructura, allí pone «aún sin registrar»."
+    ),
     "refill.note.nothing": "Para los expedientes terminados no cambia nada.",
     "refill.note.invalid": (
         "La estructura todavía no es válida. Hasta que lo sea, el programa no rehace ninguna "
@@ -1838,10 +1841,12 @@ TEXTS: dict[str, str] = {
     ),
     "config.dossier.refill": (
         "Encargos para volver a rellenar una parte en todos los expedientes terminados. El equipo "
-        "de escaneo borra allí la parte una vez y después la IA la escribe de nuevo poco a poco. "
-        "Esto consume cuota de IA. Una entrada ya hecha puede quedarse; un texto nuevo para la "
-        "misma parte es un encargo nuevo. Si cambias la estructura del expediente directamente en "
-        "el archivo de configuración, tienes que añadir el encargo tú."
+        "de escaneo anota allí la parte una vez y después la IA la escribe de nuevo poco a poco. "
+        "Hasta entonces se queda el texto anterior. Esto consume cuota de IA. Una entrada ya hecha "
+        "puede quedarse; un texto nuevo para la misma parte es un encargo nuevo. Si quitas una "
+        "parte en la administración o con vbkb set, su entrada se quita también. Si cambias la "
+        "estructura del expediente directamente en el archivo de configuración, tienes que añadir "
+        "el encargo tú."
     ),
     "config.features.archives.enabled": (
         "El equipo de escaneo lee también el contenido de los archivos ZIP, RAR, 7z y TAR y de los "
@@ -2213,7 +2218,10 @@ TEXTS: dict[str, str] = {
         "Para los tipos value y values: nombre de la lista de valores con los términos permitidos."
     ),
     "config.part.field.instruction": "Instrucción para la IA sobre este campo.",
-    "config.part.field.caption": "Título del campo en la página; vacío = ninguno.",
+    "config.part.field.caption": (
+        "Título del campo en la página; vacío = ninguno. La IA también lo recibe, para entender "
+        "el campo."
+    ),
     "config.part.field.header": "El campo aparece también en la cabecera del expediente.",
     "config.part.field.subfields": "Para el tipo entries: los campos por entrada.",
     "config.part.value_list.name": "Nombre de la lista de valores a la que se refieren los campos.",
@@ -3666,7 +3674,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.refill.button": "Volver a rellenar en todos los expedientes terminados",
     "admin.ui.editor.refill.note": (
         "La IA vuelve a escribir entonces esta parte en todos los expedientes terminados. Eso "
-        "consume cuota. Hasta que le toque, allí pone «aún sin registrar»."
+        "consume cuota. Hasta que le toque, allí se queda el texto anterior."
     ),
     "admin.ui.editor.refill.facts": (
         "Al hacerlo, vuelve a escribir todos los fragmentos con el origen «{{source}}», no solo "

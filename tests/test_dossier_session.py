@@ -999,6 +999,245 @@ def test_refill_with_empty_part_is_ok(world):
     assert STEP.REFILL not in world.steps()
 
 
+def test_refill_replaces_noted_parts_and_takes_them_off_the_note(world):
+    """What was delivered is replaced as a whole; what was not keeps its content and its note."""
+    world.dossier(filled=True)
+    world.state(rewrite=["header", "situation", "gone"])
+    item = world.item(STEP.REFILL)
+    assert item.parts == ("situation", "header")
+
+    assert world.session(item, _writes(situation={"state": "neu"})).result is RESULT.OK
+    was_read = world.was_read_parts()
+    assert was_read.parts["situation"] == {"state": "neu"}
+    assert was_read.parts["header"] == HEADER
+    assert was_read.state["rewrite"] == ["header", "gone"]
+
+    item = world.item(STEP.REFILL)
+    assert item.parts == ("header",)
+    assert world.session(item, _writes(header={"condition": "done"}), run="ki_runde-2").result is (
+        RESULT.OK
+    )
+    assert world.was_read_parts().state["rewrite"] == ["gone"]
+    assert STEP.REFILL not in world.steps()
+
+
+def test_refill_that_cannot_be_stored_leaves_part_and_note(world, monkeypatch):
+    world.dossier(filled=True)
+    world.state(rewrite=["situation"])
+    item = world.item(STEP.REFILL)
+    beforehand = world.content()
+    real = dossier_parts._store
+
+    def store(path: Path, data: bytes | None) -> None:
+        if path.name == dossier_parts.STATE:
+            raise OSError("Platte voll")
+        real(path, data)
+
+    monkeypatch.setattr(dossier_parts, "_store", store)
+    with pytest.raises(OSError, match="Platte voll"):
+        world.session(item, _writes(situation={"state": "neu"}))
+    monkeypatch.undo()
+    assert world.content() == beforehand
+
+
+OLD_SITUATION = {
+    "state": "läuft",
+    "old_state": "wartet auf Freigabe",
+    "points": [{"what": "Abnahme", "until": "2026-12-01"}],
+    "contacts": [{"who": "Einkauf", "since": "2026-11-01"}],
+}
+
+
+@pytest.mark.parametrize("fits", [False, True])
+def test_refill_shows_the_old_content_only_if_a_core_document_is_left_out(
+    tmp_path, fake_clock, caplog, fits
+):
+    """Also the fields the config no longer knows: a renamed one has its value there."""
+    world = _world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": 2 if fits else 1}})
+    try:
+        world.dossier(
+            {CONTRACT: "V" * 700, JOB: "A" * 700}, filled=True, parts={"situation": OLD_SITUATION}
+        )
+        world.state(rewrite=["situation"])
+        with caplog.at_level(logging.INFO):
+            end = world.session(world.item(STEP.REFILL), _writes(situation={"state": "neu"}))
+        assert end.result is RESULT.OK
+        [job] = world.jobs
+        old = (
+            "state: läuft",
+            "points: Abnahme | 2026-12-01",
+            "old_state: wartet auf Freigabe",
+            "contacts: who: Einkauf; since: 2026-11-01",
+            "still correct",
+        )
+        assert [text in job.text for text in old] == [not fits] * len(old)
+        assert "Lieferung" not in job.text  # the other parts are not shown
+        assert world.was_read_parts().parts["situation"] == {"state": "neu"}
+        # What went all the same stands in the log, as for the update.
+        dropped = "fields the config does not know are dropped: old_state, contacts"
+        assert (dropped in caplog.text) is not fits
+        assert (end.reason is None) is fits
+        assert fits or ("Abnahme" in end.reason and end.reason in caplog.text)
+    finally:
+        ledger.close(world.book)
+
+
+def test_refill_shows_old_content_that_no_longer_fits(tmp_path, fake_clock):
+    world = _world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": 1}})
+    try:
+        world.dossier(
+            {CONTRACT: "V" * 700, JOB: "A" * 700},
+            filled=True,
+            parts={"situation": {"state": ["läuft", "ruht"], "points": "Abnahme"}},
+        )
+        end = world.session(world.item(STEP.REFILL), _writes(situation=SITUATION))
+        assert end.result is RESULT.OK
+        assert "state: läuft\nstate: ruht\npoints: Abnahme\n" in world.jobs[0].text
+    finally:
+        ledger.close(world.book)
+
+
+@pytest.fixture
+def long_dossier(tmp_path, fake_clock):
+    """Not all core documents fit into the extract; the part is noted for the refill."""
+    world = _world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": 1}})
+    world.dossier({CONTRACT: "V" * 700, JOB: "A" * 700}, filled=True)
+    world.state(rewrite=["situation"])
+    yield world
+    ledger.close(world.book)
+
+
+EMPTY = ["=== situation"]
+DAMAGED = ["=== situation", "state: neu", "points: Abnahme | 1.12.2026", "old_state: wartet"]
+
+
+@pytest.mark.parametrize("lines", [EMPTY, [*EMPTY, "state:"], DAMAGED])
+def test_refill_of_a_long_dossier_keeps_the_old_text_if_the_new_one_is_empty_or_damaged(
+    long_dossier, lines
+):
+    """The AI has not read everything: such a part counts as not delivered. After two attempts the
+    step is given up, with the old text and the note."""
+    world = long_dossier
+    for run in ("ki_runde-1", "ki_runde-2"):
+        end = world.session(world.item(STEP.REFILL), _text(*lines, END), run=run)
+        assert end.result is RESULT.ERROR and "situation: " in end.reason
+        assert end.abandon is (run == "ki_runde-2")
+        was_read = world.was_read_parts()
+        assert was_read.parts["situation"] == SITUATION
+        assert was_read.state["rewrite"] == ["situation"]
+    assert "Nicht möglich" in was_read.edit
+    assert STEP.REFILL not in world.steps()
+
+
+def test_refill_of_a_long_dossier_takes_the_whole_parts_beside_a_damaged_one(long_dossier, caplog):
+    world = long_dossier
+    world.state(rewrite=["situation", "key_figures"])
+    new = {"location": "Süd", "performance": ["Lieferung"]}
+    end = world.session(world.item(STEP.REFILL), _text(*_blocks(key_figures=new), *DAMAGED, END))
+    assert end.result is RESULT.OK
+    was_read = world.was_read_parts()
+    assert was_read.parts["key_figures"] == new and was_read.parts["situation"] == SITUATION
+    assert was_read.state["rewrite"] == ["situation"]
+    assert "the old content stays: situation" in caplog.text
+    assert world.item(STEP.REFILL).parts == ("situation",)
+
+
+def test_refill_shows_the_old_content_if_a_document_of_the_basis_is_gone(world):
+    """What came from it stands nowhere else any more."""
+    world.dossier(filled=True)
+    world.state(rewrite=["situation"])
+    world.files.pop(CONTRACT)
+    world.manifest_write()
+    end = world.session(world.item(STEP.REFILL), _text(*EMPTY, END))
+    assert "points: Abnahme | 2026-12-01" in world.jobs[0].text
+    assert end.result is RESULT.ERROR
+    was_read = world.was_read_parts()
+    assert was_read.parts["situation"] == SITUATION
+    assert was_read.state["rewrite"] == ["situation"]
+
+
+def test_program_that_ends_between_part_and_state_refills_once_more(world, monkeypatch):
+    """The state is written last: the new text is there, its note still stands."""
+    world.dossier(filled=True)
+    world.state(rewrite=["situation"])
+    real = dossier_parts._store
+    on_disk: dict[str, bytes] = {}
+
+    def store(path: Path, data: bytes | None) -> None:
+        if path.name == dossier_parts.STATE:
+            on_disk.update(world.content())
+        real(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dossier_parts, "_store", store)
+        world.session(world.item(STEP.REFILL), _writes(situation={"state": "neu"}))
+    for name, data in on_disk.items():
+        (world.folder / name).write_bytes(data)
+
+    was_read = world.was_read_parts()
+    assert was_read.parts["situation"] == {"state": "neu"}
+    assert was_read.state["rewrite"] == ["situation"]
+    end = world.session(world.item(STEP.REFILL), _writes(situation=SITUATION), run="ki_runde-2")
+    assert end.result is RESULT.OK
+    assert world.was_read_parts().parts["situation"] == SITUATION
+    assert world.was_read_parts().state["rewrite"] == []
+    assert STEP.REFILL not in world.steps()
+
+
+def test_update_keeps_unknown_fields_of_a_noted_part_for_the_refill(tmp_path, fake_clock):
+    """In the same night the update comes first: the value of a renamed field is still there for
+    the refill, also in a changed entry."""
+    world = _world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": 1}})
+    try:
+        entry = {"what": "Abnahme", "until": "2026-12-01", "who": "Einkauf"}
+        old = {"state": "läuft", "old_state": "wartet auf Freigabe", "points": [entry]}
+        world.dossier({CONTRACT: "V" * 700}, filled=True, parts={"situation": old})
+        world.file(JOB, "A" * 700, date=NEW)
+        world.ingest(new=True)
+        world.state(rewrite=["situation"])
+        new = {"state": "neu", "points": [{"what": "Abnahme", "until": "2026-12-08"}]}
+        end = world.session(world.item(STEP.UPDATE), _writes(situation=new))
+        assert end.result is RESULT.OK
+        was_read = world.was_read_parts()
+        assert was_read.parts["situation"] == {
+            "state": "neu",
+            "old_state": "wartet auf Freigabe",
+            "points": [{"what": "Abnahme", "until": "2026-12-08", "who": "Einkauf"}],
+        }
+        assert was_read.state["rewrite"] == ["situation"]
+
+        world.session(world.item(STEP.REFILL), _writes(situation=SITUATION), run="ki_runde-2")
+        assert "old_state: wartet auf Freigabe" in world.jobs[-1].text
+        assert "who: Einkauf" in world.jobs[-1].text
+        assert world.was_read_parts().parts["situation"] == SITUATION
+        assert world.was_read_parts().state["rewrite"] == []
+    finally:
+        ledger.close(world.book)
+
+
+def test_update_drops_unknown_fields_of_a_part_that_is_not_noted(world):
+    old = {**SITUATION, "old_state": "wartet"}
+    _filled_with_new_core(world, situation=old)
+    world.session(world.item(STEP.UPDATE), _writes(situation={"state": "neu"}))
+    assert world.was_read_parts().parts["situation"] == {**SITUATION, "state": "neu"}
+
+
+@pytest.mark.parametrize("noted", [["situation"], None])
+def test_session_that_changes_the_note_is_reset(world, noted):
+    world.dossier(filled=True, parts={"key_figures": None})
+    if noted:
+        world.state(rewrite=noted)
+
+    def writer(dossier: Path) -> str:
+        world.state(rewrite=["short_image"] if noted is None else [])
+        return _writes(key_figures=KEY_FIGURES, situation=SITUATION)(dossier)
+
+    end = world.session(world.item(STEP.REFILL), writer)
+    assert end.result is RESULT.ERROR
+    assert end.reason == dossier_session.WRITE_IN_DOSSIER
+    assert world.was_read_parts().state["rewrite"] == noted
+
+
 # --- Unusable results --------------------------------------------------------------------------
 
 

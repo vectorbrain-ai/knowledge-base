@@ -9,6 +9,7 @@ import re
 from datetime import datetime
 from email.errors import InvalidHeaderDefect
 from email.message import EmailMessage
+from html.parser import HTMLParser
 from pathlib import Path
 
 from . import names
@@ -54,7 +55,7 @@ def save_mail(
     # Last: a folder with `mail.json` is complete.
     mail = {"kind": "mail", "purpose": purpose, "sent": sent}
     mail |= {field: header[field] for field in _HEADER}
-    # Where an answer goes if it is not `from`; the add-on does not hand it over.
+    # Every address besides `from` an answer may go to; the add-on does not hand them over.
     mail |= {"reply_to": _reply_to(eml), "attachments": entries}
     write_json(folder / "mail.json", mail)
     return folder
@@ -72,7 +73,7 @@ def read_mail(folder: Path) -> dict:
 
 
 def read_text(path: Path) -> str:
-    """Sender, recipient, date, subject and the whole text of a mail file.
+    """Sender, recipient, date, subject and the whole text of a mail file, HTML without its tags.
 
     A line in square brackets names a part: a file, or the text that follows.
     """
@@ -115,7 +116,60 @@ def _parts(part: EmailMessage) -> list[tuple[str, str, str]]:
     except (LookupError, ValueError):
         # A charset Python does not know.
         text = data.decode("utf-8", "replace")
+    if kind == "text/html":
+        text = _without_tags(text)
     return [(part.get_content_subtype(), name, text.replace("\r\n", "\n").strip("\n"))]
+
+
+class _WithoutTags(HTMLParser):
+    """The text of an HTML mail: blocks and line breaks as lines, a space between table cells."""
+
+    LINES = frozenset(
+        "address article blockquote br caption center dd div dl dt footer h1 h2 h3 h4 h5 h6 "
+        "header hr li ol p pre section table tr ul".split()
+    )
+    CELLS = frozenset({"td", "th"})
+    # Not `head`: if its end is missing, the whole mail would be lost.
+    SILENT = frozenset({"script", "style", "title"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.pieces: list[str] = []
+        self._silent = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._silent = tag in self.SILENT
+        self._separate(tag)
+        if tag == "img" and (alt := dict(attrs).get("alt")):
+            # What the mail says in place of the picture; some mails consist of pictures only.
+            self.pieces.append(f" {alt} ")
+
+    def handle_endtag(self, tag: str) -> None:
+        self._silent = False
+        self._separate(tag)
+
+    def handle_data(self, data: str) -> None:
+        if not self._silent:
+            self.pieces.append(data)
+
+    def _separate(self, tag: str) -> None:
+        if tag in self.LINES:
+            self.pieces.append("\n")
+        elif tag in self.CELLS:
+            self.pieces.append(" ")
+
+
+def _without_tags(source: str) -> str:
+    """The text a person sees in the HTML; the source itself if it cannot be converted."""
+    parser = _WithoutTags()
+    try:
+        parser.feed(source)
+        parser.close()
+    except Exception:
+        # The mail stays readable, only with its tags.
+        return source
+    lines = (" ".join(line.split()) for line in "".join(parser.pieces).splitlines())
+    return "\n".join(line for line in lines if line)
 
 
 def _one_version(versions: list[list[tuple[str, str, str]]]) -> list[tuple[str, str, str]]:
@@ -145,7 +199,9 @@ def _reply_to(eml: bytes) -> str:
     # to an address nobody was told about.
     text = "\n" + eml.decode("ascii", "surrogateescape").replace("\r\n", "\n").replace("\r", "\n")
     head = text.partition("\n\n")[0]
-    found = re.findall(r"\nreply-to[^\S\n]*:(.*(?:\n[ \t].*)*)", head, re.IGNORECASE)
+    # All three, whichever wins: "Reply" or "Reply All" is not decided yet.
+    names_ = "reply-to|mail-reply-to|mail-followup-to"
+    found = re.findall(rf"\n(?:{names_})[^\S\n]*:(.*(?:\n[ \t].*)*)", head, re.IGNORECASE)
     return _decoded("Reply-To", [value.strip() for value in found])
 
 

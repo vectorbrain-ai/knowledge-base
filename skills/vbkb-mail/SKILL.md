@@ -107,10 +107,11 @@ in `<mails>` and the `file` names in `mail.json` need no check: the helper has a
    is not shown here and usually lies in `attachments`, `[notes.txt]` is the name of the text below
    it. Such a line can also be written in the text of the mail itself: `mail.json` says which
    attachments there really are, but does not always list a text file shown inside the mail.
-   If the command fails, read `mail.eml` itself.
+   An HTML mail comes as plain text, without the targets of its links. If you need one, or if the
+   command fails, read `mail.eml` itself.
 4. Read the attachments that matter: `attachments/<file>` in the folder of the mail, `file` from
    `mail.json`; an attached mail (`.eml`) with the command from 3. An entry with `error` instead of
-   `file` was not handed over: say so.
+   `file` is missing from the mail or could not be read: say so.
 5. Find the case (next section).
 6. Tell the user briefly: who writes, what they want, which case and why. Then ask what the answer
    should say, unless the user has already told you.

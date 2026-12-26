@@ -2,6 +2,8 @@
 workstation, directly at the top of the memory.
 """
 
+import errno
+import os
 import shutil
 from pathlib import Path
 
@@ -155,6 +157,61 @@ def test_volume_not_reachable_leaves_the_old_directory(location):
 
     with access.rel_path(location.volume("Angebot")):
         assert folder_directory.maintain(_round(location)) is folder_directory.Outcome.UNREACHABLE
+
+    assert _directory(location).read_bytes() == beforehand
+
+
+def _listing_fails(monkeypatch, name: str, error: OSError) -> None:
+    """Listing the folders called `name` raises `error`, every other listing works."""
+    scandir = os.scandir
+
+    def failing(path):
+        if Path(path).name == name:
+            raise error
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", failing)
+
+
+def _windows_error(code: int) -> PermissionError:
+    """What Windows raises for several codes, not only for "access denied" (5)."""
+    error = PermissionError(errno.EACCES, "failed")
+    error.winerror = code
+    return error
+
+
+@pytest.mark.parametrize(
+    "denied",
+    [PermissionError(errno.EACCES, "denied"), _windows_error(5)],
+    ids=["linux", "windows"],
+)
+def test_folder_with_access_denied_is_there_without_its_content(location, monkeypatch, denied):
+    """One closed folder does not stop the directory: only what lies below it is missing."""
+    _listing_fails(monkeypatch, "Kunde X", denied)
+
+    assert folder_directory.maintain(_round(location)) is folder_directory.Outcome.WRITTEN
+
+    assert _lines(location) == [
+        "Projekt\t101 Halle",
+        "Projekt\tAblage",
+        "Projekt\tAblage/Kunde X",
+        "Projekt\tArchiv 2019",
+        "Projekt\tArchiv 2019/150 Alt",
+    ]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [OSError(errno.EIO, "connection lost"), _windows_error(21)],
+    ids=["connection lost", "device not ready"],
+)
+def test_other_read_error_below_a_volume_leaves_the_old_directory(location, monkeypatch, error):
+    """A volume lost in the middle of the walk must not put a shorter list in place."""
+    folder_directory.maintain(_round(location))
+    beforehand = _directory(location).read_bytes()
+    _listing_fails(monkeypatch, "Kunde X", error)
+
+    assert folder_directory.maintain(_round(location)) is folder_directory.Outcome.UNREACHABLE
 
     assert _directory(location).read_bytes() == beforehand
 

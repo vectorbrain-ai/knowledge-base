@@ -331,6 +331,7 @@ def test_start_language_is_en():
         capture_output=True,
         text=True,
         check=True,
+        env={**os.environ, "PYTHONPATH": str(CODE.parent)},
     )
     assert result.stdout.strip() == "en"
 

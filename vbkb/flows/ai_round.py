@@ -1694,6 +1694,7 @@ def _dossier_part(round_: settings.Settings, book: ledger.Ledger, now: datetime)
             lacking = is_filled and (
                 shape.missing("ai", parts.parts)
                 or shape.header_missing(parts.parts.get(dossier_parts.HEADER))
+                or dossier_refill.marked(parts.state, shape)
             )
             unprepared = is_running and parts.state is not None and not is_filled
             if (lacking or unprepared) and _has_documents(round_, entry.header.dossier_id):

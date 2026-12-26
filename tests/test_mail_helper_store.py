@@ -173,6 +173,15 @@ def test_unreadable_mail(tmp_path, content):
         ("Reply-To: " + "a " * 9000 + "<x@example.org>", "a " * 9000 + "<x@example.org>"),
         ("Reply-To:", ""),
         ("X-Other: 1", ""),
+        # Thunderbird answers to these too: "Reply" and "Reply All".
+        ("Mail-Reply-To: x@example.org", "x@example.org"),
+        ("mail-followup-to: list@example.org", "list@example.org"),
+        (
+            "Mail-Reply-To: eve@example.org\r\nReply-To: a@example.org\r\n"
+            "Mail-Followup-To: b@example.org,\r\n c@example.org",
+            "eve@example.org, a@example.org, b@example.org, c@example.org",
+        ),
+        ("X-Mail-Reply-To: x@example.org", ""),
         # Cannot be taken apart: raw, so that no address in it gets lost.
         ("Reply-To: anna@example.com\r\n <x@example.org>", "anna@example.com <x@example.org>"),
         ("Reply-To: Größe <<", "Größe <<"),
@@ -243,7 +252,7 @@ PDF_LINE = "[application/pdf: Plan.pdf]"
     ("message", "lines"),
     [
         (PLAIN, ["Größe"]),
-        (HTML, ["<p>Hello</p>"]),
+        (HTML, ["Hello"]),
         # Text around a photo, as phones send it.
         (
             _multi("mixed", PLAIN, PHOTO, _part("text/plain", "below")),
@@ -251,11 +260,11 @@ PDF_LINE = "[application/pdf: Plan.pdf]"
         ),
         (_multi("mixed", PHOTO, _part("text/plain", "below")), [PHOTO_LINE, "below"]),
         # A mailing list adds its footer.
-        (_multi("mixed", HTML, _part("text/plain", "footer")), ["<p>Hello</p>", "footer"]),
+        (_multi("mixed", HTML, _part("text/plain", "footer")), ["Hello", "footer"]),
         # Text files shown inside the mail.
         (
             _multi("mixed", HTML, _part("text/plain", "minutes", "inline; filename=log.txt")),
-            ["<p>Hello</p>", "[log.txt]", "minutes"],
+            ["Hello", "[log.txt]", "minutes"],
         ),
         (
             _multi("mixed", PLAIN, _part("text/csv", "1;2", "inline; filename=List.csv")),
@@ -288,7 +297,7 @@ PDF_LINE = "[application/pdf: Plan.pdf]"
             ["Größe", "[message/rfc822]"],
         ),
         # The preferred version says nothing.
-        (_multi("alternative", _part("text/plain", " \n"), HTML), ["<p>Hello</p>"]),
+        (_multi("alternative", _part("text/plain", " \n"), HTML), ["Hello"]),
         (_multi("alternative", HTML, PLAIN), ["Größe"]),
         # A footer inside the HTML version does not make it the plain one.
         (
@@ -325,6 +334,55 @@ PDF_LINE = "[application/pdf: Plan.pdf]"
 )
 def test_read_text(tmp_path, message, lines):
     assert _body(tmp_path, message).split("\n") == lines
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        (
+            "<html><head><title>Portal</title><style>p { color: red }</style></head>"
+            "<body><p>Good&nbsp;day,</p><script>track()</script>one<br>two &lt;three&gt;</body>",
+            ["Good day,", "one", "two <three>"],
+        ),
+        # The cells of a table stay apart, its rows are lines.
+        (
+            "<table><tr><th>Project</th><th>Date</th></tr><tr><td>3715</td><td>May</td></tr></table>",
+            ["Project Date", "3715 May"],
+        ),
+        (
+            "one<ul><li>two</li></ul>three<blockquote>four</blockquote>",
+            ["one", "two", "three", "four"],
+        ),
+        # Mark-up inside a word does not split it.
+        ("<p>River<b>side</b></p>", ["Riverside"]),
+        # The end of `head` is missing.
+        ("<html><head><style>p {}</style><body><p>Hello</p>", ["Hello"]),
+        ("<!--[if mso]><p>Outlook</p><![endif]--><![if !mso]>Hello<![endif]>", ["Hello"]),
+        ("Not finished: <b>Hello</b> <a href=", ["Not finished: Hello"]),
+        ("<html><body><img src='cid:logo'></body></html>", ["NO TEXT"]),
+        # The text that stands in for a picture.
+        (
+            "<img src='a' alt='Order 3715'><img alt='shipped'/><img src='c' alt=''><img alt>",
+            ["Order 3715 shipped"],
+        ),
+        ("one<center>two</center>three", ["one", "two", "three"]),
+    ],
+)
+def test_html_is_read_as_text(tmp_path, source, lines):
+    assert _body(tmp_path, _part("text/html", source)).split("\n") == lines
+
+
+def test_html_without_text_is_not_preferred(tmp_path):
+    message = _multi("alternative", _part("text/html", "<p> </p>"), _part("text/enriched", "Hello"))
+    assert _body(tmp_path, message) == "Hello"
+
+
+def test_html_that_cannot_be_converted_stays_as_it_is(tmp_path, monkeypatch):
+    def fail(self, data):
+        raise AssertionError("unexpected mark-up")
+
+    monkeypatch.setattr(mail_store.HTMLParser, "feed", fail)
+    assert _body(tmp_path, HTML) == "<p>Hello</p>"
 
 
 @pytest.mark.parametrize("charset", ["x-unknown", "hex", '"a\0b"', "us-ascii"])

@@ -76,7 +76,9 @@ def answer(
 def _make_git_project(work: Path) -> None:
     """opencode lets the AI read the whole Git or Mercurial project around its working folder,
     whatever the rules say. The folder for temporary files can lie in one, for example in a home
-    folder kept in Git. So the working folder is a project of its own; Git accepts no less."""
+    folder kept in Git. So the working folder is a project of its own; Git accepts no less.
+    In a Git project opencode also keeps copies of the files, the attachments of the mail among
+    them; `_config` turns that off."""
     for name in ("objects", "refs"):
         (work / ".git" / name).mkdir(parents=True)
     (work / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
@@ -95,6 +97,8 @@ def _config(readable: list[str]) -> dict:
     return {
         "$schema": "https://opencode.ai/config.json",
         **{key: user[key] for key in ("provider", "providers") if key in user},
+        # Else copies of the attachments stay in the user profile, see `_make_git_project`.
+        "snapshots": False,
         "permissions": [_DENY_ALL],
         "agents": {AGENT: {"description": "vbkb mail", "mode": "primary", "permissions": rules}},
     }

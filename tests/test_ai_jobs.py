@@ -254,6 +254,31 @@ def test_refill_job_header_only():
     assert "### `about_what`" not in text and "### `status`" not in text
 
 
+def test_refill_job_shows_the_content_so_far_in_the_lines_of_the_answer():
+    """Each part its own; old fields under their old names, never as a file format."""
+    text = aj.refill(
+        dossier(),
+        missing=["about_what", "status"],
+        header_missing=True,
+        today={
+            "status": {**STATUS_TODAY, "former": ["a", "b"]},
+            "header": {**HEADER_TODAY, "type": "Anfrage"},
+            "about_what": {},
+        },
+    )
+    about_what, _, rest = text.partition("### `status`")
+    status, _, header = rest.partition("### `header`")
+    assert "do not hold everything" in about_what
+    assert "Previous content:" not in about_what
+    assert "Previous content:\n\nstate: open\nopen: Zahlung\n" in status
+    assert "fit the fields of today:\n\nformer: a\nformer: b\n" in status
+    assert "Previous content:\n\ntitle: Anbau\n" in header
+    assert "fit the fields of today:\n\ntype: Anfrage\n" in header
+    assert ".json" not in text and "```" not in text and "{" not in text
+    empty = aj.refill(dossier(), missing=["status"], today={"status": {}})
+    assert empty == aj.refill(dossier(), missing=["status"])
+
+
 # --- Dossier jobs: the form of the answer ------------------------------------------------------
 
 DEFAULT_BLOCKS = """\

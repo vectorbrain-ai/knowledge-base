@@ -18,7 +18,7 @@
     "message": "Das Hilfsprogramm fehlt oder ist veraltet. Bitte die Einrichtung noch einmal starten."
   },
   "attachments_failed": {
-    "message": "Nicht einzeln gespeichert, nur in mail.eml: {names}"
+    "message": "Nicht gespeichert, fehlt in der Mail oder ließ sich nicht lesen: {names}"
   },
   "select_one_mail": {
     "message": "Bitte genau eine Mail auswählen."
@@ -201,7 +201,7 @@
     "message": "{name}: Bild aus dem Text, nicht abgelegt"
   },
   "attachment_not_read": {
-    "message": "{name}: ließ sich aus der Mail nicht lesen"
+    "message": "{name}: nicht abgelegt, fehlt in der Mail oder ließ sich nicht lesen"
   },
   "not_filed": {
     "message": "{name} nicht abgelegt: {reason}"
@@ -265,6 +265,9 @@
   },
   "ai_model_hint": {
     "message": "Name des Modells, wie das KI-Programm ihn kennt. Leer lassen, dann gilt die Voreinstellung."
+  },
+  "not_remembered": {
+    "message": "nicht gemerkt: {reason}"
   },
   "not_remembered_own_mail": {
     "message": "nicht gemerkt, weil die Mail von Ihnen selbst stammt."

@@ -102,7 +102,8 @@ differs from the default goes in. **Every key** with its default and a plain exp
 `vbkb/addons/<add-on>/config_reference.json`; how things work is in `docs/` (`setup-vbkb.md`,
 `tinkerers-guide.md`, `docs/ai/`). Before you explain or propose a value, read its entry there.
 Never answer from memory, never guess a key. After every block: `vbkb check`; it changes nothing and
-names what is wrong. Fix that before the next block.
+names what is wrong. Fix that before the next block. Once there are finished dossiers, a change to the
+structure of the dossier needs the preview first (section "Questions about a setting").
 
 Go through it in this order, one question per message, and explain each point in one or two
 sentences before you ask:
@@ -560,6 +561,27 @@ to change it (`vbkb set …`). Whoever prefers to do it by hand opens the admin 
 machine: `vbkb admin` in a terminal shows every setting with its explanation in the browser, checks
 what is entered and takes passwords too (`docs/ai/admin-interface.md`). Editing the JSON works as
 well; after that, `vbkb check`.
+
+**The structure of the dossier** (`dossier.page`, `dossier.header_fields`, `dossier.value_lists`):
+a change can make the AI write parts of all finished dossiers anew, and that uses AI quota. So
+before every change there, and before an order in `dossier.refill`:
+
+1. Preview, with the value complete in a file: `vbkb set <key> --value-file <file> --preview`. It
+   writes nothing and needs no `--reason`.
+2. Show the administrator the output and say in plain words what it means for the finished
+   dossiers: what the AI writes anew (until it gets there, the text so far stays; where it no
+   longer fits the structure, the page says "not captured yet"), what works without
+   AI, and what stays as it is. "Nothing changes for finished dossiers" is worth a sentence too.
+   If it says that the structure is not valid yet, show the reasons: until it is valid, no project page is rebuilt. If the change needs several keys, preview each one before its
+   own `vbkb set`; the preview compares with what is set now.
+3. Only on a yes the same call with `--reason "…"` instead of `--preview`. It enters the orders to
+   fill anew in `dossier.refill` by itself and names them.
+4. What stays can be filled anew too: `vbkb set` prints the finished value for `dossier.refill`. Set
+   it only if the administrator wants that; it uses AI quota as well.
+
+In the admin interface, the page "Dossier" has an editor for the structure, with templates; it shows
+the same consequences. Whoever changes the structure directly in the JSON gets no preview and no
+orders.
 
 ## Energy saving mode
 

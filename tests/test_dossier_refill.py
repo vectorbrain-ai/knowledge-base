@@ -1,8 +1,8 @@
 """Tests for `tasks.dossier_refill`: refill orders (`dossier.refill`) in the AI round.
 
 The world is that of `test_ai_round`: really read cases, a test connector and the real round. An
-order removes the part in all prepared dossiers once, before the first session of the round; the
-existing refill and key facts steps write it anew.
+order notes the part in all prepared dossiers once, before the first session of the round; the
+existing refill and key facts steps write it anew, and until then the old text stays.
 """
 
 import json
@@ -74,6 +74,10 @@ def _part(world, number: int, name: str):
     return dossier_parts.read(world.dossier(number), [name]).parts[name]
 
 
+def _noted(world, number: int) -> list[str] | None:
+    return world.state(number).get("rewrite")
+
+
 def _done(world) -> list[list[str]]:
     return [json.loads(e.text) for e in ledger.events(world.book(), event=ORDER)]
 
@@ -108,7 +112,7 @@ def test_order_is_carried_out_exactly_once(world):
         assert _part(world, number, "fixed")["text"] == "alt"
         assert all("Süd" in page for page in world.pages(number)[:1])
     assert _done(world) == [["key_figures", "1"]]
-    assert world.state(3301) == state
+    assert world.state(3301) == {**state, "rewrite": []}
 
     for day in (2, 3):
         assert _night(world, day).end is END.FINISHED
@@ -212,7 +216,7 @@ ALL_PARTS = (("reason", "1"), ("key_figures", "1"), (HEADER, "1"))
 
 
 def test_part_from_the_facts_before_the_initial_fill(facts_before_fill):
-    """The initial fill does not write it: only this part is emptied, and the key facts write it
+    """The initial fill does not write it: only this part is noted, and the key facts write it
     anew, once."""
     world = facts_before_fill
     _order(world, *ALL_PARTS)
@@ -224,6 +228,7 @@ def test_part_from_the_facts_before_the_initial_fill(facts_before_fill):
     assert _part(world, 3301, "reason")["appointments"] == "Übergabe"
     assert _part(world, 3301, "key_figures") == {"location": "x"}
     assert _part(world, 3301, HEADER) == {"contact": "y"}
+    assert _noted(world, 3301) == []
     assert _done(world) == [list(order) for order in ALL_PARTS]
 
     world.ai.behavior = lambda job: (
@@ -246,7 +251,7 @@ def test_part_from_the_facts_without_documents_keeps_its_text(facts_before_fill)
 
 @pytest.mark.parametrize(("part", "waits"), [("reason", True), ("key_figures", False)])
 def test_part_from_the_facts_without_manifests_keeps_the_order_open(facts_before_fill, part, waits):
-    """Not lost: the part is there and would be emptied if the manifest were."""
+    """Not lost: the part is there and would be noted if the manifest were."""
     world = facts_before_fill
     _order(world, (part, "1"))
     _manifests_away(world)
@@ -302,6 +307,104 @@ def test_part_that_does_not_exist_is_passed_over(world, part):
     _order(world, (part, "1"))
     assert _night(world, 1).end is END.FINISHED
     assert world.ai.jobs == [] and _done(world) == []
+
+
+# --- The old text stays until the new one is there ---------------------------------------------
+
+
+def _old_text_stays(world, number: int) -> None:
+    assert _part(world, number, "key_figures")["location"] == "Nord"
+    assert all("Nord" in page for page in world.pages(number)[:1])
+    assert _noted(world, number) == ["key_figures"]
+
+
+def test_resting_dossier_keeps_its_text_until_its_turn(world):
+    """Nothing of the daily share is left for resting cases, night after night."""
+    world.case(3301, time_=DORMANT)
+    _night(world, 0)
+    assert world.filled(3301)
+    world.ai.behavior = _answer(**SECOND)
+    _order(world, ("key_figures", "1"))
+    world.ai.release = rounds._no(None, domain.AiCategory.LEGACY)
+    for day in (1, 2):
+        _night(world, day)
+        assert world.ai.jobs == []
+        _old_text_stays(world, 3301)
+    assert _done(world) == [["key_figures", "1"]]
+
+    world.ai.release = None
+    world.lock_time.clear()
+    _night(world, 3)
+    assert world.ai.types() == [STEP.REFILL]
+    assert _part(world, 3301, "key_figures")["location"] == "Süd"
+    assert _noted(world, 3301) == []
+
+
+def test_ai_not_reachable_leaves_the_old_text(world):
+    _prepared(world, 3301)
+    _order(world, ("key_figures", "1"))
+    world.ai.behavior = rounds._error(domain.AiErrorType.ENVIRONMENT, STEP.REFILL, "hello")
+    for day in (1, 2, 3):
+        _night(world, day)
+        _old_text_stays(world, 3301)
+
+    world.ai.behavior = _answer(**SECOND)
+    _night(world, 4)
+    assert _part(world, 3301, "key_figures")["location"] == "Süd"
+    assert _noted(world, 3301) == []
+
+
+def test_ai_that_fails_twice_leaves_the_old_text(world):
+    _prepared(world, 3301)
+    _order(world, ("key_figures", "1"))
+    world.ai.behavior = rounds._error(domain.AiErrorType.JOB)
+    for day in (1, 2, 3):
+        _night(world, day)
+        _old_text_stays(world, 3301)
+    assert world.ai.jobs == [] and world.edit(3301) is not None
+
+
+def test_ai_switched_off_leaves_the_old_text(world):
+    _prepared(world, 3301)
+    _order(world, ("key_figures", "1"))
+    world.ai.behavior = rounds._error(domain.AiErrorType.JOB)
+    _night(world, 1)
+    for day in (2, 3):
+        off = world.round(NIGHT + timedelta(days=day), load=lambda _name: None)
+        assert off.end is END.DISABLED
+        _old_text_stays(world, 3301)
+
+
+def test_part_from_the_facts_stays_until_the_key_facts_succeed(tmp_path, monkeypatch):
+    world = rounds._prepared_dossier(tmp_path, monkeypatch)
+    _order(world, ("reason", "1"))
+    world.ai.behavior = rounds._error(domain.AiErrorType.JOB, STEP.KEY_FACTS)
+    rounds._night(world, 1)
+    assert STEP.KEY_FACTS in world.ai.types()
+    assert _part(world, 3301, "reason")["appointments"] == "Abnahme"
+    assert _noted(world, 3301) == ["reason"]
+
+    world.ai.behavior = lambda job: (
+        domain.AiAnswer(text=KEY_FACTS_NEW) if job.task_type == STEP.KEY_FACTS else None
+    )
+    rounds._night(world, 2)
+    assert _part(world, 3301, "reason")["appointments"] == "Übergabe"
+    assert _noted(world, 3301) == []
+    ledger.close(world.book())
+
+
+@pytest.mark.parametrize("part", ["key_figures", HEADER])
+def test_noted_part_that_the_shape_lost_is_not_due(world, part):
+    _prepared(world, 3301)
+    dossier_parts.change(
+        world.dossier(3301), lambda _: dossier_parts.Change(state={"rewrite": [part]})
+    )
+    if part == HEADER:
+        world.location.config_change({"dossier": {"header_fields": []}})
+    else:
+        world.location.config_change({"dossier": {"page": [FIXED]}})
+    _night(world, 1)
+    assert world.ai.jobs == []
 
 
 # --- Given up earlier --------------------------------------------------------------------------
@@ -417,13 +520,13 @@ def test_dossier_that_cannot_be_changed_does_not_hold_up_the_event(
 
     _night(world, 1)
 
-    assert f"{dossier.name}: not emptied for the refill" in caplog.text
-    assert "emptied in 1 dossiers" in caplog.text
+    assert f"{dossier.name}: not noted for the refill" in caplog.text
+    assert "noted in 1 dossiers" in caplog.text
     assert _done(world) == [["key_figures", "1"]]
     assert world.ai.types() == [STEP.REFILL]  # only 3302
 
 
-def test_web_page_that_fails_is_not_called_not_emptied(world, monkeypatch, caplog):
+def test_web_page_that_fails_is_not_called_not_noted(world, monkeypatch, caplog):
     _prepared(world, 3301)
     _order(world, ("key_figures", "1"))
     caplog.set_level("INFO")
@@ -443,9 +546,9 @@ def test_web_page_that_fails_is_not_called_not_emptied(world, monkeypatch, caplo
     monkeypatch.setattr(dossier_refill, "work", work_without_web_page)
     _night(world, 1)
 
-    assert "not emptied" not in caplog.text
-    assert f"{name}: emptied for the refill, but its web page was not rebuilt" in caplog.text
-    assert "emptied in 1 dossiers" in caplog.text
+    assert "not noted" not in caplog.text
+    assert f"{name}: noted for the refill, but its web page was not rebuilt" in caplog.text
+    assert "noted in 1 dossiers" in caplog.text
     assert _done(world) == [["key_figures", "1"]]
     assert world.ai.types() == [STEP.REFILL]
 
@@ -566,7 +669,9 @@ def test_in_the_legacy_window(world):
     _order(world, ("key_figures", "1"))
     world.round(FIRST_NIGHT.replace(hour=20, minute=30))
     assert _done(world) == [["key_figures", "1"]]
-    assert _part(world, 3301, "key_figures") is None  # a running case: its turn is at night
+    # A running case: its turn is at night, until then the old text stays.
+    assert _part(world, 3301, "key_figures")["location"] == "Nord"
+    assert _noted(world, 3301) == ["key_figures"]
 
 
 def test_without_entries_nothing_happens(world, monkeypatch):

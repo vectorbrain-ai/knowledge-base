@@ -8,7 +8,8 @@ number in its name counts as recognized at any depth. Collection folders are the
 years (`starting_at_year` does not apply here). Locked and excluded folders are missing together
 with everything below. The paths use `/`.
 
-If a volume or a folder in it is not reachable, the old directory stays.
+A folder to which access is denied is there without anything below it. If a volume is not
+reachable, or a folder in it cannot be read for any other reason, the old directory stays.
 """
 
 import dataclasses
@@ -115,7 +116,19 @@ class _Walk:
     def _under(
         self, folder: file_store.Folder, rel_path: str, layer: int, between: int, structure: bool
     ) -> None:
-        for under in file_store.subfolder(folder.path):
+        try:
+            below = file_store.subfolder(folder.path)
+        except domain.Environment as error:
+            cause = error.__cause__
+            # Windows raises PermissionError for device errors too (e.g. 21, not ready); only
+            # 5 is "access denied". Elsewhere there is no `winerror`.
+            if not (
+                isinstance(cause, PermissionError) and getattr(cause, "winerror", None) in (None, 5)
+            ):
+                raise
+            _log.warning("Folder directory without what lies below: %s", log.error_text(error))
+            return
+        for under in below:
             self.folder(under, f"{rel_path}/{under.name}", layer + 1, between, structure)
 
     def _detect(self, name: str, structure: bool) -> bool:

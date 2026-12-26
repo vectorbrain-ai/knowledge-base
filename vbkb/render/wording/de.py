@@ -1240,7 +1240,10 @@ TEXTS: dict[str, str] = {
         "Schreibt die KI in einer Akte einen Schnipsel „KI aus den Angaben“ neu, schreibt sie "
         "dort alle Schnipsel dieser Herkunft neu."
     ),
-    "refill.note.emptied": "Bis die KI dran war, steht an diesen Stellen „noch nicht erfasst“.",
+    "refill.note.emptied": (
+        "Bis die KI dran war, bleibt an diesen Stellen der bisherige Text stehen. Passt er nicht "
+        "mehr zum Aufbau, steht dort „noch nicht erfasst“."
+    ),
     "refill.note.nothing": "Für fertige Akten ändert sich nichts.",
     "refill.note.invalid": (
         "Der Aufbau ist so noch nicht gültig. Bis er es ist, baut das Programm keine Projektseite"
@@ -1776,11 +1779,12 @@ TEXTS: dict[str, str] = {
         "Name des Kopffelds mit der Vorgangsart; hängt an den Skills, nur gemeinsam ändern."
     ),
     "config.dossier.refill": (
-        "Aufträge, einen Teil in allen fertigen Akten neu zu befüllen. Der Scan-Rechner löscht den "
-        "Teil dort einmal, danach schreibt die KI ihn nach und nach neu. Das kostet "
-        "KI-Kontingent. Ein erledigter Eintrag darf stehen bleiben; ein neuer Text beim selben "
-        "Teil ist ein neuer Auftrag. Wer den Aufbau der Akte direkt in der Datei der Anpassung "
-        "ändert, muss den Auftrag selbst eintragen."
+        "Aufträge, einen Teil in allen fertigen Akten neu zu befüllen. Der Scan-Rechner merkt den "
+        "Teil dort einmal vor, danach schreibt die KI ihn nach und nach neu. Bis dahin bleibt der "
+        "bisherige Text stehen. Das kostet KI-Kontingent. Ein erledigter Eintrag darf stehen "
+        "bleiben; ein neuer Text beim selben Teil ist ein neuer Auftrag. Wird ein Teil in der "
+        "Verwaltung oder mit vbkb set entfernt, geht sein Eintrag mit. Wer den Aufbau der Akte "
+        "direkt in der Datei der Anpassung ändert, muss den Auftrag selbst eintragen."
     ),
     "config.features.archives.enabled": (
         "Der Scan-Rechner liest auch den Inhalt von ZIP-, RAR-, 7z- und TAR-Dateien und von "
@@ -2131,7 +2135,10 @@ TEXTS: dict[str, str] = {
         "Bei den Arten value und values: Name der Werteliste mit den erlaubten Begriffen."
     ),
     "config.part.field.instruction": "Anweisung an die KI für dieses Feld.",
-    "config.part.field.caption": "Überschrift des Felds auf der Seite; leer = keine.",
+    "config.part.field.caption": (
+        "Überschrift des Felds auf der Seite; leer = keine. Die KI bekommt sie auch, um das Feld "
+        "zu verstehen."
+    ),
     "config.part.field.header": "Das Feld steht zusätzlich im Kopf der Akte.",
     "config.part.field.subfields": "Bei der Art entries: die Felder je Eintrag.",
     "config.part.value_list.name": "Name der Werteliste, auf den Felder verweisen.",
@@ -3572,7 +3579,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.refill.button": "In allen fertigen Akten neu befüllen",
     "admin.ui.editor.refill.note": (
         "Die KI schreibt diesen Teil dann in allen fertigen Akten neu. Das kostet Kontingent. Bis "
-        "sie dran war, steht dort „noch nicht erfasst“."
+        "sie dran war, bleibt dort der bisherige Text stehen."
     ),
     "admin.ui.editor.refill.facts": (
         "Dabei schreibt sie alle Schnipsel mit der Herkunft „{{source}}“ neu, nicht nur diesen."

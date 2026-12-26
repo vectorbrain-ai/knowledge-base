@@ -217,3 +217,72 @@ def test_complete_keeps_what_is_set(tmp_path, user):
     # Program and model belong to the chosen AI, not to the one that is installed.
     chosen = _settings(tmp_path, ai="opencode")
     assert workstation.complete(chosen) == chosen
+
+
+# --- The AI of `setup.json` ---
+
+
+def _both_programs(user):
+    claude = _write(user / ".local" / "bin" / ("claude" + SUFFIX))
+    opencode = _write(user / ".opencode" / "bin" / ("opencode" + SUFFIX))
+    _write(user / ".config" / "opencode" / "opencode.json", '{"model": "a/one"}')
+    return str(claude), str(opencode)
+
+
+def _setup_with(tmp_path, content):
+    return str(_write(tmp_path / "config" / "setup.json", content, "utf-8-sig"))
+
+
+@pytest.mark.parametrize("found", [True, False])
+@pytest.mark.parametrize("ai", ["claude", "opencode"])
+def test_complete_takes_the_ai_of_the_setup(tmp_path, user, ai, found):
+    claude, opencode = _both_programs(user)
+    setup = _setup_with(tmp_path, json.dumps({"ai_agent": ai}))
+    if found:
+        _write(user / ".claude" / "CLAUDE.md", _block(tmp_path / "config"))
+    done = workstation.complete(_settings(tmp_path, setup="" if found else setup))
+    program, model = (claude, "sonnet") if ai == "claude" else (opencode, "a/one")
+    assert done == _settings(tmp_path, setup=setup, ai=ai, ai_program=program, ai_model=model)
+
+
+def test_the_saved_ai_comes_before_the_setup(tmp_path, user):
+    claude, _ = _both_programs(user)
+    setup = _setup_with(tmp_path, '{"ai_agent": "opencode"}')
+    done = workstation.complete(_settings(tmp_path, setup=setup, ai="claude"))
+    assert (done.ai, done.ai_program) == ("claude", claude)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{}",
+        '{"ai_agent": ""}',
+        '{"ai_agent": "other"}',
+        '{"ai_agent": null}',
+        '{"ai_agent": ["opencode"]}',
+        '["opencode"]',
+        "{",
+        "[" * 200_000,
+        None,
+    ],
+)
+def test_without_a_usable_ai_in_the_setup_claude_comes_first(tmp_path, user, content):
+    claude, _ = _both_programs(user)
+    setup = str(tmp_path / "none.json") if content is None else _setup_with(tmp_path, content)
+    done = workstation.complete(_settings(tmp_path, setup=setup))
+    assert (done.ai, done.ai_program) == ("claude", claude)
+
+
+def test_a_missing_program_of_the_setup_is_not_replaced(tmp_path, user):
+    _write(user / ".local" / "bin" / ("claude" + SUFFIX))
+    setup = _setup_with(tmp_path, '{"ai_agent": "opencode"}')
+    done = workstation.complete(_settings(tmp_path, setup=setup))
+    assert done == _settings(tmp_path, setup=setup, ai="opencode")
+
+
+def test_no_model_of_the_setup_ai_is_no_reason_to_switch(tmp_path, user):
+    _write(user / ".local" / "bin" / ("claude" + SUFFIX))
+    opencode = _write(user / ".opencode" / "bin" / ("opencode" + SUFFIX))
+    setup = _setup_with(tmp_path, '{"ai_agent": "opencode"}')
+    done = workstation.complete(_settings(tmp_path, setup=setup))
+    assert done == _settings(tmp_path, setup=setup, ai="opencode", ai_program=str(opencode))

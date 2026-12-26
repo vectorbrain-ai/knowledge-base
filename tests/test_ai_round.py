@@ -2340,7 +2340,7 @@ def test_quota_report_to_be_refilled(tmp_path, monkeypatch):
 
     def lose(number: int, part: str) -> None:
         file = dossier_parts.parts_folder(world.dossier(number)) / f"{part}.json"
-        file.rename(file.with_suffix(".away"))
+        file.replace(file.with_suffix(".away"))
 
     assert "Nachzufüllen: keine\n" in report()
     shape = page_shape.shape(world.setting)
@@ -2348,6 +2348,17 @@ def test_quota_report_to_be_refilled(tmp_path, monkeypatch):
     assert "Nachzufüllen: 1 Akte\n" in report()
     lose(3302, dossier_parts.HEADER)
     assert "Nachzufüllen: 2 Akten\n" in report()
+
+    # Noted by a refill order: its old text still stands there, but it waits all the same.
+    world.case(3303)
+    world.round(NIGHT + timedelta(days=1))
+    assert "Nachzufüllen: keine\n" in report()
+    for name, count in ((shape.snippet("ai")[0].part, "1 Akte"), ("gone", "keine")):
+        noted = dossier_parts.Change(state={"rewrite": [name]})
+        dossier_parts.change(world.dossier(3303), lambda _, noted=noted: noted)
+        assert f"Nachzufüllen: {count}\n" in report()
+    lose(3301, shape.snippet("ai")[0].part)
+    lose(3302, dossier_parts.HEADER)
 
     world.location.config_change({"language": "en"})
     assert "\nRunning, not yet prepared: none\nTo be refilled: 2 dossiers\n" in report()

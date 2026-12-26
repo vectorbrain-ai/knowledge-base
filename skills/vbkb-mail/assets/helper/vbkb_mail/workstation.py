@@ -29,10 +29,11 @@ _LAST_COMMA = re.compile(_STRING + r"|,(?=\s*[}\]])")
 
 def complete(settings: Settings) -> Settings:
     """Fills every empty field with what is found here; what is not found stays empty."""
-    ai = settings.ai or _find_ai()
+    setup = settings.setup or find_setup()
+    ai = settings.ai or _find_ai(setup)
     return dataclasses.replace(
         settings,
-        setup=settings.setup or find_setup(),
+        setup=setup,
         ai=ai,
         ai_program=settings.ai_program or find_program(ai),
         ai_model=settings.ai_model or find_model(ai),
@@ -63,6 +64,12 @@ def find_setup() -> str:
     return ""
 
 
+def read_setup(path: str) -> object:
+    """The content of `setup.json`; `OSError`, `ValueError` or `RecursionError` if unreadable."""
+    # `utf-8-sig`: an editor may have saved the file with a BOM.
+    return json.loads(Path(path).read_bytes().decode("utf-8-sig"))
+
+
 def find_model(ai: str) -> str:
     """The model to use, "" if opencode has none configured."""
     if ai == "claude":
@@ -90,7 +97,15 @@ def opencode_config() -> dict:
     return merged
 
 
-def _find_ai() -> str:
+def _find_ai(setup: str) -> str:
+    """The AI `setup.json` names, even if its program is missing; else what is installed."""
+    try:
+        content = read_setup(setup)
+    except (OSError, ValueError, RecursionError):
+        content = None
+    named = content.get("ai_agent") if isinstance(content, dict) else None
+    if named in ("claude", "opencode"):
+        return named
     if not find_program("claude") and find_program("opencode"):
         return "opencode"
     return "claude"

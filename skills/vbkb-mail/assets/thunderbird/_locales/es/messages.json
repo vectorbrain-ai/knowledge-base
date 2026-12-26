@@ -18,7 +18,7 @@
     "message": "El programa auxiliar falta o está anticuado. Vuelve a ejecutar la instalación."
   },
   "attachments_failed": {
-    "message": "No guardados por separado, solo en mail.eml: {names}"
+    "message": "No se han guardado, faltan en el correo o no se han podido leer: {names}"
   },
   "select_one_mail": {
     "message": "Selecciona exactamente un correo."
@@ -201,7 +201,7 @@
     "message": "{name}: imagen del texto, no se ha archivado"
   },
   "attachment_not_read": {
-    "message": "{name}: no se ha podido leer del correo"
+    "message": "{name}: no se ha archivado, falta en el correo o no se ha podido leer"
   },
   "not_filed": {
     "message": "{name} no se ha archivado: {reason}"
@@ -265,6 +265,9 @@
   },
   "ai_model_hint": {
     "message": "Nombre del modelo tal como lo conoce el programa de IA. Si lo dejas vacío, se usa el predeterminado."
+  },
+  "not_remembered": {
+    "message": "no recordado: {reason}"
   },
   "not_remembered_own_mail": {
     "message": "no recordado, porque el correo lo enviaste tú."

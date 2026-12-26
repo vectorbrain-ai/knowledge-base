@@ -313,6 +313,75 @@ def test_named_in_with_letters_in_the_number(office):
     assert named("3715-A") == ["3715-A"]
 
 
+@pytest.fixture
+def prefixed(office) -> cases.Company:
+    """A type whose number gets a prefix that is not in the folder name."""
+    office.volume("Projects", r"P:\Projects")
+    office.volume("Offers", r"O:\Offers")
+    office.case("Projects/3715_Riverside", "3715", "Riverside", r"P:\Projects\3715_Riverside")
+    office.case("Offers/3715_Hall", "AN-3715", "Hall", r"O:\Offers\3715_Hall")
+    office.case("Offers/3716-A Mill", "AN-3716-A", "Mill", r"O:\Offers\3716-A Mill")
+    office.case("Offers/3717-2._Part_Quay", "AN-3717", "Quay", r"O:\Offers\3717-2._Part_Quay")
+    return office.open()
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("3715: plans", ["Hall", "Riverside"]),
+        ("AN-3715: plans", ["Hall"]),
+        ("an-3715 and 3715", ["Hall", "Riverside"]),
+        ("3716-A", ["Mill"]),
+        ("3716", []),
+        ("AN-3717", ["Quay"]),
+        ("3717", ["Quay"]),
+        ("3717-2", ["Quay"]),
+        ("3717-3", []),
+    ],
+)
+def test_named_in_by_the_number_in_the_folder_name(prefixed, text, names):
+    assert [case.name for case in cases.named_in(prefixed, text)] == names
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("3716: plan", ["Hilltop", "Hilltop Annex"]),
+        ("3716-2: plan", ["Hilltop Annex"]),
+        ("3716-3: plan", []),
+        ("3718", ["Quay"]),
+        ("26-3718", ["Quay"]),
+        ("26", []),
+        ("3720", ["Mill"]),
+        ("3720b", ["Mill"]),
+        ("014", []),
+        ("2026", []),
+        ("14.03.2026", []),
+        ("2026-014", ["Yearly"]),
+    ],
+)
+def test_named_in_with_more_than_the_number_in_the_folder_name(office, text, names):
+    office.volume("Projects", r"P:\Projects")
+    for folder, num, name in [
+        ("2026-014_Yearly", "2026-014", "Yearly"),
+        ("26-3718_Quay", "3718", "Quay"),
+        ("3716_Hilltop", "3716", "Hilltop"),
+        ("3716-2._Part_Hilltop", "3716", "Hilltop Annex"),
+        ("3720b_Mill", "3720", "Mill"),
+    ]:
+        office.case(f"Projects/{folder}", num, name, rf"P:\Projects\{folder}")
+    found = [case.name for case in cases.named_in(office.open(), text)]
+    assert sorted(found) == names
+
+
+def test_named_in_does_not_guess_the_number_of_an_unreadable_page(small):
+    page = small.case("Projects/2026-014_Bad", "2026-014", "Bad", "") / "_Project.md"
+    page.write_bytes(b"")
+    home = small.open()
+    assert cases.named_in(home, "in 2026") == []
+    assert [case.id for case in cases.named_in(home, "2026-014")] == ["Projects/2026-014_Bad"]
+
+
 def test_named_in_names_a_case_whose_original_is_missing(small):
     small.volume("Old", r"O:\Old")
     small.case("Old/3715_Mill", "3715", "Mill", r"O:\Old\3715_Mill")

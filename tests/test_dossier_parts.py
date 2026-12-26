@@ -184,6 +184,7 @@ def test_full_state_with_all_fields_is_valid(tmp_path):
         facts_uncertain=[],
         facts_from_notes=None,
         facts_not_adopt=["x"],
+        rewrite=["header"],
         remarks=["> [!info] hervorgegangen aus Angebot **29_7190**"],
         refs=["Plan"],
         excluded="2026-12-07",

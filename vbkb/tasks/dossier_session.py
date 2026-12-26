@@ -10,18 +10,25 @@ Sequence per item of the task list:
 2. Create the working copy with the core document extract up to `ai.core_document_max_kb`, and
    nothing else. For the update the job shows today's content of the parts it may change and of
    the valid header, each without the fields the config no longer knows (with a line in the log).
+   A part that a refill order has noted keeps those fields in the dossier: the refill may still
+   need them. If not all core documents fit into the extract, or the base names one that is gone,
+   the refill shows today's content of its parts as well, with these fields, so that nothing from
+   the documents the AI does not see gets lost.
 3. Snapshot of the real dossier (`_Parts`), then the session via `ai_session` (attempt,
    quota calculator, circuit breakers); the size for the quota calculator is job plus extract.
-4. Evaluate: if the AI wrote in the real dossier, it is restored — error "session wrote into
-   the dossier". Otherwise the answer is read (`_check`). Initial fill and refill take every part
-   that was delivered; the rest stays missing and is refilled, and only an answer without any
-   part is an error. The update takes all or nothing: if anything may have been lost outside of
-   the blocks, the new documents must not count as incorporated. Within a block what cannot be
-   read never removes anything; a changed text beside it is an error (`_supplement`).
+4. Evaluate: if the AI wrote in the real dossier, it is restored — error "session wrote into the
+   dossier". Otherwise the answer is read (`_check`). Initial fill and refill take every part that
+   was delivered; the rest stays missing and is refilled, and only an answer without any part is an
+   error. A part whose content of today was shown counts as delivered only if it is whole and not
+   empty; otherwise it stays as it is, with its note. The update takes all or nothing: if anything
+   may have been lost outside of the blocks, the new documents must not count as incorporated.
+   Within a block what cannot be read never removes anything; a changed text beside it is an error
+   (`_supplement`).
 5. Adopt via `dossier_publish` under the dossier lock: parts, the "Nicht möglich" line removed,
    the state last; then the web page. Initial fill and update set `base` (all core documents of
    the session, sorted), `incorporated_until` (day of the manifest of the session) and
-   `still_not_incorporated` (by the manifest of now); the refill does not change the state.
+   `still_not_incorporated` (by the manifest of now); the refill changes none of them. Initial fill
+   and refill take the parts they write off the note of the refill orders (`dossier_refill`).
    Inventory and number of documents are set only by reading in.
 6. Always: restore the dossier if nothing was adopted, and discard the copy — also on an abort
    that continues afterwards.
@@ -54,7 +61,14 @@ from vbkb.storage import (
     text_cache,
     working_copy,
 )
-from vbkb.tasks import ai_session, attempt, circuit_breakers, dossier_publish, task_list
+from vbkb.tasks import (
+    ai_session,
+    attempt,
+    circuit_breakers,
+    dossier_publish,
+    dossier_refill,
+    task_list,
+)
 
 WRITE_IN_DOSSIER = "session wrote into the dossier"
 REASON_LENGTH = 300
@@ -70,6 +84,7 @@ AI_FIELDS = (
     "facts_uncertain",
     "facts_from_notes",
     "facts_not_adopt",
+    dossier_parts.REWRITE,
 )
 
 _log = log.logger(__name__)
@@ -353,8 +368,9 @@ def _allowed(
 @_fixed
 class _Prepare:
     """The prepared session: job, size for the quota calculator, allowed parts, whether the header
-    belongs to it, and for the update today's content of both (name → value, without foreign
-    fields)."""
+    belongs to it, and today's content of both (name → value): for the update without foreign
+    fields, except in parts noted for the refill; for the refill with them, and only if not all
+    core documents fit into the extract or one of the base is gone."""
 
     job: domain.AiJob
     size_kb: int
@@ -383,8 +399,10 @@ def _prepare(
     today: dict[str, Any] = {}
     if step is domain.AiStep.UPDATE:
         fields = _fields(shape)
+        noted = dossier_refill.marked(was_read.state, shape)
         for name in (*allowed, *([dossier_parts.HEADER] if header_valid else [])):
-            today[name] = _known(item.name, name, was_read.parts[name], fields[name])
+            value = was_read.parts[name]
+            today[name] = value if name in noted else _known(item.name, name, value, fields[name])
     work_dir = round_.start.work_dir
     working_copy.create(work_dir, item.dossier_id)
     if step is domain.AiStep.UPDATE:
@@ -431,10 +449,18 @@ def _prepare(
         )
     else:
         with_header = dossier_parts.HEADER in item.parts
+        gone = set(was_read.state.get("base") or ()) - {k.checksum for k in was_read.cores}
+        if extract.not_include or gone:
+            today = {
+                name: was_read.parts[name]
+                for name in allowed
+                if page_shape.has_content(was_read.parts.get(name))
+            }
         text = ai_jobs.refill(
             dossier,
             missing=[t for t in allowed if t != dossier_parts.HEADER],
             header_missing=with_header,
+            today=today,
         )
     size = len(text.encode("utf-8")) + len(files.read_bytes(extract.path) or b"")
     return _Prepare(
@@ -531,7 +557,8 @@ def _check(
     if update:
         parts, remove = _changed(shape, prepare, blocks)
     else:
-        parts, remove = _delivered(item, [head.name for head in heads], blocks), []
+        parts = _delivered(item, [head.name for head in heads], blocks, prepare.today)
+        remove = _replaced(item.name, shape, prepare.today, parts)
     state: dict[str, Any] = {}
     if item.step is not domain.AiStep.REFILL:
         state = {
@@ -543,29 +570,80 @@ def _check(
 
 
 def _delivered(
-    item: task_list.Item, names: Sequence[str], blocks: answer_lines.Blocks
+    item: task_list.Item,
+    names: Sequence[str],
+    blocks: answer_lines.Blocks,
+    today: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Initial fill and refill: every part that came completely, without the one in which the
     answer broke off. A head without lines is an empty part. None at all is `UnitError`; what is
-    missing the task list offers as a refill."""
-    parts = {b.name: dict(b.data) for b in blocks.blocks if b.name != blocks.cut_off}
+    missing the task list offers as a refill.
+
+    A part in `today` was shown because the AI does not see everything it came from: if its block
+    is damaged or empty, the old content stays."""
+    parts: dict[str, Any] = {}
+    reasons = dict.fromkeys(blocks.lost, "nothing readable")
+    for block in blocks.blocks:
+        if block.name == blocks.cut_off:
+            continue
+        if block.name in today and block.damaged:
+            reasons[block.name] = "unreadable lines"
+        elif block.name in today and not page_shape.has_content(block.data):
+            reasons[block.name] = "empty"
+        else:
+            parts[block.name] = dict(block.data)
     missing = [name for name in names if name not in parts]
     if not parts:
-        error = [
-            f"{name}: {'nothing readable' if name in blocks.lost else 'missing'}"
-            for name in missing
-        ]
+        error = [f"{name}: {reasons.get(name, 'missing')}" for name in missing]
         if not blocks.end:
             error.append("no closing line: the answer broke off")
         raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
-    if missing:
+    if kept := [name for name in missing if name in today]:
+        _log.warning(
+            "[AI] %s: %s — not whole in the answer, the old content stays: %s",
+            item.name,
+            item.step,
+            ", ".join(kept),
+        )
+    if left := [name for name in missing if name not in today]:
         _log.warning(
             "[AI] %s: %s — missing in the answer, left to the refill: %s",
             item.name,
             item.step,
-            ", ".join(missing),
+            ", ".join(left),
         )
     return parts
+
+
+def _replaced(
+    dossier: str,
+    shape: page_shape.PageShape,
+    today: Mapping[str, Any],
+    parts: Mapping[str, Any],
+) -> list[str]:
+    """Refill that was shown today's content: the list entries of it that the new parts no longer
+    have, as the page shows them; fields the config no longer knows go into the log."""
+    fields = _fields(shape)
+    remove: list[str] = []
+    for name in today:
+        if name not in parts:
+            continue
+        known = _known(dossier, name, today[name], fields[name])
+        old = answer_lines.page_form(
+            fields[name],
+            shape.value_lists,
+            ai_jobs.fitting(known, fields[name], shape.value_lists),
+        )
+        remove += _entries(page_shape.dropped_entries(old, parts[name], fields[name]))
+    return remove
+
+
+def _entries(dropped: Iterable[tuple[page_shape.Field, Any]]) -> list[str]:
+    """Removed list entries as the page shows them."""
+    return [
+        f"{field.caption or field.name}: {dossier_publish.entry_render(field, entry)}"
+        for field, entry in dropped
+    ]
 
 
 def _changed(
@@ -590,10 +668,7 @@ def _changed(
         if value is None:
             continue
         parts[block.name] = value
-        remove += [
-            f"{field.caption or field.name}: {dossier_publish.entry_render(field, entry)}"
-            for field, entry in dropped
-        ]
+        remove += _entries(dropped)
     return parts, remove
 
 
@@ -635,7 +710,7 @@ def _supplement(
         elif more := [entry for entry in content if entry not in old.get(name, ())]:
             new[name] = [*old.get(name, ()), *more]
             value[name] = [*(today.get(name) or ()), *more]
-    if not new or not page_shape.has_content(value):
+    if not new or not page_shape.has_content(page_shape.only_known(value, fields)[0]):
         return None, ()
     return value, page_shape.dropped_entries(old, {**old, **new}, fields)
 
@@ -646,7 +721,9 @@ def _as_today(
     today: Sequence[Any],
     content: Sequence[Any],
 ) -> list[Any]:
-    """The entries of the answer, each with today's value if that comes back from lines like it."""
+    """The entries of the answer, each with today's value if that comes back from lines like it. A
+    changed entry keeps the subfields the config does not know from the old one with the same first
+    subfield."""
     left = [
         (answer_lines.page_form((field,), value_lists, {field.name: [entry]}), entry)
         for entry in today
@@ -655,8 +732,22 @@ def _as_today(
     for entry in content:
         form = {field.name: [entry]}
         at = next((n for n, (old, _) in enumerate(left) if old == form), None)
-        result.append(entry if at is None else left.pop(at)[1])
+        result.append(_with_unknown(field, entry, left) if at is None else left.pop(at)[1])
     return result
+
+
+def _with_unknown(field: page_shape.Field, entry: Any, left: Iterable[tuple[Any, Any]]) -> Any:
+    """The entry with the unknown subfields of the old entry (`left`: form and value) that begins
+    with the same subfield."""
+    if field.type != "entries" or not field.subfields:
+        return entry
+    first = field.subfields[0].name
+    known = {sub.name for sub in field.subfields}
+    for form, old in left:
+        same = [e.get(first) for e in form.get(field.name, ())] == [entry.get(first)]
+        if entry.get(first) and same:
+            return {**{key: value for key, value in old.items() if key not in known}, **entry}
+    return entry
 
 
 # --- Adopt -------------------------------------------------------------------------------------
@@ -675,8 +766,10 @@ def _adopt(
 ) -> None:
     """Parts, "Nicht möglich" line removed, the state last — in one go, with the page."""
 
-    def calculate(_parts: dossier_parts.Parts) -> dossier_parts.Change:
+    def calculate(parts: dossier_parts.Parts) -> dossier_parts.Change:
         state = dict(adopt.state)
+        if item.step is not domain.AiStep.UPDATE:
+            state |= dossier_refill.done(parts.state, adopt.parts)
         if "base" in state:
             state["still_not_incorporated"] = _still_not_incorporated(
                 round_, item.dossier_id, state["base"]

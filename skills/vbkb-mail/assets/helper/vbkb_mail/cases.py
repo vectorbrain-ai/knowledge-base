@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .formats import MailError, has_surrogate
 from .settings import Settings
+from .workstation import read_setup
 
 _PAGE = "_Project.md"
 _PAGE_CHARS = 3000
@@ -45,8 +46,7 @@ def company(settings: Settings) -> Company:
     if not settings.setup:
         raise MailError("no_setup")
     try:
-        # `utf-8-sig`: an editor may have saved the file with a BOM.
-        raw = json.loads(Path(settings.setup).read_bytes().decode("utf-8-sig"))
+        raw = read_setup(settings.setup)
         memory = _root(raw["memory"])
         sources = {}
         for item in raw["sources"]:
@@ -90,32 +90,48 @@ def named_in(home: Company, text: str) -> list[Case]:
     # The number is a part of the folder name. Reading every page would take too long.
     for case_id in home.ids:
         name = case_id.partition("/")[2]
-        number = next((number for number in _NUMBER.findall(name) if number in wanted), None)
-        if number is None:
+        numbers = _NUMBER.findall(name)
+        whole = [number for number in numbers if number in wanted]
+        # The folder of the case `3716` can be called `3716-2._Part`.
+        if not whole and not any(wanted & _parts_of(number) for number in numbers):
             continue
         try:
             header = _header(home, case_id)
         except MailError:
             if not _has_page(home, case_id):
                 continue
-            header = {"num": number, "name": name}
+            header = {"num": (whole or numbers)[0], "name": name}
         if header.get("num"):
             headers[case_id] = header
     if not headers:
         return []
 
     # Longest first: in `3715-A`, the case `3715` is not meant if there is a case `3715-A`.
-    numbers = sorted({header["num"] for header in headers.values()}, key=len, reverse=True)
-    pattern = re.compile(
-        rf"(?<![^\W_])(?<!\d[-.,])(?:{'|'.join(map(re.escape, numbers))})(?![^\W_])(?![-.,]\d)",
-        re.IGNORECASE,
-    )
+    in_use = {key: _called(key, header["num"]) for key, header in headers.items()}
+    numbers = sorted(set().union(*in_use.values()), key=len, reverse=True)
+    pattern = standing_alone("|".join(map(re.escape, numbers)))
     named = {number.casefold() for number in pattern.findall(text)}
-    hits = {key: header for key, header in headers.items() if header["num"].casefold() in named}
+    hits = {
+        key: header
+        for key, header in headers.items()
+        if any(number.casefold() in named for number in in_use[key])
+    }
     if not hits:
         return []
     roots = _scan_roots(home)
     return [_case(home, case_id, header, roots) for case_id, header in hits.items()]
+
+
+def called(case: Case) -> set[str]:
+    """The numbers people use for this case: its own and the one written in the folder name."""
+    return _called(case.id, case.number) if case.number else set()
+
+
+def standing_alone(expression: str) -> re.Pattern[str]:
+    """Finds `expression` where it is not a part of a longer number or word."""
+    return re.compile(
+        rf"(?<![^\W_])(?<!\d[-.,])(?:{expression})(?![^\W_])(?![-.,]\d)", re.IGNORECASE
+    )
 
 
 def match(home: Company, text: str) -> Case | None:
@@ -221,6 +237,36 @@ def _parts(path: str) -> list[str]:
     """The folder names of a path, for comparing only."""
     names = (_folded(name) for name in path.replace("\\", "/").split("/"))
     return [name for name in names if name not in ("", ".")]
+
+
+def _parts_of(number: str) -> set[str]:
+    """`3716-2` -> `3716`, `2` and `3716-2`."""
+    digits = list(re.finditer(r"\d+", number))
+    return {
+        number[first.start() : last.end()]
+        for index, first in enumerate(digits)
+        for last in digits[index:]
+    }
+
+
+def _called(case_id: str, number: str) -> set[str]:
+    folder = case_id.partition("/")[2]
+    # The settings can put a prefix before the number: `AN-3715` for the folder `3715_Hall`.
+    for start in re.finditer(r"\d+|[^\W\d_]+", number):
+        written = number[start.start() :]
+        if not re.search(r"\d", written):
+            break
+        if standing_alone(re.escape(written)).search(folder):
+            return {number, written}
+        # A part of a longer one: `3716` in `3716-2._Part`, `3715` in `26-3715`.
+        longer = re.search(
+            rf"(?<![^\W_])(?:\d+[-.,])*[^\W_]*?{re.escape(written)}[^\W_]*(?:[-.,]\d+[^\W_]*)*",
+            folder,
+            re.IGNORECASE,
+        )
+        if longer:
+            return {number, written, longer[0]}
+    return {number}
 
 
 def _folded(name: str) -> str:
