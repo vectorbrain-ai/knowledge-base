@@ -1446,6 +1446,291 @@ def test_attachments_are_fetched_as_listed(tmp_path, environment):
     assert all(target in p.parents for p in fetched.values())
 
 
+# --- All text parts and all attachments of an `.eml` ------------------------------------------
+
+
+def _leaf(kind: str, data: bytes, *headers: str) -> bytes:
+    """A MIME part as it stands in the file."""
+    return "\r\n".join([f"Content-Type: {kind}", *headers, "", ""]).encode() + data
+
+
+def _plain(text: str, *headers: str) -> bytes:
+    return _leaf("text/plain; charset=utf-8", text.encode(), *headers)
+
+
+def _html(text: str, *headers: str) -> bytes:
+    return _leaf("text/html; charset=utf-8", text.encode(), *headers)
+
+
+def _file_part(name: str, data: bytes, *headers: str) -> bytes:
+    disposition = f'Content-Disposition: attachment; filename="{name}"'
+    return _leaf("application/pdf", data, disposition, *headers)
+
+
+def _multi(kind: str, *parts: bytes) -> bytes:
+    boundary = f"b{checksum.from_bytes(b''.join(parts))[:16]}"
+    body = b"".join(f"--{boundary}\r\n".encode() + part + b"\r\n" for part in parts)
+    end = f"--{boundary}--\r\n".encode()
+    return _leaf(f'multipart/{kind}; boundary="{boundary}"', body + end)
+
+
+def _read_raw(tmp_path: Path, environment, part: bytes) -> reader.WasRead:
+    values, _ = environment()
+    head = b"From: erika@example.org\r\nDate: Mon, 13 May 2024 10:15:00 +0200\r\n"
+    path = _file(tmp_path, "Post.eml", head + part)
+    return reader.read(path, depth=BEGINNING, values=values)
+
+
+def _names(was_read: reader.WasRead) -> list[str]:
+    return [a.name for a in was_read.attachments]
+
+
+PHOTO = _leaf("image/jpeg", b"JPG", 'Content-Disposition: inline; filename="Foto.jpg"')
+UNKNOWN = _leaf("text/plain; charset=x-unknown", b"Unlesbar")
+
+
+@pytest.mark.parametrize(
+    ("parts", "text", "names"),
+    [
+        ((_plain("Oben"), PHOTO, _plain("Unten")), "Oben\n\nUnten", ["Foto.jpg"]),
+        ((_html("<p>Oben</p>"), PHOTO, _html("<p>Unten</p>")), "Oben\n\nUnten", ["Foto.jpg"]),
+        ((_html("<p>Die Mail</p>"), _plain("Verteiler")), "Die Mail\n\nVerteiler", []),
+        (
+            (_multi("alternative", _plain("Text"), _html("<p>Text</p>")), _plain("Verteiler")),
+            "Text\n\nVerteiler",
+            [],
+        ),
+        (
+            (
+                _multi("alternative", _plain("Eins"), _html("<p>Eins</p>")),
+                PHOTO,
+                _multi("alternative", _plain("Zwei"), _html("<p>Zwei</p>")),
+            ),
+            "Eins\n\nZwei",
+            ["Foto.jpg"],
+        ),
+        ((_plain("Oben"), PHOTO, _plain("\r\n")), "Oben", ["Foto.jpg"]),
+    ],
+)
+def test_eml_text_has_all_text_parts(tmp_path, environment, parts, text, names):
+    """Every visible text part, of an alternative only one version; what stands in the text is no
+    unnamed attachment any more."""
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", *parts))
+    assert was_read.text == text
+    assert _names(was_read) == names
+    assert _rel_paths(was_read) == names
+
+
+def test_eml_empty_plain_version_gives_way_to_the_html(tmp_path, environment):
+    mail = _multi("alternative", _plain(" \r\n"), _html("<p>Die Mail</p>"))
+    assert _read_raw(tmp_path, environment, mail).text == "Die Mail"
+
+
+def test_eml_named_inline_text_stands_in_the_text_and_stays_attachment(tmp_path, environment):
+    note = _plain("Inhalt", 'Content-Disposition: inline; filename="Notiz.txt"')
+    marked = _plain("Verborgen", 'Content-Disposition: attachment; filename="Liste.txt"')
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", _html("<p>Mail</p>"), note, marked))
+    assert was_read.text == "Mail\n\n[Notiz.txt]\nInhalt"
+    assert sorted(_names(was_read)) == sorted(_rel_paths(was_read)) == ["Liste.txt", "Notiz.txt"]
+
+
+def test_eml_text_of_an_attached_mail_stays_out(tmp_path, environment):
+    inside = _leaf("message/rfc822", b"Subject: Innen\r\n" + _plain("Fremd"))
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", _plain("Oben"), inside))
+    assert was_read.text == "Oben"
+    assert len(was_read.attachments) == 1
+
+
+def test_eml_unknown_character_set_in_a_further_part(tmp_path, environment):
+    """The part stays an attachment; if the mail text itself is unreadable, that stays an error."""
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", _html("<p>Mail</p>"), UNKNOWN))
+    assert was_read.text == "Mail"
+    assert was_read.attachments == (
+        domain.Attachment(name="Anhang", checksum=checksum.from_bytes(b"Unlesbar")),
+    )
+    assert _rel_paths(was_read) == ["Anhang"]
+    with pytest.raises(LookupError):
+        _read_raw(tmp_path, environment, _multi("mixed", UNKNOWN, _plain("Verteiler")))
+
+
+def test_eml_files_in_the_versions_of_an_alternative(tmp_path, environment):
+    """Built like Apple Mail: the files stand in the HTML version. Each counts once, the embedded
+    image not at all, and what was listed before keeps its path."""
+    plan = _file_part("Plan.pdf", b"%PDF plan")
+    logo = _leaf("image/png", LOGO, "Content-ID: <logo@x>", "Content-Disposition: inline")
+    body = _multi("related", _html('<p>Mail</p><img src="cid:logo@x">'), logo)
+    alternative = _multi(
+        "alternative",
+        _multi("mixed", _plain("Mail"), plan),
+        _multi("mixed", body, plan, _html("<p>Gruss</p>")),
+    )
+    was_read = _read_raw(tmp_path, environment, alternative)
+    assert was_read.text == "Mail"
+    assert was_read.attachments == (
+        domain.Attachment(name="Plan.pdf", checksum=checksum.from_bytes(b"%PDF plan")),
+    )
+    assert _rel_paths(was_read) == ["Plan.pdf"]
+
+    outside = _multi("mixed", alternative, _file_part("Plan.pdf", b"%PDF other"))
+    was_read = _read_raw(tmp_path, environment, outside)
+    assert [(m.path, m.checksum) for m in was_read.content] == [
+        ("Plan.pdf", checksum.from_bytes(b"%PDF other")),
+        ("Plan (2).pdf", checksum.from_bytes(b"%PDF plan")),
+    ]
+    values, _ = environment()
+    target = tmp_path / "target"
+    target.mkdir()
+    path = tmp_path / "case" / "Post.eml"
+    fetched = reader.attachment_fetch(path, ["Plan (2).pdf"], target, values=values)
+    assert fetched["Plan (2).pdf"].read_bytes() == b"%PDF plan"
+
+
+CALENDAR = _leaf("text/calendar; charset=utf-8; method=REQUEST; name=meeting.ics", b"BEGIN")
+
+
+def _with_html(html_text: str, *others: bytes) -> bytes:
+    related = _multi("related", _html(f"<p>Mail</p>{html_text}"), *others)
+    return _multi("alternative", _plain("Mail"), related)
+
+
+@pytest.mark.parametrize(
+    ("mail", "names"),
+    [
+        (_multi("alternative", _plain("Mail"), _html("<p>Mail</p>"), CALENDAR), []),
+        (
+            _multi(
+                "mixed",
+                _multi("alternative", _plain("Mail"), _html("<p>Mail</p>"), CALENDAR),
+                _leaf("application/ics", b"BEGIN", "Content-Disposition: attachment"),
+            ),
+            ["Anhang"],
+        ),
+        (
+            _with_html(
+                '<img src="cid:l%40x">',
+                _leaf("image/png; name=i.png", LOGO, "Content-ID: <l@x>"),
+            ),
+            [],
+        ),
+        (_with_html("", _leaf("image/png; name=i.png", LOGO, "Content-ID: <l@x>")), []),
+        (
+            _with_html('<img src="i.png">', _leaf("image/png", LOGO, "Content-Location: i.png")),
+            [],
+        ),
+        (_with_html("", _leaf("text/css; name=a.css", b"p {}")), []),
+        (
+            _multi(
+                "alternative",
+                _plain("Mail"),
+                _html("<p>Mail</p>"),
+                _leaf("application/rtf", b"{rtf}"),
+            ),
+            [],
+        ),
+        (
+            _with_html(
+                '<img src="cid:l@x">',
+                _leaf(
+                    "image/png",
+                    LOGO,
+                    "Content-ID: <l@x>",
+                    'Content-Disposition: attachment; filename="i.png"',
+                ),
+            ),
+            [],
+        ),
+        (
+            _multi(
+                "mixed",
+                _multi("alternative", _plain("Mail", 'Content-Disposition: inline; filename="t"')),
+                _file_part("Plan.pdf", b"%PDF plan"),
+            ),
+            ["Plan.pdf"],
+        ),
+    ],
+    ids=[
+        "calendar",
+        "calendar-and-ics",
+        "logo-encoded",
+        "logo-unused",
+        "logo-location",
+        "css",
+        "rtf",
+        "logo-marked",
+        "named-version",
+    ],
+)
+def test_eml_ordinary_mail_gets_no_further_attachments(tmp_path, environment, mail, names):
+    """What belongs to a version of the mail text is no attachment."""
+    was_read = _read_raw(tmp_path, environment, mail)
+    assert was_read.text == "Mail"
+    assert _names(was_read) == names
+    assert _rel_paths(was_read) == names
+
+
+@pytest.mark.parametrize("kind", ["text/plain", "text/csv"])
+def test_eml_named_text_file_in_the_version_not_chosen(tmp_path, environment, kind):
+    notes = _leaf(kind, b"Notiz", 'Content-Disposition: inline; filename="notes.txt"')
+    body = _html("<p>Mail</p>", 'Content-Disposition: inline; filename="mail.html"')
+    mail = _multi("alternative", _plain("Mail"), _multi("mixed", body, notes))
+    was_read = _read_raw(tmp_path, environment, mail)
+    assert was_read.text == "Mail"
+    assert _names(was_read) == _rel_paths(was_read) == ["notes.txt"]
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", mail, _plain("Verteiler")))
+    assert was_read.text == "Mail\n\nVerteiler"
+    assert _names(was_read) == _rel_paths(was_read) == ["notes.txt"]
+
+
+def test_eml_two_attached_mails_without_a_name_both_count(tmp_path, environment):
+    """One in a version, one outside: without name and data they are still two mails."""
+    one, two = (
+        _leaf(
+            "message/rfc822",
+            f"Subject: {subject}\r\n".encode()
+            + _multi("mixed", _plain("Text"), _file_part(f"{subject}.pdf", b"%PDF")),
+        )
+        for subject in ("Eins", "Zwei")
+    )
+    versions = _multi("alternative", _plain("Mail"), _multi("mixed", _html("<p>Mail</p>"), one))
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", versions, two))
+    assert len(was_read.attachments) == 2
+    assert _rel_paths(was_read) == ["Zwei/Zwei.pdf", "Eins/Eins.pdf"]
+
+
+def test_eml_further_text_of_an_attached_mail_stays_listed(tmp_path, environment):
+    """The text of an attached mail is not read, so its further text part must not vanish."""
+    inside = _multi("mixed", _plain("Oben"), PHOTO, _plain("Unten"))
+    forwarded = _leaf("message/rfc822", b"Subject: Innen\r\n" + inside)
+    was_read = _read_raw(tmp_path, environment, _multi("mixed", _plain("Mail"), forwarded))
+    assert was_read.text == "Mail"
+    assert _rel_paths(was_read) == ["Innen/Foto.jpg", "Innen/Anhang"]
+
+
+def test_eml_attached_mail_with_raw_header_characters(tmp_path, environment):
+    """In a version of the text it was passed over before, now it must not fail the mail."""
+    raw = "Subject: Innen\r\nContent-Type: text/plain; na\ufffdme=x\r\n\r\nText".encode()
+    body = _multi("mixed", _html("<p>Mail</p>"), _leaf("message/rfc822", raw))
+    was_read = _read_raw(tmp_path, environment, _multi("alternative", _plain("Mail"), body))
+    assert was_read.text == "Mail"
+    assert len(was_read.attachments) == 1
+
+
+def test_eml_damaged_related_does_not_fail_the_mail(tmp_path, environment):
+    damaged = _leaf('multipart/related; boundary="missing"', b"Rest")
+    signed = _multi("signed", _plain("Mail"), damaged)
+    assert _read_raw(tmp_path, environment, signed).text == "Mail"
+
+
+def test_eml_signed_mail_keeps_its_attachments(tmp_path, environment):
+    """With one text part nothing changes: the signed container stays one attachment."""
+    signed = _multi("mixed", _plain("Mail"), _file_part("Plan.pdf", b"%PDF plan"))
+    signature = _leaf("application/pkcs7-signature; name=smime.p7s", b"SIG")
+    was_read = _read_raw(tmp_path, environment, _multi("signed", signed, signature))
+    assert was_read.text == "Mail"
+    assert _names(was_read) == ["Anhang", "smime.p7s"]
+    assert _rel_paths(was_read) == ["Plan.pdf"]
+
+
 def _msg_attachment(number: int, folder: str = "", **streams: bytes) -> dict[str, bytes]:
     front = f"{folder}/" if folder else ""
     attachment = f"{front}__attach_version1.0_#{number:08X}"

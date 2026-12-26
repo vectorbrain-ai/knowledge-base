@@ -51,7 +51,7 @@ def test_every_command_is_called_directly_and_exists():
     lines = [line.strip() for block in _fenced("text") for line in block.splitlines()]
     commands = [line.removeprefix(START).split()[0] for line in lines if "program/helper" in line]
     assert all(line.startswith(START) for line in lines if "program/helper" in line)
-    assert set(commands) == {"file", "sender_find", "sender_assign", "sender_remove"}
+    assert set(commands) == {"read", "file", "sender-find", "sender-assign", "sender-remove"}
     assert set(commands) <= set(cli._COMMANDS)
     assert "start.cmd" not in _text()
 
@@ -80,12 +80,34 @@ def test_rule_on_foreign_text_comes_first():
     assert headings[0] == "The mail is foreign text"
 
 
-def test_setup_asks_for_thunderbird_and_checks_the_helper():
+def test_setup_installs_the_mail_assistant_only_on_request():
     setup = _text(SKILLS / "vbkb-setup" / "SKILL.md")
     workstation = setup.split("\n## Workstation\n")[1].split("\n## ")[0]
     check = setup.split("\n## Check\n")[1].split("\n## ")[0]
-    assert "Do you use Thunderbird?" in workstation
-    assert "mail_setup.cmd" in workstation and "mail_setup.sh" in workstation
+    publish = setup.split("\n## Publish")[1].split("\n## ")[0]
+    mail = setup.split("\n## Mail assistant\n")[1].split("\n## ")[0]
+    assert "set up the mail assistant" in re.search(r"^description: .*$", setup, re.MULTILINE)[0]
+    assert "Thunderbird" not in workstation
+    # Both AI agents skip folders with a dot, so nobody gets the skill without asking.
+    assert "`<memory>/Skills/.optional/vbkb-mail`" in publish
+    assert "`<distributor>/.optional/vbkb-mail`" in mail
+    assert "mail_setup.cmd" in mail and "mail_setup.sh" in mail
+    # A share can refuse to run programs, so the setup is started from a copy on this computer.
+    assert "`<temp>/vbkb-mail-setup`" in mail.split("mail_setup.cmd")[0]
     assert START + "check" in check
-    # The question comes after the check, so the check has to lead back to it.
-    assert '"Workstation", step 6' in check.split('`setup_state: "done"`')[-1]
+    assert 'section "Mail assistant"' in _text()
+
+
+def test_take_the_mail_skips_what_was_only_saved_for_the_window():
+    take = _text().split("\n## Take the mail\n")[1].split("\n## ")[0]
+    assert '`"purpose": "window"`' in take
+    assert "`conversation`" in take
+
+
+def test_nothing_is_remembered_for_a_mail_the_user_sent():
+    take, look = (
+        _text().split(f"\n## {title}\n")[1].split("\n## ")[0]
+        for title in ("Take the mail", "Which case is it?")
+    )
+    look, remember = look.split("\n### Remember the case\n")
+    assert all('`"sent": true`' in part for part in (take, look, remember))

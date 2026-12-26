@@ -51,7 +51,7 @@ add_on=$target/vbkb-mail.xpi
 case ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} in
     de*)
         DONE='Fertig. So geht es in Thunderbird weiter:
-  1. Im Menü „Extras“ auf „Add-ons und Themes“ klicken.
+  1. Rechts oben auf die drei Striche klicken, dann auf „Add-ons und Themes“.
   2. Auf das Zahnrad klicken und „Add-on aus Datei installieren…“ wählen.
   3. Diese Datei auswählen:'
         NOT_REGISTERED='In Thunderbird nicht eingetragen (Testlauf).'
@@ -61,7 +61,8 @@ Mails, Antworten, Einstellungen und Mail-Gedächtnis sind noch da:'
         FAILED='Das hat nicht geklappt:'
         FILE_MISSING='Bitte den Ordner vollständig kopieren. Es fehlt'
         NOT_WRITTEN='Nicht geschrieben:'
-        GETTING_PYTHON='Python 3.14 wird installiert. Das kann ein paar Minuten dauern.'
+        GETTING_PYTHON='Der Mailassistent braucht Python 3.14. Es wird jetzt mit uv (astral.sh) für Ihr Konto installiert.
+Das kann ein paar Minuten dauern.'
         WRONG_PYTHON='Das ist kein Python 3.14:'
         NO_PYTHON='Python 3.14 ließ sich nicht installieren.
 Bitte die Internetverbindung prüfen und die Einrichtung noch einmal starten.'
@@ -70,7 +71,7 @@ Bitte die Internetverbindung prüfen und die Einrichtung noch einmal starten.'
         ;;
     es*)
         DONE='Listo. Continúa en Thunderbird:
-  1. En el menú «Herramientas», haz clic en «Complementos y temas».
+  1. Haz clic en las tres rayas de arriba a la derecha y luego en «Complementos y temas».
   2. Haz clic en la rueda dentada y elige «Instalar complemento desde archivo…».
   3. Selecciona este archivo:'
         NOT_REGISTERED='No registrado en Thunderbird (prueba).'
@@ -80,7 +81,8 @@ Los correos, las respuestas, los ajustes y la memoria de correo siguen ahí:'
         FAILED='No ha funcionado:'
         FILE_MISSING='Copia la carpeta completa. Falta'
         NOT_WRITTEN='No se ha escrito:'
-        GETTING_PYTHON='Instalando Python 3.14. Puede tardar unos minutos.'
+        GETTING_PYTHON='El asistente de correo necesita Python 3.14. Se instala ahora para tu cuenta con uv (astral.sh).
+Puede tardar unos minutos.'
         WRONG_PYTHON='Esto no es Python 3.14:'
         NO_PYTHON='No se ha podido instalar Python 3.14.
 Comprueba la conexión a internet e inicia la instalación de nuevo.'
@@ -89,7 +91,7 @@ Comprueba la conexión a internet e inicia la instalación de nuevo.'
         ;;
     *)
         DONE='Done. Continue in Thunderbird:
-  1. In the menu “Tools”, click “Add-ons and Themes”.
+  1. Click the three lines at the top right, then “Add-ons and Themes”.
   2. Click the gear and choose “Install Add-on From File…”.
   3. Select this file:'
         NOT_REGISTERED='Not registered in Thunderbird (test run).'
@@ -99,7 +101,8 @@ Mails, answers, settings and the mail memory are still there:'
         FAILED='That did not work:'
         FILE_MISSING='Please copy the complete folder. Missing:'
         NOT_WRITTEN='Not written:'
-        GETTING_PYTHON='Installing Python 3.14. This can take a few minutes.'
+        GETTING_PYTHON='The mail assistant needs Python 3.14. It is now installed for your account with uv (astral.sh).
+This can take a few minutes.'
         WRONG_PYTHON='This is not Python 3.14:'
         NO_PYTHON='Python 3.14 could not be installed.
 Please check the internet connection and start the setup again.'

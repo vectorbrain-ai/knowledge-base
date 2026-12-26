@@ -3,13 +3,13 @@
     "message": "Mailassistent"
   },
   "app_description": {
-    "message": "Gibt eine Mail an die KI und öffnet ihre Antwort als Entwurf. Sendet nie selbst."
+    "message": "Legt Mails im richtigen Projekt ab und bereitet mit der KI Antworten und Termine vor. Sendet nie selbst."
   },
   "language": {
     "message": "de"
   },
   "edit_with_ai": {
-    "message": "Mit KI bearbeiten"
+    "message": "Mit KI bearbeiten (im Gespräch)"
   },
   "fetch_answer": {
     "message": "Antwort holen"
@@ -17,17 +17,14 @@
   "helper_missing": {
     "message": "Das Hilfsprogramm fehlt oder ist veraltet. Bitte die Einrichtung noch einmal starten."
   },
-  "mail_saved": {
-    "message": "Mail für die KI gespeichert"
-  },
-  "mail_not_saved": {
-    "message": "Mail nicht gespeichert"
-  },
   "attachments_failed": {
     "message": "Nicht einzeln gespeichert, nur in mail.eml: {names}"
   },
   "select_one_mail": {
     "message": "Bitte genau eine Mail auswählen."
+  },
+  "mail_encrypted": {
+    "message": "Die Mail ist verschlüsselt. Damit ihr Inhalt nicht offen auf dem Rechner liegt, lässt sie sich hier nicht bearbeiten."
   },
   "answers_loading": {
     "message": "Suche Antworten …"
@@ -62,9 +59,6 @@
   "settings_title": {
     "message": "Mailassistent – Einstellungen"
   },
-  "settings_intro": {
-    "message": "Zwei Ordner auf diesem Rechner. Fehlen sie, werden sie angelegt."
-  },
   "mails_folder": {
     "message": "Mails für die KI"
   },
@@ -80,11 +74,239 @@
   "settings_saved": {
     "message": "Gespeichert, beide Ordner sind da."
   },
+  "file_mail": {
+    "message": "Mail ablegen"
+  },
+  "file_attachments": {
+    "message": "Anhänge ablegen"
+  },
+  "file_attachments_count": {
+    "message": "Anhänge ablegen ({count})"
+  },
+  "file_both": {
+    "message": "Alles ablegen"
+  },
+  "no_attachments": {
+    "message": "Keine Anhänge"
+  },
+  "instruction_hint": {
+    "message": "Oder sagen Sie, was zu tun ist: „Antworte, dass das klargeht, und trag den Termin ein.“"
+  },
+  "go": {
+    "message": "Los"
+  },
+  "cancel": {
+    "message": "Abbrechen"
+  },
+  "continue": {
+    "message": "Weiter"
+  },
+  "file": {
+    "message": "Ablegen"
+  },
+  "open": {
+    "message": "Öffnen"
+  },
+  "mail_reading": {
+    "message": "Mail wird gelesen …"
+  },
+  "case_searching": {
+    "message": "Projekt wird gesucht …"
+  },
+  "filing_under": {
+    "message": "Wird unter {case} einsortiert …"
+  },
+  "filing_file": {
+    "message": "{name} wird abgelegt …"
+  },
+  "ai_working": {
+    "message": "Die KI arbeitet …"
+  },
+  "mail_handing_over": {
+    "message": "Mail wird übergeben …"
+  },
+  "mail_handed_over": {
+    "message": "Die Mail ist übergeben."
+  },
+  "not_handed_over": {
+    "message": "Die Mail ist nicht übergeben: {reason}"
+  },
+  "say_take_the_mail": {
+    "message": "Sagen Sie jetzt Ihrer KI: „Nimm die Mail.“"
+  },
+  "case_right": {
+    "message": "{case}, richtig?"
+  },
+  "yes_file": {
+    "message": "Ja, ablegen"
+  },
+  "yes_file_there": {
+    "message": "Ja, dort ablegen"
+  },
+  "other_case": {
+    "message": "Anderes Projekt"
+  },
+  "which_of_these": {
+    "message": "Welches Projekt ist es?"
+  },
+  "which_case": {
+    "message": "Zu welchem Projekt gehört die Mail?"
+  },
+  "case_unclear": {
+    "message": "Das kann ich nicht zuordnen. Zu welchem Projekt gehört die Mail?"
+  },
+  "case_doubtful": {
+    "message": "Das passt nicht recht zu {case}. Trotzdem dort ablegen?"
+  },
+  "choose_case": {
+    "message": "Bitte wählen Sie das Projekt aus:"
+  },
+  "no_cases": {
+    "message": "Im Firmengedächtnis steht noch kein Projekt."
+  },
+  "why_sender": {
+    "message": "wie bei früheren Mails von diesem Absender"
+  },
+  "why_number": {
+    "message": "die Nummer steht im Betreff"
+  },
+  "remembered": {
+    "message": "gemerkt: Die nächste Mail von diesem Absender geht von selbst dorthin."
+  },
+  "remembered_several": {
+    "message": "gemerkt: Dieser Absender gehört zu mehreren Projekten, darum entscheidet künftig der Inhalt der Mail. Ist er nicht eindeutig, wird gefragt."
+  },
+  "filed_under": {
+    "message": "Unter {case} einsortiert"
+  },
+  "case_title": {
+    "message": "Projekt {case}"
+  },
+  "case_folder": {
+    "message": "Projektordner"
+  },
+  "filed_in": {
+    "message": "{name} in {folder}"
+  },
+  "filed_in_case": {
+    "message": "{name} im Projektordner"
+  },
+  "already_in": {
+    "message": "{name} lag schon in {folder}"
+  },
+  "already_in_case": {
+    "message": "{name} lag schon im Projektordner"
+  },
+  "picture_skipped": {
+    "message": "{name}: Bild aus dem Text, nicht abgelegt"
+  },
+  "attachment_not_read": {
+    "message": "{name}: ließ sich aus der Mail nicht lesen"
+  },
+  "not_filed": {
+    "message": "{name} nicht abgelegt: {reason}"
+  },
+  "which_folder": {
+    "message": "{name}: Wohin damit?"
+  },
+  "wrong_case": {
+    "message": "Gehört woanders hin"
+  },
+  "delete_wrong_copies": {
+    "message": "Dort wird neu abgelegt. Die falsche Ablage löschen Sie bitte selbst:"
+  },
+  "not_done": {
+    "message": "Nicht erledigt: {text}"
+  },
+  "nothing_done": {
+    "message": "Dabei ist nichts herausgekommen. Bitte anders formulieren."
+  },
+  "reply_ready": {
+    "message": "Antwort vorbereitet an {to}"
+  },
+  "appointment_ready": {
+    "message": "Termin vorbereitet: {title}, {time}"
+  },
+  "attachment": {
+    "message": "Anhang: {path}"
+  },
+  "mails_hint": {
+    "message": "Hier liegen die Mails, die Sie ablegen oder übergeben. Der Ordner wird angelegt, wenn er fehlt."
+  },
+  "answers_hint": {
+    "message": "Hier legt die KI Antworten und Termine ab. Der Ordner wird angelegt, wenn er fehlt."
+  },
+  "keep_days_hint": {
+    "message": "Gilt für die Mails und die Antworten in beiden Ordnern."
+  },
+  "setup_file": {
+    "message": "Einrichtungsdatei"
+  },
+  "setup_hint": {
+    "message": "Voller Pfad der setup.json Ihrer Firma. Leer lassen, dann wird sie gesucht."
+  },
+  "advanced": {
+    "message": "Erweitert"
+  },
+  "ai": {
+    "message": "KI-Programm"
+  },
+  "ai_hint": {
+    "message": "Das Programm, mit dem Sie auf diesem Rechner arbeiten."
+  },
+  "ai_program": {
+    "message": "Pfad des Programms"
+  },
+  "ai_program_hint": {
+    "message": "Voller Pfad der Programmdatei. Leer lassen, dann wird sie gesucht."
+  },
+  "ai_model": {
+    "message": "Modell"
+  },
+  "ai_model_hint": {
+    "message": "Name des Modells, wie das KI-Programm ihn kennt. Leer lassen, dann gilt die Voreinstellung."
+  },
+  "not_remembered_own_mail": {
+    "message": "nicht gemerkt, weil die Mail von Ihnen selbst stammt."
+  },
+  "not_remembered_forwarded": {
+    "message": "nicht gemerkt, weil die Mail weitergeleitet ist."
+  },
+  "not_remembered_other_reply_address": {
+    "message": "nicht gemerkt, weil die Antwort an eine andere Adresse geht."
+  },
+  "not_remembered_shared_number": {
+    "message": "nicht gemerkt: Es gibt mehrere Projekte mit dieser Nummer, darum wird jedes Mal gefragt."
+  },
+  "not_remembered_unreadable": {
+    "message": "nicht gemerkt: Die Liste der bekannten Absender lässt sich nicht lesen oder schreiben. Bitte die Datei senders.json im Ordner vbkb-mail prüfen lassen."
+  },
+  "settings_no_setup": {
+    "message": "Die Einrichtungsdatei fehlt noch. Mails lassen sich erst ablegen, wenn sie oben eingetragen ist."
+  },
+  "error_ai_cancelled": {
+    "message": "Abgebrochen."
+  },
+  "error_ai_failed": {
+    "message": "Die KI hat nicht brauchbar geantwortet: {reason}"
+  },
+  "error_ai_missing": {
+    "message": "{program} wurde auf diesem Rechner nicht gefunden. Bitte in den Einstellungen dieses Add-ons unter „Erweitert“ den Pfad eintragen."
+  },
+  "error_ai_no_model": {
+    "message": "Es ist kein KI-Modell festgelegt. Bitte in den Einstellungen dieses Add-ons unter „Erweitert“ eintragen."
+  },
+  "error_ai_timeout": {
+    "message": "Die KI hat zu lange gebraucht und wurde angehalten."
+  },
   "error_answer_unreadable": {
     "message": "Die Datei „{file}“ ist nicht lesbar oder nicht mehr da."
   },
+  "error_attach_without_reply": {
+    "message": "Anhang ohne Antworttext: {names}"
+  },
   "error_attachment_missing": {
-    "message": "Der Anhang „{name}“ wurde nicht gefunden oder ist nicht lesbar."
+    "message": "Der Anhang „{name}“ wurde nicht gefunden, ist nicht lesbar oder sein Pfad ist zu lang."
   },
   "error_bad_address": {
     "message": "Das ist keine einzelne Mailadresse."
@@ -107,8 +329,17 @@
   "error_bad_value": {
     "message": "Der Wert im Feld „{field}“ ist ungültig."
   },
+  "error_case_unknown": {
+    "message": "Das Projekt „{case}“ gibt es im Firmengedächtnis nicht."
+  },
   "error_copy_incomplete": {
     "message": "Nicht vollständig kopiert: {path}"
+  },
+  "error_file_missing": {
+    "message": "Die Datei „{path}“ gibt es nicht. Bitte den Pfad prüfen."
+  },
+  "error_file_not_found": {
+    "message": "Datei zum Anhängen nicht gefunden: {name}"
   },
   "error_folder_missing": {
     "message": "Der Ordner „{folder}“ ist nicht erreichbar."
@@ -129,7 +360,10 @@
     "message": "Ein Ordner liegt im anderen. Bitte zwei getrennte Ordner wählen."
   },
   "error_no_message_id": {
-    "message": "Die Mail hat keine Kennung, zum Beispiel weil sie ein Entwurf ist. Darum lässt sie sich nicht übergeben."
+    "message": "Die Mail hat keine Kennung, zum Beispiel weil sie ein Entwurf ist. Darum lässt sie sich hier nicht bearbeiten."
+  },
+  "error_no_setup": {
+    "message": "Die Einrichtungsdatei Ihrer Firma wurde nicht gefunden. Bitte in den Einstellungen dieses Add-ons eintragen."
   },
   "error_no_such_attachment": {
     "message": "Diesen Anhang gibt es nicht mehr."
@@ -142,6 +376,9 @@
   },
   "error_not_configured": {
     "message": "Die Ordner sind noch nicht festgelegt. Bitte in den Einstellungen dieses Add-ons eintragen und speichern."
+  },
+  "error_not_in_case": {
+    "message": "Der Ordner „{path}“ gehört nicht zu diesem Projekt."
   },
   "error_not_json": {
     "message": "Die Datei ist beschädigt oder unvollständig."
@@ -158,11 +395,17 @@
   "error_settings_unreadable": {
     "message": "Die Einstellungen sind nicht lesbar. Bitte in den Einstellungen dieses Add-ons neu eintragen und speichern."
   },
+  "error_setup_unreadable": {
+    "message": "Die Einrichtungsdatei ist nicht lesbar: {path}. Bitte in den Einstellungen dieses Add-ons prüfen."
+  },
   "error_target_exists": {
     "message": "Am Ziel gibt es schon eine Datei: {path}"
   },
   "error_target_folder_missing": {
     "message": "Den Zielordner „{folder}“ gibt es nicht."
+  },
+  "error_time_unclear": {
+    "message": "Termin „{title}“: Die Zeit ist unklar."
   },
   "error_too_large": {
     "message": "Die Datei ist zu groß."

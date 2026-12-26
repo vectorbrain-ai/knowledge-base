@@ -714,36 +714,152 @@ def _eml(path: Path, depth: str, values: settings.Settings) -> WasRead:
     if header is not None and getattr(header, "addresses", None):
         address = header.addresses[0]
         sender = _sender(address.display_name, address.addr_spec)
-    text = ""
-    trunk = message.get_body(preferencelist=("plain", "html"))
-    if trunk is not None:
-        content = trunk.get_content()
-        text = _without_tags(content) if trunk.get_content_type() == "text/html" else content
+    text = _eml_text(message)
     attachments = []
-    for part in message.iter_attachments():
-        data = part.get_payload(decode=True)
+    for part in _eml_files(message, resolve=False):
         attachments.append(
             domain.Attachment(
                 name=part.get_filename() or wording.text(ATTACHMENT_WITHOUT_NAMES),
-                checksum=checksum.from_bytes(part.as_bytes() if data is None else data),
+                checksum=checksum.from_bytes(_eml_bytes(part)),
             )
         )
     was_read = WasRead(
         kind="eml",
         text_source="email",
-        text=_line_ends(text),
+        text=text,
         subject=str(message["subject"] or "").strip() or None,
         sender=sender,
         date_mail=_mail_date(message["date"]),
         attachments=tuple(attachments),
     )
-    was_read = _with_content(was_read, _enumerate(message, _eml_layer, values), path)
+    layer = functools.partial(_eml_layer, message)
+    was_read = _with_content(was_read, _enumerate(message, layer, values), path)
     return _truncated(was_read, depth, values)
 
 
 def _eml_message(path: Path) -> Any:
     with open(files.long(path), "rb") as stream:
         return email.message_from_binary_file(stream, policy=email.policy.default)
+
+
+def _eml_bytes(part: Any) -> bytes:
+    data = part.get_payload(decode=True)
+    if data is not None:
+        return data
+    try:
+        return part.as_bytes()
+    except UnicodeError:  # raw characters in the header lines of an attached mail
+        return part.as_string().encode("utf-8", "surrogateescape")
+
+
+def _eml_text(message: Any) -> str:
+    """All visible text parts in order, one that is an attachment as well with its name in front;
+    one part alone stays exactly as it is."""
+    shown = _eml_shown(message)
+    texts = [_eml_part_text(part) for part in shown]
+    trunk = message.get_body(preferencelist=("plain", "html"))
+    if trunk is not None and (trunk in shown[:1] or all(text is None for text in texts)):
+        trunk.get_content()  # if the mail text itself is unreadable, the error goes out
+    if len(shown) == 1 and texts[0] is not None:
+        return texts[0]
+    attached = _eml_files(message, resolve=True)
+    return "\n\n".join(
+        (f"[{part.get_filename()}]\n" if part in attached else "") + text.strip("\n")
+        for part, text in zip(shown, texts, strict=True)
+        if text and text.strip()
+    )
+
+
+def _eml_part_text(part: Any) -> str | None:
+    """The text of a part, HTML without markup; `None` for an unknown character set."""
+    try:
+        content = part.get_content()
+    except (LookupError, ValueError):
+        return None
+    return _line_ends(_without_tags(content) if part.get_content_subtype() == "html" else content)
+
+
+def _eml_shown(part: Any, bodies: list[Any] | None = None) -> list[Any]:
+    """The visible text parts, not into attached mails; of a `multipart/alternative` one version:
+    plain text before HTML, an empty one only if no other has text. `bodies` collects the first
+    text of every version: it is the mail text, no file, even with a name."""
+    if part.is_attachment():
+        return []
+    if part.get_content_type() in ("text/plain", "text/html"):
+        return [part]
+    if part.get_content_maintype() != "multipart":
+        return []
+    others = list(part.iter_attachments()) if part.get_content_subtype() == "related" else []
+    inside = [_eml_shown(p, bodies) for p in part.iter_parts() if p not in others]
+    if part.get_content_subtype() != "alternative":
+        return [p for parts in inside for p in parts]
+    if bodies is not None:
+        bodies += [version[0] for version in inside if version]
+    versions = sorted(filter(None, inside), key=lambda v: v[0].get_content_subtype() == "html")
+    filled = (v for v in versions if any((_eml_part_text(p) or "").strip() for p in v))
+    return next(filled, versions[0] if versions else [])
+
+
+def _eml_files(message: Any, *, resolve: bool, is_read: bool = True) -> list[Any]:
+    """The attachments for both lists: what `iter_attachments` names, without the unnamed parts
+    shown in the text (`is_read`); then the named text parts and the files in a
+    `multipart/alternative`."""
+    bodies: list[Any] = []
+    shown = _eml_shown(message, bodies)
+    in_text = [
+        part
+        for part in shown
+        if (part in bodies or not part.get_filename()) and _eml_part_text(part) is not None
+    ]
+    listed = _eml_listed(message, resolve)
+    files = [part for part in listed if not (is_read and part in in_text)]
+    more = [part for part in shown if part not in in_text] if len(shown) > 1 else []
+    html_text = _eml_html(message)
+    for part in _eml_version_files(message, bodies):
+        identifier = str(part["Content-ID"] or "")
+        if not _embedded_image(_Part(name="", identifier=identifier), html_text):
+            more.append(part)
+    seen = {(part.get_filename(), _eml_bytes(part)) for part in files} if more else set()
+    for part in more:
+        key = (part.get_filename(), _eml_bytes(part))
+        if key not in seen:
+            seen.add(key)
+            files.append(part)
+    return files
+
+
+def _eml_listed(message: Any, resolve: bool) -> Iterator[Any]:
+    for part in message.iter_attachments():
+        if part.get_content_type() == "multipart/alternative" and _eml_shown(part):
+            continue
+        if resolve and part.get_content_maintype() == "multipart" and part.is_multipart():
+            yield from _eml_listed(part, resolve)
+        else:
+            yield part
+
+
+def _eml_version_files(part: Any, bodies: list[Any], inside: bool = False) -> Iterator[Any]:
+    """The files in the versions of a `multipart/alternative` (so builds Apple Mail); embedded
+    images, style sheets and the calendar of an invitation are none."""
+    if part.get_content_maintype() == "multipart":
+        inside = inside or part.get_content_subtype() == "alternative"
+        for p in part.iter_parts():
+            yield from _eml_version_files(p, bodies, inside)
+    elif inside and (
+        part.is_attachment()
+        or part.get_content_type() == "message/rfc822"
+        or (
+            part.get_filename()
+            and part not in bodies
+            and part.get_content_type() in ("text/plain", "text/csv")
+        )
+        or (
+            part.get_filename()
+            and part.get_content_maintype() != "text"
+            and not (part.get_content_maintype() == "image" and part["Content-ID"])
+        )
+    ):
+        yield part
 
 
 def _mail_date(header: Any) -> datetime | None:
@@ -1004,7 +1120,8 @@ def attachment_fetch(
 def _attachment_file(path: Path, values: settings.Settings) -> _Enumerate:
     extension = path.suffix[1:].lower()
     if extension == "eml":
-        return _enumerate(_eml_message(path), _eml_layer, values)
+        message = _eml_message(path)
+        return _enumerate(message, functools.partial(_eml_layer, message), values)
     if extension == "msg":
         olefile = _library("olefile")
         with open(files.long(path), "rb") as stream:
@@ -1103,32 +1220,33 @@ def _attachment_store(data: bytes, target: Path, number: int, rel_path: str) -> 
     return file
 
 
-def _eml_layer(message: Any) -> tuple[str, list[_Part]]:
-    """For a signed mail only the signed content counts, the signature is no attachment."""
+def _eml_layer(top: Any, message: Any) -> tuple[str, list[_Part]]:
+    """For a signed mail only the signed content counts, the signature is no attachment. Only the
+    text of the mail itself (`top`) is read, not that of an attached one."""
+    is_read = message is top
     while message.get_content_type() == "multipart/signed" and message.is_multipart():
         message = message.get_payload(0)
-    return _eml_html(message), list(_eml_parts(message))
+    return _eml_html(message), list(_eml_parts(message, is_read))
 
 
 def _eml_html(message: Any) -> str:
     try:
         trunk = message.get_body(preferencelist=("html",))
         return trunk.get_content() if trunk is not None else ""
-    except (LookupError, UnicodeError):  # unknown character set: then without HTML
+    # Unknown character set, or a damaged `multipart/related` (`email` fails on it): without HTML.
+    except (LookupError, UnicodeError, AttributeError):
         return ""
 
 
-def _eml_parts(message: Any) -> Iterator[_Part]:
-    for part in message.iter_attachments():
+def _eml_parts(message: Any, is_read: bool) -> Iterator[_Part]:
+    for part in _eml_files(message, resolve=True, is_read=is_read):
         if part.get_content_type() == "message/rfc822":
             inside = part.get_payload(0) if part.is_multipart() else None
             if inside is None:
                 continue
             name = part.get_filename() or str(inside["subject"] or "").strip()
             yield _Part(name=name or MAIL_WITHOUT_NAMES, mail=inside)
-        elif part.is_multipart():
-            yield from _eml_parts(part)
-        else:
+        elif not part.is_multipart():
             yield _Part(
                 name=part.get_filename() or wording.text(ATTACHMENT_WITHOUT_NAMES),
                 data=part.get_payload(decode=True) or b"",

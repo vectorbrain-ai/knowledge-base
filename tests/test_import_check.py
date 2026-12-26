@@ -669,6 +669,7 @@ DOCS_FILES: frozenset[str] = frozenset(
         "docs/user-guide.de.md",
         "docs/user-guide-mail.de.md",
         "docs/user-guide-telegram.de.md",
+        "docs/user-guide-mail-assistant.de.md",
         "docs/user-guide.en.md",
         "docs/user-guide-mail.en.md",
         "docs/user-guide-telegram.en.md",

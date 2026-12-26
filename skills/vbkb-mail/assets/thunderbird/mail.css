@@ -1,0 +1,39 @@
+body { margin: 16px; }
+header { margin-bottom: 14px; }
+h1 { margin-bottom: 2px; font-size: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The same width for both, however long their texts are. */
+.row > .big { flex: 1 1 0; min-width: 150px; padding: 11px 12px; }
+
+#form { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
+#form textarea { flex: 1; min-width: 0; resize: vertical; }
+
+.panel {
+  margin-top: 16px; padding: 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px;
+}
+.panel:empty { display: none; }
+.panel:focus { outline: none; }
+.panel > * { margin: 0 0 10px; }
+.panel > :last-child { margin-bottom: 0; }
+.panel .title { font-size: 15px; font-weight: 600; }
+.panel form button { margin-top: 10px; }
+.panel label > input, .panel label > select { margin-top: 6px; font-weight: 400; }
+.panel .choice { display: block; width: 100%; padding: 10px 12px; text-align: left; }
+.panel .choose { padding: 10px 0; border-block: 1px solid var(--line); }
+.panel .choose .row { margin-top: 8px; }
+
+button.link {
+  padding: 2px 0; color: var(--muted); text-align: left; text-decoration: underline;
+  background: none; border: 0;
+}
+button.link:hover { color: var(--text); background: none; }
+footer { margin-top: 18px; }
+
+.busy::before {
+  content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 9px;
+  border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%;
+  vertical-align: -1px; animation: turn 1.2s linear infinite;
+}
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .busy::before { animation: none; } }

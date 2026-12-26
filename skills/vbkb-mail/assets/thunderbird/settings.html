@@ -7,17 +7,38 @@
 </head>
 <body>
   <h1 data-i18n="settings_title"></h1>
-  <p data-i18n="settings_intro"></p>
-  <form id="form">
+  <form id="settings">
     <label for="mails" data-i18n="mails_folder"></label>
-    <input id="mails" required spellcheck="false">
-    <label for="answers" data-i18n="answers_folder"></label>
-    <input id="answers" required spellcheck="false">
+    <small id="mails_hint" data-i18n="mails_hint"></small>
+    <input id="mails" required spellcheck="false" aria-describedby="mails_hint">
+    <label for="answers_folder" data-i18n="answers_folder"></label>
+    <small id="answers_hint" data-i18n="answers_hint"></small>
+    <input id="answers_folder" required spellcheck="false" aria-describedby="answers_hint">
     <label for="keep_days" data-i18n="keep_days"></label>
-    <input id="keep_days" type="number" min="0" required>
-    <button data-i18n="save"></button>
+    <small id="keep_days_hint" data-i18n="keep_days_hint"></small>
+    <input id="keep_days" type="number" min="0" required aria-describedby="keep_days_hint">
+    <label for="setup" data-i18n="setup_file"></label>
+    <small id="setup_hint" data-i18n="setup_hint"></small>
+    <input id="setup" spellcheck="false" aria-describedby="setup_hint">
+    <details id="advanced">
+      <summary data-i18n="advanced"></summary>
+      <label for="ai" data-i18n="ai"></label>
+      <small id="ai_hint" data-i18n="ai_hint"></small>
+      <select id="ai" aria-describedby="ai_hint">
+        <option value="claude">Claude Code</option>
+        <option value="opencode">opencode</option>
+      </select>
+      <label for="ai_program" data-i18n="ai_program"></label>
+      <small id="ai_program_hint" data-i18n="ai_program_hint"></small>
+      <input id="ai_program" spellcheck="false" aria-describedby="ai_program_hint">
+      <label for="ai_model" data-i18n="ai_model"></label>
+      <small id="ai_model_hint" data-i18n="ai_model_hint"></small>
+      <input id="ai_model" spellcheck="false" aria-describedby="ai_model_hint">
+    </details>
+    <button class="main" data-i18n="save"></button>
   </form>
   <p id="status" role="status"></p>
+  <p id="no_setup" class="error" role="status"></p>
   <script src="common.js"></script>
   <script src="settings.js"></script>
 </body>

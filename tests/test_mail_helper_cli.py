@@ -25,7 +25,7 @@ def run(tmp_path, capsys):
         if status == 0:
             return out.removesuffix("\n")
         failure = json.loads(err)
-        assert failure["version"] == "1"
+        assert failure["version"] == "2"
         return failure["error"]["code"], failure["error"]["values"]
 
     return call
@@ -44,12 +44,12 @@ def mail(tmp_path):
 
 
 def test_check(tmp_path, run):
-    assert json.loads(run("check")) == {"version": "1", "settings": "missing"}
+    assert json.loads(run("check")) == {"version": "2", "settings": "missing"}
     assert not list(tmp_path.iterdir())
     settings.save(tmp_path, str(tmp_path / "mails"), str(tmp_path / "answers"), 30)
-    assert json.loads(run("check")) == {"version": "1", "settings": "saved"}
+    assert json.loads(run("check")) == {"version": "2", "settings": "saved"}
     (tmp_path / "settings.json").write_text("{")
-    assert json.loads(run("check")) == {"version": "1", "settings": "unreadable"}
+    assert json.loads(run("check")) == {"version": "2", "settings": "unreadable"}
 
 
 @pytest.mark.parametrize("command", ["nonsense", "settings_read", "settings_write", "mail_save"])
@@ -62,9 +62,10 @@ def test_unknown_command(run, command):
     [
         ["file"],
         ["file", "--mail", "x", "--to", "y", "--attachment", "two"],
-        ["sender_find"],
-        ["sender_find", "--addr", "anna@example.com"],
-        ["sender_assign", *ANNA, "--type", "Projects"],
+        ["read"],
+        ["sender-find"],
+        ["sender-find", "--addr", "anna@example.com"],
+        ["sender-assign", *ANNA, "--type", "Projects"],
         ["check", "more"],
     ],
 )
@@ -84,6 +85,16 @@ def test_file(tmp_path, run, mail):
     assert run(*one) == ("target_exists", {"path": str(target / "Größe.pdf")})
 
 
+def test_read(tmp_path, run):
+    path = tmp_path / "Größe.eml"
+    path.write_bytes(b"From: anna@example.com\r\nSubject: Offer\r\n\r\nHello\r\n")
+    assert run("read", "--file", path) == (
+        "From: anna@example.com\nTo: \nDate: \nSubject: Offer\n\nHello"
+    )
+    path.write_bytes(b"")
+    assert run("read", "--file", path) == ("mail_unreadable", {"folder": str(tmp_path)})
+
+
 def test_file_without_settings(tmp_path, run):
     assert run("file", "--mail", tmp_path, "--to", tmp_path) == ("not_configured", {})
 
@@ -91,14 +102,14 @@ def test_file_without_settings(tmp_path, run):
 def test_senders(run, tmp_path):
     entry = {"type": "Projects", "case": "3715", "name": "Größe"}
     entry["confirmed"] = date.today().isoformat()
-    assert run("sender_find", *ANNA) == "[]"
-    out = run("sender_assign", *ANNA, *CASE, "--name", "Größe")
+    assert run("sender-find", *ANNA) == "[]"
+    out = run("sender-assign", *ANNA, *CASE, "--name", "Größe")
     assert "Größe" in out
     assert json.loads(out) == [entry]
-    assert json.loads(run("sender_assign", *ANNA, *CASE)) == [entry]
-    assert json.loads(run("sender_find", *ANNA)) == [entry]
-    assert run("sender_remove", *ANNA, *CASE) == "[]"
-    assert run("sender_find", "--address", "Anna") == ("bad_address", {})
+    assert json.loads(run("sender-assign", *ANNA, *CASE)) == [entry]
+    assert json.loads(run("sender-find", *ANNA)) == [entry]
+    assert run("sender-remove", *ANNA, *CASE) == "[]"
+    assert run("sender-find", "--address", "Anna") == ("bad_address", {})
 
 
 def test_a_failed_write_is_reported(run, tmp_path, monkeypatch):
@@ -106,7 +117,7 @@ def test_a_failed_write_is_reported(run, tmp_path, monkeypatch):
         raise PermissionError(13, "Permission denied", str(source), None, str(target))
 
     monkeypatch.setattr(os, "replace", fail)
-    assert run("sender_assign", *ANNA, *CASE) == (
+    assert run("sender-assign", *ANNA, *CASE) == (
         "write_failed",
         {"path": str(tmp_path / "senders.json"), "reason": "Permission denied"},
     )
@@ -117,7 +128,7 @@ def test_an_unexpected_error(run, monkeypatch):
         raise RuntimeError("surprise")
 
     monkeypatch.setattr(cli.senders, "find", fail)
-    assert run("sender_find", *ANNA) == ("internal", {"reason": "RuntimeError: surprise"})
+    assert run("sender-find", *ANNA) == ("internal", {"reason": "RuntimeError: surprise"})
 
 
 @pytest.mark.parametrize("options", [["-X", "utf8"], []])
@@ -143,3 +154,8 @@ def test_as_a_process(tmp_path, mail, options):
     assert (done.returncode, done.stdout) == (1, b"")
     values = json.loads(done.stderr.decode("utf-8"))["error"]["values"]
     assert values == {"path": str(place / "Größe.pdf")}
+    text = "Content-Type: text/plain; charset=utf-8\r\n\r\nGröße 😀 Ω"
+    (place / "mail.eml").write_bytes(text.encode())
+    done = call("read", "--file", str(place / "mail.eml"))
+    assert (done.returncode, done.stderr) == (0, b"")
+    assert done.stdout.decode("utf-8").rstrip("\r\n").endswith("Größe 😀 Ω")

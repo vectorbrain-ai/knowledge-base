@@ -3,14 +3,29 @@
 import base64
 import hashlib
 import json
+import os
+import queue
 import struct
+import threading
 import time
 import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
-from . import VERSION, answers, appointment, cleanup, mail_store, settings
+from . import (
+    VERSION,
+    ai_run,
+    answers,
+    appointment,
+    cases,
+    cleanup,
+    instruction,
+    mail_store,
+    settings,
+    sorting,
+    workstation,
+)
 from .formats import MailError
 
 # Thunderbird closes the connection when it gets more.
@@ -19,20 +34,46 @@ MAX_REPLY = 1024 * 1024
 _LENGTH = struct.Struct("=I")
 _TEXT_FIELDS = ("message_id", "subject", "from", "date")
 _LIST_FIELDS = ("to", "cc")
+_AI_FIELDS = ("setup", "ai", "ai_program", "ai_model")
 
 
 def serve(stdin: BinaryIO, stdout: BinaryIO, home: Path) -> None:
-    """Answers every message until the input closes."""
-    while len(length := stdin.read(_LENGTH.size)) == _LENGTH.size:
-        (size,) = _LENGTH.unpack(length)
-        message = stdin.read(size)
-        if len(message) < size:
-            return
+    """Answers every message until the input closes.
+
+    A command that was read is carried out even if the input closes right after it: Thunderbird
+    may do that for a single message. What still waits behind it is not begun.
+    """
+    messages = queue.SimpleQueue()
+    # Read apart from the work: a closed window must end a running AI.
+    reader = threading.Thread(target=_receive, args=(stdin, messages), daemon=True)
+    reader.start()
+    while (message := messages.get()) is not None:
         reply = _encoded(_answer(message, home))
         if len(reply) > MAX_REPLY:
             reply = _encoded(failure(ValueError("the reply is too large")))
-        stdout.write(_LENGTH.pack(len(reply)) + reply)
-        stdout.flush()
+        try:
+            stdout.write(_LENGTH.pack(len(reply)) + reply)
+            stdout.flush()
+        except OSError:
+            # Nobody is there to read it; the work is done all the same.
+            break
+        if ai_run.closed.is_set():
+            break
+    # Python crashes if it ends while a thread still reads the standard input.
+    reader.join()
+
+
+def _receive(stdin: BinaryIO, messages: queue.SimpleQueue) -> None:
+    try:
+        while len(length := stdin.read(_LENGTH.size)) == _LENGTH.size:
+            (size,) = _LENGTH.unpack(length)
+            message = stdin.read(size)
+            if len(message) < size:
+                break
+            messages.put(message)
+    finally:
+        ai_run.closed.set()
+        messages.put(None)
 
 
 def failure(error: Exception) -> dict:
@@ -99,27 +140,47 @@ def _bytes(values: dict, name: str) -> bytes:
         raise MailError("bad_request", field=name) from None
 
 
-def _settings_read(home: Path, request: dict) -> dict:
+def _complete_settings(home: Path) -> tuple[settings.Settings, bool]:
+    """The settings with what is found here for the empty ones, and whether they are saved."""
     saved = settings.load(home)
-    return _shown(saved or settings.proposal(home), configured=saved is not None)
+    return workstation.complete(saved or settings.proposal(home)), saved is not None
 
 
-def _settings_write(home: Path, request: dict) -> dict:
-    mails, answers_folder = _field(request, "mails", str), _field(request, "answers", str)
-    saved = settings.save(home, mails, answers_folder, request.get("keep_days"))
-    return _shown(saved, configured=True)
+def _case_settings(home: Path) -> settings.Settings:
+    """For the commands that need the cases or the AI."""
+    values, configured = _complete_settings(home)
+    if not configured:
+        raise MailError("not_configured")
+    return values
 
 
-def _shown(values: settings.Settings, configured: bool) -> dict:
+def _settings_read(home: Path, request: dict) -> dict:
+    values, configured = _complete_settings(home)
     return {
         "configured": configured,
         "mails": str(values.mails),
         "answers": str(values.answers),
         "keep_days": values.keep_days,
+        "setup": values.setup,
+        "ai": values.ai,
+        "ai_program": values.ai_program,
+        "ai_model": values.ai_model,
     }
 
 
+def _settings_write(home: Path, request: dict) -> dict:
+    mails, answers_folder = _field(request, "mails", str), _field(request, "answers", str)
+    ai_fields = {name: _field(request, name, str) for name in _AI_FIELDS}
+    # `save` checks the days itself: an empty field of the page has its own message.
+    settings.save(home, mails, answers_folder, request.get("keep_days"), **ai_fields)
+    return _settings_read(home, request)
+
+
 def _mail_save(home: Path, request: dict) -> dict:
+    purpose = _field(request, "purpose", str)
+    if purpose not in ("conversation", "window"):
+        raise MailError("bad_request", field="purpose")
+    sent = _field(request, "sent", bool)
     header = _field(request, "header", dict)
     for name in _TEXT_FIELDS:
         _field(header, name, str)
@@ -140,7 +201,7 @@ def _mail_save(home: Path, request: dict) -> dict:
             _bytes(attachment, "content")
 
     saved = saved_settings(home)
-    folder = mail_store.save_mail(saved, header, eml, attachments, datetime.now())
+    folder = mail_store.save_mail(saved, header, eml, attachments, datetime.now(), purpose, sent)
     _clean_up(saved)
     failed = [attachment["name"] for attachment in attachments if "error" in attachment]
     return {"folder": str(folder), "failed": failed}
@@ -183,10 +244,70 @@ def _appointment_read(home: Path, request: dict) -> dict:
     return {"content": base64.b64encode(message).decode("ascii")}
 
 
+def _mail_folder(home: Path, request: dict) -> Path:
+    """The folder of a saved mail; only its name comes from the add-on."""
+    given = _field(request, "folder", str)
+    name = given.replace("\\", "/").rpartition("/")[2]
+    mails = saved_settings(home).mails
+    # On Windows, `:` is a drive or a hidden stream.
+    if ":" not in name:
+        try:
+            # Different for a link, for `..`, and for an empty name.
+            real = os.path.realpath(mails)
+            if os.path.realpath(mails / name) == os.path.join(real, name):
+                return mails / name
+        except (OSError, ValueError):
+            pass
+    raise MailError("not_a_mail", folder=given)
+
+
+def _case_find(home: Path, request: dict) -> dict:
+    folder = _mail_folder(home, request)
+    hint, language = _field(request, "hint", str), _field(request, "language", str)
+    return sorting.find_case(_case_settings(home), home, folder, hint, language)
+
+
+def _case_list(home: Path, request: dict) -> list[str]:
+    return cases.company(_case_settings(home)).ids
+
+
+def _case_remember(home: Path, request: dict) -> dict:
+    folder = _mail_folder(home, request)
+    case, instead_of = _field(request, "case", str), _field(request, "instead_of", str)
+    return sorting.remember(_case_settings(home), home, folder, case, instead_of)
+
+
+def _folders_choose(home: Path, request: dict) -> dict:
+    folder = _mail_folder(home, request)
+    case, what, hint = (_field(request, name, str) for name in ("case", "what", "hint"))
+    confirmed = _field(request, "confirmed", bool)
+    return sorting.choose_folders(_case_settings(home), folder, case, what, hint, confirmed)
+
+
+def _put_files(home: Path, request: dict) -> list[dict]:
+    folder = _mail_folder(home, request)
+    # `sorting` checks the entries, as `instruction` does with the dialog.
+    case, files = _field(request, "case", str), _field(request, "files", list)
+    return sorting.put_files(_case_settings(home), folder, case, files)
+
+
+def _instruction_run(home: Path, request: dict) -> dict:
+    folder = _mail_folder(home, request)
+    text, dialog = _field(request, "instruction", str), _field(request, "dialog", list)
+    may_ask, language = _field(request, "may_ask", bool), _field(request, "language", str)
+    return instruction.carry_out(_case_settings(home), folder, text, dialog, may_ask, language)
+
+
 _COMMANDS = {
     "settings_read": _settings_read,
     "settings_write": _settings_write,
     "mail_save": _mail_save,
+    "case_find": _case_find,
+    "case_list": _case_list,
+    "case_remember": _case_remember,
+    "folders_choose": _folders_choose,
+    "put_files": _put_files,
+    "instruction_run": _instruction_run,
     "answers_list": _answers_list,
     "answer_read": _answer_read,
     "attachment_read": _attachment_read,

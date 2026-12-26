@@ -244,7 +244,8 @@ Each package docstring names its layer; imports only go downwards. Details:
 | Fault triggers, alert mails, notices folder, attempts and tally | [faults-and-alerts.md](faults-and-alerts.md) |
 | Ledger tables, domain types, error classes, file locations, locks, logs, pure rules | [data-and-storage.md](data-and-storage.md) |
 | Questions by mail/Telegram, sending originals, mobile upload, take-back | [questions-on-the-road.md](questions-on-the-road.md) |
-| Skills (opencode and Claude Code): setup of scan machine and workstation, skills distributor, skill sync, `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-docs` | [skills.md](skills.md) |
+| Skills (opencode and Claude Code): setup of scan machine and workstation, skills distributor, skill sync, `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-docs`, `vbkb-mail` | [skills.md](skills.md) |
+| Mail assistant for Thunderbird (optional, `vbkb-mail`): parts, places, setup, formats, commands, error codes | [skills.md](skills.md#12-mail-assistant-vbkb-mail) |
 | Add a setting / add-on / connector / command | [config-and-addons.md](config-and-addons.md#where-to-change-what) |
 | Add a new file kind or page | [data-and-storage.md](data-and-storage.md), [rendering.md](rendering.md) |
 
@@ -261,6 +262,6 @@ Each package docstring names its layer; imports only go downwards. Details:
   `_excludes`, `self_check` messages.
 - `module_directory.CORE_COMMAND` duplicates the keys of `cli.COMMANDS` by hand.
 - The dossier job names a company skill (`ai.skill_initial_fill`, `ai.skill_refresh`), but the
-  dossier session loads no skills of the user profile and none is shipped ([skills.md](skills.md), 12).
+  dossier session loads no skills of the user profile and none is shipped ([skills.md](skills.md), 13).
 - Connector timeouts are always classified `job` (`call.launch` passes `None` to
   `error_type_near_deadline`).

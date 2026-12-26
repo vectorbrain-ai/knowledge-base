@@ -1,4 +1,4 @@
-"""The command line: filing and the mail memory for the AI, `check` for the setup."""
+"""The command line: reading, filing and mail memory for the AI, `check` for the setup."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import VERSION, filing, senders, settings
+from . import VERSION, filing, mail_store, senders, settings
 from .formats import MailError
 from .protocol import failure, saved_settings
 
@@ -37,6 +37,11 @@ def _check(home: Path, parser: _Parser, options: list[str]) -> str:
     except MailError:
         state = "unreadable"
     return json.dumps({"version": VERSION, "settings": state})
+
+
+def _read(home: Path, parser: _Parser, options: list[str]) -> str:
+    parser.add_argument("--file", type=Path, required=True)
+    return mail_store.read_text(parser.parse_args(options).file)
 
 
 def _file(home: Path, parser: _Parser, options: list[str]) -> str:
@@ -85,8 +90,9 @@ def _listed(entries: list[dict]) -> str:
 
 _COMMANDS = {
     "check": _check,
+    "read": _read,
     "file": _file,
-    "sender_find": _sender_find,
-    "sender_assign": _sender_assign,
-    "sender_remove": _sender_remove,
+    "sender-find": _sender_find,
+    "sender-assign": _sender_assign,
+    "sender-remove": _sender_remove,
 }

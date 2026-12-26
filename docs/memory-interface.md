@@ -256,11 +256,12 @@ skill sync.
 | Path | Content |
 |---|---|
 | `Skills/<skill>/` | one folder per skill with its `SKILL.md`; the `vbkb-*` skills are replaced on every publish, other folders are left alone |
+| `Skills/.optional/<skill>/` | shipped skills that a workstation gets only when its user asks for them, today `vbkb-mail` (mail assistant for Thunderbird); replaced on every publish too. A dot folder, so that no AI loads them by itself |
 | `Skills/_stand.txt` | one line: time of the last publish (`yyyy-MM-dd HH:mm`), then the git commit of the code if there is one |
 | `Skills/_Template/setup.json` | template for the setup of a workstation: the data sources with `type`, `name`, `purpose` and their path on the scan machine, `inbox_moved` |
 | `Skills/.backup/<skill>.<yyyy-MM-dd-HHmm>/` | the old version of a skill, kept on every publish; a dot folder, so that opencode does not load it |
 
-Folders starting with `_` or `.` are not skills and are never copied to a workstation. opencode
+Folders starting with `_` or `.` are not skills and never reach a workstation by themselves. opencode
 skips only dot folders, so `_Template` never holds a `SKILL.md`. Your own tools for another AI can
 use the same folder.
 

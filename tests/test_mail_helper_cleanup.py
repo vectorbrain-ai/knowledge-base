@@ -117,6 +117,17 @@ def test_removes_only_expired_mails(store):
     assert len(_tree(fresh)) == 4
 
 
+@pytest.mark.parametrize("purpose", [{}, {"purpose": "conversation"}, {"purpose": "window"}])
+def test_the_purpose_of_a_mail_does_not_matter(store, purpose):
+    folder = _save(store, "Plan.pdf")
+    mail = mail_store.read_mail(folder)
+    # Mails saved by older versions do not have the field.
+    mail.pop("purpose")
+    _write(folder / "mail.json", json.dumps(mail | purpose))
+    assert cleanup.clean_up(store, NOW) == 1
+    assert not folder.exists()
+
+
 @pytest.mark.parametrize("keep_days", [0, 10**400])
 def test_never_removes_nothing(store, keep_days):
     _save(store, "Plan.pdf")

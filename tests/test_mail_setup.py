@@ -5,6 +5,7 @@ test may reach the registry, `~/.mozilla` or `~/vbkb-mail`. That a target alone 
 the entry is therefore checked in the text only.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -81,7 +82,9 @@ class Setup:
         self.target = target
         self.program = target / "program"
 
-    def __call__(self, *options, python=sys.executable, language="en_US.UTF-8", status=0):
+    def __call__(
+        self, *options, python=sys.executable, language="en_US.UTF-8", status=0, path=None
+    ):
         script = self.assets / f"mail_setup.{self.kind}"
         if self.kind == "ps1":
             command = [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script]
@@ -95,6 +98,9 @@ class Setup:
             command += [f"-{o.lower()}" if o.startswith("-") else o for o in options]
         environment = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
         environment["LC_ALL"] = language
+        if path is not None:
+            environment = {k: v for k, v in environment.items() if k.upper() != "PATH"}
+            environment["PATH"] = str(path)
         if WINDOWS and self.kind == "sh":
             environment["PATH"] = f"{Path(SHELL).parent}{os.pathsep}{environment['PATH']}"
         done = subprocess.run(
@@ -165,7 +171,7 @@ def test_sets_up(setup):
     assert {p.name for p in setup.program.iterdir()} == names
     assert {p.name for p in setup.target.iterdir()} == {"program", "vbkb-mail.xpi"}
     assert _files(setup.program / "helper") == _files(setup.assets / "helper")
-    assert _check(setup) == {"version": "1", "settings": "missing"}
+    assert _check(setup) == {"version": "2", "settings": "missing"}
 
     manifest = json.loads((setup.program / f"{NAME}.json").read_text(encoding="utf-8"))
     assert manifest["name"] == NAME
@@ -183,7 +189,7 @@ def test_sets_up(setup):
 def test_thunderbird_starts_the_helper(native_setup, tmp_path, folder):
     native_setup.target = tmp_path / folder / "vbkb-mail"
     native_setup()
-    assert _ask(native_setup.target)["version"] == "1"
+    assert _ask(native_setup.target)["version"] == "2"
 
 
 def test_second_run_renews_the_program_only(setup):
@@ -226,7 +232,7 @@ def test_renews_while_the_helper_runs(native_setup):
     try:
         native_setup()
         assert _files(native_setup.program / "helper").keys() >= {"__main__.py"}
-        assert _check(native_setup)["version"] == "1"
+        assert _check(native_setup)["version"] == "2"
         if WINDOWS:
             # Windows does not let go of the folder: all of it stays, nothing half removed.
             before = _files(native_setup.target)
@@ -257,6 +263,57 @@ def test_reason_if_it_fails(setup):
     (setup.assets / "thunderbird" / "manifest.json").rename(setup.assets / "elsewhere.json")
     assert "manifest.json" in setup(status=1)
     assert _files(setup.target) == before
+
+
+def _python_package(file: Path) -> str:
+    """Packs this Python like the package from python.org; returns its SHA-256."""
+    base = Path(sys.base_prefix)
+    unneeded = {"site-packages", "test", "idlelib", "tkinter", "ensurepip", "__pycache__"}
+    with zipfile.ZipFile(file, "w") as package:
+        for path in (base / "python.exe", *base.glob("*.dll")):
+            package.write(path, path.name)
+        package.writestr("python314._pth", "Lib\nDLLs\n.\n")
+        for folder in ("Lib", "DLLs"):
+            for path in (base / folder).rglob("*"):
+                if path.is_file() and not unneeded & set(path.relative_to(base).parts):
+                    package.write(path, path.relative_to(base))
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+@only_windows
+def test_gets_its_own_python(native_setup, tmp_path):
+    package = tmp_path / "python.zip"
+    checksum = _python_package(package)
+    script = native_setup.assets / "mail_setup.ps1"
+    text = script.read_text(encoding="utf-8-sig")
+    text, count = re.subn(r"(?m)^\$PackageUrl = .*$", f"$PackageUrl = '{package.as_uri()}'", text)
+    assert count == 1
+
+    # No Python, `uv` or `winget` within reach, and a package that is not the expected one.
+    script.write_text(text, encoding="utf-8-sig")
+    assert "SHA-256" in native_setup(python=None, path=SYSTEM, status=1)
+    assert not list(native_setup.program.iterdir())
+
+    text, count = re.subn(r"(?m)^\$PackageHash = .*$", f"$PackageHash = '{checksum}'", text)
+    assert count == 1
+    script.write_text(text, encoding="utf-8-sig")
+    # Whatever a broken-off run left does not get in the way.
+    (native_setup.program / "python.new").mkdir()
+    output = native_setup(python=None, path=SYSTEM)
+    # The person learns what is downloaded, from where and to which place.
+    assert "www.python.org" in output and str(native_setup.program / "python") in output
+    own = native_setup.program / "python" / "python.exe"
+    python = (native_setup.program / "python.txt").read_text(encoding="utf-8").strip()
+    assert os.path.samefile(python, own)
+    assert not (native_setup.program / "python.new").exists()
+    assert _check(native_setup)["version"] == "2"
+    assert _ask(native_setup.target)["version"] == "2"
+
+    # Renewing needs no download, removing takes the Python along.
+    package.rename(tmp_path / "elsewhere.zip")
+    native_setup(python=None, path=SYSTEM)
+    native_setup("-Remove", path=SYSTEM)
+    assert not native_setup.program.exists()
 
 
 def test_broken_off_swap_keeps_the_old_copy(setup):
@@ -319,19 +376,64 @@ def test_remove_after_a_broken_off_first_run(setup, left):
 
 
 @only_windows
+@pytest.mark.parametrize("left", ["python.new.zip", "python.new", "python/python314._pth"])
+def test_remove_after_a_broken_off_download(native_setup, left):
+    (native_setup.program / left).mkdir(parents=True)
+    native_setup("-Remove")
+    assert not native_setup.program.exists()
+
+
+def _manual_blocks(language):
+    text = (ASSETS / "manual-setup.md").read_text(encoding="utf-8")
+    blocks = re.findall(rf"^   ```{language}\n(.*?)^   ```$", text, re.DOTALL | re.MULTILINE)
+    return [re.sub(r"(?m)^   ", "", block) for block in blocks]
+
+
+def test_setup_by_hand_gives_the_same(native_setup, tmp_path):
+    native_setup()
+    (starter,) = _manual_blocks("bat" if WINDOWS else "sh")
+    (manifest,) = _manual_blocks("json")
+    assert (native_setup.program / STARTER).read_text(encoding="utf-8") == starter
+    made = json.loads((native_setup.program / f"{NAME}.json").read_text(encoding="utf-8"))
+    by_hand = json.loads(manifest)
+    if not WINDOWS:
+        by_hand["path"] = made["path"]
+    assert by_hand == made
+
+    # Followed step by step, the helper answers as after the setup.
+    program = tmp_path / "by hand & more" / "vbkb-mail" / "program"
+    shutil.copytree(ASSETS / "helper", program / "helper")
+    (program / "python.txt").write_text(f"{sys.executable}\n", encoding="utf-8")
+    (program / STARTER).write_text(starter, encoding="utf-8")
+    (program / STARTER).chmod(0o755)
+    if not WINDOWS:
+        by_hand["path"] = str(program / STARTER)
+    (program / f"{NAME}.json").write_text(json.dumps(by_hand), encoding="utf-8")
+    assert _ask(program.parent)["version"] == "2"
+
+
+def test_setup_by_hand_names_the_same_entry():
+    text = (ASSETS / "manual-setup.md").read_text(encoding="utf-8")
+    windows = (ASSETS / "mail_setup.ps1").read_text(encoding="utf-8-sig")
+    key = re.search(r'\$RegistryKey = "HKCU:(.*)\$Name"', windows)[1]
+    assert f'reg add "HKCU{key}{NAME}" /ve' in text
+    assert f"~/.mozilla/native-messaging-hosts/{NAME}.json" in text
+
+
+@only_windows
 def test_double_click_file(native_setup):
     script = native_setup.assets / "mail_setup.cmd"
     command = f'cmd.exe /d /s /c ""{script}" -Target "{native_setup.target}" -NoRegister'
     command += f' -Python "{sys.executable}""'
     done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert _check(native_setup)["version"] == "1"
+    assert _check(native_setup)["version"] == "2"
 
     command = f'cmd.exe /d /s /c ""{script}" -Target "{native_setup.target}" -NoRegister'
     command += ' -Remove loose"'
     done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     assert done.returncode == 1, done.stdout + done.stderr
-    assert _check(native_setup)["version"] == "1"
+    assert _check(native_setup)["version"] == "2"
 
 
 @pytest.mark.skipif(not SHELL, reason="no shell")

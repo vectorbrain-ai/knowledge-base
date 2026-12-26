@@ -1,33 +1,53 @@
 "use strict";
 
-const status = document.getElementById("status");
-const [mails, answers, keepDays] = ["mails", "answers", "keep_days"].map(id =>
-  document.getElementById(id)
-);
+const $ = id => document.getElementById(id);
+const TEXT_FIELDS = {
+  mails: $("mails"),
+  answers: $("answers_folder"),
+  setup: $("setup"),
+  ai: $("ai"),
+  ai_program: $("ai_program"),
+  ai_model: $("ai_model"),
+};
 
 function show(settings) {
-  mails.value = settings.mails;
-  answers.value = settings.answers;
-  keepDays.value = settings.keep_days;
+  for (const [name, input] of Object.entries(TEXT_FIELDS)) {
+    input.value = settings[name];
+  }
+  $("keep_days").value = settings.keep_days;
+  if (!settings.ai_program || !settings.ai_model) {
+    $("advanced").open = true;
+  }
 }
 
-askHelper("settings_read").then(show, error => {
-  status.textContent = error.message;
+function report(text, className) {
+  $("no_setup").textContent = "";
+  $("status").className = className;
+  $("status").textContent = text;
+}
+
+askHelper("settings_read").then(show, error => report(error.message, "error"));
+
+// The old values belong to the other program. Empty ones are looked for when saving.
+$("ai").addEventListener("change", () => {
+  $("ai_program").value = "";
+  $("ai_model").value = "";
 });
 
-document.getElementById("form").addEventListener("submit", async event => {
+$("settings").addEventListener("submit", async event => {
   event.preventDefault();
-  status.textContent = "";
+  report("", "");
+  const fields = { keep_days: $("keep_days").valueAsNumber };
+  for (const [name, input] of Object.entries(TEXT_FIELDS)) {
+    fields[name] = input.value;
+  }
   try {
-    show(
-      await askHelper("settings_write", {
-        mails: mails.value,
-        answers: answers.value,
-        keep_days: keepDays.valueAsNumber,
-      })
-    );
-    status.textContent = t("settings_saved");
+    show(await askHelper("settings_write", fields));
+    report(t("settings_saved"), "good");
+    if (!$("setup").value) {
+      $("no_setup").textContent = t("settings_no_setup");
+    }
   } catch (error) {
-    status.textContent = error.message;
+    report(error.message, "error");
   }
 });

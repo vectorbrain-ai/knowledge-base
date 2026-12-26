@@ -38,14 +38,19 @@ if (-not $Target) {
     $Target = Join-Path (Get-Location).Path $Target
 }
 $Program = Join-Path $Target 'program'
+$OwnPython = Join-Path $Program 'python'
 $AddOn = Join-Path $Target 'vbkb-mail.xpi'
 $Name = 'de.vectorbrain.vbkb_mail'
+# The embeddable package: unpacked, not installed, and all the helper needs. The checksum is in the
+# file `python-….zip.spdx.json` next to it.
+$PackageUrl = 'https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip'
+$PackageHash = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
 $RegistryKey = "HKCU:\Software\Mozilla\NativeMessagingHosts\$Name"
 
 $Texts = @{
     de = @{
         Done = "Fertig. So geht es in Thunderbird weiter:`n" +
-            "  1. Im Menü `„Extras`“ auf `„Add-ons und Themes`“ klicken.`n" +
+            "  1. Rechts oben auf die drei Striche klicken, dann auf `„Add-ons und Themes`“.`n" +
             "  2. Auf das Zahnrad klicken und `„Add-on aus Datei installieren…`“ wählen.`n" +
             "  3. Diese Datei auswählen:`n     {0}"
         NotRegistered = 'In Thunderbird nicht eingetragen (Testlauf).'
@@ -54,12 +59,12 @@ $Texts = @{
             'Das Add-on entfernen Sie in Thunderbird unter „Add-ons und Themes“.'
         Failed = 'Das hat nicht geklappt: {0}'
         FileMissing = 'Es fehlt {0}. Bitte den Ordner vollständig kopieren.'
-        GettingPython = 'Python 3.14 wird installiert. Das kann ein paar Minuten dauern.'
+        GettingPython = "Der Mailassistent braucht Python 3.14. Es wird jetzt von www.python.org geladen (rund 12 MB).`n" +
+            "Es kommt nur in diesen Ordner und wird nicht in Windows installiert:`n  {0}`n" +
+            'Das kann ein paar Minuten dauern.'
         WrongPython = '{0} ist kein Python 3.14.'
-        NoWinget = '„winget“ fehlt. Bitte im Microsoft Store den „App-Installer“ installieren ' +
-            'und die Einrichtung noch einmal starten.'
-        NoPython = 'Python 3.14 ließ sich nicht installieren. Bitte die Internetverbindung ' +
-            'prüfen und die Einrichtung noch einmal starten.'
+        NoPython = "Python 3.14 ließ sich nicht von www.python.org holen. Bitte die " +
+            "Internetverbindung prüfen und die Einrichtung noch einmal starten.`n{0}"
         InUse = 'Der Mailassistent läuft gerade. Bitte Thunderbird schließen und die ' +
             'Einrichtung noch einmal starten.'
         NotOwn = '{0} gehört nicht zum Mailassistenten. Es wurde nichts geändert.'
@@ -67,7 +72,7 @@ $Texts = @{
     }
     en = @{
         Done = "Done. Continue in Thunderbird:`n" +
-            "  1. In the menu `“Tools`”, click `“Add-ons and Themes`”.`n" +
+            "  1. Click the three lines at the top right, then `“Add-ons and Themes`”.`n" +
             "  2. Click the gear and choose `“Install Add-on From File…`”.`n" +
             "  3. Select this file:`n     {0}"
         NotRegistered = 'Not registered in Thunderbird (test run).'
@@ -76,19 +81,19 @@ $Texts = @{
             'Remove the add-on in Thunderbird under “Add-ons and Themes”.'
         Failed = 'That did not work: {0}'
         FileMissing = '{0} is missing. Please copy the complete folder.'
-        GettingPython = 'Installing Python 3.14. This can take a few minutes.'
+        GettingPython = "The mail assistant needs Python 3.14. It is now downloaded from www.python.org (about 12 MB).`n" +
+            "It only goes into this folder and is not installed in Windows:`n  {0}`n" +
+            'This can take a few minutes.'
         WrongPython = '{0} is not Python 3.14.'
-        NoWinget = '“winget” is missing. Please install “App Installer” from the Microsoft ' +
-            'Store and start the setup again.'
-        NoPython = 'Python 3.14 could not be installed. Please check the internet connection ' +
-            'and start the setup again.'
+        NoPython = "Python 3.14 could not be fetched from www.python.org. Please check the " +
+            "internet connection and start the setup again.`n{0}"
         InUse = 'The mail assistant is running. Please close Thunderbird and start the setup again.'
         NotOwn = '{0} does not belong to the mail assistant. Nothing was changed.'
         NotStarted = "The helper does not start.`n{0}"
     }
     es = @{
         Done = "Listo. Continúa en Thunderbird:`n" +
-            "  1. En el menú «Herramientas», haz clic en «Complementos y temas».`n" +
+            "  1. Haz clic en las tres rayas de arriba a la derecha y luego en «Complementos y temas».`n" +
             "  2. Haz clic en la rueda dentada y elige «Instalar complemento desde archivo…».`n" +
             "  3. Selecciona este archivo:`n     {0}"
         NotRegistered = 'No registrado en Thunderbird (prueba).'
@@ -97,12 +102,12 @@ $Texts = @{
             'Quita el complemento en Thunderbird, en «Complementos y temas».'
         Failed = 'No ha funcionado: {0}'
         FileMissing = 'Falta {0}. Copia la carpeta completa.'
-        GettingPython = 'Instalando Python 3.14. Puede tardar unos minutos.'
+        GettingPython = "El asistente de correo necesita Python 3.14. Se descarga ahora de www.python.org (unos 12 MB).`n" +
+            "Solo va a esta carpeta y no se instala en Windows:`n  {0}`n" +
+            'Puede tardar unos minutos.'
         WrongPython = '{0} no es Python 3.14.'
-        NoWinget = 'Falta «winget». Instala «Instalador de aplicación» desde Microsoft Store ' +
-            'e inicia la instalación de nuevo.'
-        NoPython = 'No se ha podido instalar Python 3.14. Comprueba la conexión a internet ' +
-            'e inicia la instalación de nuevo.'
+        NoPython = "No se ha podido descargar Python 3.14 de www.python.org. Comprueba la " +
+            "conexión a internet e inicia la instalación de nuevo.`n{0}"
         InUse = 'El asistente de correo está en marcha. Cierra Thunderbird e inicia la ' +
             'instalación de nuevo.'
         NotOwn = '{0} no pertenece al asistente de correo. No se ha cambiado nada.'
@@ -176,10 +181,32 @@ function Find-Program([string]$File) {
         Select-Object -First 1 -ExpandProperty Source
 }
 
-function Find-UvPython([string]$Uv) {
-    $found = Invoke-Program $Uv @('python', 'find', '--no-project', '--system', '3.14')
-    if ($found.Code -eq 0) {
-        return Resolve-Python $found.Output
+function Get-OwnPython {
+    # Unpacked next to its final place first: a broken-off run leaves no half Python there.
+    $new = Join-Path $Program 'python.new'
+    $package = "$new.zip"
+    [void][IO.Directory]::CreateDirectory($Program)
+    Remove-Leftover $new
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $client = New-Object Net.WebClient
+        if ($client.Proxy) {
+            $client.Proxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials
+        }
+        $client.DownloadFile($PackageUrl, $package)
+        if ((Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash -ne $PackageHash) {
+            throw 'SHA-256'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($package, $new)
+        Remove-Leftover $OwnPython
+        [IO.Directory]::Move($new, $OwnPython)
+    } catch {
+        $reason = $_.Exception.GetBaseException().Message
+        Remove-Leftover $new
+        throw ($Text.NoPython -f $reason)
+    } finally {
+        Remove-Leftover $package
     }
 }
 
@@ -191,38 +218,20 @@ function Get-Python {
         }
         return $found
     }
-    $onPath = Find-Program 'python.exe'
-    if ($onPath) {
-        $found = Resolve-Python $onPath
-        if ($found) {
-            return $found
+    $file = Join-Path $OwnPython 'python.exe'
+    foreach ($candidate in $file, (Find-Program 'python.exe')) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate)) {
+            $found = Resolve-Python $candidate
+            if ($found) {
+                return $found
+            }
         }
     }
-    $uv = Find-Program 'uv.exe'
-    if ($uv) {
-        $found = Find-UvPython $uv
-        if ($found) {
-            return $found
-        }
-    }
-    Write-Host $Text.GettingPython
-    if (-not $uv) {
-        if (-not (Find-Program 'winget.exe')) {
-            throw $Text.NoWinget
-        }
-        & winget.exe install --exact --id astral-sh.uv --source winget `
-            --accept-source-agreements --accept-package-agreements | Out-Host
-        # winget changes the PATH of the user, not that of a running program.
-        $env:PATH += ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-        $uv = Find-Program 'uv.exe'
-        if (-not $uv) {
-            throw $Text.NoPython
-        }
-    }
-    & $uv python install 3.14 | Out-Host
-    $found = Find-UvPython $uv
+    Write-Host ($Text.GettingPython -f $OwnPython)
+    Get-OwnPython
+    $found = Resolve-Python $file
     if (-not $found) {
-        throw $Text.NoPython
+        throw ($Text.WrongPython -f $file)
     }
     return $found
 }
@@ -275,7 +284,7 @@ function Install-Assistant {
             throw ($Text.NotStarted -f $check.All)
         }
         $packed = Invoke-Program $pythonFile `
-            @('-I', '-c', $PackAddOn, (Join-Path $PSScriptRoot 'thunderbird'), "$AddOn.new")
+            @('-I', '-X', 'utf8', '-c', $PackAddOn, (Join-Path $PSScriptRoot 'thunderbird'), "$AddOn.new")
         if ($packed.Code -ne 0) {
             throw $packed.All
         }
@@ -315,7 +324,8 @@ function Install-Assistant {
 
 function Test-OwnProgram {
     # Empty or without a finished helper: a first run that was broken off.
-    $own = "$Name.json", 'helper\vbkb_mail', 'helper.new', 'helper.old\vbkb_mail'
+    $own = "$Name.json", 'helper\vbkb_mail', 'helper.new', 'helper.old\vbkb_mail',
+        'python.new', 'python.new.zip', 'python\python314._pth'
     return -not (Get-ChildItem -LiteralPath $Program -Force) -or
         ($own | Where-Object { Test-Path -LiteralPath (Join-Path $Program $_) })
 }
@@ -335,7 +345,7 @@ function Remove-Assistant {
     Write-Host ($Text.Removed -f $Target)
 }
 
-# uv and the helper write UTF-8; the console gets its own encoding back at the end.
+# The helper writes UTF-8; the console gets its own encoding back at the end.
 $encoding = [Console]::OutputEncoding
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
 $status = 0

@@ -93,6 +93,9 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
   archives.
 - **Plain files, any AI.** The memory is Markdown and plain HTML: start page, case pages,
   full-text search. Any AI at the workplace can read it, and so can you.
+- **Answer mails with it.** Optional, for Thunderbird: one click hands a mail to your AI; it finds
+  the case, looks things up and writes the answer. A second click opens the answer in Thunderbird.
+  You read it and send it yourself.
 - **Ask from the road.** Optional add-ons: ask by mail or Telegram, have originals sent to you,
   file a document into the right folder by one sentence.
 - **Runs on its own, within your limits.** A service that looks for changes every few
@@ -169,6 +172,7 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
 - **Windows service:** runs only while the user who set it up is signed in.
 - **Waking:** whether vbkb can wake a sleeping computer in energy saving mode depends on the
   hardware and the power settings of the system.
+- **Mail assistant:** Thunderbird 140 or newer, not from Snap or Flatpak. Outlook is not supported.
 - **Folder layout:** one case folder per matter (see [What it is built for](#what-it-is-built-for)).
 - **Security:** the scan machine reads documents from strangers, and AI can be misled by what it
   reads. Run it without admin rights, as the [setup guide](docs/setup-vbkb.md) describes — and
@@ -190,7 +194,8 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
   own monitoring or tools.
 - **[User guide](docs/user-guide.en.md)** — for staff at the workplace: the case pages, notes,
   requests, asking the AI; questions from the road by [mail](docs/user-guide-mail.en.md) and
-  [Telegram](docs/user-guide-telegram.en.md).
+  [Telegram](docs/user-guide-telegram.en.md); the
+  [mail assistant for Thunderbird](docs/user-guide-mail-assistant.en.md).
 - **In the memory** — the setup places the docs for the AI there, so the AI at every workplace
   can answer questions about vbkb.
 

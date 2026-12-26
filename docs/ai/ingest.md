@@ -270,6 +270,8 @@ flowchart TD
 
 - `read(path, depth, values)` dispatches by extension, after these checks in order: Office lock file, no reader, empty file. Beginning extensions: `EXTENSION_BEGINNING` = pdf, docx, xlsx, xlsm, xls, doc, txt, csv, md, msg, eml. Full depth (`EXTENSION_FULL`) excludes mails. Kind = extension (`text-pdf` for PDF, `xlsm` becomes `xlsx`).
 - Mails (`.eml` via `email`, `.msg` via olefile) yield subject, sender, mail date and attachment list (name, checksum) into the manifest entry, plus the attachments as container content.
+  - `.eml` text (`_eml_shown`): all visible `text/plain` and `text/html` parts in order, joined by a blank line, not into attached mails. Of a `multipart/alternative` one version: plain before HTML, unless it is empty. A named inline text part gets `[name]` in front and stays an attachment.
+  - `.eml` attachments (`_eml_files`, for both lists): what `iter_attachments` names, without unnamed text parts that stand in the text; then files inside any version of a `multipart/alternative`, each once. Embedded images, style sheets, RTF versions and calendar parts there do not count. A further text part with an unknown character set stays an attachment.
 - Special text sources (literal values):
   - `"lock_file"` (Office `~$` file)
   - `"ohne-leser"` (no reader: name only, warning `"no text extractor for .<ext>"`)

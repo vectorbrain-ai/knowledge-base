@@ -241,6 +241,29 @@ schon ein eigenes Gedächtnis haben, und legt die Ordner `Input`, `Output`, `Scr
 Danach kommen die Skills von selbst aus dem Gedächtnis: opencode liest sie bei jedem Start direkt
 dort, Claude Code holt sie bei jedem Start über den Abgleich — auch den Einrichtungsskill selbst.
 
+## Mailassistent für Thunderbird, auf Wunsch
+
+Mit dem Mailassistenten bearbeitet die KI Mails aus Thunderbird: Sie findet den Vorgang, schlägt nach und
+schreibt die Antwort, gesendet wird von Hand. Die Einrichtung des Arbeitsplatzes installiert ihn
+nicht und fragt nicht danach. Ist der Arbeitsplatz fertig, sagen Sie Ihrem KI-Agenten:
+
+> **„Richte den Mailassistenten ein.“**
+
+Er führt Sie durch: Sie starten selbst ein kleines Einrichtungsprogramm, installieren ein Add-on in
+Thunderbird und prüfen dessen Einstellungen. Admin-Rechte braucht es nicht.
+
+- **Python 3.14** braucht das Hilfsprogramm, das Thunderbird mit der KI verbindet. Fehlt es, holt
+  die Einrichtung es: unter Linux mit `uv` von astral.sh für Ihr Benutzerkonto, unter Windows von
+  www.python.org (rund 12 MB), nur in den Ordner `vbkb-mail\program` in Ihrem Benutzerordner. Sperrt
+  eine Firewall diese Adressen, geben Sie sie frei oder installieren Sie Python 3.14 vorher selbst.
+- **Von Hand:** Wer jeden Schritt selbst machen will, sagt das dem KI-Agenten oder folgt der
+  Anleitung `manual-setup.md` (englisch) im Ordner `skills/vbkb-mail/assets` des Programms.
+- **Nach einem Update von vbkb** erneuert sich der Mailassistent nicht von selbst. Sagen Sie den Satz
+  noch einmal, und installieren Sie danach das neue Add-on.
+
+Bedienung, Datenschutz, Erneuern und Entfernen:
+[Mailassistent für Thunderbird](user-guide-mail-assistant.de.md).
+
 ## Scan-Rechner und Arbeitsplatz auf einem Rechner
 
 Das geht: Richten Sie zuerst den Scan-Rechner ein, dann auf demselben Rechner den Arbeitsplatz.

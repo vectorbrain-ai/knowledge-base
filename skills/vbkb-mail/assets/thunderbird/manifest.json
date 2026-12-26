@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_app_name__",
   "description": "__MSG_app_description__",
-  "version": "1",
+  "version": "1.1",
   "default_locale": "en",
   "browser_specific_settings": {
     "gecko": {
@@ -19,14 +19,14 @@
     "notifications"
   ],
   "background": {
-    "scripts": ["common.js", "background.js"]
+    "scripts": ["common.js", "save_mail.js", "background.js"]
   },
   "options_ui": {
     "page": "settings.html",
     "open_in_tab": true
   },
   "message_display_action": {
-    "default_title": "__MSG_edit_with_ai__",
+    "default_title": "__MSG_app_name__",
     "default_icon": "icon.svg"
   },
   "action": {

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="app_name"></title>
+  <link rel="stylesheet" href="page.css">
+  <link rel="stylesheet" href="mail.css">
+</head>
+<body>
+  <header>
+    <h1 id="subject"></h1>
+    <small id="from"></small>
+  </header>
+  <div class="row">
+    <button id="file_mail" class="big" data-i18n="file_mail"></button>
+    <button id="file_attachments" class="big" data-i18n="file_attachments"></button>
+  </div>
+  <form id="form">
+    <textarea id="instruction" rows="3" data-i18n-placeholder="instruction_hint"></textarea>
+    <button id="go" data-i18n="go"></button>
+  </form>
+  <section id="drafts" class="panel" role="status"></section>
+  <main id="stage" class="panel" role="status" tabindex="-1"></main>
+  <footer>
+    <button id="hand_over" class="link" data-i18n="edit_with_ai"></button>
+  </footer>
+  <script src="common.js"></script>
+  <script src="open_answer.js"></script>
+  <script src="mail.js"></script>
+</body>
+</html>

@@ -18,8 +18,8 @@ def to_message(appointment: dict, uid: str, now: datetime) -> bytes:
     title = _clean(" ".join(appointment["title"].split()))
     subject = Header(title, "utf-8", header_name="Subject").encode(linesep="\r\n")
     lines = [
-        "From: Mail assistant <mail-assistant@vbkb-mail.invalid>",
-        "To: Mail assistant <mail-assistant@vbkb-mail.invalid>",
+        "From: vbkb-mail <mail-assistant@vbkb-mail.invalid>",
+        "To: vbkb-mail <mail-assistant@vbkb-mail.invalid>",
         f"Subject: {subject}",
         f"Date: {format_datetime(now)}",
         "MIME-Version: 1.0",

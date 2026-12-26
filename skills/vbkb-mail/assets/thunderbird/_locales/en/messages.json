@@ -3,13 +3,13 @@
     "message": "Mail assistant"
   },
   "app_description": {
-    "message": "Hands a mail to the AI and opens its answer as a draft. Never sends anything itself."
+    "message": "Files mails in the right project and prepares replies and appointments with the AI. Never sends anything itself."
   },
   "language": {
     "message": "en"
   },
   "edit_with_ai": {
-    "message": "Edit with AI"
+    "message": "Edit with AI (in a conversation)"
   },
   "fetch_answer": {
     "message": "Get answer"
@@ -17,17 +17,14 @@
   "helper_missing": {
     "message": "The helper program is missing or out of date. Please run the setup again."
   },
-  "mail_saved": {
-    "message": "Mail saved for the AI"
-  },
-  "mail_not_saved": {
-    "message": "Mail not saved"
-  },
   "attachments_failed": {
     "message": "Not saved separately, only inside mail.eml: {names}"
   },
   "select_one_mail": {
     "message": "Please select exactly one mail."
+  },
+  "mail_encrypted": {
+    "message": "The mail is encrypted. So that its content does not lie unprotected on the computer, it cannot be processed here."
   },
   "answers_loading": {
     "message": "Looking for answers …"
@@ -62,9 +59,6 @@
   "settings_title": {
     "message": "Mail assistant – Settings"
   },
-  "settings_intro": {
-    "message": "Two folders on this computer. They are created if they do not exist."
-  },
   "mails_folder": {
     "message": "Mails for the AI"
   },
@@ -80,11 +74,239 @@
   "settings_saved": {
     "message": "Saved, both folders exist."
   },
+  "file_mail": {
+    "message": "File mail"
+  },
+  "file_attachments": {
+    "message": "File attachments"
+  },
+  "file_attachments_count": {
+    "message": "File attachments ({count})"
+  },
+  "file_both": {
+    "message": "File everything"
+  },
+  "no_attachments": {
+    "message": "No attachments"
+  },
+  "instruction_hint": {
+    "message": "Or say what to do: “Reply that this is fine and enter the appointment.”"
+  },
+  "go": {
+    "message": "Go"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "continue": {
+    "message": "Continue"
+  },
+  "file": {
+    "message": "File"
+  },
+  "open": {
+    "message": "Open"
+  },
+  "mail_reading": {
+    "message": "Reading the mail …"
+  },
+  "case_searching": {
+    "message": "Looking for the project …"
+  },
+  "filing_under": {
+    "message": "Filing under {case} …"
+  },
+  "filing_file": {
+    "message": "Filing {name} …"
+  },
+  "ai_working": {
+    "message": "The AI is working …"
+  },
+  "mail_handing_over": {
+    "message": "Handing over the mail …"
+  },
+  "mail_handed_over": {
+    "message": "The mail has been handed over."
+  },
+  "not_handed_over": {
+    "message": "The mail has not been handed over: {reason}"
+  },
+  "say_take_the_mail": {
+    "message": "Now tell your AI: “Take the mail.”"
+  },
+  "case_right": {
+    "message": "{case}, right?"
+  },
+  "yes_file": {
+    "message": "Yes, file it"
+  },
+  "yes_file_there": {
+    "message": "Yes, file it there"
+  },
+  "other_case": {
+    "message": "Another project"
+  },
+  "which_of_these": {
+    "message": "Which project is it?"
+  },
+  "which_case": {
+    "message": "Which project does the mail belong to?"
+  },
+  "case_unclear": {
+    "message": "I cannot place this one. Which project does the mail belong to?"
+  },
+  "case_doubtful": {
+    "message": "This does not quite fit {case}. File it there anyway?"
+  },
+  "choose_case": {
+    "message": "Please choose the project:"
+  },
+  "no_cases": {
+    "message": "There is no project in the company memory yet."
+  },
+  "why_sender": {
+    "message": "as with earlier mails from this sender"
+  },
+  "why_number": {
+    "message": "the number is in the subject"
+  },
+  "remembered": {
+    "message": "remembered: the next mail from this sender goes there by itself."
+  },
+  "remembered_several": {
+    "message": "remembered: this sender belongs to several projects, so from now on the content of the mail decides. If it is not clear, you are asked."
+  },
+  "filed_under": {
+    "message": "Filed under {case}"
+  },
+  "case_title": {
+    "message": "Project {case}"
+  },
+  "case_folder": {
+    "message": "Project folder"
+  },
+  "filed_in": {
+    "message": "{name} in {folder}"
+  },
+  "filed_in_case": {
+    "message": "{name} in the project folder"
+  },
+  "already_in": {
+    "message": "{name} was already in {folder}"
+  },
+  "already_in_case": {
+    "message": "{name} was already in the project folder"
+  },
+  "picture_skipped": {
+    "message": "{name}: picture from the text, not filed"
+  },
+  "attachment_not_read": {
+    "message": "{name}: could not be read from the mail"
+  },
+  "not_filed": {
+    "message": "{name} not filed: {reason}"
+  },
+  "which_folder": {
+    "message": "{name}: Where should it go?"
+  },
+  "wrong_case": {
+    "message": "Belongs somewhere else"
+  },
+  "delete_wrong_copies": {
+    "message": "It will be filed there again. Please delete the wrong copies yourself:"
+  },
+  "not_done": {
+    "message": "Not done: {text}"
+  },
+  "nothing_done": {
+    "message": "Nothing came of that. Please put it differently."
+  },
+  "reply_ready": {
+    "message": "Reply prepared to {to}"
+  },
+  "appointment_ready": {
+    "message": "Appointment prepared: {title}, {time}"
+  },
+  "attachment": {
+    "message": "Attachment: {path}"
+  },
+  "mails_hint": {
+    "message": "The mails you file or hand over are kept here. The folder is created if it does not exist."
+  },
+  "answers_hint": {
+    "message": "The AI puts replies and appointments here. The folder is created if it does not exist."
+  },
+  "keep_days_hint": {
+    "message": "Applies to the mails and the answers in both folders."
+  },
+  "setup_file": {
+    "message": "Setup file"
+  },
+  "setup_hint": {
+    "message": "Full path of your company’s setup.json. Leave it empty to have it looked for."
+  },
+  "advanced": {
+    "message": "Advanced"
+  },
+  "ai": {
+    "message": "AI program"
+  },
+  "ai_hint": {
+    "message": "The one you work with on this computer."
+  },
+  "ai_program": {
+    "message": "Path of the program"
+  },
+  "ai_program_hint": {
+    "message": "Full path of the program file. Leave it empty to have it looked for."
+  },
+  "ai_model": {
+    "message": "Model"
+  },
+  "ai_model_hint": {
+    "message": "Name of the model as the AI program knows it. Leave it empty to use the default."
+  },
+  "not_remembered_own_mail": {
+    "message": "not remembered, because the mail is from you."
+  },
+  "not_remembered_forwarded": {
+    "message": "not remembered, because the mail was forwarded."
+  },
+  "not_remembered_other_reply_address": {
+    "message": "not remembered, because the reply goes to another address."
+  },
+  "not_remembered_shared_number": {
+    "message": "not remembered: there are several projects with this number, so you are asked every time."
+  },
+  "not_remembered_unreadable": {
+    "message": "not remembered: the list of known senders cannot be read or written. Please have the file senders.json in the folder vbkb-mail checked."
+  },
+  "settings_no_setup": {
+    "message": "The setup file is still missing. Mails can only be filed once it is entered above."
+  },
+  "error_ai_cancelled": {
+    "message": "Cancelled."
+  },
+  "error_ai_failed": {
+    "message": "The AI gave no usable answer: {reason}"
+  },
+  "error_ai_missing": {
+    "message": "{program} was not found on this computer. Please enter its path in the settings of this add-on under “Advanced”."
+  },
+  "error_ai_no_model": {
+    "message": "No AI model is set. Please enter one in the settings of this add-on under “Advanced”."
+  },
+  "error_ai_timeout": {
+    "message": "The AI took too long and was stopped."
+  },
   "error_answer_unreadable": {
     "message": "The file “{file}” cannot be read or no longer exists."
   },
+  "error_attach_without_reply": {
+    "message": "Attachment without a reply text: {names}"
+  },
   "error_attachment_missing": {
-    "message": "The attachment “{name}” was not found or cannot be read."
+    "message": "The attachment “{name}” was not found, cannot be read, or its path is too long."
   },
   "error_bad_address": {
     "message": "This is not a single mail address."
@@ -107,8 +329,17 @@
   "error_bad_value": {
     "message": "The value in the field “{field}” is invalid."
   },
+  "error_case_unknown": {
+    "message": "There is no project “{case}” in the company memory."
+  },
   "error_copy_incomplete": {
     "message": "Not copied completely: {path}"
+  },
+  "error_file_missing": {
+    "message": "The file “{path}” does not exist. Please check the path."
+  },
+  "error_file_not_found": {
+    "message": "File to attach not found: {name}"
   },
   "error_folder_missing": {
     "message": "The folder “{folder}” cannot be reached."
@@ -129,7 +360,10 @@
     "message": "One folder is inside the other. Please choose two separate folders."
   },
   "error_no_message_id": {
-    "message": "The mail has no ID, for example because it is a draft. That is why it cannot be handed over."
+    "message": "The mail has no ID, for example because it is a draft. That is why it cannot be processed here."
+  },
+  "error_no_setup": {
+    "message": "Your company’s setup file was not found. Please enter it in the settings of this add-on."
   },
   "error_no_such_attachment": {
     "message": "This attachment no longer exists."
@@ -142,6 +376,9 @@
   },
   "error_not_configured": {
     "message": "The folders are not set yet. Please enter and save them in the settings of this add-on."
+  },
+  "error_not_in_case": {
+    "message": "The folder “{path}” does not belong to this project."
   },
   "error_not_json": {
     "message": "The file is damaged or incomplete."
@@ -158,11 +395,17 @@
   "error_settings_unreadable": {
     "message": "The settings cannot be read. Please enter and save them again in the settings of this add-on."
   },
+  "error_setup_unreadable": {
+    "message": "The setup file cannot be read: {path}. Please check it in the settings of this add-on."
+  },
   "error_target_exists": {
     "message": "There already is a file at the target: {path}"
   },
   "error_target_folder_missing": {
     "message": "The target folder “{folder}” does not exist."
+  },
+  "error_time_unclear": {
+    "message": "Appointment “{title}”: the time is unclear."
   },
   "error_too_large": {
     "message": "The file is too large."

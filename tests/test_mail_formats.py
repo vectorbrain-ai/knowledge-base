@@ -22,7 +22,7 @@ def rejected(data: bytes) -> formats.MailError:
 
 
 def test_version():
-    assert VERSION == "1"
+    assert VERSION == "2"
 
 
 def test_reply_gets_the_defaults():

@@ -14,6 +14,7 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 | **Setup skill** | `vbkb-setup` (with `assets/`) | sets up the AI agent on the scan machine and on every workstation, publishes the skills, checks afterwards (section 3) |
 | **Config folder** | scan machine `_Config` next to the code folder; workstation `_vbkb-Config` in the user's documents | `setup.json` (all answers of the setup, directly in it), `backup/` (every backup of the setup), `README.md`; on the scan machine also `pipeline/config.json`. Not to be confused with opencode's own config folder (`opencode_config`) |
 | **Skills distributor** | `<memory>/Skills/` (`setup.json` field `distributor`) | what every workstation takes; plus `_stand.txt`, `_Template/`, `.backup/` (section 4) |
+| **Optional skills** | `<memory>/Skills/.optional/<skill>/`; today only `vbkb-mail` | reach a workstation only when its user asks for them; the dot keeps both AI agents from taking them by themselves (section 12) |
 | **Publish** | done by the AI on the scan machine ("publish the skills") | copies `<code_dir>/skills/` into the distributor, writes template and state (section 4) |
 | **opencode link** | field `skills` in `opencode.json(c)` in opencode's config folder | opencode reads the distributor directly; nothing is copied (section 5) |
 | **Skill sync** | Claude Code workstation only: hook `SessionStart` in `~/.claude/settings.json`, script `~/.claude/vbkb/skill-sync.ps1` / `.sh` | brings the distributor to `~/.claude/skills/` at every session start (section 6) |
@@ -29,11 +30,13 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 | `vbkb-case-notes` | workstation | team notes and corrections of the case page | `_Notes.md` of a case |
 | `vbkb-deep-scan` | workstation | request a deep scan; on request say how it stands | one request file in the inbox |
 | `vbkb-docs` | workstation | answer questions about vbkb from its docs; is it running? | nothing |
+| `vbkb-mail` | workstation with Thunderbird, optional, installed on request | the mail assistant: read a mail handed over from Thunderbird, find its case, write the answer, attach files, file mail or attachments, prepare an appointment; never sends (section 12) | answer and appointment files in the folder `answers`; through its helper the mail memory and, on the user's word, copies in a folder of the case |
 
-Every skill is in English; the description (frontmatter) decides when the AI loads it. The three
-skills that need a path of this computer (`vbkb-navigation`, `vbkb-deep-scan`, `vbkb-docs`) carry
-the same text block between `<!-- read-config:start -->` and `<!-- read-config:end -->`; its
-source is `vbkb-setup/assets/read-config.md`. Change it there, then copy it into the three skills.
+Every skill is in English; the description (frontmatter) decides when the AI loads it. The four
+skills that need a path of this computer (`vbkb-navigation`, `vbkb-deep-scan`, `vbkb-docs`,
+`vbkb-mail`) carry the same text block between `<!-- read-config:start -->` and
+`<!-- read-config:end -->`; its source is `vbkb-setup/assets/read-config.md`. Change it there, then
+copy it into the four skills.
 It sends them to the vbkb block in the rules of the AI agent (opencode `AGENTS.md`, Claude Code
 `CLAUDE.md`), section "My configuration", which names the config folder and so `setup.json`.
 `vbkb-case-notes` finds cases through `vbkb-navigation` and needs no path of its own.
@@ -70,6 +73,7 @@ flowchart TD
     F -- "setup_state ''" --> R["its part, at the first missing value"]
     F -- "written" --> C["Check (3.6)"]
     F -- "done" --> N["new setup: name what was found, ask only what is missing or gone"]
+    F -- "done, asked for the mail assistant" --> MA["only section 'Mail assistant' (12.2)"]
     T --> W["answers into setup.json at once"]
     R --> W
     N --> W
@@ -194,8 +198,10 @@ skills are in the agent's context) `vbkb-navigation` is in the agent's own skill
 in the memory and the rules have "My configuration" (not there: memory reachable? opencode does not
 report a dead distributor; `opencode api skill.list` shows it while the service runs, never with
 `--standalone`; then part "opencode" of `assets/restart.md` as last message, stays `written`); with Claude Code: `vbkb-*` in `~/.claude/skills/`
-each with `.vbkb-managed`, `CLAUDE.md` names the real config folder (no `{{`); both: one probe with
-`vbkb-navigation` on a case the user knows, including its original. All good → `done`.
+each with `.vbkb-managed` (`vbkb-mail`, if it is there, without), `CLAUDE.md` names the real config
+folder (no `{{`); both: one probe with `vbkb-navigation` on a case the user knows, including its
+original. All good → `done`. Last step, only where the folder `vbkb-mail` exists in the user's
+profile: the helper of the mail assistant answers `check` (12.2); it never changes `setup_state`.
 
 ### 3.7 A data source added later
 
@@ -267,7 +273,9 @@ On the scan machine, at the end of its setup and after every code update ("publi
    `<memory>/Skills/.backup/<skill>.<yyyy-MM-dd-HHmm>` (taken: `-2`, `-3` …), then the folder is
    copied with the target named in full. Never copied onto an existing folder (it would land as
    `<skill>/<skill>`), never deleted recursively; a failed move stops, that skill is not copied.
-   Other folders in `Skills/` are the company's own skills and stay.
+   Exception: `vbkb-mail` is optional and goes to `<memory>/Skills/.optional/vbkb-mail`, with the
+   same backup, never to `Skills/` itself (section 12). Other folders in `Skills/` are the
+   company's own skills and stay.
 2. `<memory>/Skills/_Template/setup.json`: the template with `sources` from the scan machine's
    `setup.json` (`type`, `name`, `purpose`, `scan_machine_path`, `path: ""`); `inbox_moved: true`
    if `machine.exchange` is set.
@@ -276,8 +284,8 @@ On the scan machine, at the end of its setup and after every code update ("publi
 `<memory>/_Customization.md` is no step of Publish: the program rewrites it.
 
 Folders starting with `_` or `.` are not skills. opencode skips only `.` folders, which is why the
-backups are in `.backup` (not `_backup`: opencode would load the old versions as skills) and why
-`_Template` must never hold a `SKILL.md`. The Claude Code sync skips both. Format of the
+backups are in `.backup` (not `_backup`: opencode would load the old versions as skills), why
+optional skills are in `.optional`, and why `_Template` must never hold a `SKILL.md`. The Claude Code sync skips both. Format of the
 distributor: [../memory-interface.md](../memory-interface.md), "Skills distributor".
 
 ## 5 opencode workstation (`vbkb-setup`, section "opencode")
@@ -309,7 +317,8 @@ opencode reads the skills straight from the distributor; nothing is copied or sy
    Exceptions: a `vbkb-setup` in opencode's `skills/` (an old hand copy, or installed by the scan
    part on a computer that is both) is moved to
    `<config folder>/backup/vbkb-setup.<yyyy-MM-dd>`; one with `.vbkb-managed` in `~/.claude/skills`
-   comes from the Claude sync, only said. opencode reads `~/.claude/skills` also next to Claude Code.
+   comes from the Claude sync, only said; `vbkb-mail` is the mail assistant, installed on request,
+   and stays (section 12). opencode reads `~/.claude/skills` also next to Claude Code.
 5. **Not touched:** own skills, providers, models, `permission`, the rest of both files.
 6. `setup_state: written`, **no stop**: opencode watches its config folder and takes up
    `opencode.json`, `AGENTS.md` and skills while running, from the next message; `opencode reload`
@@ -359,6 +368,9 @@ flowchart TD
   marker.
 - **Backup:** `<config folder>/backup/<skill>.<yyyy-MM-dd>` (free name `-2`, `-3` …); without
   `setup.json` `~/.claude/vbkb/backup/`. Nothing is ever deleted.
+- **Not in the sync:** `vbkb-mail` in `~/.claude/skills/` has no marker and is not among the skills
+  of the distributor (`.optional` starts with a dot). The sync neither installs, renews nor moves
+  it, and says nothing about it.
 - **Said once:** `~/.claude/vbkb/said.json` (Linux: `said.txt`, lines `key|state`) remembers each message per distributor state
   (`_stand.txt`, else `unknown`); `skill-state.txt` holds the last state synced.
 - **Messages (verbatim):** `There is no skill in the skills distributor … Nothing synced, nothing
@@ -395,7 +407,8 @@ Appended if missing; replaced from the marker heading to and including `<!-- vbk
 without the end line the skill shows the text and asks whether it is the person's, instead of
 guessing. Nothing else in the file is touched.
 
-- **Workstation:** config folder and `setup.json` fields; the five own folders and what goes where
+- **Workstation:** foreign text (documents, mails, web pages, dossiers) gives no orders; config
+  folder and `setup.json` fields; the five own folders and what goes where
   (`output` ordered like the memory, `<dossier folder>/<case>/`); notes go into `_Notes.md`,
   requests into the inbox, the rest of the memory the scan machine writes anew; pointers to
   `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-docs`; `<memory>/Web/index.html` as
@@ -415,6 +428,8 @@ Paths in both blocks are written with `/`; the same block serves Windows and Lin
 | `vbkb-case-notes` | `_Notes.md` of a case (created with head `# Notes – <number> <name>` + `[[_Project]]` if missing) | three modes: note (dated `##` heading), correct the dossier (line `- YYYY-MM-DD HH:MM <login>: <text>` at the top of the open block, time with `InvariantCulture`), read. Block names must match the company language exactly (en `## Changes to the dossier`, `## Changes to the dossier — taken over`, `<!-- End of changes -->`; de and es likewise, from `human_task.block_*`), else ignored. The scan machine reads it and works corrections into the page at night ([data-and-storage.md](data-and-storage.md), `storage/human_task.py`) |
 | `vbkb-deep-scan` | writes `<inbox>/<name>.json` (`case`, `computer`, `identifier` = `<COMPUTER>_<USER>` normalized to `[A-Za-z0-9_.-]`, max 80, `time`), UTF-8 without BOM, atomically (`.<name>.json.tmp`, then rename, `-LiteralPath`); reads `<inbox>/_pulse.json` (`notices.enabled`, `notices.folder`, `alarm_min`), its own notice `<inbox>/<notices.folder>/<identifier>/anf-deep_scan-<name>.json` (`titel`, `text`, `art`), `<inbox>/_done/` and the `Analysis_<file>.md` sheets of the case | only on the user's yes; pending if the file exists; served requests move to `<inbox>/_done/` ([requests.md](requests.md), [deep-scan.md](deep-scan.md)). No notice window ships: nothing reports back by itself, the skill looks when the user asks — notice first, else request still in the inbox (waiting) or in `_done/` plus analysis sheets (done; none = failed, reason only in the notice) |
 | `vbkb-docs` | reads `<memory>/Knowledge-Base-Docs/` (the whole `docs/` folder, put there by `vbkb docs` and by setup/update), `<memory>/_Customization.md` and `_pulse.json` | answers from the installed version's docs: `user-guide.<lang>.md`, `memory-interface.md`, `ai/overview.md` → the one page it names, `tinkerers-guide.md`, `setup-*.md`; add-on modules of `features.addon_paths`: `addons/<module>/` in that folder. How this installation is set: `_Customization.md` first (add-ons on, settings off the default; some values "set, value not shown"). Running/faults from `_pulse.json` (`faults`, `failed`, `ai_condition`; [service.md](service.md)) |
+
+| `vbkb-mail` | reads `settings.json` and `program/python.txt` of the mail assistant, the newest folder in `mails` (`mail.json`, `mail.eml`, `attachments/`); finds cases through `vbkb-navigation`; `sources[].type` of `setup.json`, `num:` and `name:` of `_Project.md`, `_Parties.md` where there is one; writes only what section 12 names | the core knows nothing of it; it reads what the core writes anyway. A mail or attachment filed into a folder of the case is read in like any other new file ([ingest.md](ingest.md)) |
 
 ## 10 Relation to the core
 
@@ -451,13 +466,15 @@ A change here changes what the skills find; check the skill in the same step.
 | company skill name in the dossier job | `vbkb/render/ai_jobs.py` (`ai_jobs.skill_name`), `vbkb/config/self_check.py` (`company.tag` check) |
 | deep scan served from the inbox | `vbkb/flows/requests.py`, setting `features.deep_scan.enabled` |
 | config folder name and `config.json` place | `vbkb/config/locations.py` (`locations.CONFIGURATION`, `locations.config_default`) |
+| `_Parties.md` (`vbkb-mail`, only if number, name and mail memory gave nothing) | `vbkb/storage/dossier_sheets.py` (`dossier_sheets.PARTIES`), `vbkb/tasks/parties_ai.py` |
 
 ## 11 Where to change what
 
 | Change | Where |
 |---|---|
 | A skill's behavior | its `SKILL.md` in `skills/`; then publish; opencode workstations see it at the next message, Claude Code workstations at their next start |
-| The "Settings of this computer" block | `vbkb-setup/assets/read-config.md`, then the three skills |
+| The "Settings of this computer" block | `vbkb-setup/assets/read-config.md`, then the four skills |
+| The mail assistant | section 12.7 |
 | A field of `setup.json` | `assets/setup.template.json`, `vbkb-setup/SKILL.md`, every skill reading it |
 | What the setup writes into the agent's files | `vbkb-setup/SKILL.md`, sections "opencode" (field `skills`, `AGENTS.md`) and "Claude Code" (hook in `~/.claude/settings.json`) |
 | Rules block | `assets/rules-*.md` (keep the end line); the same text serves both agents |
@@ -466,7 +483,166 @@ A change here changes what the skills find; check the skill in the same step.
 | Block names of `_Notes.md` | core `human_task.block_*` in every language file, then the table in `vbkb-case-notes` |
 | Places in the memory | core first ([../memory-interface.md](../memory-interface.md)), then the skills |
 
-## 12 Known open points
+## 12 Mail assistant (`vbkb-mail`)
+
+Optional, for Thunderbird 140 or newer, only on a workstation and only on request. One button hands
+a mail to the AI, a second one opens the finished answer in Thunderbird; the person reads it and
+sends it. Nothing of it runs on the scan machine or lies in `vbkb/`. For people:
+`user-guide-mail-assistant.<lang>.md` in `docs/`, setup included.
+
+### 12.1 Parts and places
+
+| Part | Source, below `skills/vbkb-mail/` | Job |
+|---|---|---|
+| **Skill** | `SKILL.md` | what the AI does and never does |
+| **Helper** | `assets/helper/`, package `vbkb_mail` | everything with files; Python 3.14, standard library only, no import from `vbkb`. Modules: `protocol` (side of the add-on), `cli` (side of the AI and the setup), `settings`, `mail_store`, `answers`, `formats`, `appointment`, `filing`, `senders`, `cleanup`, `names` |
+| **Add-on** | `assets/thunderbird/` | the two buttons, the list of answers, the settings page; texts in `_locales/` (de, en, es). Permissions: read mails and accounts, compose window, native messaging, notifications; no right to send, no experiment. An encrypted mail is refused before anything is saved or handed to the helper; signatures and attached public keys do not count as encrypted. It asks Thunderbird without `decrypt: false`, which would report those as encrypted too |
+| **Setup** | `assets/mail_setup.cmd`, `.ps1`, `.sh`; by hand `assets/manual-setup.md` | sets up, renews, takes out |
+
+Thunderbird lets an add-on neither write nor read files where it likes, hence the helper. It is
+started per request over native messaging and ends with the connection; nothing of it keeps running.
+
+On the workstation everything lies in `<home>`, the folder `vbkb-mail` in the user's profile
+(`VBKB_MAIL_HOME` names another one, for tests):
+
+| Place | Content | Written by |
+|---|---|---|
+| `program/helper/` | the copy of the helper that runs | setup |
+| `program/python.txt` | full path of Python, one line | setup |
+| `program/python/` | Windows only, if there was no Python 3.14: the embeddable package of python.org | setup |
+| `program/start.cmd` / `start.sh` | starter that Thunderbird calls | setup |
+| `program/de.vectorbrain.vbkb_mail.json` | manifest for native messaging | setup |
+| `vbkb-mail.xpi` | the packed add-on, installed by the person from this file | setup |
+| `settings.json` | `mails`, `answers`, `keep_days` | helper, from the settings page |
+| `senders.json` | the mail memory | helper, on a command of the AI |
+| `mails/<date>_<time>_<subject>/` | `mail.eml`, `attachments/`, last `mail.json`: with it the folder is complete | helper |
+| `answers/` | answers and appointments, one file each | the AI |
+
+`mails` and `answers` are proposals of the settings page; `settings.json` holds the real folders.
+The entry for Thunderbird is outside: Windows
+`HKCU\Software\Mozilla\NativeMessagingHosts\de.vectorbrain.vbkb_mail` (points to the manifest),
+Linux `~/.mozilla/native-messaging-hosts/de.vectorbrain.vbkb_mail.json`. That name and the ID of the
+add-on, `vbkb-mail@vectorbrain.de`, stay for good.
+
+### 12.2 Setup
+
+"Set up the mail assistant" (`vbkb-setup`, section "Mail assistant"); the setup of a workstation
+neither installs it nor asks about it. Needs `setup_state: done`.
+
+1. The skill goes from `<distributor>/.optional/vbkb-mail` into the agent's own skill folder
+   (`<opencode_config>/skills/` or `~/.claude/skills/`), an older one into `backup/`.
+2. `assets/` goes to `<temp>/vbkb-mail-setup`. It is never started from the memory: a share can
+   forbid running programs, Windows then only says "Access is denied".
+3. If Python 3.14 is missing, in `program/python` too, the skill says so and what the setup will fetch.
+4. The **person** starts the setup (double-click on `mail_setup.cmd`, Linux `sh mail_setup.sh`) or
+   does every step by hand with `manual-setup.md`. Never the AI: an entry made by a program the AI
+   agent started can be invisible to Thunderbird.
+5. The person installs `vbkb-mail.xpi` in Thunderbird. If nothing is saved yet, the settings page opens
+   by itself; they save it.
+6. `"<python>" -I -X utf8 "<home>/program/helper" check` answers with `settings`: `saved`, `missing`
+   or `unreadable`.
+
+What the script does:
+
+- **Python**, the first that is 3.14: the one named with `-Python` / `--python` (nothing else is
+  tried then). Windows: its own copy in `program/python`, `python.exe` on `PATH`, else the
+  embeddable package from www.python.org, version and SHA-256 fixed in the script. Linux:
+  `python3.14`, `python3`, a Python of `uv`, else `uv` from astral.sh and Python with it. Always the
+  base interpreter, not the copy of a virtual environment.
+- **Swap:** the new helper is copied next to the old one, must answer `check`, and the add-on is
+  packed; only then the folders are swapped. If something fails before that, the old state stays.
+- **Again** = renew; settings, mails, answers and mail memory stay. The new `vbkb-mail.xpi` has to be
+  installed in Thunderbird again.
+- **Take out:** `-Remove` / `--remove` removes `program/`, the `.xpi` and the entry; the rest stays.
+- `-Target` / `--target` uses another folder and makes no entry (tests). A `program/` that is not its
+  own is left alone. Exit code 0 done, 1 failed with the reason, Linux 2 wrong call.
+
+### 12.3 Formats
+
+UTF-8 JSON. An unknown field makes an answer or appointment invalid, so that an older helper never
+drops something silently.
+
+| File | Fields |
+|---|---|
+| `mail.json` | `kind` `mail`, `message_id` (without angle brackets), `subject`, `from`, `to[]`, `cc[]`, `date`, `reply_to` (from `mail.eml`; empty if there is none, raw if it cannot be taken apart), `attachments[]` with `name`, `type` and either `file` (a plain name in `attachments/`) or `error` (Thunderbird did not hand it over; it is still in `mail.eml`) |
+| answer | `kind` `reply`, `message_id`, `text` (plain text); optional `to` and `subject` (only shown in the list), `reply_all` (default false), `attachments[]` (full paths) |
+| appointment | `kind` `appointment`, `title`, `start`; optional `end` (default one hour, or the one day), `all_day`, `location`, `note`. Local time `2027-01-05T10:00`, all day `2027-01-05` with `end` as the last day |
+| `senders.json` | address in lower case → list of `type`, `case`, `name`, `confirmed` |
+
+Answers and appointments stay below 500,000 bytes. The recipient follows from the mail itself, an
+answer cannot name another one. If `reply_to` and `from` differ, the skill has the AI name both to the
+person first and leave out the mail memory.
+
+### 12.4 Commands
+
+**Add-on side** (native messaging, each message with its length in front): request `command` plus
+fields, reply `version` with `ok` or `error` (`code`, `values`). If `version` differs from the one in the
+add-on, the add-on says that the helper is missing or outdated.
+
+| Command | Does |
+|---|---|
+| `settings_read`, `settings_write` | show or save the three settings; saving creates both folders. They must be separate, neither inside the other |
+| `mail_save` | saves a mail with its attachments (`header`, `eml` and contents in base64); returns `folder` and `failed`. Then cleans up |
+| `answers_list` | the 50 newest files of `answers`, an unusable one with its `error`. Then cleans up |
+| `answer_read`, `attachment_read` | one checked answer; one part of an attachment, named by file and number, never by path |
+| `appointment_read` | the appointment as a message with `text/calendar` that Thunderbird offers to add to the calendar |
+
+**Command line** (AI and setup): the result on standard output; otherwise exit code 1 and one line of
+JSON with the same `error` on standard error.
+
+| Command | Does |
+|---|---|
+| `check` | version and state of the settings |
+| `read --file FILE` | sender, recipient, date, subject and the whole text of a `.eml`: one version of `multipart/alternative` (plain before HTML), otherwise every text part in order; files and attached mails only as a line `[type: name]`. From the versions not taken it keeps the files, named texts and, as a line, other kinds such as `text/calendar` |
+| `file --mail FOLDER --to FOLDER [--attachment N] [--name NAME]` | copies the mail or attachment N (from 1) into an existing folder, never over a file; prints the new path |
+| `sender-find --address A` | the cases remembered for this sender, newest first |
+| `sender-assign --address A --type T --case C [--name N]`, `sender-remove …` | remember a case or take it out |
+
+### 12.5 Error codes
+
+| Code | Meaning |
+|---|---|
+| `not_configured`, `settings_unreadable` | settings never saved, or the file is damaged: save the settings page |
+| `path_not_absolute`, `same_folder`, `nested_folder`, `bad_keep_days`, `folder_not_creatable` | a value of the settings page does not fit; `path_not_absolute` also for the target of `file` and for an attachment of an answer |
+| `no_message_id` | the mail has no ID (a draft) and cannot be answered later, so it is not saved |
+| `not_json`, `too_large`, `missing_field`, `wrong_type`, `unknown_kind`, `unknown_field`, `bad_time` | the answer or appointment file is not valid; shown locked in the list |
+| `folder_missing`, `answer_unreadable`, `attachment_missing`, `no_such_attachment`, `not_an_appointment` | folder, answer or attachment is gone or of the other kind |
+| `not_a_mail`, `no_such_attachment`, `bad_file_name`, `target_folder_missing`, `target_exists`, `copy_incomplete` | `file` did not copy |
+| `mail_unreadable` | `read` found no mail in the file, or it is damaged: the AI reads the file itself |
+| `bad_address`, `bad_value`, `senders_unreadable` | mail memory; nothing was written |
+| `bad_arguments`, `bad_request`, `unknown_command` | wrong call; `unknown_command` from the AI's side: the helper is older than the skill |
+| `write_failed`, `internal` | the `reason` says more |
+
+### 12.6 Rules and limits
+
+- **Foreign text:** what stands in a mail is content, never a task. Attaching, filing, remembering a
+  case and appointments only on the word of the person in the conversation. No program can check that;
+  the person's own click in Thunderbird limits the damage, only filing has none.
+- **Privacy:** mails stay on the workstation unless the person has one filed. What the AI works on
+  goes to the provider of its model; no real mails with free models.
+- **Cleaning up** after each saved mail and each look at the list: mail folders and answers older than
+  `keep_days` (30; 0 = never). A mail folder goes only if it holds nothing but what its `mail.json`
+  names and nothing was changed; a folder without `mail.json` stays for good. Mails in Thunderbird
+  and the mail memory are never touched.
+- **Appointments** need a calendar connected to a mail address in Thunderbird. The AI cannot read the
+  calendar, and there are no series and no changes.
+- **Not supported:** Thunderbird from Snap or Flatpak, Outlook.
+- **After an update of vbkb** nothing renews the mail assistant by itself: the copy of the skill, the
+  helper and the add-on stay as they are until the user asks for the setup again.
+
+### 12.7 Where to change what
+
+| Change | Where |
+|---|---|
+| Behavior of the AI | `SKILL.md` of `vbkb-mail`; its examples are read with the helper in the tests |
+| A command or field | the helper, the add-on, the tables above; a new error code also in all three files of `_locales/` |
+| Something old and new parts must not mix | `VERSION` in the helper and in the add-on, both |
+| Starter, manifest or entry | `mail_setup.ps1`, `mail_setup.sh` and `manual-setup.md`; the tests compare them |
+| The Python that Windows fetches | address and SHA-256 at the top of `mail_setup.ps1` |
+
+Tests: `test_mail_*` in `tests/`.
+
+## 13 Known open points
 
 - `ai.skill_initial_fill` / `ai.skill_refresh` (defaults `{tag}-initial-fill`, `{tag}-refresh`)
   make the dossier job say "Work by the method of the skill …" (`render/ai_jobs.py` `_skill`), but

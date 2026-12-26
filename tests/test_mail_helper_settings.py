@@ -40,7 +40,68 @@ def test_save_creates_folders_and_load_returns_the_same(tmp_path):
         "mails": str(mails),
         "answers": str(answers),
         "keep_days": 0,
+        "setup": "",
+        "ai": "",
+        "ai_program": "",
+        "ai_model": "",
     }
+
+
+def _save(tmp_path, **values):
+    folders = str(tmp_path / "mails"), str(tmp_path / "answers")
+    return settings.save(tmp_path / "home", *folders, 30, **values)
+
+
+@pytest.mark.parametrize("form", ["{}", "  {}\n", '"{}"', "'{}'", ' " {} " '])
+def test_ai_and_setup_are_saved(tmp_path, form):
+    drive = tmp_path / "Büro & 50%"
+    drive.mkdir()
+    setup, program = drive / "setup.json", drive / "claude.exe"
+    setup.write_text("{}")
+    program.write_text("")
+    saved = _save(
+        tmp_path,
+        setup=form.format(setup),
+        ai="claude",
+        ai_program=form.format(program),
+        ai_model=" opus ",
+    )
+    assert (saved.setup, saved.ai_program) == (str(setup), str(program))
+    assert (saved.ai, saved.ai_model) == ("claude", "opus")
+    assert settings.load(tmp_path / "home") == saved
+    # A network drive that is off does not make the settings unreadable.
+    drive.rename(tmp_path / "off")
+    assert settings.load(tmp_path / "home") == saved
+
+
+@pytest.mark.parametrize("field", ["setup", "ai_program"])
+def test_bad_files_leave_the_old_settings(tmp_path, field):
+    before = _save(tmp_path, ai="opencode")
+    missing = str(tmp_path / "missing")
+    for value, code, values in (
+        ("file", "path_not_absolute", {"folder": "file"}),
+        (f'"{missing}"', "file_missing", {"path": missing}),
+        (str(tmp_path), "file_missing", {"path": str(tmp_path)}),
+        (missing + "\0", "file_missing", {"path": missing + "\0"}),
+    ):
+        with pytest.raises(MailError) as caught:
+            _save(tmp_path, **{field: value})
+        assert (caught.value.code, caught.value.values) == (code, values)
+    assert settings.load(tmp_path / "home") == before
+
+
+@pytest.mark.parametrize("ai", ["gemini", "Claude", None, 5])
+def test_unknown_ai(tmp_path, ai):
+    with pytest.raises(MailError) as caught:
+        _save(tmp_path, ai=ai)
+    assert (caught.value.code, caught.value.values) == ("bad_value", {"field": "ai"})
+    assert not list(tmp_path.iterdir())
+
+
+def test_load_file_from_before_the_ai_fields(tmp_path):
+    old = {"mails": str(tmp_path / "mails"), "answers": str(tmp_path / "answers"), "keep_days": 30}
+    (tmp_path / "settings.json").write_text(json.dumps(old), "utf-8")
+    assert settings.load(tmp_path) == settings.proposal(tmp_path)
 
 
 def test_load_accepts_bom(tmp_path):
@@ -120,6 +181,12 @@ def test_bad_keep_days(tmp_path, keep_days):
         {"answers": 5},
         {"keep_days": -1},
         {"keep_days": "30"},
+        {"setup": None},
+        {"setup": "relative"},
+        {"ai": ["claude"]},
+        {"ai": "gemini"},
+        {"ai_program": 5},
+        {"ai_model": {}},
     ],
 )
 def test_load_rejects_bad_values(tmp_path, change):

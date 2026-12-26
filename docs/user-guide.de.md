@@ -81,6 +81,7 @@ Viele haben beides: freie Ordner für das Allgemeine und ein paar Vorgänge für
 | den vollen Text eines Vorgangs | „Fordere einen Tiefenscan für 1234 an“ · später „Ist er fertig?“ | Der Scan-Rechner liest den Vorgang vollständig ein; die KI sieht auf Ihre Frage nach |
 | etwas fürs Team festhalten | „Notier zu 1234: …“ | Eintrag mit Datum und Ihrem Namen, alle Kollegen sehen ihn |
 | eine Angabe in der Akte berichtigen | „Bei 1234 steht Auftraggeber X, richtig ist Y“ | Die Übersicht übernimmt es beim nächsten Lauf |
+| eine Mail beantworten | „Nimm die Mail“ | Mit dem Mailassistenten für Thunderbird, siehe unten: Die KI liest die Mail, nennt den Vorgang und schreibt mit Ihnen die Antwort |
 | wissen, wie etwas geht | „Wie geht das noch?“ · „Warum fehlt Vorgang 1234?“ | Die KI schlägt in der Beschreibung des Systems nach |
 
 Statt „Vorgang“ können Sie das Wort nehmen, das Ihre Firma benutzt, etwa „Angebot 1234“ oder
@@ -101,6 +102,7 @@ passenden Skill von selbst. Mitgeliefert werden die Skills für opencode und Cla
 | `vbkb-case-notes` | Notizen fürs Team, Berichtigungen der Akte | Er schreibt nur in die `_Notes.md` des Vorgangs. |
 | `vbkb-deep-scan` | einen Tiefenscan anfordern; auf Ihre Frage nachsehen, ob er fertig ist | Erst nach Ihrem Ja legt er eine Anforderung in den Briefkasten. Liegt schon eine, sagt er Ihnen, dass sie noch wartet. |
 | `vbkb-docs` | Fragen zur Wissensdatenbank beantworten; sagen, ob der Scan-Rechner läuft oder eine Störung hat | Nein, er liest nur. |
+| `vbkb-mail` | Mails aus Thunderbird bearbeiten; nur da, wenn Sie den Mailassistenten eingerichtet haben | Er schreibt Antworten und Termine in einen Ordner auf Ihrem Rechner. Auf Ihr Wort legt er eine Mail oder einen Anhang im Ordner des Vorgangs ab. Senden kann er nichts. |
 | `vbkb-setup` | einen Rechner einrichten, die Einrichtung prüfen oder ändern | Ja: die Einstellungen von vbkb auf diesem Rechner und Einträge in den Einstellungen Ihres KI-Agenten; am Scan-Rechner auch die Skills im Gedächtnis. |
 
 ### Woher die Skills kommen
@@ -117,6 +119,8 @@ nichts: Sind dort neue Fassungen veröffentlicht, bekommt sie jeder Arbeitsplatz
 - **Gleicher Name:** Haben Sie selbst einen Skill mit dem Namen eines mitgelieferten, gilt bei
   opencode der mitgelieferte. Bei Claude Code bleibt Ihrer, und der mitgelieferte wird nicht
   installiert.
+- **Ausnahme Mailassistent:** Sein Skill `vbkb-mail` kommt nicht von selbst. Installiert und
+  erneuert wird er nur, wenn Sie Ihrer KI sagen: „Richte den Mailassistenten ein“.
 
 Nur bei Claude Code gilt außerdem:
 
@@ -304,6 +308,18 @@ läuft. Meistens ist die Antwort einfach:
 - Der Scan-Rechner schläft gerade.
 
 Hilft das nicht, sehen Sie am Scan-Rechner nach; der KI-Agent dort hilft Ihnen dabei.
+
+---
+
+## Mails aus Thunderbird
+
+Arbeiten Sie mit Thunderbird, kann Ihre KI auch Ihre Mails bearbeiten: Ein Klick gibt ihr die Mail,
+sie sagt, zu welchem Vorgang sie gehört, und schreibt mit Ihnen die Antwort. Ein zweiter Klick
+öffnet die Antwort in Thunderbird. Sie lesen sie und senden selbst.
+
+Der **Mailassistent** ist freiwillig. Sagen Sie Ihrer KI „Richte den Mailassistenten ein“, sie führt
+Sie durch die Installation. Alles Weitere steht in seiner Anleitung:
+[user-guide-mail-assistant.de.md](user-guide-mail-assistant.de.md)
 
 ---
 

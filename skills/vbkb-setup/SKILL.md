@@ -1,6 +1,6 @@
 ---
 name: vbkb-setup
-description: 'Sets up your AI agent for vbkb (opencode by default, or Claude Code with a Claude subscription), on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer (memory, every data source, own memory, Input, Output, Scripts, Temp), writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means.'
+description: 'Sets up your AI agent for vbkb (opencode by default, or Claude Code with a Claude subscription), on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer (memory, every data source, own memory, Input, Output, Scripts, Temp), writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "set up the mail assistant" ("richte den Mailassistenten ein", "configura el asistente de correo"; optional, for Thunderbird), "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means.'
 ---
 
 # vbkb-setup
@@ -74,7 +74,7 @@ start), everything else by the scan machine's. Then:
 | no file | ask the machine type, then its part below from the start |
 | `""` | its part, at the first value that is still missing; what is in the file is not asked again |
 | `written` | the check (section "Check") |
-| `done` | a new setup: name the values found in one sentence, ask only what is missing or no longer exists on this computer (a path that is gone, a new data source in the template) |
+| `done` | asked for the mail assistant: only section "Mail assistant". Otherwise a new setup: name the values found in one sentence, ask only what is missing or no longer exists on this computer (a path that is gone, a new data source in the template) |
 
 **Machine type** (`machine_type`): `scan` for the one scan machine, `workstation` for every
 computer people work on. On one computer that is both (README, "Two ways to set it up"), run the
@@ -264,7 +264,9 @@ part, and again after every update of the code (`docs/setup-vbkb.md`, "Updating"
    the target named in full (`Copy-Item -Recurse <code_dir>/skills/<skill>
    <memory>/Skills/<skill>`, Linux `cp -r`). Never copy a folder onto an existing one (it lands
    inside it as `<skill>/<skill>`), never delete recursively. If a move fails, stop and say so;
-   do not copy that skill. Other folders in `Skills/` belong to
+   do not copy that skill. **Exception `vbkb-mail`:** it is optional and goes to
+   `<memory>/Skills/.optional/vbkb-mail` (create `.optional` if needed), never to `Skills/` itself;
+   the backup works the same way. Other folders in `Skills/` belong to
    the company (its own skills): leave them alone.
 2. Write the template `<memory>/Skills/_Template/setup.json`: `assets/setup.template.json`
    with `sources` from the `setup.json` of the scan machine, each entry with `type`, `name`,
@@ -311,18 +313,6 @@ interruption loses nothing.
    - create the folders that are missing; existing ones stay as they are;
    - `setup.json` complete, and `README.md` in the config folder from `assets/config-readme.md`;
    - then, by `ai_agent`, section **"opencode"** or section **"Claude Code"** below.
-6. **Mail assistant, last of all**, right after "Check" has set `setup_state: "done"`; not again at
-   later checks, except when the user asks for it or it is damaged. Ask once:
-   "Do you use Thunderbird?" No → finished. Yes:
-   - Open the folder `<distributor>/vbkb-mail/assets` for the user (Windows `Invoke-Item`, Linux
-     `xdg-open`) and ask them to double-click `mail_setup.cmd`; on Linux to run
-     `sh mail_setup.sh` in a terminal in that folder. **Never start it yourself:** Thunderbird may
-     not see an entry made by a program the AI agent started.
-   - When it says it is finished: in Thunderbird "Add-ons and Themes", gear wheel, "Install Add-on
-     From File…", the file `vbkb-mail.xpi` in the folder `vbkb-mail` of the user's profile. The
-     settings page opens; the user checks the two folders there and saves.
-   - Then "Check", step 6. Running `mail_setup` again renews the mail assistant and keeps mails,
-     answers and settings.
 
 Not part of this setup, on purpose, with either AI agent: how the AI addresses the user, roles,
 write locks in the memory, automatic note-taking, and any rule on what the AI agent may read,
@@ -387,6 +377,8 @@ settings of this computer are"); opencode's own is always "opencode's config fol
      `<memory>/Skills/vbkb-setup/`.
    - a `vbkb-*` with `.vbkb-managed` in `~/.claude/skills` comes from the skill sync of Claude
      Code: only say so.
+   - `vbkb-mail` in `skills/` of opencode's config folder or in `~/.claude/skills/`: the mail
+     assistant, installed on request (section "Mail assistant"); leave it.
 5. **Not touched:** the person's own skills, providers, models, `permission`/`permissions`, and
    everything else in `opencode.json(c)` and `AGENTS.md`.
 6. `setup_state: "written"`, then **no stop and no restart**: opencode takes up `opencode.json(c)`,
@@ -444,6 +436,43 @@ show the person, in one message, the text below the headings of the asset, and a
 theirs; theirs stays, below the new block. Never touch anything else in the file. Replace
 `{{CONFIG_FOLDER}}` with the config folder, written out; nothing else in the asset changes.
 
+## Mail assistant
+
+Optional, for people who work with Thunderbird, and only on a workstation. **Only when the user asks
+for it** ("set up the mail assistant"); the setup neither installs it nor asks about it. The skill
+`vbkb-mail` lies in `<distributor>/.optional/`, where neither AI agent takes it by itself. The same
+steps renew it: mails, answers and settings stay. `setup_state` must be `"done"`; if not, finish
+the setup first.
+
+1. **Skill.** Copy the folder `<distributor>/.optional/vbkb-mail` to
+   `<opencode_config>/skills/vbkb-mail`, with Claude Code to `~/.claude/skills/vbkb-mail`. First
+   create `skills` if it is missing. If the target exists, move it to
+   `<config folder>/backup/vbkb-mail.<yyyy-MM-dd-HHmm>` first; never copy onto an existing folder.
+   The skill sync leaves this copy alone.
+2. **Copy for the setup.** Copy the contents of `assets` in that skill into the folder
+   `<temp>/vbkb-mail-setup` (`temp` from `setup.json`), fresh every time; empty an older copy first.
+   Never have the setup started in the memory: it can be on a share that does not allow running
+   programs, and Windows then only says "Access is denied".
+3. **Python.** The helper program that links Thunderbird and the AI needs Python 3.14. Look first
+   (Windows `python --version`, Linux `python3.14 --version` or `python3 --version`). It is 3.14, or
+   the folder `vbkb-mail/program/python` is already in the user's profile (Windows, from an earlier
+   setup): say nothing about it. Otherwise say, before the double-click, that the setup gets it: on
+   Windows from www.python.org (about 12 MB), only into the folder `vbkb-mail/program` of the user's
+   profile, nothing is installed in Windows; on Linux with `uv`, for the user's account. No admin
+   rights are needed.
+4. **Offer both ways in one sentence:** the setup does it, or the user does every step by hand. By
+   hand: open `<temp>/vbkb-mail-setup`, go through `manual-setup.md` there with the user, in their
+   language, then step 6. The setup: open the folder for the user (Windows `Invoke-Item`, Linux
+   `xdg-open`) and ask them to double-click `mail_setup.cmd`; on Linux to run `sh mail_setup.sh` in
+   a terminal in that folder. **Never start it yourself and never make the entry for Thunderbird
+   yourself:** Thunderbird may not see an entry made by a program the AI agent started.
+5. When it says it is finished: in Thunderbird "Add-ons and Themes", gear wheel, "Install Add-on
+   From File…", the file `vbkb-mail.xpi` in the folder `vbkb-mail` of the user's profile. If
+   nothing is saved yet, the settings page opens; the user checks the two folders, the setup file
+   (`setup.json`) and the AI program there, filled in as far as they were found, and saves.
+6. "Check", step 6. If `vbkb-mail` is not in your skill list afterwards, the user restarts the AI
+   agent once.
+
 ## Check
 
 `setup_state` is `written`. **opencode:** straight after writing (section "opencode", step 6),
@@ -467,7 +496,8 @@ help except where noted:
    report a folder it cannot read)? Then give the part "opencode" of `assets/restart.md` as the
    last message; `setup_state` stays `written`, and "continue with the setup" checks again.
 4. **Workstation with Claude Code:** the skills `vbkb-*` lie in `~/.claude/skills/`, each with
-   `.vbkb-managed`; `~/.claude/CLAUDE.md` has "My configuration" with the real path (no `{{`).
+   `.vbkb-managed` (`vbkb-mail`, if it is there, without); `~/.claude/CLAUDE.md` has "My
+   configuration" with the real path (no `{{`).
 5. **Workstation, both:** one probe with the user: they name a case or a folder they know, and
    `vbkb-navigation` finds it, including the original in its data source.
 6. **Mail assistant**, only on a workstation where `<home>` exists, the folder `vbkb-mail` in the
@@ -477,12 +507,12 @@ help except where noted:
    "<python>" -I -X utf8 "<home>/program/helper" check
    ```
    `"settings": "saved"`: good. `missing` or `unreadable`: the user opens the settings of the
-   add-on in Thunderbird and saves them. No `python.txt`, or the command does not start: "Workstation",
-   step 6, once more. This step never changes `setup_state`: vbkb works without the mail assistant.
+   add-on in Thunderbird and saves them. No `python.txt`, or the command does not start: section
+   "Mail assistant" once more. This step never changes `setup_state`: vbkb works without the mail
+   assistant.
 
 Something fails: say in one sentence what and who can fix it; `setup_state` stays `written`. All
-good: `setup_state: "done"`, and say in one sentence where the settings are. If it was not `done`
-before, a workstation is not finished yet: go on with "Workstation", step 6 (mail assistant).
+good: `setup_state: "done"`, and say in one sentence where the settings are.
 
 ## Update
 

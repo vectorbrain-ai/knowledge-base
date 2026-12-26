@@ -67,6 +67,9 @@ def test_headers():
     assert b"Content-Type: text/calendar; method=PUBLISH; charset=utf-8" in lines
     assert b"Date: Fri, 25 Dec 2026 10:00:00 +0000" in lines
     assert subject(message()) == "Riverside"
+    # Thunderbird shows this name in every language.
+    assert b"From: vbkb-mail <mail-assistant@vbkb-mail.invalid>" in lines
+    assert b"To: vbkb-mail <mail-assistant@vbkb-mail.invalid>" in lines
 
 
 def test_the_time_stamp_is_in_utc():

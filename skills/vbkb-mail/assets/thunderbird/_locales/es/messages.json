@@ -3,34 +3,31 @@
     "message": "Asistente de correo"
   },
   "app_description": {
-    "message": "Entrega un correo a la IA y abre su respuesta como borrador. Nunca envía nada por sí mismo."
+    "message": "Archiva los correos en el proyecto correcto y prepara respuestas y citas con la IA. Nunca envía nada por sí mismo."
   },
   "language": {
     "message": "es"
   },
   "edit_with_ai": {
-    "message": "Editar con IA"
+    "message": "Editar con IA (en una conversación)"
   },
   "fetch_answer": {
     "message": "Obtener respuesta"
   },
   "helper_missing": {
-    "message": "El programa auxiliar falta o está anticuado. Vuelva a ejecutar la instalación."
-  },
-  "mail_saved": {
-    "message": "Correo guardado para la IA"
-  },
-  "mail_not_saved": {
-    "message": "Correo no guardado"
+    "message": "El programa auxiliar falta o está anticuado. Vuelve a ejecutar la instalación."
   },
   "attachments_failed": {
     "message": "No guardados por separado, solo en mail.eml: {names}"
   },
   "select_one_mail": {
-    "message": "Seleccione exactamente un correo."
+    "message": "Selecciona exactamente un correo."
+  },
+  "mail_encrypted": {
+    "message": "El correo está cifrado. Para que su contenido no quede sin protección en el equipo, aquí no se puede procesar."
   },
   "answers_loading": {
-    "message": "Buscando respuestas …"
+    "message": "Buscando respuestas…"
   },
   "answers_ready": {
     "message": "Respuestas listas, la más reciente arriba:"
@@ -39,7 +36,7 @@
     "message": "Todavía no hay respuestas."
   },
   "answer_opening": {
-    "message": "Abriendo …"
+    "message": "Abriendo…"
   },
   "answer_not_opened": {
     "message": "No ha funcionado. El motivo figura en la entrada."
@@ -62,9 +59,6 @@
   "settings_title": {
     "message": "Asistente de correo – Ajustes"
   },
-  "settings_intro": {
-    "message": "Dos carpetas en este equipo. Si no existen, se crean."
-  },
   "mails_folder": {
     "message": "Correos para la IA"
   },
@@ -80,11 +74,239 @@
   "settings_saved": {
     "message": "Guardado, ambas carpetas existen."
   },
+  "file_mail": {
+    "message": "Archivar correo"
+  },
+  "file_attachments": {
+    "message": "Archivar adjuntos"
+  },
+  "file_attachments_count": {
+    "message": "Archivar adjuntos ({count})"
+  },
+  "file_both": {
+    "message": "Archivar todo"
+  },
+  "no_attachments": {
+    "message": "Sin adjuntos"
+  },
+  "instruction_hint": {
+    "message": "O di qué hay que hacer: «Responde que está bien y apunta la cita»."
+  },
+  "go": {
+    "message": "Adelante"
+  },
+  "cancel": {
+    "message": "Cancelar"
+  },
+  "continue": {
+    "message": "Continuar"
+  },
+  "file": {
+    "message": "Archivar"
+  },
+  "open": {
+    "message": "Abrir"
+  },
+  "mail_reading": {
+    "message": "Leyendo el correo…"
+  },
+  "case_searching": {
+    "message": "Buscando el proyecto…"
+  },
+  "filing_under": {
+    "message": "Archivando en {case}…"
+  },
+  "filing_file": {
+    "message": "Archivando {name}…"
+  },
+  "ai_working": {
+    "message": "La IA está trabajando…"
+  },
+  "mail_handing_over": {
+    "message": "Entregando el correo…"
+  },
+  "mail_handed_over": {
+    "message": "El correo se ha entregado."
+  },
+  "not_handed_over": {
+    "message": "El correo no se ha entregado: {reason}"
+  },
+  "say_take_the_mail": {
+    "message": "Ahora dile a tu IA: «Coge el correo»."
+  },
+  "case_right": {
+    "message": "{case}, ¿correcto?"
+  },
+  "yes_file": {
+    "message": "Sí, archivar"
+  },
+  "yes_file_there": {
+    "message": "Sí, archivar ahí"
+  },
+  "other_case": {
+    "message": "Otro proyecto"
+  },
+  "which_of_these": {
+    "message": "¿Qué proyecto es?"
+  },
+  "which_case": {
+    "message": "¿A qué proyecto pertenece el correo?"
+  },
+  "case_unclear": {
+    "message": "No sé dónde va. ¿A qué proyecto pertenece el correo?"
+  },
+  "case_doubtful": {
+    "message": "Esto no encaja del todo con {case}. ¿Archivarlo ahí de todos modos?"
+  },
+  "choose_case": {
+    "message": "Elige el proyecto:"
+  },
+  "no_cases": {
+    "message": "Todavía no hay ningún proyecto en la memoria de la empresa."
+  },
+  "why_sender": {
+    "message": "como en correos anteriores de este remitente"
+  },
+  "why_number": {
+    "message": "el número figura en el asunto"
+  },
+  "remembered": {
+    "message": "recordado: el próximo correo de este remitente irá ahí automáticamente."
+  },
+  "remembered_several": {
+    "message": "recordado: este remitente pertenece a varios proyectos, por eso a partir de ahora decide el contenido del correo. Si no está claro, se pregunta."
+  },
+  "filed_under": {
+    "message": "Archivado en {case}"
+  },
+  "case_title": {
+    "message": "Proyecto {case}"
+  },
+  "case_folder": {
+    "message": "Carpeta del proyecto"
+  },
+  "filed_in": {
+    "message": "{name} en {folder}"
+  },
+  "filed_in_case": {
+    "message": "{name} en la carpeta del proyecto"
+  },
+  "already_in": {
+    "message": "{name} ya estaba en {folder}"
+  },
+  "already_in_case": {
+    "message": "{name} ya estaba en la carpeta del proyecto"
+  },
+  "picture_skipped": {
+    "message": "{name}: imagen del texto, no se ha archivado"
+  },
+  "attachment_not_read": {
+    "message": "{name}: no se ha podido leer del correo"
+  },
+  "not_filed": {
+    "message": "{name} no se ha archivado: {reason}"
+  },
+  "which_folder": {
+    "message": "{name}: ¿Dónde lo pongo?"
+  },
+  "wrong_case": {
+    "message": "Va en otro sitio"
+  },
+  "delete_wrong_copies": {
+    "message": "Se archivará de nuevo ahí. Elimina tú las copias equivocadas:"
+  },
+  "not_done": {
+    "message": "Pendiente: {text}"
+  },
+  "nothing_done": {
+    "message": "No ha salido nada. Dilo de otra manera."
+  },
+  "reply_ready": {
+    "message": "Respuesta preparada para {to}"
+  },
+  "appointment_ready": {
+    "message": "Cita preparada: {title}, {time}"
+  },
+  "attachment": {
+    "message": "Adjunto: {path}"
+  },
+  "mails_hint": {
+    "message": "Aquí se guardan los correos que archivas o entregas. La carpeta se crea si no existe."
+  },
+  "answers_hint": {
+    "message": "Aquí deja la IA las respuestas y las citas. La carpeta se crea si no existe."
+  },
+  "keep_days_hint": {
+    "message": "Vale para los correos y las respuestas de ambas carpetas."
+  },
+  "setup_file": {
+    "message": "Archivo de configuración"
+  },
+  "setup_hint": {
+    "message": "Ruta completa del setup.json de tu empresa. Si lo dejas vacío, se busca."
+  },
+  "advanced": {
+    "message": "Avanzado"
+  },
+  "ai": {
+    "message": "Programa de IA"
+  },
+  "ai_hint": {
+    "message": "El que usas en este equipo."
+  },
+  "ai_program": {
+    "message": "Ruta del programa"
+  },
+  "ai_program_hint": {
+    "message": "Ruta completa del archivo del programa. Si lo dejas vacío, se busca."
+  },
+  "ai_model": {
+    "message": "Modelo"
+  },
+  "ai_model_hint": {
+    "message": "Nombre del modelo tal como lo conoce el programa de IA. Si lo dejas vacío, se usa el predeterminado."
+  },
+  "not_remembered_own_mail": {
+    "message": "no recordado, porque el correo lo enviaste tú."
+  },
+  "not_remembered_forwarded": {
+    "message": "no recordado, porque el correo es reenviado."
+  },
+  "not_remembered_other_reply_address": {
+    "message": "no recordado, porque la respuesta va a otra dirección."
+  },
+  "not_remembered_shared_number": {
+    "message": "no recordado: hay varios proyectos con este número, por eso se pregunta cada vez."
+  },
+  "not_remembered_unreadable": {
+    "message": "no recordado: la lista de remitentes conocidos no se puede leer o escribir. Pide que revisen el archivo senders.json de la carpeta vbkb-mail."
+  },
+  "settings_no_setup": {
+    "message": "Todavía falta el archivo de configuración. Los correos solo se pueden archivar cuando lo indiques arriba."
+  },
+  "error_ai_cancelled": {
+    "message": "Cancelado."
+  },
+  "error_ai_failed": {
+    "message": "La IA no ha dado una respuesta útil: {reason}"
+  },
+  "error_ai_missing": {
+    "message": "No se ha encontrado {program} en este equipo. Indica su ruta en los ajustes de este complemento, en «Avanzado»."
+  },
+  "error_ai_no_model": {
+    "message": "No hay ningún modelo de IA definido. Indícalo en los ajustes de este complemento, en «Avanzado»."
+  },
+  "error_ai_timeout": {
+    "message": "La IA ha tardado demasiado y se ha detenido."
+  },
   "error_answer_unreadable": {
     "message": "El archivo «{file}» no se puede leer o ya no existe."
   },
+  "error_attach_without_reply": {
+    "message": "Adjunto sin texto de respuesta: {names}"
+  },
   "error_attachment_missing": {
-    "message": "El adjunto «{name}» no se ha encontrado o no se puede leer."
+    "message": "El adjunto «{name}» no se ha encontrado, no se puede leer o su ruta es demasiado larga."
   },
   "error_bad_address": {
     "message": "Esto no es una única dirección de correo."
@@ -107,8 +329,17 @@
   "error_bad_value": {
     "message": "El valor del campo «{field}» no es válido."
   },
+  "error_case_unknown": {
+    "message": "El proyecto «{case}» no existe en la memoria de la empresa."
+  },
   "error_copy_incomplete": {
     "message": "No se ha copiado por completo: {path}"
+  },
+  "error_file_missing": {
+    "message": "El archivo «{path}» no existe. Comprueba la ruta."
+  },
+  "error_file_not_found": {
+    "message": "No se ha encontrado el archivo para adjuntar: {name}"
   },
   "error_folder_missing": {
     "message": "No se puede acceder a la carpeta «{folder}»."
@@ -126,10 +357,13 @@
     "message": "En el archivo falta el campo «{field}»."
   },
   "error_nested_folder": {
-    "message": "Una carpeta está dentro de la otra. Elija dos carpetas separadas."
+    "message": "Una carpeta está dentro de la otra. Elige dos carpetas separadas."
   },
   "error_no_message_id": {
-    "message": "El correo no tiene identificador, por ejemplo porque es un borrador. Por eso no se puede entregar."
+    "message": "El correo no tiene identificador, por ejemplo porque es un borrador. Por eso aquí no se puede procesar."
+  },
+  "error_no_setup": {
+    "message": "No se ha encontrado el archivo de configuración de tu empresa. Indícalo en los ajustes de este complemento."
   },
   "error_no_such_attachment": {
     "message": "Este adjunto ya no existe."
@@ -141,7 +375,10 @@
     "message": "El archivo «{file}» no contiene ninguna cita."
   },
   "error_not_configured": {
-    "message": "Las carpetas aún no están definidas. Indíquelas y guárdelas en los ajustes de este complemento."
+    "message": "Las carpetas aún no están definidas. Indícalas y guárdalas en los ajustes de este complemento."
+  },
+  "error_not_in_case": {
+    "message": "La carpeta «{path}» no pertenece a este proyecto."
   },
   "error_not_json": {
     "message": "El archivo está dañado o incompleto."
@@ -150,19 +387,25 @@
     "message": "«{folder}» no es una ruta completa."
   },
   "error_same_folder": {
-    "message": "Ambas carpetas son la misma. Elija dos carpetas separadas."
+    "message": "Ambas carpetas son la misma. Elige dos carpetas separadas."
   },
   "error_senders_unreadable": {
     "message": "La lista de remitentes conocidos no se puede leer."
   },
   "error_settings_unreadable": {
-    "message": "Los ajustes no se pueden leer. Vuelva a indicarlos y guardarlos en los ajustes de este complemento."
+    "message": "Los ajustes no se pueden leer. Vuelve a indicarlos y guardarlos en los ajustes de este complemento."
+  },
+  "error_setup_unreadable": {
+    "message": "El archivo de configuración no se puede leer: {path}. Compruébalo en los ajustes de este complemento."
   },
   "error_target_exists": {
     "message": "Ya existe un archivo en el destino: {path}"
   },
   "error_target_folder_missing": {
     "message": "La carpeta de destino «{folder}» no existe."
+  },
+  "error_time_unclear": {
+    "message": "Cita «{title}»: la hora no está clara."
   },
   "error_too_large": {
     "message": "El archivo es demasiado grande."
