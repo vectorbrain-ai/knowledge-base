@@ -489,3 +489,44 @@ def test_required_value_in_the_set_language(tmp_path, language, expected):
     """The required value in the language of `vbkb check`, like its own lines."""
     wording.use(language)
     assert expected in _check(tmp_path, {})
+
+
+# --- Refill orders ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("header_fields", [False, True])
+def test_refill_order_for_a_part_that_does_not_exist(tmp_path, header_fields):
+    raw = _good(tmp_path)
+    before = _check(tmp_path, raw)
+    raw["dossier"] = {
+        "page": [
+            {
+                "title": "Eckdaten",
+                "source": "ai",
+                "links": True,
+                "snippet": [
+                    {
+                        "part": "key_figures",
+                        "instruction": "Ort.",
+                        "fields": [{"name": "location", "type": "text"}],
+                    }
+                ],
+            }
+        ],
+        "refill": [
+            {"part": "key_figures", "mark": "1"},
+            {"part": "header", "mark": "1"},
+            {"part": "gone", "mark": "1"},
+            {"mark": "1"},
+        ],
+    }
+    without_fields = ["dossier.refill[1]: dossier.header_fields is empty — the entry has no effect"]
+    if header_fields:
+        field = {"name": "contact", "type": "text", "instruction": "Wer?"}
+        raw["dossier"]["header_fields"] = [field]
+        without_fields = []
+    assert [t for t in _check(tmp_path, raw) if t not in before] == [
+        *without_fields,
+        "dossier.refill[2]: dossier.page has no part „gone“ — the entry has no effect",
+        "Pflichtwert fehlt: dossier.refill[3].part",
+    ]

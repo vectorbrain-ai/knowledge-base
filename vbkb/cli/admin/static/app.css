@@ -468,6 +468,10 @@ dialog td { overflow-wrap: anywhere; white-space: pre-line; }
 dialog td small { display: block; color: var(--quiet-text); font-size: 12.5px; }
 dialog .why { width: 100%; margin: 4px 0; }
 dialog .reason ul { margin: 4px 0 0; padding-left: 20px; }
+.consequences h3 { margin: 0 0 6px; font-size: 15px; }
+.consequences p { margin: 6px 0 0; }
+.consequences ul { margin: 4px 0 0; padding-left: 20px; }
+.consequences { overflow-wrap: anywhere; }
 dialog .buttons { justify-content: flex-end; margin-top: 14px; }
 .flash { animation: flash 1.6s; }
 @keyframes flash { 0%, 60% { background: var(--accent-light); } }
@@ -503,6 +507,9 @@ dialog .buttons { justify-content: flex-end; margin-top: 14px; }
 .side .part > label, .side .lead { display: block; font-weight: 600; margin-bottom: 4px; }
 .side .part select, .side .part input[type=text]:not(.short) { width: 100%; }
 .side .inset { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px; margin: 0 0 10px; }
+.side .refill { margin: 14px 0; }
+.side .refill p { margin: 0 0 8px; }
+.side .refill button + p { margin: 8px 0 0; }
 .side .out {
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -513,6 +520,7 @@ dialog .buttons { justify-content: flex-end; margin-top: 14px; }
   overflow-wrap: anywhere;
 }
 .side mark { background: var(--accent-light); color: var(--text); border-radius: 3px; outline: 1px solid var(--accent); }
+.side mark.dropped { background: none; outline: 1px dashed var(--bad); text-decoration: line-through; }
 .side ul { margin: 6px 0; padding-left: 20px; }
 .side .tools select { max-width: 100%; }
 .side .differs { margin-top: 4px; }

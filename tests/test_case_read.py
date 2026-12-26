@@ -1304,6 +1304,32 @@ def test_due_without_manifest_and_with_another_rating(world):
     assert case_read.due(assignment, items, round_=world.round) is change.Reason.RATING_DEVIATES
 
 
+def test_removed_header_field_leaves_the_page_of_a_case_at_rest(world):
+    """The reading alone rebuilds the page from the parts; the value stays in its file."""
+    field = {"name": "customer", "type": "text"}
+    world.config({"dossier": {"header_fields": [field]}})
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    (assignment,) = _assign(world, ("Projekt", "1001_Halle"))
+    items = case_read.list_files(assignment.folder, round_=world.round)
+    _read_assigned(world, assignment)
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    header = {dossier_parts.HEADER: {"customer": "Erika Muster"}}
+    dossier_parts.change(dossier, lambda _: dossier_parts.Change(state={"base": []}, parts=header))
+    _read_assigned(world, assignment)
+    page = dossier / dossier_sheets.PAGE
+    assert "Erika Muster" in page.read_text(encoding="utf-8")
+    assert case_read.due(assignment, items, round_=world.round) is None
+
+    world.config({"dossier": {"header_fields": []}})
+    assert case_read.due(assignment, items, round_=world.round) is change.Reason.RATING_DEVIATES
+    _read_assigned(world, assignment)
+    text = page.read_text(encoding="utf-8")
+    assert "Erika Muster" not in text and "customer" not in text
+    kept = dossier_parts.read(dossier, [dossier_parts.HEADER]).parts[dossier_parts.HEADER]
+    assert kept == {"customer": "Erika Muster"}
+    assert case_read.due(assignment, items, round_=world.round) is None
+
+
 # === Not yet worked in =========================================================================
 
 

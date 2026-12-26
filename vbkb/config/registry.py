@@ -229,6 +229,10 @@ _PARTS: dict[str, dict[str, Entry]] = {
         "title": _text(""),
         "filter": _switch(False),
     },
+    "refill": {
+        "part": _text(""),
+        "mark": _text(""),
+    },
 }
 
 # --- Settings ---------------------------------------------------------------------------------
@@ -344,6 +348,7 @@ _ENTRIES: dict[str, Entry] = {
     "dossier.list_columns": _objects("list_column", []),
     "dossier.web_folder": _text("Web"),
     "dossier.field_type": _text("type"),
+    "dossier.refill": _objects("refill", []),
     # 9 Features, as far as reading them in needs
     "features.archives.enabled": _switch(True),
     "features.archives.depth": _figure(3),

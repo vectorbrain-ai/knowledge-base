@@ -156,6 +156,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `dossier.list_columns` | `[]` | List of objects (fields under _parts.list_column). Extra columns of the web lists, taken from the dossier header. |
 | `dossier.web_folder` | `"Web"` | Text. Folder of the web pages in the memory. |
 | `dossier.field_type` | `"type"` | Text. Name of the header field holding the case type; the skills depend on it, change only together. |
+| `dossier.refill` | `[]` | List of objects (fields under _parts.refill). Orders to fill one part anew in all finished dossiers. The scan computer deletes the part there once, then the AI writes it again bit by bit. This uses AI quota. An entry that is done may stay; a new text for the same part is a new order. Whoever changes the structure of the dossier directly in the config file has to enter the order themselves. |
 
 ### `features`
 
@@ -179,7 +180,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `features.full_text.precedence` | `[]` | List of texts. Names of folders; in this order they come before all other folders without a case. |
 | `features.folder_directory.enabled` | `true` | Switch (true or false). With every full pass the scan computer writes a directory of the folders on the file server, which the AI at the workstation searches if it does not find a case otherwise. If this is off, the directory is removed. |
 | `features.folder_directory.depth` | `4` | Whole number (at least 1). Folders that belong to no case are listed in the folder directory down to this many levels. |
-| `features.parties.enabled` | `false` | Switch (true or false). For each case the scan computer collects the places in the documents that may name parties. From them the AI makes the list of parties in the dossier. |
+| `features.parties.enabled` | `false` | Switch (true or false). For each case the scan computer collects the places in the documents that may name parties, and the date, sender, subject and path of every mail. From them the AI makes the list of parties in the dossier. |
 | `features.parties.context_char` | `400` | Whole number (at least 0). Characters before and after an occurrence that are taken along. |
 | `features.parties.postal_code_pattern` | `"\\d{5}(?:-\\d{4})?"` | Regular expression (empty = none). Expression for the postal code as the anchor of an occurrence; empty = mail addresses only. Default: from the language file. |
 | `features.parties.template` | `""` | Text. The list of parties is made from this template; empty = no template, then the list fails. A relative path is looked for in the work folder, above it and in the user profile; `{tag}` = company tag. |
@@ -313,7 +314,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `snippet.part` | Text, default "". File name for this part of the dossier, without extension; letters, digits, _ and - are allowed. |
 | `snippet.instruction` | Text, default "". One or two sentences to the AI on what belongs in this part of the dossier. |
 | `snippet.update` | Switch (true or false), default true. Rewrite on updates; off = only at the initial fill. |
-| `snippet.fields` | List of objects (fields under _parts.field), default []. Fields of this part of the dossier. Put a new detail for finished dossiers into a new part: only a missing part is filled in later. |
+| `snippet.fields` | List of objects (fields under _parts.field), default []. Fields of this part of the dossier. If a field is added or renamed in the admin interface or with vbkb set, the AI writes the part anew in all finished dossiers. This uses AI quota. |
 
 ### `field`
 
@@ -348,6 +349,13 @@ Every setting with its default and explanation: the core first, then the fields 
 | `list_column.field` | Text, default "". Header field of the dossier that the column shows. |
 | `list_column.title` | Text, default "". Heading of the column in the web list. |
 | `list_column.filter` | Switch (true or false), default false. Column with a checkbox filter; at most one. |
+
+### `refill`
+
+| Field | Explanation |
+|---|---|
+| `refill.part` | Text, default "". File name of the snippet without its ending, or header for the header of the dossier. |
+| `refill.mark` | Text, default "". Any text, for example date and time; a new text is a new order. |
 
 ## Add-on `ai_claude`
 

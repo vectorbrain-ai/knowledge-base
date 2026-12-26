@@ -151,6 +151,14 @@ const PLAN_KEYS = new Set([
   "ai.legacy_prepare",
 ]);
 
+// The settings whose change means something for the finished dossiers (`refill_order.KEYS`).
+const DOSSIER_KEYS = new Set([
+  "dossier.page",
+  "dossier.header_fields",
+  "dossier.value_lists",
+  "dossier.refill",
+]);
+
 // --- What the page knows --------------------------------------------------------------------
 
 let state = null; // the last answer of `/api/state`
@@ -352,6 +360,17 @@ function reportUse() {
   ask("/api/plan", { changes: {} });
 }
 
+// The orders to fill anew after reading them again: what stands there now, with what was entered or
+// taken out here (`before`: as read the last time). An order given elsewhere meanwhile stays.
+function keptOrders(before, own, now) {
+  if (same(before, now)) return own;
+  const isIn = (orders, { part, mark }) => orders.some((order) => order.part === part && order.mark === mark);
+  const entered = own.filter((order) => !isIn(before, order));
+  const parts = new Set(entered.map(({ part }) => part.toLowerCase()));
+  const isGone = (order) => parts.has(order.part.toLowerCase()) || (isIn(before, order) && !isIn(own, order));
+  return [...now.filter((order) => !isGone(order)), ...entered];
+}
+
 // Reads everything anew. Changes not saved yet stay; those whose setting is gone are returned
 // with their names, and what already stands so in the config is no change any more.
 async function load() {
@@ -384,6 +403,7 @@ async function load() {
       continue;
     }
     if (draft.reset) draft.value = copy(state.settings[key].default);
+    else if (key === "dossier.refill") draft.value = keptOrders(before.values[key], draft.value, state.values[key]);
     if (sameValue(key, draft.value, state.values[key])) drafts.delete(key);
   }
   places = new Map(
@@ -441,7 +461,8 @@ function settle() {
 //   value     the current value; `suggestions` words offered for free text
 //   compact   true in a table
 //   long      true if a text needs several lines
-//   set(value)    takes over a new value; the control has already updated itself
+//   set(value, typing)    takes over a new value; the control has already updated itself; `typing`
+//             is the id of the text field somebody is typing in, none for a finished entry
 //   reject(text)  shows why an entry was not taken over; the old value stays
 
 const CONTROLS = {
@@ -489,7 +510,7 @@ function textControl(spot) {
   // In the tables an empty text means: like the setting above the table.
   if (spot.compact && spot.shape.type === "text") input.placeholder = t("admin.ui.field.as_above");
   input.value = spot.value ?? "";
-  input.addEventListener("input", () => spot.set(input.value));
+  input.addEventListener("input", () => spot.set(input.value, spot.id));
   return input;
 }
 
@@ -806,12 +827,12 @@ function objectControl(spot) {
       title.textContent = shorten(heading, 80);
       beside.textContent = text === heading ? "" : shorten(text, 80);
     };
-    const set = (field, value) => {
+    const set = (field, value, typing) => {
       rejections.delete(id);
       rejected.hidden = true;
       items = items.map((item, other) => (other === n ? { ...item, [field]: value } : item));
       name();
-      spot.set(items);
+      spot.set(items, typing);
     };
     const tool = (text, click, end, disabled = false) =>
       link(text, click, { id: `${id}-${end}`, disabled });
@@ -821,7 +842,7 @@ function objectControl(spot) {
       for (const [field, shape] of Object.entries(fields)) {
         const value = items[n][field] ?? copy(shape.default);
         const place = { id: `${id}/${field}`, key: `${spot.key}.${field}`, shape, value };
-        body.append(...drawEntryField(place, (next) => set(field, next)));
+        body.append(...drawEntryField(place, (next, typing) => set(field, next, typing)));
       }
       const tools = [
         tool(t("admin.ui.entry.up"), () => move(n, n - 1), "up", n === 0),
@@ -862,11 +883,11 @@ function drawEntryField({ id, key, shape, value }, set) {
     label: shape.label,
     hint: shape.explanation,
     long: shape.type === "text" && String(value).length > 60,
-    set: (next) => {
+    set: (next, typing) => {
       forgetRejection(id);
       rejections.delete(id);
       rejected.hidden = true;
-      set(next);
+      set(next, typing);
     },
     reject: (text) => showRejection(rejected, id, shape.label, text),
   });
@@ -996,6 +1017,11 @@ function showRejection(element, id, label, text) {
 // The field took over a value after all.
 function forgetRejection(id) {
   if (refused?.id === id) refused = null;
+}
+
+// The click that caused a rejection changes these settings itself: which value stays is wrong then.
+function forgetRejectionsOf(keys) {
+  if (refused?.id.split(/[-/]/).some((name) => keys.includes(name))) refused = null;
 }
 
 // The click that caused a rejection drew its place anew: the message moves up to the notices.
@@ -2976,6 +3002,7 @@ function discard() {
   rejections.clear();
   refused = null;
   hideNotice("refused");
+  editor.forgetStep();
   drawMain();
   refreshNavigation();
   refreshFoot();
@@ -3074,6 +3101,39 @@ function comparison(changes) {
   );
 }
 
+// The unsaved changes that mean something for the finished dossiers. One that is reset stands there
+// with the value that applies afterwards.
+const dossierChanges = () =>
+  Object.fromEntries(
+    [...drafts].filter(([key]) => DOSSIER_KEYS.has(key)).map(([key, { value }]) => [key, value]),
+  );
+
+// What the server says about them (`settings_change.as_data`); nothing if it cannot say it now.
+async function askConsequences(changes) {
+  const { dossiers } = await ask("/api/plan", { changes });
+  return dossiers || null;
+}
+
+// Its sentences: `groups` with a title and lines, `notes` on the whole.
+const consequenceLines = ({ groups, notes }) => [
+  groups.map(({ title, lines }) => [h("p", {}, title), h("ul", {}, lines.map((line) => h("li", {}, line)))]),
+  notes.map((note) => h("p", {}, note)),
+];
+
+function drawConsequences() {
+  const changes = dossierChanges();
+  if (!Object.keys(changes).length) return null;
+  const element = h("div", { class: "reason consequences", role: "status" }, t("admin.ui.dossiers.loading"));
+  askConsequences(changes).then((found) => {
+    const heading = h("h3", {}, t("admin.ui.dossiers.title"));
+    const lines = found ? [heading, consequenceLines(found)] : [t("admin.ui.dossiers.unknown")];
+    element.replaceChildren(...lines.flat(Infinity));
+    // What stands below has moved down, also the input somebody is typing in.
+    if (dialog.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: "nearest" });
+  });
+  return element;
+}
+
 // Old against new, the consequences and the reason. `why` keeps what was already typed;
 // `notes` are elements that say what stood in the way of saving.
 function openReview({ why = "", notes = [] } = {}) {
@@ -3110,6 +3170,7 @@ function openReview({ why = "", notes = [] } = {}) {
       ...notes,
       typed ? h("div", { class: "reason" }, typed) : null,
       h("div", { class: "scroll" }, table),
+      drawConsequences(),
       h("p", {}, t("admin.ui.review.effect")),
       setup ? h("div", { class: "reason" }, t("admin.ui.review.setup")) : null,
       h("label", { for: "why" }, t("admin.ui.review.why")),
@@ -3230,6 +3291,7 @@ function stop() {
     waitingSecrets(),
     names ? t("admin.ui.senders.waiting", { names }) : "",
     waitingComments() ? t("admin.ui.backup.waiting") : "",
+    editor.isGuideFilled() ? t("admin.ui.editor.guide.waiting") : "",
   ].filter(Boolean);
   if (!lost.length) return endServer();
   drawDialog(
@@ -3252,6 +3314,7 @@ async function endServer() {
   typedNames.clear();
   typedComments.clear();
   backups.comment = "";
+  editor.forgetGuide();
   document.getElementById("app").replaceChildren(
     h("main", {}, h("h1", {}, t("admin.ui.stop.done")), h("p", { class: "sub" }, t("admin.ui.stop.close"))),
   );
@@ -3269,7 +3332,7 @@ addEventListener("hashchange", () => {
 });
 addEventListener("beforeunload", (event) => {
   const typed = typedSecrets.size || waitingNames().length || waitingComments();
-  if (drafts.size || typed || somethingUnfinished()) event.preventDefault();
+  if (drafts.size || typed || editor.isGuideFilled() || somethingUnfinished()) event.preventDefault();
 });
 document.addEventListener("visibilitychange", followOverview);
 for (const event of ["input", "click", "keydown"]) document.addEventListener(event, reportUse);

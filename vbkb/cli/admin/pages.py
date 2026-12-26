@@ -426,6 +426,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 fields=(
                     _field("dossier.web_folder", advanced=True),
                     _field("dossier.field_type", advanced=True),
+                    _field("dossier.refill", advanced=True),
                 ),
                 advanced=True,
             ),

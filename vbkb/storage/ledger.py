@@ -1164,7 +1164,8 @@ def event_enter(
     """Appends a system event.
 
     Only the fixed processes, events and triggers. A run event carries its
-    run ID and no trigger, a fault event always its trigger.
+    run ID and no trigger, a fault event always its trigger, a refill order its text and no
+    trigger.
     """
     process = domain.Process(process)
     event = domain.Event(event)
@@ -1174,6 +1175,11 @@ def event_enter(
             raise ValueError(f"{event} has no trigger, not {trigger}")
         if not run:
             raise ValueError(f"{event} without run ID")
+    elif event is domain.Event.DOSSIER_REFILL:
+        if trigger is not None:
+            raise ValueError(f"{event} has no trigger, not {trigger}")
+        if not text:
+            raise ValueError(f"{event} without text")
     elif trigger is None:
         raise ValueError(f"{event} without trigger")
     time_text, now = _now()

@@ -1080,3 +1080,37 @@ def test_restore_without_a_difference_or_release_writes_nothing(folder):
     with pytest.raises(ValueError):
         write.restore(file, content, {}, " ")
     assert _lying(place) == now
+
+
+def test_follow_up_sets_further_values_in_the_same_write(tmp_path):
+    """It sees the values before and afterwards; in test mode it is asked too, nothing written."""
+    file = tmp_path / "config.json"
+    file.write_text("{}", encoding="utf-8")
+    seen = []
+
+    def follow_up(before, after, raw):
+        seen.append((before["times.tick_s"], after["times.tick_s"], raw["times"]["tick_s"]))
+        return {"company.name": "Example"}
+
+    now = _lying(file.parent)
+    old = load.load(file).values["times.tick_s"]
+    values = {"times.tick_s": old + 1}
+    new = {**values, "company.name": "Example"}
+    assert write.set_values(file, values, "Test", follow_up=follow_up, test=True) == new
+    assert _lying(file.parent) == now
+    assert write.set_values(file, values, "Test", follow_up=follow_up) == new
+    assert load.load(file).values["company.name"] == "Example"
+    assert seen == [(old, old + 1, old + 1)] * 2
+    assert write.set_values(file, values, "Test", follow_up=follow_up) == {}
+    assert len(seen) == 2
+
+
+def test_wrong_value_of_the_follow_up_writes_nothing(tmp_path):
+    file = tmp_path / "config.json"
+    file.write_text("{}", encoding="utf-8")
+    now = _lying(file.parent)
+    with pytest.raises(ValueError):
+        write.set_values(
+            file, {"times.active_days": 41}, "Test", follow_up=lambda *_: {"times.tick_s": "x"}
+        )
+    assert _lying(file.parent) == now

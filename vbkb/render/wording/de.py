@@ -1138,7 +1138,8 @@ TEXTS: dict[str, str] = {
     ),
     "cli.check.help": "Anpassung, Pakete, KI-Anschluss, Programme und Orte prüfen; ändert nichts.",
     "cli.set.help": (
-        'Einen Wert der Anpassung setzen: <schlüssel> <wert> --reason "…"; danach prüfen.'
+        'Einen Wert der Anpassung setzen: <schlüssel> <wert> --reason "…"; danach prüfen. '
+        "Mit --preview nur zeigen, was es für fertige Akten heißt."
     ),
     "cli.value.help": "Einen Wert der Anpassung ausgeben, genau eine Zeile.",
     "cli.wake_times.help": (
@@ -1168,6 +1169,87 @@ TEXTS: dict[str, str] = {
     "cli.set.done": "gesetzt: {setting} = {value}",
     "cli.set.setup_again": ("Jetzt die Einrichtung erneut starten, sonst weckt der alte Plan."),
     "cli.set.unchanged": "unverändert: {setting} ist schon {value}",
+    "cli.set.preview": "Vorschau, nichts geschrieben: {setting} = {value}",
+    "cli.set.orders": "Auftrag „neu befüllen“ in dossier.refill: {parts}",
+    "cli.set.refill_how": (
+        "Was bleibt, lässt sich neu befüllen, das kostet KI-Kontingent. Dafür mit vbkb set den "
+        "Wert von dossier.refill setzen: {value}"
+    ),
+    "cli.set.refill_later": (
+        "Was bleibt, lässt sich danach neu befüllen, das kostet KI-Kontingent. Wie, sagt "
+        "vbkb set nach dem Setzen."
+    ),
+    "refill.group.quota": "Das schreibt die KI in fertigen Akten neu, es kostet KI-Kontingent:",
+    "refill.group.free": "Das geht ohne KI, sobald die Seiten neu gebaut werden:",
+    "refill.group.keep": (
+        "Das bleibt in fertigen Akten, wie es ist, bis Sie „neu befüllen“ auslösen:"
+    ),
+    "refill.line": "{parts}: {text}",
+    "refill.part.snippet": "„{title}“ ({part})",
+    "refill.part.header": "Kopf der Akte",
+    "refill.part.page": "Projektseite",
+    "refill.reason.type": (
+        "Ein Feld hat eine andere Art. Neu geschrieben wird in allen fertigen Akten."
+    ),
+    "refill.reason.field_new": (
+        "Ein Feld ist neu oder hat einen neuen technischen Namen. Neu geschrieben wird in allen "
+        "fertigen Akten."
+    ),
+    "refill.reason.field_moved": (
+        "Ein Feld ist von einer anderen Stelle hierher gewandert. Neu geschrieben wird in allen "
+        "fertigen Akten."
+    ),
+    "refill.reason.ordered": (
+        "„Neu befüllen“ ist ausgelöst. Neu geschrieben wird in allen fertigen Akten."
+    ),
+    "refill.reason.new_part": (
+        "Der Schnipsel ist neu. Die KI füllt ihn in allen fertigen Akten nach."
+    ),
+    "refill.reason.first_facts": (
+        "Der Schnipsel kommt jetzt aus den Angaben je Dokument. Neu geschrieben wird in allen "
+        "fertigen Akten."
+    ),
+    "refill.reason.with_facts": (
+        "Wird in allen fertigen Akten mitgeschrieben, weil die KI einen anderen Schnipsel „KI aus"
+        " den Angaben“ neu schreibt."
+    ),
+    "refill.reason.type_unfit": (
+        "Ein Feld hat eine andere Art, zu der der alte Inhalt nicht passt. Neu geschrieben wird "
+        "nur in Akten, in denen das Feld gefüllt ist."
+    ),
+    "refill.reason.terms_removed": (
+        "Ein Begriff ist nicht mehr erlaubt. Akten, in denen er steht, füllt die KI von selbst "
+        "nach. Die übrigen bleiben, wie sie sind."
+    ),
+    "refill.reason.instruction": "Die Anweisung an die KI ist geändert.",
+    "refill.reason.value_list": "Die erlaubten Begriffe sind geändert.",
+    "refill.reason.source": "Die Herkunft ist geändert.",
+    "refill.reason.order": "Die Reihenfolge ist geändert.",
+    "refill.reason.title": "Die Überschrift ist geändert.",
+    "refill.reason.caption": "Eine Beschriftung ist geändert.",
+    "refill.reason.in_header": "Geändert ist, was auch im Kopf der Akte steht.",
+    "refill.reason.field_removed": "Ein Feld ist entfernt. Es verschwindet von der Seite.",
+    "refill.reason.part_removed": "Der Schnipsel ist entfernt. Er verschwindet von der Seite.",
+    "refill.reason.page": "Aufbau, feste Texte oder Programmblöcke der Seite sind geändert.",
+    "refill.note.reads_documents": (
+        "Das ist der erste Schnipsel „KI aus den Angaben“. Die KI liest dafür zuerst die Angaben "
+        "aus allen Dokumenten aller Akten. Das kostet weit mehr Kontingent als der Schnipsel "
+        "selbst."
+    ),
+    "refill.note.facts_together": (
+        "Schreibt die KI in einer Akte einen Schnipsel „KI aus den Angaben“ neu, schreibt sie "
+        "dort alle Schnipsel dieser Herkunft neu."
+    ),
+    "refill.note.emptied": "Bis die KI dran war, steht an diesen Stellen „noch nicht erfasst“.",
+    "refill.note.nothing": "Für fertige Akten ändert sich nichts.",
+    "refill.note.invalid": (
+        "Der Aufbau ist so noch nicht gültig. Bis er es ist, baut das Programm keine Projektseite"
+        " neu und führt keinen Auftrag „neu befüllen“ aus."
+    ),
+    "refill.note.waiting": (
+        "Hierfür steht schon ein Auftrag „neu befüllen“ da: {parts}. Ist er noch nicht erledigt, "
+        "wird der Teil trotzdem neu geschrieben."
+    ),
     "cli.value.not_in_registry": "vbkb value: nicht im Register der Anpassung: {setting}",
     "cli.wake_times.continuous": (
         "Kein Wecken: Dauerbetrieb (in times.rest_days stehen nicht alle sieben Wochentage)."
@@ -1693,6 +1775,13 @@ TEXTS: dict[str, str] = {
     "config.dossier.field_type": (
         "Name des Kopffelds mit der Vorgangsart; hängt an den Skills, nur gemeinsam ändern."
     ),
+    "config.dossier.refill": (
+        "Aufträge, einen Teil in allen fertigen Akten neu zu befüllen. Der Scan-Rechner löscht den "
+        "Teil dort einmal, danach schreibt die KI ihn nach und nach neu. Das kostet "
+        "KI-Kontingent. Ein erledigter Eintrag darf stehen bleiben; ein neuer Text beim selben "
+        "Teil ist ein neuer Auftrag. Wer den Aufbau der Akte direkt in der Datei der Anpassung "
+        "ändert, muss den Auftrag selbst eintragen."
+    ),
     "config.features.archives.enabled": (
         "Der Scan-Rechner liest auch den Inhalt von ZIP-, RAR-, 7z- und TAR-Dateien und von "
         "Anhängen in Mails. Ist das aus, stehen gepackte Dateien nur mit ihrem Namen im "
@@ -1759,7 +1848,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.parties.enabled": (
         "Der Scan-Rechner sammelt je Vorgang die Stellen in den Dokumenten, die Beteiligte nennen "
-        "könnten. Daraus macht die KI die Liste der Beteiligten in der Akte."
+        "könnten, dazu von jeder Mail Datum, Absender, Betreff und Pfad. Daraus macht die KI die "
+        "Liste der Beteiligten in der Akte."
     ),
     "config.features.parties.context_char": (
         "Zeichen vor und nach einer Fundstelle, die mitgenommen werden."
@@ -2028,8 +2118,9 @@ TEXTS: dict[str, str] = {
         "Bei Fortschreibungen neu schreiben; aus = nur bei der Erstbefüllung."
     ),
     "config.part.snippet.fields": (
-        "Felder dieses Teils der Akte. Eine neue Angabe für fertige Akten gehört in einen neuen "
-        "Teil: Nachgefüllt wird nur ein fehlender Teil."
+        "Felder dieses Teils der Akte. Kommt in der Verwaltung oder mit vbkb set ein Feld dazu "
+        "oder bekommt eines einen anderen Namen, schreibt die KI den Teil in allen fertigen Akten "
+        "neu. Das kostet KI-Kontingent."
     ),
     "config.part.field.name": "Name des Felds.",
     "config.part.field.type": (
@@ -2052,6 +2143,12 @@ TEXTS: dict[str, str] = {
     "config.part.list_column.field": "Kopffeld der Akte, das die Spalte zeigt.",
     "config.part.list_column.title": "Überschrift der Spalte in der Webliste.",
     "config.part.list_column.filter": "Spalte mit Ankreuzfilter; höchstens eine.",
+    "config.part.refill.part": (
+        "Dateiname des Schnipsels ohne Endung, oder header für den Kopf der Akte."
+    ),
+    "config.part.refill.mark": (
+        "Beliebiger Text, zum Beispiel Datum und Uhrzeit; ein neuer Text ist ein neuer Auftrag."
+    ),
     # --- Admin interface: pages, sections, names, units ----------------------------------------
     # Groups
     "admin.group.operation": "Betrieb",
@@ -2528,6 +2625,9 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Ordner der Webseiten",
     "admin.label.dossier.field_type": "Kopffeld der Vorgangsart",
+    "admin.label.dossier.refill": "Neu befüllen",
+    "admin.label.dossier.refill.part": "Teil der Akte",
+    "admin.label.dossier.refill.mark": "Kennzeichen",
     "admin.section.dossier.terms.title": "Erlaubte Begriffe",
     "admin.section.dossier.terms.text": (
         "Ohne Vorgabe wählt die KI ihre Begriffe selbst, dann heißt dasselbe einmal „Kunde“ und "
@@ -3099,6 +3199,11 @@ TEXTS: dict[str, str] = {
         "Ob gespeichert wurde, ist nicht bekannt. Laden Sie die Seite neu und sehen Sie nach, "
         "bevor Sie es noch einmal versuchen."
     ),
+    "admin.ui.dossiers.title": "Was das für fertige Akten bedeutet",
+    "admin.ui.dossiers.loading": "Die Folgen für fertige Akten werden berechnet.",
+    "admin.ui.dossiers.unknown": (
+        "Was die Änderungen für fertige Akten bedeuten, lässt sich gerade nicht berechnen."
+    ),
     "admin.ui.saved": "Gespeichert. Die Änderungen gelten ab der nächsten Runde des Scan-Rechners.",
     "admin.ui.saved_setup": (
         "Führen Sie jetzt die Einrichtung einmal aus, sonst weckt den Rechner noch der alte Plan."
@@ -3301,8 +3406,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.ui.editor.parties.search": "Suche nach Fundstellen",
     "admin.ui.editor.parties.search.note": (
-        "Damit findet das Programm Stellen, an denen ein Beteiligter stehen kann. Nur der Text "
-        "rundherum geht an die KI."
+        "Damit findet das Programm Stellen, an denen ein Beteiligter stehen kann. Der Text "
+        "rundherum geht an die KI, dazu Datum, Absender, Betreff und Pfad aller Mails des Vorgangs."
     ),
     "admin.ui.editor.parties.off": (
         "Die Liste ist ausgeschaltet. Was Sie hier einstellen, wirkt erst, wenn sie eingeschaltet "
@@ -3311,12 +3416,13 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.reading.title": "Wie die KI Dokumente liest",
     "admin.ui.editor.reading.note": (
         "Bevor eine Akte entsteht, liest die KI jedes Dokument einzeln und hält Angaben fest. "
-        "Diese Einstellungen gelten für alle Schnipsel."
+        "Diese Einstellungen gelten für Schnipsel „KI aus den Angaben“. Nur „Beim Schreiben der "
+        "Akte“ gilt stattdessen für Schnipsel „KI aus den Dokumenten“ und für den Kopf der Akte."
     ),
     "admin.ui.editor.section.title": "Überschrift",
     "admin.ui.editor.section.source": "Woher kommt der Inhalt?",
     "admin.ui.editor.section.block": "Programmblock",
-    "admin.ui.editor.section.links": "Verweise auf andere Akten hier",
+    "admin.ui.editor.section.links": "Verweise auf Notizen, Dokumentindex und Beteiligte hier",
     "admin.ui.editor.section.links.hint": (
         "Genau ein Abschnitt zeigt sie. Schalten Sie ihn hier ein, geht er beim anderen aus."
     ),
@@ -3326,7 +3432,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.source.fixed": "Fester Text",
     "admin.ui.editor.source.none": "Ohne Herkunft",
     "admin.ui.editor.source.ai.note": (
-        "Die KI schreibt die Schnipsel dieses Abschnitts mit Blick auf die Dokumente."
+        "Die KI schreibt die Schnipsel dieses Abschnitts mit Blick auf die Dokumente. Sie liest "
+        "dafür nur die Kerndokumente. Welche das sind, tragen Sie auf der Seite „Einlesen“ unter "
+        "„Wortlisten der Firma“ in der Zeile „Kerndokumente“ ein. Ab Werk ist die Zeile leer. "
+        "Solange dort nichts steht, bleiben die Schnipsel in der Regel leer."
     ),
     "admin.ui.editor.source.facts.note": (
         "Die KI schreibt die Schnipsel dieses Abschnitts aus den Angaben, die sie vorher je "
@@ -3355,8 +3464,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.block.further": "Weiteres",
     "admin.ui.editor.snippet.part": "Dateiname",
     "admin.ui.editor.snippet.part.hint": (
-        "Mit einem anderen Dateinamen ist es ein neuer Schnipsel: Die KI füllt ihn in allen "
-        "fertigen Akten."
+        "Erlaubt sind große und kleine Buchstaben ohne Umlaute, Ziffern, Binde- und Unterstrich, "
+        "keine Leerzeichen. Mit einem anderen Dateinamen ist es ein neuer Schnipsel: Die KI füllt "
+        "ihn in allen fertigen Akten."
     ),
     "admin.ui.editor.snippet.instruction.hint": (
         "Sagen Sie, was hier stehen soll und was nicht. Eine geänderte Anweisung gilt ab dem "
@@ -3431,8 +3541,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.pattern.dates": "Datum",
     "admin.ui.editor.pattern.dates.note": (
         "So erkennt das Programm Datumsangaben im Text. Ein Datum wie 2025-05-03 findet es immer, "
-        "alle anderen Schreibweisen stehen hier. Die KI trägt nur Termine ein, deren Datum "
-        "gefunden wurde."
+        "alle anderen Schreibweisen stehen hier. In die Angaben je Dokument kommen nur Termine, "
+        "deren Datum gefunden wurde. Bei „KI aus den Dokumenten“ und im Kopf der Akte prüft das "
+        "Programm das nicht."
     ),
     "admin.ui.editor.pattern.keywords": "Stichwörter in langen Dokumenten",
     "admin.ui.editor.pattern.for_dates": "für Termine",
@@ -3441,6 +3552,12 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.pattern.whole": "So sucht das Programm",
     "admin.ui.editor.pattern.try": "An einem Text ausprobieren",
     "admin.ui.editor.pattern.hits": "Treffer: {{n}}",
+    "admin.ui.editor.pattern.read": "„{{text}}“ liest das Programm als {{date}}.",
+    "admin.ui.editor.pattern.dropped": "„{{text}}“ ist für das Programm kein Datum.",
+    "admin.ui.editor.pattern.years": (
+        "Als Datum zählen nur Tage, die es gibt, in den Jahren {{first}} bis {{last}}."
+    ),
+    "admin.ui.editor.pattern.unread": "Welches Datum das Programm liest, ließ sich nicht prüfen.",
     "admin.ui.editor.pattern.empty": "Ohne Muster wird danach nicht gesucht.",
     "admin.ui.editor.pattern.untranslatable": (
         "Dieses Muster lässt sich im Browser nicht ausprobieren. Entweder ist es noch "
@@ -3452,6 +3569,19 @@ TEXTS: dict[str, str] = {
         "E-Mail: info@example.com\n"
         "Schreiben vom 03.05.2025, Termin am 7. Juni 2025"
     ),
+    "admin.ui.editor.refill.button": "In allen fertigen Akten neu befüllen",
+    "admin.ui.editor.refill.note": (
+        "Die KI schreibt diesen Teil dann in allen fertigen Akten neu. Das kostet Kontingent. Bis "
+        "sie dran war, steht dort „noch nicht erfasst“."
+    ),
+    "admin.ui.editor.refill.facts": (
+        "Dabei schreibt sie alle Schnipsel mit der Herkunft „{{source}}“ neu, nicht nur diesen."
+    ),
+    "admin.ui.editor.refill.open": (
+        "Vorgemerkt: Nach dem Speichern wird dieser Teil in allen fertigen Akten neu befüllt."
+    ),
+    "admin.ui.editor.refill.back": "Doch nicht neu befüllen",
+    "admin.ui.editor.refill.ordered": "Zuletzt ausgelöst: {{time}}",
     "admin.ui.editor.effect.new_snippet": (
         "Neuer Schnipsel: Nach dem Speichern füllt ihn die KI in allen fertigen Akten nach. Das"
         " kostet Kontingent."
@@ -3460,33 +3590,18 @@ TEXTS: dict[str, str] = {
         "Neuer Schnipsel: Nach dem Speichern schreibt die KI in allen fertigen Akten alle Teile "
         "aus den Angaben neu, nicht nur diesen. Das kostet Kontingent."
     ),
-    "admin.ui.editor.effect.new_field": (
-        "Neu an dieser Stelle: In fertigen Akten bleibt das Feld leer, bis die KI diesen Teil "
-        "das nächste Mal schreibt."
-    ),
-    "admin.ui.editor.effect.never_filled": (
-        "Neu an dieser Stelle: Der Schnipsel wird bei neuen Dokumenten nicht neu geschrieben. "
-        "In fertigen Akten bleibt das Feld deshalb leer."
-    ),
-    "admin.ui.editor.effect.invalid": (
-        "Passt der bisherige Inhalt einer fertigen Akte nicht mehr, schreibt die KI diesen Teil"
-        " dort neu. Das kostet Kontingent."
-    ),
-    "admin.ui.editor.effect.invalid_facts": (
-        "Passt der bisherige Inhalt einer fertigen Akte nicht mehr, schreibt die KI dort alle "
-        "Teile aus den Angaben neu, nicht nur diesen. Das kostet Kontingent."
-    ),
     "admin.ui.editor.effect.parties": (
         "Vorhandene Einträge der Beteiligtenliste bleiben, wie sie sind. Die Änderung gilt für "
         "neu gefundene Beteiligte."
     ),
     "admin.ui.editor.flaw.no_section": "Die Projektseite hat keinen Abschnitt.",
     "admin.ui.editor.flaw.no_links": (
-        "Kein Abschnitt zeigt die Verweise auf andere Akten. Schalten Sie sie bei einem "
-        "Abschnitt ein."
+        "Kein Abschnitt zeigt die Verweise auf Notizen, Dokumentindex und Beteiligte. Schalten "
+        "Sie sie bei einem Abschnitt ein."
     ),
     "admin.ui.editor.flaw.many_links": (
-        "Mehrere Abschnitte zeigen die Verweise auf andere Akten. Es darf nur einer sein."
+        "Mehrere Abschnitte zeigen die Verweise auf Notizen, Dokumentindex und Beteiligte. Es "
+        "darf nur einer sein."
     ),
     "admin.ui.editor.flaw.no_title": "Die Überschrift fehlt.",
     "admin.ui.editor.flaw.no_source": "Es ist nicht gewählt, woher der Inhalt kommt.",
@@ -3509,6 +3624,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.flaw.no_subfields": "Die Tabelle braucht mindestens ein Unterfeld.",
     "admin.ui.editor.flaw.no_list": "Es ist keine vorhandene Werteliste gewählt.",
     "admin.ui.editor.flaw.no_terms": "Die Werteliste hat noch keine Begriffe.",
+    "admin.ui.editor.flaw.columns": (
+        "Diese Spalten bleiben leer, weil kein Kopffeld diesen technischen Namen hat: {{names}}. "
+        "Mögliche Namen: {{possible}}."
+    ),
     "admin.ui.editor.flaw.part_letters": (
         "Erlaubt sind nur Buchstaben ohne Umlaute, Ziffern, Binde- und Unterstrich."
     ),
@@ -3528,22 +3647,26 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.said.not_copied": "Der Browser hat das Kopieren nicht erlaubt.",
     "admin.ui.editor.said.moved": "„{{name}}“ verschoben.",
     "admin.ui.editor.said.moved_field": (
-        "„{{name}}“ verschoben. In fertigen Akten zeigt die Projektseite den bisherigen Inhalt "
-        "nicht mehr. Er bleibt am alten Platz in der Datei, bis die KI diesen Teil das nächste "
-        "Mal schreibt."
+        "„{{name}}“ verschoben. Nach dem Speichern schreibt die KI den Teil am neuen Platz in "
+        "allen fertigen Akten neu, das kostet Kontingent. Am alten Platz verschwindet das Feld "
+        "ohne KI."
     ),
     "admin.ui.editor.said.moved_kept": (
-        "„{{name}}“ verschoben. In fertigen Akten steht der Inhalt weiter am alten Platz in der"
-        " Datei, die Projektseite zeigt ihn dort nicht mehr."
+        "„{{name}}“ verschoben. In fertigen Akten verschwindet der Inhalt am alten Platz, sobald "
+        "die KI die Beteiligten dieser Akte das nächste Mal prüft. In der Datei bleibt er."
     ),
     "admin.ui.editor.said.removed": "„{{name}}“ entfernt.",
     "admin.ui.editor.said.removed_field": (
-        "„{{name}}“ entfernt. In fertigen Akten verschwindet es von der Seite. Der Inhalt bleibt "
-        "in der Datei, bis die KI diesen Teil das nächste Mal schreibt."
+        "„{{name}}“ entfernt. In fertigen Akten verschwindet es ohne KI von der Seite. Der Inhalt "
+        "bleibt in der Datei, bis die KI diesen Teil das nächste Mal schreibt."
     ),
     "admin.ui.editor.said.removed_kept": (
         "„{{name}}“ entfernt. In fertigen Akten verschwindet es von der Seite, der Inhalt "
         "bleibt in der Datei."
+    ),
+    "admin.ui.editor.said.removed_party": (
+        "„{{name}}“ entfernt. In fertigen Akten verschwindet es, sobald die KI die Beteiligten "
+        "dieser Akte das nächste Mal prüft. Der Inhalt bleibt in der Datei."
     ),
     "admin.ui.editor.said.snippet": "Schnipsel „{{name}}“ angelegt.",
     "admin.ui.editor.said.snippet_renamed": (
@@ -3551,6 +3674,10 @@ TEXTS: dict[str, str] = {
     ),
     "admin.ui.editor.said.template": "Aufbau „{{name}}“ übernommen.",
     "admin.ui.editor.said.undone": "Der letzte Schritt ist zurückgenommen.",
+    "admin.ui.editor.said.refill": "„{{name}}“ ist zum Neubefüllen vorgemerkt.",
+    "admin.ui.editor.said.refill_back": (
+        "Der Auftrag, „{{name}}“ neu zu befüllen, ist zurückgenommen."
+    ),
     "admin.ui.editor.said.reset": "„{{name}}“ steht wieder auf der Vorgabe.",
     "admin.ui.editor.guide.title": "Neuer Schnipsel in fünf Schritten",
     "admin.ui.editor.guide.template": "Oder übernehmen Sie einen fertigen:",
@@ -3574,6 +3701,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.guide.new_section": "Eigener neuer Abschnitt",
     "admin.ui.editor.guide.create": "Schnipsel anlegen",
     "admin.ui.editor.guide.cancel": "Abbrechen",
+    "admin.ui.editor.guide.waiting": (
+        "Ein neuer Schnipsel ist angefangen, aber noch nicht angelegt."
+    ),
     "admin.ui.editor.guide.no_topic": "Schritt 2: Das Thema fehlt.",
     "admin.ui.editor.guide.no_ask": "Schritt 3: Die Anweisung an die KI fehlt.",
     "admin.ui.editor.guide.no_caption": "Schritt 4: Ein Feld hat keine Beschriftung.",
@@ -3588,8 +3718,9 @@ TEXTS: dict[str, str] = {
         " Wertelisten bleiben."
     ),
     "admin.ui.editor.template.dossiers": (
-        "Gibt es schon fertige Akten, füllt die KI nach dem Speichern alle neuen Schnipsel in "
-        "jeder davon nach. Das kann viel Kontingent kosten."
+        "Gibt es schon fertige Akten, schreibt die KI nach dem Speichern in jeder davon alle neuen "
+        "Schnipsel und alle Schnipsel, in denen ein Feld neu ist. Bei neuen Kopffeldern schreibt "
+        "sie auch den Kopf neu. Das kann viel Kontingent kosten."
     ),
     "admin.ui.editor.template.columns": (
         "Diese Spalten der Listen verlieren ihr Kopffeld: {{names}}"

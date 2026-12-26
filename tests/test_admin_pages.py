@@ -176,7 +176,7 @@ def test_dossier_is_set_up_on_one_page():
     prefixes = ("dossier.", "features.facts.", "features.parties.", "features.quote_search.")
     overview = {"times.active_days", "times.overview_days", "times.incident_days"}
     assert set(found) == {key for key in registry.ENTRIES if key.startswith(prefixes)} | overview
-    assert len(found) == len(set(found)) == 42
+    assert len(found) == len(set(found)) == 43
 
 
 def test_suspected_encryption_is_not_hidden():

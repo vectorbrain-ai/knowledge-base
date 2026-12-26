@@ -158,7 +158,7 @@ class Result:
 # --- Dates in the text -----------------------------------------------------------------------
 
 
-def _month_name(months: Sequence[str]) -> dict[str, int]:
+def month_numbers(months: Sequence[str]) -> dict[str, int]:
     """Per name and abbreviation of a month (lowercase) its number."""
     names: dict[str, int] = {}
     for number, month in enumerate(months, start=1):
@@ -214,25 +214,39 @@ def find_data(
     do not count. A two-digit year lies in the 21st century if it is at most `year_until` there,
     otherwise in the 20th."""
     find: dict[date, None] = {}
-    names = _month_name(months)
+    names = month_numbers(months)
     for hit in _date_hits(names, date_patterns, text):
-        found = hit.groupdict()
-        year, day = int(found["year"]), int(found["day"])
-        if found.get("month_name"):
-            month = names.get(found["month_name"].casefold())
-            if month is None:
-                continue
-        else:
-            month = int(found["month"])
-        if len(found["year"]) == 2:
-            year += 2000 if 2000 + year <= year_until else 1900
-        if not year_from <= year <= year_until:
-            continue
-        try:
-            find.setdefault(date(year, month, day), None)
-        except ValueError:
-            continue
+        day = date_of_hit(hit.groupdict(), names, year_from=year_from, year_until=year_until)
+        if day is not None:
+            find.setdefault(day, None)
     return tuple(find)
+
+
+def date_of_hit(
+    found: Mapping[str, str | None],
+    names: Mapping[str, int],
+    *,
+    year_from: int = YEAR_FROM,
+    year_until: int = YEAR_UNTIL,
+) -> date | None:
+    """The date a hit of a date form stands for, None if it does not count (rules: `find_data`).
+    `found`: the groups of the hit; `names`: `month_numbers`. A day, month or year that is no
+    number is an error."""
+    year, day = int(found["year"]), int(found["day"])
+    if found.get("month_name"):
+        month = names.get(found["month_name"].casefold())
+        if month is None:
+            return None
+    else:
+        month = int(found["month"])
+    if len(found["year"]) == 2:
+        year += 2000 if 2000 + year <= year_until else 1900
+    if not year_from <= year <= year_until:
+        return None
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
 
 
 def _month_pattern(names: Iterable[str]) -> re.Pattern[str]:
@@ -256,7 +270,7 @@ def find_months(
     month once: "month YYYY" (names and abbreviations from the config), MM/YYYY and MM.YYYY.
     Whatever is part of a whole day (`find_data`) does not count here; years outside
     `year_from` to `year_until` and months other than 1 to 12 do not count."""
-    names = _month_name(months)
+    names = month_numbers(months)
     days = [t.span() for t in _date_hits(names, date_patterns, text)]
     find: dict[tuple[int, int], None] = {}
     for hit in _month_pattern(names).finditer(text):

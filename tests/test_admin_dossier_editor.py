@@ -15,7 +15,7 @@ from vbkb.base import catalog
 from vbkb.cli.admin import dossier_editor, logic
 from vbkb.config import dossier_templates, load, page_shape, registry, self_check
 from vbkb.render import wording
-from vbkb.tasks import parties_occurrences
+from vbkb.tasks import document_ai, parties_occurrences
 
 FILES = sorted(dossier_templates.FOLDER.glob("*/*.json"))
 PAGE, HEADER, LISTS = page_shape.PAGE, page_shape.HEADER, page_shape.VALUE_LISTS
@@ -92,6 +92,13 @@ def test_template_uses_each_of_its_lists_and_every_block(file):
     assert all(entry["values"] for entry in settings[LISTS])
     blocks = {section["script"] for section in settings[PAGE] if section["source"] == "script"}
     assert blocks == set(page_shape.BLOCKS)
+
+
+def test_date_of_the_inquiry_is_never_that_of_another_document():
+    template = dossier_templates.read(dossier_templates.FOLDER / "de" / "construction_company.json")
+    (field,) = (f for f in template["settings"][HEADER] if f["name"] == "anfrage_vom")
+    assert "sonst des ersten Dokuments" not in field["instruction"]
+    assert "sonst leer" in field["instruction"]
 
 
 def _kinds(fields):
@@ -175,6 +182,64 @@ def test_patterns_are_those_the_program_searches_with():
     assert patterns["month_mark"] == registry.MONTH_NAME
 
 
+def _hit(day, month, year, month_name=""):
+    return {"day": day, "month": month, "month_name": month_name, "year": year}
+
+
+def test_read_dates_says_what_the_program_reads():
+    """The same as `document_ai.find_data`: what it drops is no date here either."""
+    months = ["January", "February", "March", "April", "May"]
+    hits = {
+        "05/13/2025": _hit("13", "05", "2025"),
+        "25/12/2025": _hit("12", "25", "2025"),
+        "02/31/2025": _hit("31", "02", "2025"),
+        "05/03/1985": _hit("03", "05", "1985"),
+        "05/03/98": _hit("03", "05", "98"),
+        "3 Feb 2025": _hit("3", "", "2025", "Feb"),
+        "3 Foo 2025": _hit("3", "", "2025", "Foo"),
+    }
+    answer = dossier_editor.read_dates(list(hits.values()), months)
+    assert answer["ok"]
+    assert dict(zip(hits, answer["dates"], strict=True)) == {
+        "05/13/2025": "2025-05-13",
+        "25/12/2025": None,
+        "02/31/2025": None,
+        "05/03/1985": None,
+        "05/03/98": "1998-05-03",
+        "3 Feb 2025": "2025-02-03",
+        "3 Foo 2025": None,
+    }
+    assert answer["years"] == [document_ai.YEAR_FROM, document_ai.YEAR_UNTIL]
+    forms = [
+        r"(?P<month>\d\d)/(?P<day>\d\d)/(?P<year>\d{4}|\d\d)",
+        r"(?P<day>\d) (?P<month_name>\w+) (?P<year>\d{4})",
+    ]
+    for text, day in zip(hits, answer["dates"], strict=True):
+        found = [one.isoformat() for one in document_ai.find_data(text, months, forms)]
+        assert found == ([day] if day else []), text
+
+
+@pytest.mark.parametrize("hit", [{}, _hit("", "05", "2025"), _hit("3", "May", "2025")])
+def test_read_dates_without_a_number_is_no_date(hit):
+    """A form may leave a part out or catch a word there; that is no reason for an error."""
+    assert dossier_editor.read_dates([hit], ["January"])["dates"] == [None]
+
+
+@pytest.mark.parametrize("part", ["day", "month", "year"])
+def test_read_dates_with_a_huge_number_is_no_date(part):
+    """A form of the company may catch any number of digits."""
+    hit = {**_hit("3", "05", "2025"), part: "9" * 30}
+    assert dossier_editor.read_dates([hit], ["January"])["dates"] == [None]
+
+
+@pytest.mark.parametrize("language", ["de", "en", "en_gb", "es"])
+def test_hint_at_the_file_name_allows_capital_letters_too(language):
+    """As `partProblem` in `editor.js` does."""
+    hint = wording.CORE.per_language[language]["admin.ui.editor.snippet.part.hint"]
+    both = {"de": "große und kleine", "es": "mayúsculas y minúsculas"}
+    assert both.get(language, "capital and small") in hint
+
+
 @pytest.mark.parametrize("language", catalog.languages())
 def test_every_default_date_form_has_an_example_of_its_own(language):
     """The tree names a date form by the first example it finds that no earlier form has taken."""
@@ -194,6 +259,41 @@ def test_every_default_date_form_has_an_example_of_its_own(language):
         ]
         assert fitting, form
         left.remove(fitting[0])
+
+
+@pytest.mark.parametrize("language", catalog.languages())
+def test_notes_say_for_which_source_they_hold(language):
+    """Each note names the sources and places by the words the page itself shows for them."""
+    texts = wording.CORE.per_language[language]
+    ai, facts = (texts[f"admin.ui.editor.source.{source}"] for source in ("ai", "facts"))
+    reading = texts["admin.ui.editor.reading.note"]
+    assert ai in reading and facts in reading
+    assert texts["admin.label.features.facts.hint_dossier"] in reading
+    assert ai in texts["admin.ui.editor.pattern.dates.note"]
+    for key in (
+        "admin.page.reading.title",
+        "admin.section.reading.word_lists.title",
+        "admin.row.reading.word_lists.core_documents",
+    ):
+        assert texts[key] in texts["admin.ui.editor.source.ai.note"], key
+
+
+SUBJECT = {"de": "Betreff", "en": "subject", "en_gb": "subject", "es": "asunto"}
+
+
+@pytest.mark.parametrize("language", catalog.languages())
+def test_search_for_parties_names_the_mail_headers_that_go_to_the_ai(language):
+    texts = wording.CORE.per_language[language]
+    for key in ("admin.ui.editor.parties.search.note", "config.features.parties.enabled"):
+        assert SUBJECT[language] in texts[key], key
+
+
+@pytest.mark.parametrize("language", catalog.languages())
+def test_links_of_a_section_are_named_after_the_sheets_they_lead_to(language):
+    texts = wording.CORE.per_language[language]
+    index = texts["document_index.title"].split(" — ")[0].casefold()
+    for name in ("section.links", "flaw.no_links", "flaw.many_links"):
+        assert index in texts[f"admin.ui.editor.{name}"].casefold(), name
 
 
 # --- Saving -----------------------------------------------------------------------------------

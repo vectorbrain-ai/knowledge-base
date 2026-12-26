@@ -7,7 +7,10 @@ How the page behaves is checked in a browser, not here.
 
 import ast
 import importlib
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,7 +21,7 @@ from vbkb.cli.admin import logic, overview, pages
 from vbkb.config import backup, page_shape, registry, secret_store
 from vbkb.flows import deep_scan_trace, run
 from vbkb.render import web_pages, wording
-from vbkb.rules import time_rule
+from vbkb.rules import refill_order, time_rule
 
 FOLDER = Path(admin.__file__).parent / "static"
 SCRIPTS = ("app.js", "editor.js")
@@ -180,6 +183,60 @@ def test_plan_is_asked_anew_for_every_setting_it_reads():
     assert named | time_rule.WAKE_KEYS == logic.PLAN_KEYS
 
 
+def test_consequences_are_asked_for_every_setting_that_has_some():
+    assert set(re.findall(r'"([\w.]+)"', _block("DOSSIER_KEYS"))) == refill_order.KEYS
+
+
+def test_consequences_come_from_the_server_only():
+    """The comparison and the editor show its sentences."""
+    assert "askConsequences(" in _plain_function("drawConsequences")
+    assert "drawConsequences()," in _plain_function("openReview")
+    assert "askConsequences(" in _file("editor.js")
+
+
+def _orders(text):
+    return [{"part": order[:-1], "mark": order[-1]} for order in text.split()]
+
+
+@pytest.mark.parametrize(
+    ("before", "own", "now", "kept"),
+    [
+        ("a1", "a1 b2", "a1", "a1 b2"),
+        ("a1", "a1 b2", "a1 c3", "a1 c3 b2"),
+        ("a1", "a2", "a1 c3", "c3 a2"),
+        ("a1", "a1 b2", "a1 B3", "a1 b2"),  # one order per part, the case does not count
+        ("a1 b1", "b1", "a1 b1 c3", "b1 c3"),  # taken out by hand
+        ("a1 b1", "b1", "a2 b1", "a2 b1"),  # but not the one given since
+    ],
+)
+def test_order_given_elsewhere_meanwhile_stays(before, own, now, kept):
+    """`keptOrders`: reading anew puts only the own orders on the list as it stands now."""
+    if not shutil.which("node"):
+        pytest.skip("needs Node.js")
+    script = _file("app.js")
+    same = re.search(r"^const same = .*$", script, re.M)[0]
+    function = re.search(r"^function keptOrders\(.*?^}", script, re.M | re.S)[0]
+    given = ", ".join(json.dumps(_orders(text)) for text in (before, own, now))
+    code = f"{same}\n{function}\nconsole.log(JSON.stringify(keptOrders({given})));"
+    done = subprocess.run(["node", "-"], input=code.encode(), capture_output=True, timeout=60)
+    assert done.returncode == 0, done.stderr.decode()
+    assert json.loads(done.stdout) == _orders(kept)
+    assert "draft.value = keptOrders(before.values[key], draft.value, state.values[key]);" in script
+
+
+def test_back_to_the_default_resets_only_what_was_asked_for():
+    """The orders that go along in the same step stay in the config."""
+    script = _file("editor.js")
+    (body,) = re.findall(r"^  function step\(.*?^  }", script, re.M | re.S)
+    assert body.index("byDefault ? next.keys()") < body.index("next.set(REFILL, ")
+    assert "reset.has(key)])" in body
+
+
+def test_moving_into_the_parties_promises_no_filling():
+    (body,) = re.findall(r"^  function move\(.*?^  }", _file("editor.js"), re.M | re.S)
+    assert body.index("if (target[0] === PARTIES) return") < body.index("said.moved_field")
+
+
 def _overview_codes():
     """The codes `overview.py` can answer with, collected from its code: for `problem.code` and for
     `next_wake.without`."""
@@ -238,6 +295,12 @@ def test_editor_has_a_text_for_each_word_of_the_page_shape():
         assert set(re.findall(r'^    (\w+): "', block, re.M)) == set(words), name
 
 
+def test_editor_announces_the_reading_for_all_that_makes_the_cases_due():
+    """`rules.change.rating` counts the sections and the header fields."""
+    (body,) = re.findall(r"^  function drawStatus\(\) {(.*?)^  }", _file("editor.js"), re.M | re.S)
+    assert "place.due.hidden = [PAGE, HEADER].every(" in body
+
+
 def test_editor_names_only_settings_that_have_a_page():
     named = set(re.findall(r'"((?:dossier|features)\.[\w.]+)"', _file("editor.js")))
     placed = {
@@ -250,7 +313,7 @@ def test_tree_replaces_the_single_settings():
     """Only the tree draws the page of the dossier; search, links and refused values lead into it,
     and what no branch names stands in the last one."""
     script = _file("editor.js")
-    assert "return { draw, show };" in script and "...restBranch(all)" in script
+    assert "return { draw, show, " in script and "...restBranch(all)" in script
     assert "!isInEditor(page, section)" in _plain_function("drawPage")
     body = _plain_function("jump")
     assert body.index("isInEditor(place.page") < body.index("setAdvanced(true)")

@@ -1,5 +1,6 @@
 """Tests of the AI jobs: text of every job, corrections, company and skill, bundle, occurrences."""
 
+import dataclasses
 import re
 from datetime import date, datetime
 from pathlib import PurePath
@@ -400,6 +401,76 @@ def test_description_instruction_and_subfield_indent_configurable():
     assert lines[2] == "- free (text)"  # no colon without an instruction
     wide = aj.field_description([items], {}, indent=4).splitlines()
     assert wide[1] == "    - num (text): Nummer"
+
+
+def _captioned(name, caption, kind="text", **more):
+    return dataclasses.replace(field(name, kind, **more), caption=caption)
+
+
+def test_description_names_the_caption_also_of_subfields():
+    points = _captioned("open_points", "Offene Punkte des Kunden", "texts")
+    defects = _captioned(
+        "defects",
+        "Mängel",
+        "entries",
+        instruction="Je Mangel ein Eintrag.",
+        under=[_captioned("datum", "Gerügt am", "date")],
+    )
+    assert aj.field_description([points, defects], {}).splitlines() == [
+        '- open_points (list of texts), caption "Offene Punkte des Kunden"',
+        '- defects (list of entries with the subfields), caption "Mängel": Je Mangel ein Eintrag.',
+        '  - datum (date (YYYY, YYYY-MM or YYYY-MM-DD)), caption "Gerügt am"',
+    ]
+
+
+@pytest.mark.parametrize("caption", ["", "  ", "open_points", "Open points", "OPEN-POINTS"])
+def test_description_leaves_out_a_caption_that_only_repeats_the_name(caption):
+    text = aj.field_description([_captioned("open_points", caption, "texts")], {})
+    assert text == "- open_points (list of texts)"
+
+
+def test_a_caption_with_special_characters_stays_in_its_quotes():
+    caption = 'Preis: "neu" (netto)\r\n- other (text): x'
+    text = aj.field_description([_captioned("price", caption, instruction="Mit Währung.")], {})
+    quoted = r'"Preis: \"neu\" (netto) - other (text): x"'
+    assert text == f"- price (text), caption {quoted}: Mit Währung."
+
+
+def _captioned_shape():
+    return page_shape.PageShape(
+        sections=(
+            section(
+                "Status", "ai", snippet("status", [_captioned("open", "Rückfragen: A", "texts")])
+            ),
+            section(
+                "Termine", "facts", snippet("dates", [_captioned("begin", "Start: B", "date")])
+            ),
+        ),
+        header_fields=(_captioned("title", "Titel: C"),),
+        value_lists={},
+        error=(),
+    )
+
+
+def test_every_job_with_fields_names_the_captions_and_demands_the_names():
+    shape = _captioned_shape()
+    a = dossier(shape=shape)
+    party = (_captioned("company", "Firma: D"),)
+    jobs = {
+        aj.initial_fill(a): ("Rückfragen: A", "Titel: C"),
+        aj.update(a, parts={"status": {"open": ["x"]}}, header={"title": "y"}): (
+            "Rückfragen: A",
+            "Titel: C",
+        ),
+        aj.refill(a, missing=["status"], header_missing=True): ("Rückfragen: A", "Titel: C"),
+        aj.key_facts(folder_name="4711", shape=shape, items=_list()): ("Start: B",),
+        parties(fields=party): ("Firma: D",),
+    }
+    for text, captions in jobs.items():
+        fields, answer = text.split("## Answer", 1)
+        assert all(f'caption "{c}"' in fields for c in captions)
+        assert not any(c in answer for c in captions)  # the form has only the names
+        assert fields.count(aj.CAPTION_RULE) == 1
 
 
 # --- Key facts ---------------------------------------------------------------------------------

@@ -59,6 +59,10 @@ def set_values(
     addons: Iterable[domain.AddonSettings] = (),
     remove: Iterable[str] = (),
     test: bool = False,
+    follow_up: Callable[
+        [Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]
+    ]
+    | None = None,
     before_writing: Callable[[Mapping[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     """Sets the values (dotted key → value as in the JSON) in the config `file` and takes the
@@ -66,6 +70,9 @@ def set_values(
 
     For a removed key the base or the default applies again; empty sections stay, a key that is
     not in the file is skipped. Term lists are compared and returned without their supplement.
+    `follow_up` names further values that this change brings along, set in the same write: it gets
+    the values that apply before and afterwards and the new content of the file, also in test mode,
+    but only if something changes.
     `before_writing` gets the whole new content of the file immediately before it is written, only
     if there is something to write; if it says no, nothing is written and nothing changed.
 
@@ -101,6 +108,12 @@ def set_values(
     if removed:
         afterwards = load.evaluate(file, raw, addons=addons, supplement=False, expand=False).values
         new |= {name: afterwards[name] for name in removed}
+    if new and follow_up is not None:
+        afterwards = load.evaluate(file, raw, addons=addons, supplement=False, expand=False).values
+        more = follow_up(applicable, afterwards, raw)
+        _value_check(more, entries)
+        _set_all(raw, more)
+        new |= more
     lines = [(name, _json_line(value), reason) for name, value in new.items()]
     if new and not test:
         if before_writing is not None and not before_writing(raw):

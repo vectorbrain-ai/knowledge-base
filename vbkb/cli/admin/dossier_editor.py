@@ -1,6 +1,8 @@
 """What the editor of the dossier in the admin interface needs besides the settings: the rules of
-the page shape, the search patterns fixed in the program and the templates of the set language."""
+the page shape, the search patterns fixed in the program and the templates of the set language; and
+which dates the program reads (`read_dates`)."""
 
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from vbkb.config import dossier_templates, page_shape, registry
@@ -33,3 +35,23 @@ def data(language: str) -> dict[str, Any]:
         },
         "templates": dossier_templates.of_language(language),
     }
+
+
+def read_dates(hits: Iterable[Mapping[str, str]], months: Sequence[str]) -> dict[str, Any]:
+    """For trying out a date form: `dates` holds per hit (its groups) the day the program reads
+    (YYYY-MM-DD) or None if the hit is no date for it; `years` the first and last year that count.
+    The page searches itself, so an unfavourable pattern never stops the server."""
+    names = document_ai.month_numbers(months)
+    return {
+        "ok": True,
+        "dates": [_date(hit, names) for hit in hits],
+        "years": [document_ai.YEAR_FROM, document_ai.YEAR_UNTIL],
+    }
+
+
+def _date(hit: Mapping[str, str], names: Mapping[str, int]) -> str | None:
+    try:
+        day = document_ai.date_of_hit(hit, names)
+    except (KeyError, ValueError, OverflowError):  # a part is missing, no number or too large
+        return None
+    return day.isoformat() if day else None

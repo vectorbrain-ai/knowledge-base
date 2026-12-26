@@ -205,6 +205,25 @@ def _lists(values: Mapping[str, Any]) -> Iterator[str]:
     for i, column in enumerate(values["dossier.list_columns"]):
         if not column["field"].strip():
             yield _required(f"dossier.list_columns[{i}].field")
+    parts = {
+        snippet["part"]
+        for section in values["dossier.page"]
+        if section["source"] in page_shape.WITH_SNIPPETS
+        for snippet in section["snippet"]
+    }
+    for i, order in enumerate(values["dossier.refill"]):
+        if not order["part"].strip():
+            yield _required(f"dossier.refill[{i}].part")
+        elif order["part"] == "header":
+            if not values["dossier.header_fields"]:
+                yield (
+                    f"dossier.refill[{i}]: dossier.header_fields is empty — the entry has no effect"
+                )
+        elif order["part"] not in parts:
+            yield (
+                f"dossier.refill[{i}]: dossier.page has no part „{order['part']}“ — the entry "
+                "has no effect"
+            )
 
 
 # --- Features ---------------------------------------------------------------------------------

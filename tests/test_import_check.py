@@ -461,6 +461,8 @@ LEDGER_WRITER = (
             "tasks.attempt",
             "tasks.faults",
             "tasks.alert",
+            # One system event per refill order that is through.
+            "tasks.dossier_refill",
             "flows.run",
             # Requests: "again" per request and runs in the system log like the run.
             "flows.requests",
@@ -755,6 +757,12 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         1,
         "`execute`: Ein Programmfehler in der Sitzung schreibt die Folge der Notbremse 2 fort "
         "und geht unverändert an den Aufrufer (`raise`); nichts wird geschluckt.",
+    ),
+    ("catch", "vbkb/tasks/dossier_refill.py"): (
+        1,
+        "`work`: Eine Akte, an der etwas scheitert, wird protokolliert und ausgelassen, die "
+        "anderen laufen weiter; sonst käme keine Runde an ihr vorbei, und die KI stünde jede "
+        "Nacht still. Ein nicht lesbares Logbuch und Basisausnahmen gehen durch.",
     ),
     ("file_name", "vbkb/tasks/dossier_publish.py"): (
         2,

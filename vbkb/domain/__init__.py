@@ -98,6 +98,7 @@ class Event(enum.StrEnum):
     FAULT_DETECT = "fault_detect"
     FAULT_CHANGE = "fault_change"
     FAULT_PAST = "fault_past"
+    DOSSIER_REFILL = "dossier_refill"  # a refill order is through; `text` names it
 
 
 class FaultTrigger(enum.StrEnum):
@@ -634,7 +635,8 @@ class OnceMore:
 
 @_fixed
 class SystemEvent:
-    """Start and end of a run or a step of a fault, as in the system log."""
+    """Start and end of a run, a step of a fault or a refill order that is through, as in the
+    system log."""
 
     id: int
     time: datetime

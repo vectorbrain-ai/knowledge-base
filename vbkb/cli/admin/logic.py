@@ -45,6 +45,11 @@ English reason. The codes:
 - `unknown_action`, `not_running`, `bad_arguments`, `no_output`, `action_running` (another action
   is not finished yet): only from `Admin.action`.
 
+**Finished dossiers:** a change to the structure of the dossier (`refill_order.KEYS`) enters
+the refill orders it needs in the same write and takes out those of removed parts.
+`Admin.plan` says beforehand and `Admin.save` afterwards what that means, under `dossiers` as
+`settings_change.as_data` describes it.
+
 **Backups** are copies of the settings files (`config.backup`). One is restored as a whole
 (`write.restore`), after the same check as a save, with the base it brings along, and after a backup
 of the settings that apply now. `Admin.compare` shows what `Admin.restore` does, with two limits: a
@@ -78,6 +83,7 @@ from typing import Any, TypeVar
 
 from vbkb import domain
 from vbkb.base import catalog, clock, files, log, processes
+from vbkb.cli import settings_change
 from vbkb.cli.admin import dossier_editor, pages
 from vbkb.config import (
     admin_shape,
@@ -92,12 +98,12 @@ from vbkb.config import (
     write,
 )
 from vbkb.render import wording
-from vbkb.rules import time_rule
+from vbkb.rules import refill_order, time_rule
 
 CONNECTOR = "ai.connector"
 CALCULATOR = "ai.quota"
 ARCHIVE = "ai.legacy_prepare"
-# The settings `Admin.plan` reads; other changes do not matter to it.
+# The settings `Admin.plan` reads for the week; besides them only `refill_order.KEYS` matter.
 PLAN_KEYS = time_rule.WAKE_KEYS | {"times.holiday", ARCHIVE}
 # The settings that say what stands in a dossier; `Admin.save` checks them together.
 PARTIES = "features.parties.enabled"
@@ -213,23 +219,36 @@ class Admin:
         return {"problem": problem, "language": catalog.language(), "texts": _ui_texts()}
 
     def plan(self, changes: Mapping[str, Any]) -> dict[str, Any]:
-        """The week with the changed values, calculated by `time_rule`; or only `problem`.
+        """The week with the changed values, calculated by `time_rule`, and what the changes mean
+        for the finished dossiers; or only `problem`.
 
         `energy_saving`; `week`: per weekday the hours at which the computer is woken, also in
         continuous operation, where it has no effect; `next`: the next waking, none in continuous
         operation; `set_up`: whether anything wakes this computer at all, the hours stay as a
         preview. `quiet` and `archive` (when the AI may prepare archives) each hold `week`, per
         weekday the open hours without holidays, and `hours`, those of a day that is not open as a
-        whole; `archive` also `enabled`."""
+        whole; `archive` also `enabled`.
+
+        `dossiers`: the consequences for the finished dossiers, only if `changes` concern them. A
+        setting that is reset comes with the value that applies afterwards."""
         values, problem = _attempt(lambda: load.load(self.config).values)
         if values is None:
             return {"problem": problem}
         catalog.use(values["language"])
         chosen = {key: value for key, value in changes.items() if key in PLAN_KEYS}
-        shapes = {key: _shape(key, registry.ENTRIES[key], _CORE) for key in chosen}
-        messages = _value_messages(chosen, registry.ENTRIES, shapes)
+        structure = {key: value for key, value in changes.items() if key in refill_order.KEYS}
+        checked = {**chosen, **structure}
+        shapes = {key: _shape(key, registry.ENTRIES[key], _CORE) for key in checked}
+        messages = _value_messages(checked, registry.ENTRIES, shapes)
         if messages:
             return {"problem": "; ".join(f"{m['label']}: {m['detail']}" for m in messages)}
+        change = None
+        if structure:
+            change, problem = _attempt(
+                lambda: settings_change.set_values(self.config, structure, "preview", test=True)
+            )
+            if change is None:
+                return {"problem": problem}
         value = {**values, **chosen}.__getitem__
         now = clock.now()
         quiet = time_rule.quiet_rest(value)
@@ -249,6 +268,7 @@ class Admin:
             "set_up": processes.wake_set_up(),
             "quiet": _window(quiet, now),
             "archive": {"enabled": value(ARCHIVE), **_window(archive, now)},
+            **_dossiers(change),
         }
 
     def save(
@@ -258,6 +278,8 @@ class Admin:
 
         `{"ok": True, "changed": keys, "setup_again": bool}`; `setup_again`: the wake plan changed
         and energy saving mode applies before or afterwards, so the setup has to run once more.
+        `changed` also names `dossier.refill` if orders were entered or taken out; `dossiers` as in
+        `plan`.
         Otherwise `{"ok": False, "reason", "messages"}` with `changed_meanwhile` (`stamp` is not
         that of the config any more), `no_reason`, `invalid`, or `aborted`: writing failed, but
         the config is not the one before any more, for instance because only the change log could
@@ -299,8 +321,8 @@ class Admin:
             released = not refused
             return released
 
-        new, problem = _attempt(
-            lambda: write.set_values(
+        change, problem = _attempt(
+            lambda: settings_change.set_values(
                 self.config,
                 values,
                 reason,
@@ -309,7 +331,7 @@ class Admin:
                 before_writing=before_writing,
             )
         )
-        if new is None:
+        if change is None:
             if released and _attempt(self.stamp)[0] != stamp:
                 return _refused("aborted", [_message("aborted", detail=problem)])
             return _refused("invalid", [_message("config_unusable", detail=problem)])
@@ -317,8 +339,12 @@ class Admin:
             _attempt(self._read)  # language and search path back to those of the config
             return refused[0]
         before = read.state["values"]
-        setup_again = _setup_again(before, {**before, **new})
-        return {"ok": True, "changed": list(new), "setup_again": setup_again}
+        return {
+            "ok": True,
+            "changed": list(change.new),
+            "setup_again": _setup_again(before, {**before, **change.new}),
+            **_dossiers(change),
+        }
 
     def secret(self, name: str, value: str) -> dict[str, Any]:
         """Sets a password or key that one of the pages names: `{"ok": True}`, or `{"ok": False,
@@ -1346,6 +1372,13 @@ def _upfront(
         read.round.start.work_dir,
         addon_paths=values[module_directory.ADDON_PATHS],
     )
+
+
+def _dossiers(change: settings_change.Change | None) -> dict[str, Any]:
+    """The part `dossiers` of an answer; empty if the change does not concern them."""
+    if change is None or change.consequences is None:
+        return {}
+    return {"dossiers": settings_change.as_data(change.consequences)}
 
 
 def _setup_again(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:

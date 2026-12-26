@@ -479,7 +479,9 @@
     "_web_folder": "Text. Folder of the web pages in the memory.",
     "web_folder": "Web",
     "_field_type": "Text. Name of the header field holding the case type; the skills depend on it, change only together.",
-    "field_type": "type"
+    "field_type": "type",
+    "_refill": "List of objects (fields under _parts.refill). Orders to fill one part anew in all finished dossiers. The scan computer deletes the part there once, then the AI writes it again bit by bit. This uses AI quota. An entry that is done may stay; a new text for the same part is a new order. Whoever changes the structure of the dossier directly in the config file has to enter the order themselves.",
+    "refill": []
   },
   "features": {
     "archives": {
@@ -536,7 +538,7 @@
       "depth": 4
     },
     "parties": {
-      "_enabled": "Switch (true or false). For each case the scan computer collects the places in the documents that may name parties. From them the AI makes the list of parties in the dossier.",
+      "_enabled": "Switch (true or false). For each case the scan computer collects the places in the documents that may name parties, and the date, sender, subject and path of every mail. From them the AI makes the list of parties in the dossier.",
       "enabled": false,
       "_context_char": "Whole number (at least 0). Characters before and after an occurrence that are taken along.",
       "context_char": 400,
@@ -775,7 +777,7 @@
       "part": "Text, default \"\". File name for this part of the dossier, without extension; letters, digits, _ and - are allowed.",
       "instruction": "Text, default \"\". One or two sentences to the AI on what belongs in this part of the dossier.",
       "update": "Switch (true or false), default true. Rewrite on updates; off = only at the initial fill.",
-      "fields": "List of objects (fields under _parts.field), default []. Fields of this part of the dossier. Put a new detail for finished dossiers into a new part: only a missing part is filled in later."
+      "fields": "List of objects (fields under _parts.field), default []. Fields of this part of the dossier. If a field is added or renamed in the admin interface or with vbkb set, the AI writes the part anew in all finished dossiers. This uses AI quota."
     },
     "field": {
       "name": "Text, default \"\". Name of the field.",
@@ -798,6 +800,10 @@
       "field": "Text, default \"\". Header field of the dossier that the column shows.",
       "title": "Text, default \"\". Heading of the column in the web list.",
       "filter": "Switch (true or false), default false. Column with a checkbox filter; at most one."
+    },
+    "refill": {
+      "part": "Text, default \"\". File name of the snippet without its ending, or header for the header of the dossier.",
+      "mark": "Text, default \"\". Any text, for example date and time; a new text is a new order."
     }
   }
 }

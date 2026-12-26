@@ -27,11 +27,12 @@ from typing import Any, NamedTuple, TypeVar
 
 from vbkb import domain
 from vbkb.base import log
+from vbkb.cli import settings_change
 from vbkb.cli.admin import logic, server
 from vbkb.config import config_reference, load, locations, module_directory, settings, write
 from vbkb.flows import ai_round, reconcile, run, service
-from vbkb.render import wording
-from vbkb.rules import time_rule
+from vbkb.render import refill_text, wording
+from vbkb.rules import refill_order, time_rule
 from vbkb.storage import ledger, manifest
 from vbkb.tasks import alert, calibration, docs, overall_check, start_check
 
@@ -360,8 +361,11 @@ def config_check(arguments: list[str]) -> int:
 def value_set(arguments: list[str]) -> int:
     """`vbkb set <key> <value> --reason "…"`: sets a value of the config of this computer, then
     the check as `vbkb check`; after a change to the wake plan, the sentence that the setup has to
-    run again. 0/1 as there; 2: nothing written (key unknown, value wrong, reason
-    missing, file broken) or argument error."""
+    run again; after a change to the structure of the dossier, what it means for the finished
+    dossiers. 0/1 as there; 2: nothing written (key unknown, value wrong, reason
+    missing, file broken) or argument error.
+
+    `--preview` instead of `--reason` says the same beforehand: nothing written, no check, 0."""
     _start_part()
     reader = _arguments(
         "vbkb set",
@@ -383,11 +387,19 @@ def value_set(arguments: list[str]) -> int:
         help="the value from this UTF-8 file instead of VALUE, read the same way; for lists and "
         "objects, so no shell changes quotes, < or >",
     )
-    reader.add_argument("--reason", required=True, help="who wanted it and why (required)")
+    reader.add_argument("--reason", help="who wanted it and why (required except with --preview)")
+    reader.add_argument(
+        "--preview",
+        action="store_true",
+        help="write nothing, only say what the change means for the finished dossiers: what the "
+        "AI writes anew, what works without AI, what stays",
+    )
     _config_argument(reader)
     values = _execute(reader, arguments)
     if isinstance(values, int):
         return values
+    if values.reason is None and not values.preview:
+        return _argument_error(reader, "the following arguments are required: --reason")
     config, explicit = _config(values)
     text = values.value
     if values.value_file is not None:
@@ -401,23 +413,55 @@ def value_set(arguments: list[str]) -> int:
             return 2
     value = _value_from_command_line(text)
     try:
-        new, impossible = _attempt(lambda: _set(config, values.key, value, values.reason))
+        change, impossible = _attempt(
+            lambda: _set(config, values.key, value, values.reason, preview=values.preview)
+        )
     except (KeyError, ValueError) as error:
         reason = error.args[0] if error.args else type(error).__name__
         print(wording.text("cli.set.nothing_written", reason=reason), file=sys.stderr)
         return 2
-    if impossible is not None:
-        text = _notice(config, explicit, True, impossible)
+    if change is None:
+        text = _notice(config, explicit, True, impossible or "")
         print(wording.text("cli.set.nothing_written", reason=text), file=sys.stderr)
         return 2
     key, shown = values.key, _display(value)
-    if new:
+    if not change.new:
+        print(wording.text("cli.set.unchanged", setting=key, value=shown))
+    elif values.preview:
+        print(wording.text("cli.set.preview", setting=key, value=shown))
+    else:
         print(wording.text("cli.set.done", setting=key, value=shown))
         if key in time_rule.WAKE_KEYS:
             print(wording.text("cli.set.setup_again"))
-    else:
-        print(wording.text("cli.set.unchanged", setting=key, value=shown))
+    if change.consequences is not None:
+        _consequences(change, change.consequences, preview=values.preview)
+    if values.preview:
+        for error in change.consequences.error if change.consequences is not None else ():
+            print(f"- {error}")
+        return 0
     return _check(config, explicit)
+
+
+def _consequences(
+    change: settings_change.Change, consequences: refill_order.Consequences, *, preview: bool
+) -> None:
+    """What a change means for the finished dossiers, and how to order the refill of what stays.
+    The value for that only after the change: that of a preview would bring other marks along, and
+    its orders would be new ones."""
+    for group in refill_text.groups(consequences):
+        print(group.title)
+        for line in group.lines:
+            print(f"- {line}")
+    if consequences.orders:
+        print(wording.text("cli.set.orders", parts=", ".join(consequences.orders)))
+    staying = refill_text.staying(consequences)
+    if staying and preview:
+        print(wording.text("cli.set.refill_later"))
+    elif staying:
+        value = refill_order.entered(change.refill, staying, settings_change.mark())
+        print(wording.text("cli.set.refill_how", value=_display(value)))
+    for note in refill_text.notes(consequences):
+        print(note)
 
 
 def _value_from_command_line(text: str) -> Any:
@@ -428,11 +472,20 @@ def _value_from_command_line(text: str) -> Any:
         return text
 
 
-def _set(config: Path, key: str, value: Any, reason: str) -> dict[str, Any]:
+def _set(
+    config: Path, key: str, value: Any, reason: str | None, *, preview: bool
+) -> settings_change.Change:
     """Sets the value, checked against the registry together with the keys of the add-ons that the
-    config already switches on; if the file is still missing, there are none."""
+    config already switches on; if the file is still missing, there are none. With `preview`
+    nothing is written, and it needs no reason."""
     addons = _loaded(config)[1].settings if config.is_file() else ()
-    return write.set_values(config, {key: value}, reason, addons=addons)
+    return settings_change.set_values(
+        config,
+        {key: value},
+        "preview" if preview else reason or "",
+        addons=addons,
+        test=preview,
+    )
 
 
 # --- vbkb value ----------------------------------------------------------------------------

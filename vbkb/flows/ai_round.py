@@ -27,6 +27,9 @@ service keeps it) and no daemons.
    Outside the quiet window but in the legacy window it asks for legacy instead; if the answer
    is no, the list is built as by day, without legacy (cheap, no dossier is read for it). With
    a pending request it does not ask, but a lock already known has the same effect.
+   If maintenance or legacy may start, the open refill orders (`dossier_refill`) come first, before
+   the list and before any session; for them it asks with a pending request too. If a location is
+   gone meanwhile, the round ends silently as under 1.
 4. Task list, then per item check the dossier fresh (`task_list.still_open`) and run the
    step. Precedence: as long as a dossier request lies in the inbox, nothing of the categories
    maintenance and legacy starts. The time counts before every item, not only for the list:
@@ -104,6 +107,7 @@ from vbkb.tasks import (
     document_ai,
     document_errors,
     dossier_assignment,
+    dossier_refill,
     dossier_session,
     feedback,
     key_facts,
@@ -742,7 +746,8 @@ class _Round:
         wait = None
         categories = task_list.open_categories(self.round, now)
         night = domain.AiCategory.MAINTENANCE in categories
-        if domain.AiCategory.LEGACY in categories and not self.request_located():
+        asked = domain.AiCategory.LEGACY in categories and not self.request_located()
+        if asked:
             wait = self.maintenance_wait(
                 domain.AiCategory.MAINTENANCE if night else domain.AiCategory.LEGACY, now
             )
@@ -752,6 +757,10 @@ class _Round:
             locked = self.locked(domain.AiCategory.LEGACY, now)
             if locked is not None:
                 wait = _Refusal(category=domain.AiCategory.LEGACY, until=locked, reason=None)
+        if domain.AiCategory.LEGACY in categories and wait is None:
+            unreachable = self.refill_orders(now, night=night, asked=asked)
+            if unreachable is not None:
+                return self.end(End.QUIET, reason=unreachable)
         items = task_list.build(
             self.round,
             self.book,
@@ -834,6 +843,20 @@ class _Round:
             return None
         _log.info("[AI] The AI may not start %s now — its dossiers are not read.", category)
         return _Refusal(category=category, until=release.until, reason=release.reason)
+
+    def refill_orders(self, now: datetime, *, night: bool, asked: bool) -> str | None:
+        """Carries out the open refill orders if maintenance (`night`) or legacy may start; `asked`:
+        the connector has already said yes. The location that is gone meanwhile, or `None`."""
+        orders = dossier_refill.open_orders(self.round, self.book)
+        if not orders:
+            return None
+        category = domain.AiCategory.MAINTENANCE if night else domain.AiCategory.LEGACY
+        if not asked and self.maintenance_wait(category, now) is not None:
+            return None
+        reason = dossier_refill.work(self.round, self.book, self.location, orders)
+        if reason is not None:
+            _log.warning("[AI] Refill orders not finished (%s) — round ends quietly.", reason)
+        return reason
 
     # --- Shared by the agents ---
 

@@ -1149,7 +1149,8 @@ TEXTS: dict[str, str] = {
         "nada."
     ),
     "cli.set.help": (
-        'Fijar un valor de la configuración: <clave> <valor> --reason "…"; después comprobar.'
+        'Fijar un valor de la configuración: <clave> <valor> --reason "…"; después comprobar. '
+        "Con --preview solo muestra qué supone para los expedientes terminados."
     ),
     "cli.value.help": "Mostrar un valor de la configuración, exactamente una línea.",
     "cli.wake_times.help": (
@@ -1187,6 +1188,93 @@ TEXTS: dict[str, str] = {
         "el plan anterior."
     ),
     "cli.set.unchanged": "sin cambios: {setting} ya es {value}",
+    "cli.set.preview": "vista previa, no se escribió nada: {setting} = {value}",
+    "cli.set.orders": "encargo «volver a rellenar» en dossier.refill: {parts}",
+    "cli.set.refill_how": (
+        "Lo que se queda se puede volver a rellenar; eso consume cuota de IA. Para ello, fija con"
+        " vbkb set el valor de dossier.refill: {value}"
+    ),
+    "cli.set.refill_later": (
+        "Lo que se queda se puede volver a rellenar después; eso consume cuota de IA. Cómo, lo "
+        "dice vbkb set al fijar el valor."
+    ),
+    "refill.group.quota": (
+        "Esto lo vuelve a escribir la IA en los expedientes terminados y consume cuota de IA:"
+    ),
+    "refill.group.free": "Esto va sin IA, en cuanto se rehacen las páginas:",
+    "refill.group.keep": (
+        "Esto se queda como está en los expedientes terminados hasta que encargues «volver a "
+        "rellenar»:"
+    ),
+    "refill.line": "{parts}: {text}",
+    "refill.part.snippet": "«{title}» ({part})",
+    "refill.part.header": "Cabecera del expediente",
+    "refill.part.page": "Página del proyecto",
+    "refill.reason.type": (
+        "Un campo tiene otro tipo. Se vuelve a escribir en todos los expedientes terminados."
+    ),
+    "refill.reason.field_new": (
+        "Un campo es nuevo o tiene otro nombre técnico. Se vuelve a escribir en todos los "
+        "expedientes terminados."
+    ),
+    "refill.reason.field_moved": (
+        "Un campo ha venido aquí desde otro lugar. Se vuelve a escribir en todos los expedientes "
+        "terminados."
+    ),
+    "refill.reason.ordered": (
+        "Has encargado «volver a rellenar». Se vuelve a escribir en todos los expedientes "
+        "terminados."
+    ),
+    "refill.reason.new_part": (
+        "El fragmento es nuevo. La IA lo rellena en todos los expedientes terminados."
+    ),
+    "refill.reason.first_facts": (
+        "El fragmento sale ahora de los datos de cada documento. Se vuelve a escribir en todos "
+        "los expedientes terminados."
+    ),
+    "refill.reason.with_facts": (
+        "Se escribe también en todos los expedientes terminados, porque la IA vuelve a escribir "
+        "otro fragmento «IA a partir de los datos»."
+    ),
+    "refill.reason.type_unfit": (
+        "Un campo tiene otro tipo y el contenido anterior no encaja. Solo se vuelve a escribir en"
+        " los expedientes en los que el campo está relleno."
+    ),
+    "refill.reason.terms_removed": (
+        "Un término ya no está permitido. La IA vuelve a rellenar por sí sola los expedientes que"
+        " lo contienen. Los demás se quedan como están."
+    ),
+    "refill.reason.instruction": "Ha cambiado la instrucción para la IA.",
+    "refill.reason.value_list": "Han cambiado los términos permitidos.",
+    "refill.reason.source": "Ha cambiado el origen.",
+    "refill.reason.order": "Ha cambiado el orden.",
+    "refill.reason.title": "Ha cambiado el título.",
+    "refill.reason.caption": "Ha cambiado una etiqueta.",
+    "refill.reason.in_header": "Ha cambiado lo que aparece también en la cabecera del expediente.",
+    "refill.reason.field_removed": "Se ha quitado un campo. Desaparece de la página.",
+    "refill.reason.part_removed": "Se ha quitado el fragmento. Desaparece de la página.",
+    "refill.reason.page": (
+        "Han cambiado la estructura, los textos fijos o los bloques del programa de la página."
+    ),
+    "refill.note.reads_documents": (
+        "Es el primer fragmento «IA a partir de los datos». Para él, la IA lee primero los datos "
+        "de todos los documentos de todos los expedientes. Eso consume mucha más cuota que el "
+        "propio fragmento."
+    ),
+    "refill.note.facts_together": (
+        "Cuando la IA vuelve a escribir en un expediente un fragmento «IA a partir de los datos»,"
+        " vuelve a escribir allí todos los fragmentos de ese origen."
+    ),
+    "refill.note.emptied": "Hasta que le toque a la IA, en esos lugares pone «aún sin registrar».",
+    "refill.note.nothing": "Para los expedientes terminados no cambia nada.",
+    "refill.note.invalid": (
+        "La estructura todavía no es válida. Hasta que lo sea, el programa no rehace ninguna "
+        "página de proyecto ni cumple ningún encargo «volver a rellenar»."
+    ),
+    "refill.note.waiting": (
+        "Ya hay un encargo «volver a rellenar» para: {parts}. Si todavía no está hecho, esa parte "
+        "se vuelve a escribir de todos modos."
+    ),
     "cli.value.not_in_registry": (
         "vbkb value: no está en el registro de la configuración: {setting}"
     ),
@@ -1748,6 +1836,13 @@ TEXTS: dict[str, str] = {
         "Nombre del campo de cabecera que contiene el tipo de caso; las skills dependen de él, "
         "cámbialo solo junto con ellas."
     ),
+    "config.dossier.refill": (
+        "Encargos para volver a rellenar una parte en todos los expedientes terminados. El equipo "
+        "de escaneo borra allí la parte una vez y después la IA la escribe de nuevo poco a poco. "
+        "Esto consume cuota de IA. Una entrada ya hecha puede quedarse; un texto nuevo para la "
+        "misma parte es un encargo nuevo. Si cambias la estructura del expediente directamente en "
+        "el archivo de configuración, tienes que añadir el encargo tú."
+    ),
     "config.features.archives.enabled": (
         "El equipo de escaneo lee también el contenido de los archivos ZIP, RAR, 7z y TAR y de los "
         "adjuntos de correo. Si está desactivado, los archivos comprimidos aparecen en el índice "
@@ -1815,7 +1910,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.parties.enabled": (
         "Para cada caso, el equipo de escaneo reúne los pasajes de los documentos que pueden "
-        "nombrar partes. Con ellos, la IA hace la lista de partes del expediente."
+        "nombrar partes y, de cada correo, la fecha, el remitente, el asunto y la ruta. Con todo "
+        "ello, la IA hace la lista de partes del expediente."
     ),
     "config.features.parties.context_char": (
         "Caracteres antes y después de una mención que se toman también."
@@ -2104,8 +2200,9 @@ TEXTS: dict[str, str] = {
         "Reescribir en las actualizaciones; desactivado = solo en la primera redacción."
     ),
     "config.part.snippet.fields": (
-        "Campos de esta parte del expediente. Para los expedientes ya terminados, pon un dato "
-        "nuevo en una parte nueva: solo se añade más tarde una parte que falta."
+        "Campos de esta parte del expediente. Si en la administración o con vbkb set se añade un "
+        "campo o cambia el nombre de uno, la IA vuelve a escribir la parte en todos los "
+        "expedientes terminados. Eso consume cuota de IA."
     ),
     "config.part.field.name": "Nombre del campo.",
     "config.part.field.type": (
@@ -2128,6 +2225,12 @@ TEXTS: dict[str, str] = {
     "config.part.list_column.field": "Campo de cabecera del expediente que muestra la columna.",
     "config.part.list_column.title": "Título de la columna en la lista web.",
     "config.part.list_column.filter": "Columna con filtro de casilla; como máximo una.",
+    "config.part.refill.part": (
+        "Nombre de archivo del fragmento sin extensión, o header para la cabecera del expediente."
+    ),
+    "config.part.refill.mark": (
+        "Cualquier texto, por ejemplo fecha y hora; un texto nuevo es un encargo nuevo."
+    ),
     # --- Admin interface: pages, sections, names, units ----------------------------------------
     # Groups
     "admin.group.operation": "Funcionamiento",
@@ -2613,6 +2716,9 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Carpeta de las páginas web",
     "admin.label.dossier.field_type": "Campo de cabecera del tipo de caso",
+    "admin.label.dossier.refill": "Volver a rellenar",
+    "admin.label.dossier.refill.part": "Parte del expediente",
+    "admin.label.dossier.refill.mark": "Marca",
     "admin.section.dossier.terms.title": "Términos permitidos",
     "admin.section.dossier.terms.text": (
         "Sin indicaciones, la IA elige sus propios términos, y lo mismo se llama «cliente» en un "
@@ -3192,6 +3298,14 @@ TEXTS: dict[str, str] = {
         "No se sabe si se ha guardado algo. Recarga la página y compruébalo antes de volver a "
         "intentarlo."
     ),
+    "admin.ui.dossiers.title": "Qué significa esto para los expedientes terminados",
+    "admin.ui.dossiers.loading": (
+        "Se están calculando las consecuencias para los expedientes terminados."
+    ),
+    "admin.ui.dossiers.unknown": (
+        "En este momento no se puede calcular qué significan los cambios para los expedientes "
+        "terminados."
+    ),
     "admin.ui.saved": (
         "Guardado. Los cambios tienen efecto a partir de la próxima ronda del equipo de escaneo."
     ),
@@ -3389,8 +3503,9 @@ TEXTS: dict[str, str] = {
     ),
     "admin.ui.editor.parties.search": "Búsqueda de pasajes",
     "admin.ui.editor.parties.search.note": (
-        "Así encuentra el programa los pasajes donde puede figurar una parte. Solo el texto de "
-        "alrededor va a la IA."
+        "Así encuentra el programa los pasajes donde puede figurar una parte. El texto de "
+        "alrededor va a la IA, y también la fecha, el remitente, el asunto y la ruta de todos los "
+        "correos del caso."
     ),
     "admin.ui.editor.parties.off": (
         "La lista está desactivada. Lo que ajustes aquí solo tendrá efecto cuando la actives."
@@ -3398,12 +3513,14 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.reading.title": "Cómo lee la IA los documentos",
     "admin.ui.editor.reading.note": (
         "Antes de crear un expediente, la IA lee cada documento por separado y anota los datos."
-        " Estos ajustes valen para todos los fragmentos."
+        " Estos ajustes valen para los fragmentos «IA a partir de los datos». Solo «Al escribir el "
+        "expediente» vale, en cambio, para los fragmentos «IA a partir de los documentos» y para "
+        "la cabecera del expediente."
     ),
     "admin.ui.editor.section.title": "Título",
     "admin.ui.editor.section.source": "¿De dónde viene el contenido?",
     "admin.ui.editor.section.block": "Bloque del programa",
-    "admin.ui.editor.section.links": "Enlaces a otros expedientes aquí",
+    "admin.ui.editor.section.links": "Enlaces a notas, índice de documentos y partes aquí",
     "admin.ui.editor.section.links.hint": (
         "Los muestra exactamente una sección. Si lo activas aquí, se desactiva en la otra."
     ),
@@ -3413,7 +3530,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.source.fixed": "Texto fijo",
     "admin.ui.editor.source.none": "Sin origen",
     "admin.ui.editor.source.ai.note": (
-        "La IA escribe los fragmentos de esta sección mirando los documentos."
+        "La IA escribe los fragmentos de esta sección mirando los documentos. Para ello solo lee "
+        "los documentos clave. Cuáles son lo indicas en la página «Lectura», en «Listas de "
+        "palabras de la empresa», fila «Documentos clave». Al principio la fila está vacía. "
+        "Mientras no haya nada en ella, los fragmentos suelen quedarse vacíos."
     ),
     "admin.ui.editor.source.facts.note": (
         "La IA escribe los fragmentos de esta sección con los datos que antes ha anotado de "
@@ -3442,8 +3562,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.block.further": "Más información",
     "admin.ui.editor.snippet.part": "Nombre de archivo",
     "admin.ui.editor.snippet.part.hint": (
-        "Con otro nombre de archivo es un fragmento nuevo: la IA lo rellena en todos los "
-        "expedientes terminados."
+        "Se permiten letras mayúsculas y minúsculas sin tilde ni eñe, cifras, guiones y guiones "
+        "bajos, sin espacios. Con otro nombre de archivo es un fragmento nuevo: la IA lo rellena "
+        "en todos los expedientes terminados."
     ),
     "admin.ui.editor.snippet.instruction.hint": (
         "Di qué debe figurar aquí y qué no. Una instrucción cambiada vale a partir de la "
@@ -3515,8 +3636,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.pattern.dates": "Fecha",
     "admin.ui.editor.pattern.dates.note": (
         "Así reconoce el programa las fechas en el texto. Una fecha como 2025-05-03 la encuentra "
-        "siempre; todas las demás formas están aquí. La IA solo anota las citas cuya fecha se ha "
-        "encontrado."
+        "siempre; todas las demás formas están aquí. En los datos de cada documento solo "
+        "entran las citas cuya fecha se ha encontrado. En «IA a partir de los documentos» y en la "
+        "cabecera del expediente, el programa no lo comprueba."
     ),
     "admin.ui.editor.pattern.keywords": "Palabras clave en documentos largos",
     "admin.ui.editor.pattern.for_dates": "para citas",
@@ -3525,6 +3647,12 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.pattern.whole": "Así busca el programa",
     "admin.ui.editor.pattern.try": "Probarlo con un texto",
     "admin.ui.editor.pattern.hits": "Coincidencias: {{n}}",
+    "admin.ui.editor.pattern.read": "El programa lee «{{text}}» como {{date}}.",
+    "admin.ui.editor.pattern.dropped": "«{{text}}» no es una fecha para el programa.",
+    "admin.ui.editor.pattern.years": (
+        "Como fecha solo cuentan los días que existen, de los años {{first}} a {{last}}."
+    ),
+    "admin.ui.editor.pattern.unread": "No se ha podido comprobar qué fechas lee el programa.",
     "admin.ui.editor.pattern.empty": "Sin patrón no se busca.",
     "admin.ui.editor.pattern.untranslatable": (
         "Este patrón no se puede probar en el navegador. O bien está incompleto, o bien "
@@ -3535,6 +3663,21 @@ TEXTS: dict[str, str] = {
         "Correo: info@example.com\n"
         "Carta del 03/05/2025, reunión el 7 de junio de 2025"
     ),
+    "admin.ui.editor.refill.button": "Volver a rellenar en todos los expedientes terminados",
+    "admin.ui.editor.refill.note": (
+        "La IA vuelve a escribir entonces esta parte en todos los expedientes terminados. Eso "
+        "consume cuota. Hasta que le toque, allí pone «aún sin registrar»."
+    ),
+    "admin.ui.editor.refill.facts": (
+        "Al hacerlo, vuelve a escribir todos los fragmentos con el origen «{{source}}», no solo "
+        "este."
+    ),
+    "admin.ui.editor.refill.open": (
+        "Anotado: después de guardar, esta parte se vuelve a rellenar en todos los expedientes "
+        "terminados."
+    ),
+    "admin.ui.editor.refill.back": "No volver a rellenar",
+    "admin.ui.editor.refill.ordered": "Último encargo: {{time}}",
     "admin.ui.editor.effect.new_snippet": (
         "Fragmento nuevo: después de guardar, la IA lo rellena en todos los expedientes "
         "terminados. Eso consume cuota."
@@ -3544,32 +3687,18 @@ TEXTS: dict[str, str] = {
         "terminados todas las partes hechas a partir de los datos, no solo esta. Eso consume "
         "cuota."
     ),
-    "admin.ui.editor.effect.new_field": (
-        "Nuevo en este lugar: en los expedientes terminados el campo queda vacío hasta que la "
-        "IA vuelva a escribir esta parte."
-    ),
-    "admin.ui.editor.effect.never_filled": (
-        "Nuevo en este lugar: el fragmento no se reescribe cuando hay documentos nuevos. Por "
-        "eso el campo queda vacío en los expedientes terminados."
-    ),
-    "admin.ui.editor.effect.invalid": (
-        "Si el contenido de un expediente terminado ya no encaja, la IA vuelve a escribir allí "
-        "esta parte. Eso consume cuota."
-    ),
-    "admin.ui.editor.effect.invalid_facts": (
-        "Si el contenido de un expediente terminado ya no encaja, la IA vuelve a escribir allí "
-        "todas las partes hechas a partir de los datos, no solo esta. Eso consume cuota."
-    ),
     "admin.ui.editor.effect.parties": (
         "Las entradas ya existentes de la lista de partes se quedan como están. El cambio vale "
         "para las partes que se encuentren a partir de ahora."
     ),
     "admin.ui.editor.flaw.no_section": "La página del proyecto no tiene ninguna sección.",
     "admin.ui.editor.flaw.no_links": (
-        "Ninguna sección muestra los enlaces a otros expedientes. Actívalos en una sección."
+        "Ninguna sección muestra los enlaces a notas, índice de documentos y partes. Actívalos en "
+        "una sección."
     ),
     "admin.ui.editor.flaw.many_links": (
-        "Varias secciones muestran los enlaces a otros expedientes. Solo puede haber una."
+        "Varias secciones muestran los enlaces a notas, índice de documentos y partes. Solo puede "
+        "haber una."
     ),
     "admin.ui.editor.flaw.no_title": "Falta el título.",
     "admin.ui.editor.flaw.no_source": "No se ha elegido de dónde viene el contenido.",
@@ -3590,6 +3719,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.flaw.no_subfields": "La tabla necesita al menos un subcampo.",
     "admin.ui.editor.flaw.no_list": "No se ha elegido ninguna lista de valores existente.",
     "admin.ui.editor.flaw.no_terms": "La lista de valores aún no tiene términos.",
+    "admin.ui.editor.flaw.columns": (
+        "Estas columnas se quedan vacías porque ningún campo de la cabecera tiene este nombre "
+        "técnico: {{names}}. Nombres posibles: {{possible}}."
+    ),
     "admin.ui.editor.flaw.part_letters": (
         "Solo se permiten letras sin tilde, cifras, guiones y guiones bajos."
     ),
@@ -3609,22 +3742,27 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.said.not_copied": "El navegador no ha permitido copiar.",
     "admin.ui.editor.said.moved": "«{{name}}» movido.",
     "admin.ui.editor.said.moved_field": (
-        "«{{name}}» movido. En los expedientes terminados, la página del proyecto ya no muestra "
-        "el contenido anterior. Sigue en su antiguo lugar del archivo hasta que la IA vuelva a "
-        "escribir esta parte."
+        "«{{name}}» movido. Después de guardar, la IA vuelve a escribir la parte del nuevo lugar "
+        "en todos los expedientes terminados; eso consume cuota. Del antiguo lugar el campo "
+        "desaparece sin IA."
     ),
     "admin.ui.editor.said.moved_kept": (
-        "«{{name}}» movido. En los expedientes terminados el contenido sigue en su antiguo "
-        "lugar del archivo; la página del proyecto ya no lo muestra allí."
+        "«{{name}}» movido. En los expedientes terminados el contenido desaparece de su antiguo "
+        "lugar en cuanto la IA vuelva a revisar la lista de partes de ese expediente. Se queda en "
+        "el archivo."
     ),
     "admin.ui.editor.said.removed": "«{{name}}» quitado.",
     "admin.ui.editor.said.removed_field": (
-        "«{{name}}» quitado. En los expedientes terminados desaparece de la página. El contenido "
-        "se queda en el archivo hasta que la IA vuelva a escribir esta parte."
+        "«{{name}}» quitado. En los expedientes terminados desaparece de la página sin IA. El "
+        "contenido se queda en el archivo hasta que la IA vuelva a escribir esta parte."
     ),
     "admin.ui.editor.said.removed_kept": (
         "«{{name}}» quitado. En los expedientes terminados desaparece de la página, pero el "
         "contenido se queda en el archivo."
+    ),
+    "admin.ui.editor.said.removed_party": (
+        "«{{name}}» quitado. En los expedientes terminados desaparece en cuanto la IA vuelva a "
+        "revisar la lista de partes de ese expediente. El contenido se queda en el archivo."
     ),
     "admin.ui.editor.said.snippet": "Fragmento «{{name}}» añadido.",
     "admin.ui.editor.said.snippet_renamed": (
@@ -3632,6 +3770,10 @@ TEXTS: dict[str, str] = {
     ),
     "admin.ui.editor.said.template": "Estructura «{{name}}» aplicada.",
     "admin.ui.editor.said.undone": "Se ha deshecho el último paso.",
+    "admin.ui.editor.said.refill": "«{{name}}» queda anotado para volver a rellenarlo.",
+    "admin.ui.editor.said.refill_back": (
+        "Se ha retirado el encargo de volver a rellenar «{{name}}»."
+    ),
     "admin.ui.editor.said.reset": "«{{name}}» vuelve a tener el valor por defecto.",
     "admin.ui.editor.guide.title": "Un fragmento nuevo en cinco pasos",
     "admin.ui.editor.guide.template": "O usa uno ya preparado:",
@@ -3654,6 +3796,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.guide.new_section": "Una sección nueva propia",
     "admin.ui.editor.guide.create": "Añadir fragmento",
     "admin.ui.editor.guide.cancel": "Cancelar",
+    "admin.ui.editor.guide.waiting": "Has empezado un fragmento nuevo, pero aún no está añadido.",
     "admin.ui.editor.guide.no_topic": "Paso 2: falta el tema.",
     "admin.ui.editor.guide.no_ask": "Paso 3: falta la instrucción a la IA.",
     "admin.ui.editor.guide.no_caption": "Paso 4: un campo no tiene rótulo.",
@@ -3668,8 +3811,9 @@ TEXTS: dict[str, str] = {
         " lista de partes y sus listas de valores se conservan."
     ),
     "admin.ui.editor.template.dossiers": (
-        "Si ya hay expedientes terminados, después de guardar la IA rellena todos los "
-        "fragmentos nuevos en cada uno. Eso puede consumir mucha cuota."
+        "Si ya hay expedientes terminados, después de guardar la IA escribe en cada uno todos los "
+        "fragmentos nuevos y todos los que tienen un campo nuevo. Si hay campos de cabecera "
+        "nuevos, vuelve a escribir también la cabecera. Eso puede consumir mucha cuota."
     ),
     "admin.ui.editor.template.columns": (
         "Estas columnas de las listas pierden su campo de cabecera: {{names}}"

@@ -269,6 +269,12 @@ def test_state_plan_save_and_secret_reach_the_logic(world):
     assert SECRET not in json.dumps(world.get("state")[1])
 
 
+def test_read_dates_reaches_the_editor(world):
+    hit = {"day": "3", "month": "5", "year": "2025"}
+    status, answer = world.post("read-dates", {"hits": [hit], "months": []})
+    assert (status, answer["ok"], answer["dates"]) == (200, True, ["2025-05-03"])
+
+
 def test_backups_reach_the_logic(world):
     stamp = world.get("state")[1]["stamp"]
     assert world.get("backups")[1]["backups"] == []
@@ -335,6 +341,9 @@ def test_action_reaches_the_logic(world):
         ("save", {**SAVE, "reason": None}, "reason"),
         ("secret", {"name": ["A"], "value": "x"}, "name"),
         ("secret", {"name": "A", "value": 4711}, "value"),
+        ("read-dates", {"hits": [], "months": "x"}, "months"),
+        ("read-dates", {"hits": ["x"], "months": []}, "hits"),
+        ("read-dates", {"hits": [{"day": 4711}], "months": []}, "hits"),
         ("backup", {"comment": 4711}, "comment"),
         ("backup-comment", {"name": ["x"], "comment": ""}, "name"),
         ("backup-compare", {"name": None}, "name"),

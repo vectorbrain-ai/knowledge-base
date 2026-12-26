@@ -4,8 +4,8 @@
 **Paths:** `/`, `/app.js`, `/editor.js` and `/app.css` are the files in `static`, nothing
 else of that folder. `GET /api/state`, `/api/overview` and `/api/backups` read; `POST /api/plan`,
 `/api/save`, `/api/secret`, `/api/backup`, `/api/backup-comment`, `/api/backup-compare`,
-`/api/restore`, `/api/action` and `/api/stop` take a JSON object with exactly the fields in
-`FIELDS`.
+`/api/restore`, `/api/read-dates`, `/api/action` and `/api/stop` take a JSON object with exactly the
+fields in `FIELDS`.
 
 **Protection:** listens only on 127.0.0.1; the lock is the login at the scan computer. A random
 start key and the check of the Host and Origin headers keep foreign web pages in the same browser
@@ -48,7 +48,7 @@ from typing import Any
 
 from vbkb import domain
 from vbkb.base import clock, files, log, processes
-from vbkb.cli.admin import logic, overview
+from vbkb.cli.admin import dossier_editor, logic, overview
 from vbkb.render import wording
 
 HOST = "127.0.0.1"
@@ -93,9 +93,16 @@ def _is_texts(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(entry, str) for entry in value)
 
 
+def _is_hits(value: Any) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(hit, dict) and _is_texts(list(hit.values())) for hit in value
+    )
+
+
 # What a field can be: its name for the message and the check.
 _TEXT = ("text", lambda value: isinstance(value, str))
 _TEXTS = ("a list of text", _is_texts)
+_HITS = ("a list of objects with text", _is_hits)
 _OBJECT = ("an object", lambda value: isinstance(value, dict))
 _SWITCH = ("true or false", lambda value: isinstance(value, bool))
 
@@ -108,6 +115,7 @@ FIELDS: dict[str, dict[str, tuple[str, Callable[[Any], bool]]]] = {
     API + "backup-comment": {"name": _TEXT, "comment": _TEXT},
     API + "backup-compare": {"name": _TEXT},
     API + "restore": {"stamp": _TEXT, "name": _TEXT},
+    API + "read-dates": {"hits": _HITS, "months": _TEXTS},
     API + "action": {"addon": _TEXT, "action": _TEXT, "arguments": _TEXTS, "confirmed": _SWITCH},
     API + "stop": {},
 }
@@ -383,6 +391,7 @@ class _Request(http.server.BaseHTTPRequestHandler):
                 API + "backup-comment": lambda: admin.backup_comment(*values),
                 API + "backup-compare": lambda: self.server.compare(*values),
                 API + "restore": lambda: self.server.restore(*values),
+                API + "read-dates": lambda: dossier_editor.read_dates(*values),
             }[path]
             with lock:
                 data = self._run(work)

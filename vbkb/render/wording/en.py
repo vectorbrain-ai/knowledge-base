@@ -1128,7 +1128,10 @@ TEXTS: dict[str, str] = {
     "cli.check.help": (
         "Check config, add-ons, AI connector, programs and places; changes nothing."
     ),
-    "cli.set.help": 'Set a value of the config: <key> <value> --reason "…"; then check.',
+    "cli.set.help": (
+        'Set a value of the config: <key> <value> --reason "…"; then check. '
+        "With --preview only show what it means for finished dossiers."
+    ),
     "cli.value.help": "Show a value of the config, exactly one line.",
     "cli.wake_times.help": (
         "Show the wake times of the energy saving mode per weekday (for the setup)."
@@ -1154,6 +1157,76 @@ TEXTS: dict[str, str] = {
     "cli.set.done": "set: {setting} = {value}",
     "cli.set.setup_again": ("Now run the setup again, otherwise the old plan wakes the computer."),
     "cli.set.unchanged": "unchanged: {setting} is already {value}",
+    "cli.set.preview": "preview, nothing written: {setting} = {value}",
+    "cli.set.orders": "order “fill anew” in dossier.refill: {parts}",
+    "cli.set.refill_how": (
+        "What stays can be filled anew, that uses AI quota. To do so, set the value of "
+        "dossier.refill with vbkb set: {value}"
+    ),
+    "cli.set.refill_later": (
+        "What stays can be filled anew afterwards, that uses AI quota. How, vbkb set says "
+        "after setting the value."
+    ),
+    "refill.group.quota": "The AI writes this anew in finished dossiers, it uses AI quota:",
+    "refill.group.free": "This works without AI, as soon as the pages are rebuilt:",
+    "refill.group.keep": "This stays as it is in finished dossiers until you order “fill anew”:",
+    "refill.line": "{parts}: {text}",
+    "refill.part.snippet": "“{title}” ({part})",
+    "refill.part.header": "Header of the dossier",
+    "refill.part.page": "Project page",
+    "refill.reason.type": "A field has another type. It is written anew in all finished dossiers.",
+    "refill.reason.field_new": (
+        "A field is new or has a new technical name. It is written anew in all finished dossiers."
+    ),
+    "refill.reason.field_moved": (
+        "A field has moved here from another place. It is written anew in all finished dossiers."
+    ),
+    "refill.reason.ordered": "“Fill anew” is ordered. It is written anew in all finished dossiers.",
+    "refill.reason.new_part": "The snippet is new. The AI fills it in all finished dossiers.",
+    "refill.reason.first_facts": (
+        "The snippet now comes from the facts per document. It is written anew in all finished "
+        "dossiers."
+    ),
+    "refill.reason.with_facts": (
+        "Is written along in all finished dossiers because the AI writes another snippet “AI from"
+        " the facts” anew."
+    ),
+    "refill.reason.type_unfit": (
+        "A field has another type that the old content does not fit. It is written anew only in "
+        "dossiers in which the field is filled."
+    ),
+    "refill.reason.terms_removed": (
+        "A term is no longer allowed. Dossiers that contain it are filled again by the AI without"
+        " an order. The others stay as they are."
+    ),
+    "refill.reason.instruction": "The instruction to the AI has changed.",
+    "refill.reason.value_list": "The allowed terms have changed.",
+    "refill.reason.source": "The origin has changed.",
+    "refill.reason.order": "The order has changed.",
+    "refill.reason.title": "The heading has changed.",
+    "refill.reason.caption": "A label has changed.",
+    "refill.reason.in_header": "What also appears in the header of the dossier has changed.",
+    "refill.reason.field_removed": "A field is removed. It disappears from the page.",
+    "refill.reason.part_removed": "The snippet is removed. It disappears from the page.",
+    "refill.reason.page": "The structure, fixed texts or program blocks of the page have changed.",
+    "refill.note.reads_documents": (
+        "This is the first snippet “AI from the facts”. For it, the AI first reads the facts from"
+        " all documents of all dossiers. That uses far more quota than the snippet itself."
+    ),
+    "refill.note.facts_together": (
+        "When the AI writes one snippet “AI from the facts” anew in a dossier, it writes all "
+        "snippets of this origin anew there."
+    ),
+    "refill.note.emptied": "Until the AI gets to it, these places say “not captured yet”.",
+    "refill.note.nothing": "Nothing changes for finished dossiers.",
+    "refill.note.invalid": (
+        "The structure is not valid yet. Until it is, the program rebuilds no project page and "
+        "carries out no order “fill anew”."
+    ),
+    "refill.note.waiting": (
+        "There is already an order “fill anew” for: {parts}. If it is not done yet, the part is "
+        "written anew all the same."
+    ),
     "cli.value.not_in_registry": "vbkb value: not in the registry of the config: {setting}",
     "cli.wake_times.continuous": (
         "No waking: continuous operation (times.rest_days does not hold all seven weekdays)."
@@ -1665,6 +1738,12 @@ TEXTS: dict[str, str] = {
         "Name of the header field holding the case type; the skills depend on it, change only "
         "together."
     ),
+    "config.dossier.refill": (
+        "Orders to fill one part anew in all finished dossiers. The scan computer deletes the part "
+        "there once, then the AI writes it again bit by bit. This uses AI quota. An entry that is "
+        "done may stay; a new text for the same part is a new order. Whoever changes the structure "
+        "of the dossier directly in the config file has to enter the order themselves."
+    ),
     "config.features.archives.enabled": (
         "The scan computer also reads the content of ZIP, RAR, 7z and TAR files and of mail "
         "attachments. If this is off, packed files appear in the document index with their name "
@@ -1731,7 +1810,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.parties.enabled": (
         "For each case the scan computer collects the places in the documents that may name "
-        "parties. From them the AI makes the list of parties in the dossier."
+        "parties, and the date, sender, subject and path of every mail. From them the AI makes the "
+        "list of parties in the dossier."
     ),
     "config.features.parties.context_char": (
         "Characters before and after an occurrence that are taken along."
@@ -1999,8 +2079,9 @@ TEXTS: dict[str, str] = {
     ),
     "config.part.snippet.update": "Rewrite on updates; off = only at the initial fill.",
     "config.part.snippet.fields": (
-        "Fields of this part of the dossier. Put a new detail for finished dossiers into a new "
-        "part: only a missing part is filled in later."
+        "Fields of this part of the dossier. If a field is added or renamed in the admin interface "
+        "or with vbkb set, the AI writes the part anew in all finished dossiers. This uses AI "
+        "quota."
     ),
     "config.part.field.name": "Name of the field.",
     "config.part.field.type": (
@@ -2021,6 +2102,10 @@ TEXTS: dict[str, str] = {
     "config.part.list_column.field": "Header field of the dossier that the column shows.",
     "config.part.list_column.title": "Heading of the column in the web list.",
     "config.part.list_column.filter": "Column with a checkbox filter; at most one.",
+    "config.part.refill.part": (
+        "File name of the snippet without its ending, or header for the header of the dossier."
+    ),
+    "config.part.refill.mark": ("Any text, for example date and time; a new text is a new order."),
     # --- Admin interface: pages, sections, names, units ----------------------------------------
     # Groups
     "admin.group.operation": "Operation",
@@ -2493,6 +2578,9 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Folder of the web pages",
     "admin.label.dossier.field_type": "Header field of the case type",
+    "admin.label.dossier.refill": "Fill anew",
+    "admin.label.dossier.refill.part": "Part of the dossier",
+    "admin.label.dossier.refill.mark": "Mark",
     "admin.section.dossier.terms.title": "Allowed terms",
     "admin.section.dossier.terms.text": (
         "Without guidance the AI chooses its own terms, and the same thing is called “customer” in "
@@ -3047,6 +3135,11 @@ TEXTS: dict[str, str] = {
     "admin.ui.review.unsure": (
         "Whether anything was saved is not known. Reload the page and check before you try again."
     ),
+    "admin.ui.dossiers.title": "What this means for finished dossiers",
+    "admin.ui.dossiers.loading": "The consequences for finished dossiers are being calculated.",
+    "admin.ui.dossiers.unknown": (
+        "What the changes mean for finished dossiers cannot be calculated just now."
+    ),
     "admin.ui.saved": "Saved. The changes take effect with the next round of the scan computer.",
     "admin.ui.saved_setup": (
         "Now run the setup once, otherwise the old plan still wakes the computer."
@@ -3232,8 +3325,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.ui.editor.parties.search": "Search for places in the text",
     "admin.ui.editor.parties.search.note": (
-        "This is how the program finds places where a party may be named. Only the text around "
-        "them goes to the AI."
+        "This is how the program finds places where a party may be named. The text around them "
+        "goes to the AI, and so do the date, sender, subject and path of all mails of the case."
     ),
     "admin.ui.editor.parties.off": (
         "The list is switched off. What you set here only takes effect once it is switched on."
@@ -3241,12 +3334,13 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.reading.title": "How the AI reads documents",
     "admin.ui.editor.reading.note": (
         "Before a dossier is written, the AI reads each document on its own and records facts. "
-        "These settings apply to all snippets."
+        "These settings apply to snippets “AI from the facts”. Only “When writing the dossier” "
+        "applies instead to snippets “AI from the documents” and to the head of the dossier."
     ),
     "admin.ui.editor.section.title": "Heading",
     "admin.ui.editor.section.source": "Where does the content come from?",
     "admin.ui.editor.section.block": "Program block",
-    "admin.ui.editor.section.links": "Links to other dossiers here",
+    "admin.ui.editor.section.links": "Links to notes, document index and parties here",
     "admin.ui.editor.section.links.hint": (
         "Exactly one section shows them. Turning it on here turns it off at the other one."
     ),
@@ -3256,7 +3350,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.source.fixed": "Fixed text",
     "admin.ui.editor.source.none": "Without an origin",
     "admin.ui.editor.source.ai.note": (
-        "The AI writes the snippets of this section by looking at the documents."
+        "The AI writes the snippets of this section by looking at the documents. For this it reads "
+        "only the core documents. You enter which ones these are on the page “Reading”, under "
+        "“Word lists of the company”, in the row “Core documents”. The row is empty at first. As "
+        "long as nothing is in it, the snippets usually stay empty."
     ),
     "admin.ui.editor.source.facts.note": (
         "The AI writes the snippets of this section from the facts it has recorded per document"
@@ -3284,7 +3381,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.block.further": "Further information",
     "admin.ui.editor.snippet.part": "File name",
     "admin.ui.editor.snippet.part.hint": (
-        "With another file name it is a new snippet: the AI fills it in all finished dossiers."
+        "Allowed are capital and small letters without accents, digits, hyphens and underscores, "
+        "no spaces. With another file name it is a new snippet: the AI fills it in all finished "
+        "dossiers."
     ),
     "admin.ui.editor.snippet.instruction.hint": (
         "Say what belongs here and what does not. A changed instruction applies from the next "
@@ -3356,8 +3455,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.pattern.dates": "Date",
     "admin.ui.editor.pattern.dates.note": (
         "This is how the program recognizes dates in the text. It always finds a date such as "
-        "2025-05-03, all other forms are listed here. The AI only enters appointments whose date "
-        "was found."
+        "2025-05-03, all other forms are listed here. The facts recorded per document only "
+        "include appointments whose date was found. For “AI from the documents” and in the head of "
+        "the dossier the program does not check this."
     ),
     "admin.ui.editor.pattern.keywords": "Keywords in long documents",
     "admin.ui.editor.pattern.for_dates": "for appointments",
@@ -3366,6 +3466,12 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.pattern.whole": "This is what the program searches for",
     "admin.ui.editor.pattern.try": "Try it on a text",
     "admin.ui.editor.pattern.hits": "Matches: {{n}}",
+    "admin.ui.editor.pattern.read": "The program reads “{{text}}” as {{date}}.",
+    "admin.ui.editor.pattern.dropped": "“{{text}}” is not a date for the program.",
+    "admin.ui.editor.pattern.years": (
+        "Only days that exist count as a date, in the years {{first}} to {{last}}."
+    ),
+    "admin.ui.editor.pattern.unread": "Which dates the program reads could not be checked.",
     "admin.ui.editor.pattern.empty": "Without a pattern this is not searched for.",
     "admin.ui.editor.pattern.untranslatable": (
         "This pattern cannot be tried out in the browser. Either it is still incomplete, or it "
@@ -3376,6 +3482,19 @@ TEXTS: dict[str, str] = {
         "Office: 12345 Sampletown, email: info@example.com\n"
         "Letter of 3 May 2025, meeting on 06/07/2025"
     ),
+    "admin.ui.editor.refill.button": "Fill anew in all finished dossiers",
+    "admin.ui.editor.refill.note": (
+        "The AI then writes this part anew in all finished dossiers. That uses quota. Until the AI "
+        "gets to it, it says “not captured yet” there."
+    ),
+    "admin.ui.editor.refill.facts": (
+        "In doing so it writes all snippets with the origin “{{source}}” anew, not only this one."
+    ),
+    "admin.ui.editor.refill.open": (
+        "Noted: after saving, this part is filled anew in all finished dossiers."
+    ),
+    "admin.ui.editor.refill.back": "Do not fill anew after all",
+    "admin.ui.editor.refill.ordered": "Last ordered: {{time}}",
     "admin.ui.editor.effect.new_snippet": (
         "New snippet: after saving, the AI fills it in all finished dossiers. That uses quota."
     ),
@@ -3383,32 +3502,18 @@ TEXTS: dict[str, str] = {
         "New snippet: after saving, the AI rewrites all parts from the facts in all finished "
         "dossiers, not only this one. That uses quota."
     ),
-    "admin.ui.editor.effect.new_field": (
-        "New in this place: in finished dossiers the field stays empty until the AI writes this"
-        " part the next time."
-    ),
-    "admin.ui.editor.effect.never_filled": (
-        "New in this place: the snippet is not rewritten when there are new documents. In "
-        "finished dossiers the field therefore stays empty."
-    ),
-    "admin.ui.editor.effect.invalid": (
-        "If the content of a finished dossier no longer fits, the AI rewrites this part there. "
-        "That uses quota."
-    ),
-    "admin.ui.editor.effect.invalid_facts": (
-        "If the content of a finished dossier no longer fits, the AI rewrites all parts from the "
-        "facts there, not only this one. That uses quota."
-    ),
     "admin.ui.editor.effect.parties": (
         "Existing entries of the list of parties stay as they are. The change applies to newly "
         "found parties."
     ),
     "admin.ui.editor.flaw.no_section": "The project page has no section.",
     "admin.ui.editor.flaw.no_links": (
-        "No section shows the links to other dossiers. Turn them on at one section."
+        "No section shows the links to notes, document index and parties. Turn them on at one "
+        "section."
     ),
     "admin.ui.editor.flaw.many_links": (
-        "Several sections show the links to other dossiers. There may be only one."
+        "Several sections show the links to notes, document index and parties. There may be only "
+        "one."
     ),
     "admin.ui.editor.flaw.no_title": "The heading is missing.",
     "admin.ui.editor.flaw.no_source": "It is not chosen where the content comes from.",
@@ -3429,6 +3534,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.flaw.no_subfields": "The table needs at least one subfield.",
     "admin.ui.editor.flaw.no_list": "No existing value list is chosen.",
     "admin.ui.editor.flaw.no_terms": "The value list has no terms yet.",
+    "admin.ui.editor.flaw.columns": (
+        "These columns stay empty because no header field has this technical name: {{names}}. "
+        "Possible names: {{possible}}."
+    ),
     "admin.ui.editor.flaw.part_letters": (
         "Only letters without accents, digits, hyphens and underscores are allowed."
     ),
@@ -3446,22 +3555,25 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.said.not_copied": "The browser did not allow copying.",
     "admin.ui.editor.said.moved": "“{{name}}” moved.",
     "admin.ui.editor.said.moved_field": (
-        "“{{name}}” moved. In finished dossiers the project page no longer shows the previous "
-        "content. It stays in its old place in the file until the AI writes this part the next "
-        "time."
+        "“{{name}}” moved. After saving, the AI writes the part in the new place anew in all "
+        "finished dossiers, that uses quota. From the old place the field disappears without AI."
     ),
     "admin.ui.editor.said.moved_kept": (
-        "“{{name}}” moved. In finished dossiers the content stays in its old place in the file,"
-        " the project page no longer shows it there."
+        "“{{name}}” moved. In finished dossiers the content disappears from its old place as soon "
+        "as the AI checks the parties of that dossier the next time. It stays in the file."
     ),
     "admin.ui.editor.said.removed": "“{{name}}” removed.",
     "admin.ui.editor.said.removed_field": (
-        "“{{name}}” removed. In finished dossiers it disappears from the page. The content stays "
-        "in the file until the AI writes this part the next time."
+        "“{{name}}” removed. In finished dossiers it disappears from the page without AI. The "
+        "content stays in the file until the AI writes this part the next time."
     ),
     "admin.ui.editor.said.removed_kept": (
         "“{{name}}” removed. In finished dossiers it disappears from the page, the content "
         "stays in the file."
+    ),
+    "admin.ui.editor.said.removed_party": (
+        "“{{name}}” removed. In finished dossiers it disappears as soon as the AI checks the "
+        "parties of that dossier the next time. The content stays in the file."
     ),
     "admin.ui.editor.said.snippet": "Snippet “{{name}}” added.",
     "admin.ui.editor.said.snippet_renamed": (
@@ -3469,6 +3581,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.ui.editor.said.template": "Structure “{{name}}” taken over.",
     "admin.ui.editor.said.undone": "The last step has been taken back.",
+    "admin.ui.editor.said.refill": "“{{name}}” is noted to be filled anew.",
+    "admin.ui.editor.said.refill_back": "The order to fill “{{name}}” anew has been taken back.",
     "admin.ui.editor.said.reset": "“{{name}}” is back to its default.",
     "admin.ui.editor.guide.title": "A new snippet in five steps",
     "admin.ui.editor.guide.template": "Or take over a finished one:",
@@ -3491,6 +3605,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.guide.new_section": "A new section of its own",
     "admin.ui.editor.guide.create": "Add snippet",
     "admin.ui.editor.guide.cancel": "Cancel",
+    "admin.ui.editor.guide.waiting": "A new snippet has been started but not added yet.",
     "admin.ui.editor.guide.no_topic": "Step 2: the topic is missing.",
     "admin.ui.editor.guide.no_ask": "Step 3: the instruction to the AI is missing.",
     "admin.ui.editor.guide.no_caption": "Step 4: a field has no caption.",
@@ -3505,8 +3620,9 @@ TEXTS: dict[str, str] = {
         " value lists stay."
     ),
     "admin.ui.editor.template.dossiers": (
-        "If there are finished dossiers already, the AI fills all new snippets in each of them "
-        "after saving. That can use a lot of quota."
+        "If there are finished dossiers already, after saving the AI writes all new snippets and "
+        "all snippets with a new field in each of them. With new header fields it also writes the "
+        "header anew. That can use a lot of quota."
     ),
     "admin.ui.editor.template.columns": (
         "These columns of the lists lose their header field: {{names}}"

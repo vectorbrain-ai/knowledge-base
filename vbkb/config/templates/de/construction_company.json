@@ -4,7 +4,7 @@
  "notes": [
   "Personen- und Vertragsdaten: Läuft die KI bei einem Anbieter in der Cloud, verlassen Namen, Preise und Vertragsinhalte Ihre Firma. Klären Sie vorher, ob das mit dem Datenschutz und mit der Vertraulichkeit vereinbar ist, die Sie Auftraggebern und Nachunternehmern zugesagt haben. Auch interne Kalkulationen gehen an die KI, wenn sie als Kerndokument zählen, etwa weil sie im Angebotsordner liegen. Liegen sie in einem eigenen Ordner, tragen Sie ihn auf der Seite „Datenquellen“ unter „Ausgenommene Ordner“ ein, etwa **/Kalkulation: Dann wird nichts daraus gelesen. Das gilt nur für ganze Ordner, nicht für einzelne Dateien.",
   "Die Termine und Fristen in der Akte sind eine Lesehilfe. Sie ersetzen keine Terminüberwachung, auch nicht für das Ende der Gewährleistung.",
-  "Abschnitte mit der Herkunft „KI aus den Dokumenten“ schreibt die KI nur aus den Kerndokumenten, und davon liest sie nur den Anfang. Listen wie Nachträge oder Mängel können deshalb unvollständig sein. Tragen Sie auf der Seite „Einlesen“ unter „Wortlisten der Firma“ in der Zeile „Kerndokumente“ Wortteile ein, die in Ihren Dateinamen oder im Ordner direkt darüber vorkommen, das Wichtigste zuerst, etwa: vertr, auftr, nachtr, angebot, schlussrechnung, bürgschaft, abnahme, mängel, mangel, behinderung, bedenken. Heißen Ihre Dateien „Maengel“ oder „Buergschaft“, auch diese Schreibweise."
+  "Abschnitte mit der Herkunft „KI aus den Dokumenten“ schreibt die KI nur aus den Kerndokumenten, und davon liest sie nur den Anfang. Listen wie Nachträge oder Mängel können deshalb unvollständig sein. Tragen Sie auf der Seite „Einlesen“ unter „Wortlisten der Firma“ in der Zeile „Kerndokumente“ Wortteile ein, die in Ihren Dateinamen oder im Ordner direkt darüber vorkommen, das Wichtigste zuerst, etwa: vertr, auftr, nachtr, angebot, schlussrechnung, bürgschaft, abnahme, mängel, mangel, behinderung, bedenken, anfrag, ausschreib. Heißen Ihre Dateien „Maengel“ oder „Buergschaft“, auch diese Schreibweise."
  ],
  "settings": {
   "dossier.page": [
@@ -642,7 +642,7 @@
     "name": "anfrage_vom",
     "type": "date",
     "caption": "Anfrage vom",
-    "instruction": "Datum der Anfrage oder Ausschreibung des Auftraggebers, sonst des ersten Dokuments zu diesem Bauvorhaben."
+    "instruction": "Datum der Anfrage oder Ausschreibung des Auftraggebers, nur wenn sie selbst vorliegt oder ein anderes Dokument ihr Datum nennt. Nie ersatzweise das Datum eines anderen Dokuments; sonst leer."
    }
   ],
   "dossier.value_lists": [

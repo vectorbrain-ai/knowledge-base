@@ -136,12 +136,15 @@ def due(
 def rating(value: Callable[[str], Any]) -> dict[str, Any]:
     """The imprint of the rating from the config (`value` like `Settings.value`), in the
     form of the manifest: core document terms, archives on/off, the lists under `read.`, the
-    checksum of the page shape (`dossier.page`) and a checksum over everything."""
+    checksum of the page shape (`dossier.page` with `dossier.header_fields`) and a checksum over
+    everything. Without header fields the page shape is the checksum of `dossier.page` alone, as
+    in the manifests from before the header fields counted."""
+    page, header = value("dossier.page"), value("dossier.header_fields")
     parts: dict[str, Any] = {
         "core_document_terms": list(value("read.core_documents")),
         "archives": bool(value("features.archives.enabled")),
         "read": {name: list(value(f"read.{name}")) for name in READ_LIST},
-        "page_shape": _checksum(value("dossier.page")),
+        "page_shape": _checksum({"page": page, "header_fields": header} if header else page),
     }
     return {**parts, "checksum": _checksum(parts)}
 

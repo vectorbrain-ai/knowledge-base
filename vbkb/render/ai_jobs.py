@@ -77,6 +77,7 @@ _VERSION_ANSWER = (
 )
 _DATE_GERMAN = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 _WHITESPACE = re.compile(r"\s+")
+_NAME_GAP = re.compile(r"[\s_-]+")
 
 
 @_fixed
@@ -261,8 +262,9 @@ def field_description(
     value_lists: Mapping[str, Sequence[str]],
     indent: int = INDENT,
 ) -> str:
-    """The fields, one line each: name, type, instruction (without colon if none) and, for
-    values, the allowed terms; subfields are indented below."""
+    """The fields, one line each: name, type, caption (if it says more than the name),
+    instruction (without colon if none) and, for values, the allowed terms; subfields are
+    indented below. The answer uses the names: `CAPTION_RULE` says so in every job."""
     lines: list[str] = []
     _fields(lines, fields, value_lists, indent, 0)
     return "\n".join(lines)
@@ -277,6 +279,7 @@ def _fields(
 ) -> None:
     for field in fields:
         line = f"{' ' * (indent * depth)}- {field.name} ({_TYPE.get(field.type, field.type)})"
+        line += _caption(field)
         if field.instruction.strip():
             line += f": {field.instruction.strip()}"
         if field.type in ("value", "values"):
@@ -284,6 +287,16 @@ def _fields(
             line += f" — allowed terms: {allowed}" if allowed else " — no terms allowed"
         lines.append(line)
         _fields(lines, field.subfields, value_lists, indent, depth + 1)
+
+
+def _caption(field: page_shape.Field) -> str:
+    """The caption for the line of a field, in quotes and on one line; empty if there is none or
+    it only repeats the name (`Open points` for `open_points`)."""
+    caption = _fold(field.caption)
+    plain, name = (_NAME_GAP.sub("_", text.casefold()) for text in (caption, field.name))
+    if not caption or plain == name:
+        return ""
+    return f", caption {json.dumps(caption, ensure_ascii=False)}"
 
 
 def _part(snippet: page_shape.Snippet, shape: page_shape.PageShape) -> list[str]:
@@ -309,10 +322,14 @@ def _header(shape: page_shape.PageShape) -> list[str]:
     ]
 
 
+CAPTION_RULE = (
+    "A caption is the heading of the field on the page and helps you to understand it; in the "
+    "answer always write the name of the field, never its caption."
+)
 _ONLY_PARTS = (
     "Answer with the parts in the form of the section “Answer”. You can only read, not write "
     "files. Use only the fields named, and terms only from the lists named; leave empty what you "
-    "cannot support."
+    f"cannot support. {CAPTION_RULE}"
 )
 _ONLY_CHANGES = (
     "Write only the blocks in which something changes, and leave out the others. In such a block "
@@ -520,6 +537,7 @@ def key_facts(
         "values or the meaning of a fact is ambiguous. Do not enter it; list it under "
         f"`{UNCERTAIN}` instead: at most five points, one short sentence each.",
         "- A term that is not in the allowed list of a field is left out.",
+        f"- {CAPTION_RULE}",
         "",
         *_hints(hints),
         *answer_lines.block_section(key_facts_heads(shape)),
@@ -910,6 +928,8 @@ def parties(
         "## Fields per party",
         "",
         field_description(fields, value_lists),
+        "",
+        CAPTION_RULE,
         "",
         *_hints(hints),
         *answer_lines.block_section(parties_heads(fields, value_lists)),

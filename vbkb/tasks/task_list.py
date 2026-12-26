@@ -41,8 +41,9 @@ sections as long as no initial fill or update has succeeded that began after the
 the dossier session then rewrites all AI parts with the correction (`parts`).
 
 A step that has failed twice at its state (`inputs`) does not come any more until the state
-changes or "nochmal" is said; one that was already tried in this run, only in the next
-round. A dossier whose parts are not readable or whose state is missing or invalid is
+changes or "nochmal" is said (the state of missing parts includes the marks of their refill orders,
+so a new order gives new attempts, `dossier_refill`); one that was already tried in this run, only
+in the next round. A dossier whose parts are not readable or whose state is missing or invalid is
 skipped with a line in the log. The switches of the building blocks keywords, key facts and
 parties and the rules of the facts list are passed by the caller (`Switch`).
 
@@ -81,7 +82,7 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import circuit_breakers, dossier_assignment
+from vbkb.tasks import circuit_breakers, dossier_assignment, dossier_refill
 
 # How long a requested deep scan raises its documents to level 1.
 FRESH = timedelta(days=3)
@@ -725,7 +726,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
         if change or missing or was_read or too_read:
             key_facts = _Step(
                 step=domain.AiStep.KEY_FACTS,
-                inputs=_total([fingerprint, *was_read, *(f"teil:{t}" for t in missing)]),
+                inputs=_total([fingerprint, *was_read, *context.parts_inputs(missing)]),
                 parts=missing,
                 corrections=was_read,
                 only_advance=bool(was_read) and not (change or missing),
@@ -783,7 +784,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
             steps.append(
                 _Step(
                     step=domain.AiStep.REFILL,
-                    inputs=_total(f"teil:{t}" for t in missing),
+                    inputs=_total(context.parts_inputs(missing)),
                     parts=missing,
                 )
             )
@@ -1135,6 +1136,7 @@ class _Context:
     edition: str | None
     texts: _Texts
     book: "_Ledger"
+    refill: tuple[dossier_refill.Order, ...]
 
     @classmethod
     def load(
@@ -1164,7 +1166,15 @@ class _Context:
             ),
             texts=_Texts(round_.start.work_dir),
             book=_Ledger.load(book, run),
+            refill=dossier_refill.orders(round_),
         )
+
+    def parts_inputs(self, missing: Iterable[str]) -> list[str]:
+        """What missing parts contribute to the state of their step: their names and the marks of
+        their refill orders."""
+        missing = tuple(missing)
+        marks = [f"refill:{part}:{mark}" for part, mark in self.refill if part in missing]
+        return [*(f"teil:{t}" for t in missing), *marks]
 
     def facts_open(self, total: str) -> bool:
         """Without facts or with facts of another version of the job."""

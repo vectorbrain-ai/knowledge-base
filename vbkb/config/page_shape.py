@@ -21,6 +21,7 @@ import re
 import types
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from vbkb.config import settings
@@ -160,6 +161,12 @@ def shape(round_: settings.Settings) -> PageShape:
         value_lists=types.MappingProxyType(value_lists),
         error=tuple(error),
     )
+
+
+def of_values(values: Mapping[str, Any]) -> PageShape:
+    """`shape` from the values of all settings, without a round."""
+    start = settings.Start(config=Path(), memory=Path(), work_dir=Path(), log_folder=Path())
+    return shape(settings.Settings(start=start, _values=values))
 
 
 def party_field_check(

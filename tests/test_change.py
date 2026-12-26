@@ -247,6 +247,36 @@ def test_archives_and_page_shape_change_the_imprint():
     assert other_page["checksum"] != old["checksum"]
 
 
+HEADER_FIELD = {"name": "location", "type": "text"}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ([], [HEADER_FIELD]),
+        ([HEADER_FIELD], []),
+        ([HEADER_FIELD], [{**HEADER_FIELD, "name": "place"}]),
+    ],
+    ids=["new", "removed", "changed"],
+)
+def test_header_fields_make_an_unchanged_case_due(before, after):
+    old = rating(**{"dossier.header_fields": before})
+    new = rating(**{"dossier.header_fields": after})
+    known = state(entry("a.pdf"), imprint=old)
+    assert due(known, file("a.pdf"), imprint=old) is None
+    assert due(known, file("a.pdf"), imprint=new) is REASON.RATING_DEVIATES
+    assert tuple(new) == manifest.RATING_FIELDS
+
+
+def test_without_header_fields_the_page_shape_is_the_one_from_before_they_counted():
+    """Otherwise an update would make every case due, also where nobody has header fields."""
+    page = [{"title": "Overview", "source": "fixed", "script": "further"}]
+    imprint = rating(**{"dossier.page": page, "dossier.header_fields": ()})
+    assert (
+        imprint["page_shape"] == "f1d5efeb6886a7dfc50b7959b9ef131a0756c6a7e1ce585fea09065da1d0fe2f"
+    )
+
+
 def test_other_settings_do_not_change_the_imprint():
     old = rating()
     assert rating(**{"read.text_truncate": 10}) == old

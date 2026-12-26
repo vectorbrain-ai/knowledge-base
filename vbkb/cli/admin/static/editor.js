@@ -14,7 +14,8 @@
 //   branches     the first level of the tree, one function per branch
 //   `body` of a node   what stands on the right for it
 //   flawsOf      frequent mistakes, shown at the place itself; all rules are checked by saving
-//   effectsOf    what a change means for finished dossiers, compared with the saved values
+//   partsOf      the parts of the dossier a node stands for; what its change means for finished
+//                dossiers the server says per part (`askEffects`), nothing of it is decided here
 //
 // A node of the tree has an `id`; one that stands for an entry of a setting also a `path`: the key
 // of the setting, then numbers and names. Its id is that path joined by "/".
@@ -28,6 +29,9 @@ const editor = (() => {
   const COLUMNS = "dossier.list_columns";
   const KIND_FIELD = "dossier.field_type";
   const MISC = "dossier.misc";
+  const REFILL = "dossier.refill";
+  const HEADER_PART = "header"; // the header and the page itself, as the server names them
+  const WHOLE_PAGE = "";
   const POSTAL_CODE = "features.parties.postal_code_pattern";
   const MONTHS = "features.facts.months";
   const DATE_FORMS = "features.facts.date_patterns";
@@ -102,7 +106,11 @@ const editor = (() => {
   let nodes = [];
   let refusals = new Map(); // id of a node -> what the server refused there
   let place = null; // the elements drawn right now
+  let shownRight = ""; // what the right side shows: id of the node, "guide" or "templates"
   let live = []; // refreshed after every change while the right side stays as it is
+  // What the server says about the unsaved changes; `found` is nothing if it could not say it.
+  const NO_EFFECTS = { parts: [] };
+  const effects = { asked: "", found: NO_EFFECTS, timer: 0, show: null };
 
   // --- Reading ------------------------------------------------------------------------------
 
@@ -144,19 +152,16 @@ const editor = (() => {
   }
 
   // The snippet or field as it is saved, found by its names; nothing if it is new.
-  const savedSnippet = (part) => snippetsOf(state.values[PAGE]).find((snippet) => snippet.part === part);
-  function savedField(path) {
-    const inPage = path[0] === PAGE;
-    let now = inPage ? at(path.slice(0, 5)) : valueOf(path[0]);
-    let saved = inPage ? savedSnippet(at(path.slice(0, 4)).part)?.fields : state.values[path[0]];
-    let found;
-    for (const n of path.slice(inPage ? 5 : 1).filter((part) => typeof part === "number")) {
-      found = saved?.find((field) => field.name === now[n].name);
-      saved = found?.subfields;
-      now = now[n].subfields;
-    }
-    return found;
+  const sameName = (one, other) => one.toLowerCase() === other.toLowerCase(); // file names
+  const savedSnippet = (part) =>
+    snippetsOf(state.values[PAGE]).find((snippet) => sameName(snippet.part, part));
+  // `path` leads to the list the fields stand in.
+  function savedFields(path) {
+    if (path.at(-1) === "subfields") return savedField(path.slice(0, -1))?.subfields;
+    return path[0] === PAGE ? savedSnippet(at(path.slice(0, 4)).part)?.fields : state.values[path[0]];
   }
+  const savedField = (path) =>
+    savedFields(listOf(path))?.find((field) => field.name === at(path).name);
 
   // --- Names --------------------------------------------------------------------------------
 
@@ -201,18 +206,19 @@ const editor = (() => {
     );
   }
   // Fields made here since the page was read. Their technical name goes along with the caption;
-  // that of a field read from the config never does, wherever it is moved.
-  const made = new WeakSet();
+  // that of a field read from the config never does, wherever it is moved. Field -> the name it got
+  // here: once somebody gives it another one, that one stays.
+  const made = new WeakMap();
   function newField(values) {
     const field = { ...blank(HEADER), ...values };
-    made.add(field);
+    made.set(field, field.name);
     return field;
   }
 
   // The same entry with other values; one made here stays one.
   function changed(entry_, values) {
     const result = { ...entry_, ...values };
-    if (made.has(entry_)) made.add(result);
+    if (made.has(entry_)) made.set(result, made.get(entry_));
     return result;
   }
 
@@ -248,11 +254,13 @@ const editor = (() => {
       read: (path) => within(whole(path[0]), path.slice(1)),
       set: (path, value) => next.set(path[0], replaced(whole(path[0]), path.slice(1), value)),
     });
+    const reset = new Set(byDefault ? next.keys() : []); // the orders that go along are none of them
+    if (next.has(PAGE) || next.has(HEADER)) next.set(REFILL, ordersAfter(whole));
     const keys = [...next.keys()].filter((key) => !same(next.get(key), valueOf(key)));
     const joined = goesOn(typing);
     const inHeader = headerNames(null, valueBefore(typing));
     if (!joined && keys.length) {
-      last = { before: new Map(), typing, selected, opened: new Set(opened) };
+      last = { before: new Map(), typing, selected, opened: new Set(opened), orders: state.values[REFILL] };
     }
     const oldIds = new Map();
     for (const key of keys) {
@@ -264,7 +272,7 @@ const editor = (() => {
       }
       eachObject(valueOf(key), key, (object, id) => oldIds.set(object, id));
     }
-    write(keys.map((key) => [key, next.get(key), byDefault]));
+    write(keys.map((key) => [key, next.get(key), reset.has(key)]));
     if (keys.length) {
       last.after = new Map([...last.before.keys()].map((key) => [key, valueOf(key)]));
       last.names = [COLUMNS, HEADER, PAGE].map((key) => [key, valueOf(key)]);
@@ -298,11 +306,16 @@ const editor = (() => {
       });
     }
     opened = now;
+    if (shownRight === selected) shownRight = chosen;
     selected = chosen;
   }
 
   // Whether the last step can be taken back: only while nothing else has changed its settings.
-  const isLast = () => last !== null && [...last.after].every(([key, value]) => same(valueOf(key), value));
+  // An order to fill anew that is saved already can not.
+  const isLast = () =>
+    last !== null &&
+    (!last.after.has(REFILL) || same(last.orders, state.values[REFILL])) &&
+    [...last.after].every(([key, value]) => same(valueOf(key), value));
 
   // Whether typing in this input goes on with the last step. Not if somebody has changed the
   // columns or the header fields elsewhere since: then the columns belong to the names of now.
@@ -322,6 +335,7 @@ const editor = (() => {
     if (!isLast()) return;
     const taken = last;
     last = null;
+    forgetRejectionsOf([...taken.before.keys()]);
     write([...taken.before].map(([key, { value, byDefault }]) => [key, value, byDefault]));
     opened = taken.opened;
     selected = taken.selected;
@@ -329,6 +343,12 @@ const editor = (() => {
     said = t("admin.ui.editor.said.undone");
     refresh();
     focusRow();
+  }
+
+  // After all open changes were discarded there is nothing left to say about the last one.
+  function forgetStep() {
+    last = null;
+    said = "";
   }
 
   function choose(id) {
@@ -612,6 +632,13 @@ const editor = (() => {
       flaw(links === 0, "admin.ui.editor.flaw.no_links");
       flaw(links > 1, "admin.ui.editor.flaw.many_links");
     }
+    if (node.id === "columns") {
+      const possible = [...new Set([...headerNames(), ...programNames()])].filter(Boolean);
+      const names = valueOf(COLUMNS).map((column) => column.field);
+      const empty = names.filter((name) => name.trim() && !possible.includes(name));
+      const values = { names: empty.join(", "), possible: possible.join(", ") };
+      flaw(empty.length, "admin.ui.editor.flaw.columns", values);
+    }
     // The fields of the parties are checked only while their list is on.
     const isOfParties = node.id === "parties-fields" || node.path?.[0] === PARTIES;
     if (isOfParties && !valueOf(PARTIES_ON)) return flaws;
@@ -694,43 +721,89 @@ const editor = (() => {
   const refusalsOf = (node) => refusals.get(node.id) || [];
   const isFlawed = (node) => flawsOf(node).length > 0 || refusalsOf(node).length > 0;
 
-  // What the change of a node means for finished dossiers, as the task list and the page treat it:
-  // a missing or invalid snippet is written anew, a new field alone starts nothing.
+  // Asks the server what the unsaved changes mean for finished dossiers. Until it has answered, its
+  // last answer stays, so that nothing jumps while somebody is typing.
+  function askEffects() {
+    const changes = dossierChanges();
+    const asked = JSON.stringify([state.stamp, changes]);
+    if (asked === effects.asked) return;
+    clearTimeout(effects.timer);
+    effects.asked = asked;
+    if (!Object.keys(changes).length) {
+      effects.found = NO_EFFECTS;
+      return;
+    }
+    effects.timer = setTimeout(async () => {
+      if (ended) return;
+      const found = await askConsequences(changes);
+      if (effects.asked !== asked) return;
+      if (!found) effects.asked = ""; // the next change asks again
+      effects.found = found;
+      whenSettled(() => effects.show?.());
+    }, PLAN_MS);
+  }
+
+  // The parts of the dossier a node stands for, as the server names them; of a field or value list
+  // only if it is changed itself.
+  function partsOf(node) {
+    if (node.id === "page") return [WHOLE_PAGE];
+    if (node.id === "header") return [HEADER_PART];
+    if (!node.path) return [];
+    const value = at(node.path);
+    if (node.kind === "section") return withSnippets(value) ? value.snippet.map(({ part }) => part) : [];
+    if (node.kind === "snippet") return [value.part];
+    if (node.kind === "list") return changedUsers(node).flatMap(partsOf);
+    if (!FIELDS.includes(node.kind) || node.path[0] === PARTIES || !isChanged(node.path)) return [];
+    return [node.path[0] === HEADER ? HEADER_PART : at(node.path.slice(0, 4)).part];
+  }
+
+  // The fields that use a changed value list.
+  function changedUsers(node) {
+    const { name } = at(node.path);
+    if (!isListChanged(name)) return [];
+    return everyNode().filter((other) => {
+      const field = FIELDS.includes(other.kind) ? at(other.path) : null;
+      return field && isListed(field) && field.value_list === name;
+    });
+  }
+
+  const savedList = (name) => state.values[LISTS].find((list) => list.name === name);
+  const isListChanged = (name) => !same(savedList(name)?.values, listNamed(name)?.values);
+  const isChanged = (path) =>
+    !same(savedField(path), at(path)) || [...listsIn([at(path)])].some(isListChanged);
+
+  // What the change of a node means for finished dossiers, and what the AI does not know there.
   function effectsOf(node) {
-    if (node.kind === "section") return isNewToFacts(at(node.path)) ? [factsNotice()] : [];
-    if (node.kind === "snippet" && node.path) {
-      const isNew = !savedSnippet(at(node.path).part);
-      return [
-        ...(isNew ? [newSnippetNotice(at(node.path.slice(0, 2)).source)] : []),
-        ...(isNewToFacts(at(node.path.slice(0, 2)), [at(node.path)]) ? [factsNotice()] : []),
-      ];
+    const texts = [];
+    if (node.kind === "section" && isNewToFacts(at(node.path))) texts.push(factsNotice());
+    if (node.kind === "snippet" && node.path && isNewToFacts(at(node.path.slice(0, 2)), [at(node.path)])) {
+      texts.push(factsNotice());
     }
-    if (node.kind === "list") {
-      // The same as at its fields, so it holds for a list with another name as well.
-      const { name } = at(node.path);
-      const users = everyNode().filter((other) => {
-        if (!FIELDS.includes(other.kind) || !isListed(at(other.path))) return false;
-        return at(other.path).value_list === name && isListed(savedField(other.path) || {});
-      });
-      return [...new Set(users.flatMap(effectsOf))];
+    if ((node.kind === "list" ? changedUsers(node) : [node]).some(isPartyChanged)) {
+      texts.push(t("admin.ui.editor.effect.parties"));
     }
-    if (!FIELDS.includes(node.kind)) return [];
-    const field = at(node.path);
+    const parts = new Set(partsOf(node));
+    if (parts.size && !effects.found) texts.push(t("admin.ui.dossiers.unknown"));
+    const found = (effects.found?.parts || []).filter(({ part }) => parts.has(part));
+    const groups = new Map();
+    for (const { title, lines } of found.flatMap((one) => one.groups)) {
+      groups.set(title, [...(groups.get(title) || []), ...lines]);
+    }
+    const said = {
+      groups: [...groups].map(([title, lines]) => ({ title, lines })),
+      notes: [...new Set(found.flatMap(({ notes }) => notes))],
+    };
+    return [
+      ...texts.map((text) => h("p", { class: "reason" }, text)),
+      ...(found.length ? [h("div", { class: "reason consequences" }, consequenceLines(said))] : []),
+    ];
+  }
+
+  // The AI searches for the parties of a case only while their list is on.
+  function isPartyChanged(node) {
+    if (!FIELDS.includes(node.kind) || node.path[0] !== PARTIES || !valueOf(PARTIES_ON)) return false;
     const saved = savedField(node.path);
-    if (node.path[0] === PARTIES) {
-      if (!valueOf(PARTIES_ON)) return []; // nothing is searched for
-      return saved && sameContent(saved, field) ? [] : [t("admin.ui.editor.effect.parties")];
-    }
-    if (node.path[0] === PAGE) {
-      const snippet = at(node.path.slice(0, 4));
-      if (!savedSnippet(snippet.part)) return []; // it stands at the snippet
-      const isKept = at(node.path.slice(0, 2)).source === "ai" && !snippet.update;
-      if (!saved && isKept) return [t("admin.ui.editor.effect.never_filled")];
-    }
-    if (!saved) return [t("admin.ui.editor.effect.new_field")];
-    if (sameContent(saved, field)) return [];
-    const isFacts = node.path[0] === PAGE && at(node.path.slice(0, 2)).source === "facts";
-    return [isFacts ? t("admin.ui.editor.effect.invalid_facts") : t("admin.ui.editor.effect.invalid")];
+    return !saved || !sameContent(saved, at(node.path));
   }
 
   // The AI writes all snippets from the facts in one go: if one is missing, all are written anew.
@@ -758,6 +831,92 @@ const editor = (() => {
     if (!isListed(field)) return true;
     const before = state.values[LISTS].find((list) => list.name === saved.value_list)?.values;
     return !lostTerms(before, listNamed(field.value_list)?.values);
+  }
+
+  // --- Filling anew ---------------------------------------------------------------------------
+  //
+  // An order is an entry in `dossier.refill`. Until it is saved it can be taken back; saved it stays,
+  // because the scan computer remembers by it that it is done.
+
+  const isOpenOrder = (order) =>
+    !state.values[REFILL].some(({ part, mark }) => part === order.part && mark === order.mark);
+  const ordersFor = (orders, part) => orders.filter((order) => sameName(order.part, part));
+
+  // The orders with these ones instead of those for this part, in the same place.
+  function ordersWith(orders, part, others) {
+    const rest = orders.filter((order) => !sameName(order.part, part));
+    const n = orders.findIndex((order) => sameName(order.part, part));
+    return rest.toSpliced(n < 0 ? rest.length : n, 0, ...others);
+  }
+  const ordersWithout = (orders, part) => ordersWith(orders, part, ordersFor(state.values[REFILL], part));
+
+  // The orders after a step: one not saved yet goes with its part. A snippet with another file name
+  // is a new one, which the AI fills without an order; only another case leaves it the same.
+  function ordersAfter(whole) {
+    const names = (value) => [
+      ...snippetsOf(value(PAGE)).map(({ part }) => part),
+      ...(value(HEADER).length ? [HEADER_PART] : []),
+    ];
+    const [before, now] = [names(valueOf), names(whole)];
+    return whole(REFILL).filter(isOpenOrder).reduce((orders, order) => {
+      if (now.includes(order.part) || !before.includes(order.part)) return orders;
+      const part = now.find((name) => sameName(name, order.part));
+      return part === undefined
+        ? ordersWithout(orders, order.part)
+        : ordersWith(orders, order.part, [{ ...order, part }]);
+    }, whole(REFILL));
+  }
+
+  // Date and time on the clock on the wall, written as by the server.
+  function markOfNow() {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  }
+
+  // When an order was given; somebody may have written any text there by hand.
+  const orderTime = ({ mark }) =>
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(mark)
+      ? wallTime(mark, { day: "numeric", month: "numeric", year: "numeric" })
+      : mark;
+
+  // The part that can be filled anew here: what the AI writes and what is saved already.
+  function refillable(node) {
+    if (node.id === "header") return valueOf(HEADER).length && state.values[HEADER].length ? HEADER_PART : null;
+    if (node.kind !== "snippet" || !node.path) return null;
+    const { part } = at(node.path);
+    return savedSnippet(part) ? part : null;
+  }
+
+  function drawRefill(node) {
+    const part = refillable(node);
+    if (part === null) return null;
+    const order = ordersFor(valueOf(REFILL), part)[0];
+    const change = (key, next) => () =>
+      step(({ read, set }) => set([REFILL], next(read([REFILL]))), { text: t(key, { name: node.title }) });
+    if (order && isOpenOrder(order)) {
+      const back = change("admin.ui.editor.said.refill_back", (orders) => ordersWithout(orders, part));
+      return h(
+        "div",
+        { class: "inset refill" },
+        h("p", {}, t("admin.ui.editor.refill.open")),
+        button(t("admin.ui.editor.refill.back"), back, { id: "editor-refill" }),
+      );
+    }
+    const enter = change("admin.ui.editor.said.refill", (orders) =>
+      ordersWith(orders, part, [{ ...blank(REFILL), part, mark: markOfNow() }]),
+    );
+    const isFacts = node.path !== null && at(node.path.slice(0, 2)).source === "facts";
+    const notes = [
+      t("admin.ui.editor.refill.note"),
+      isFacts ? t("admin.ui.editor.refill.facts", { source: t(SOURCE_TEXTS.facts) }) : "",
+    ];
+    return h(
+      "div",
+      { class: "inset refill" },
+      button(t("admin.ui.editor.refill.button"), enter, { id: "editor-refill" }),
+      h("p", { class: "hint" }, notes.filter(Boolean).join(" ")),
+      order ? h("p", { class: "hint" }, t("admin.ui.editor.refill.ordered", { time: orderTime(order) })) : null,
+    );
   }
 
   // --- Moving, adding, removing -------------------------------------------------------------
@@ -797,6 +956,11 @@ const editor = (() => {
     const said = () => {
       if (stays || !isField) return t("admin.ui.editor.said.moved", { name });
       if (path[0] === PARTIES) return t("admin.ui.editor.said.moved_kept", { name });
+      // The AI writes no list of the parties anew because of a new field.
+      if (target[0] === PARTIES) return t("admin.ui.editor.said.moved", { name });
+      // Back in its place, or never saved at all: for finished dossiers it has not moved.
+      const isBack = savedFields(target)?.some((field) => field.name === at(path).name);
+      if (isBack || !savedField(path)) return t("admin.ui.editor.said.moved", { name });
       return t("admin.ui.editor.said.moved_field", { name });
     };
     const text = said();
@@ -815,14 +979,16 @@ const editor = (() => {
   function remove(node, parent) {
     const { path, title: name } = node;
     const isField = FIELDS.includes(node.kind);
-    // Nobody writes the file of a removed snippet or an existing party again.
-    const isKept = node.kind === "snippet" || (isField && path[0] === PARTIES);
     const said = () => {
-      if (isKept) return t("admin.ui.editor.said.removed_kept", { name });
-      if (isField) return t("admin.ui.editor.said.removed_field", { name });
+      // Only the AI writes the page of the parties; existing parties keep their values in the file.
+      if (isField && path[0] === PARTIES) return t("admin.ui.editor.said.removed_party", { name });
+      // Nobody writes the file of a removed snippet again.
+      if (node.kind === "snippet") return t("admin.ui.editor.said.removed_kept", { name });
+      if (isField && savedField(path)) return t("admin.ui.editor.said.removed_field", { name });
       return t("admin.ui.editor.said.removed", { name });
     };
     const text = said();
+    refused = null; // what was refused here goes along
     step(
       ({ read, set }) => set(listOf(path), read(listOf(path)).filter((_, n) => n !== path.at(-1))),
       { text, select: parent.id },
@@ -957,11 +1123,11 @@ const editor = (() => {
       hint: shape.explanation,
       value: valueOf(key),
       suggestions: field.suggestions || [],
-      set: (value) => {
+      set: (value, typing = null) => {
         rejected.hidden = true;
         forgetRejection(id);
         // This switch decides what stands around it.
-        step(({ set }) => set([key], value), { typing: id, keep: key !== PARTIES_ON });
+        step(({ set }) => set([key], value), { typing, keep: key !== PARTIES_ON });
       },
       reject: (text) => showRejection(rejected, id, shape.label, text),
     };
@@ -981,12 +1147,14 @@ const editor = (() => {
   // Says that a setting differs from its default and leads back to it; hidden while it does not.
   function defaultLine(key, name = "") {
     const shape = state.settings[key];
-    const toDefault = () =>
+    const toDefault = () => {
+      forgetRejectionsOf([key]);
       step(({ set }) => set([key], copy(shape.default)), {
         text: t("admin.ui.editor.said.reset", { name: shape.label }),
         focus: inputId(key),
         byDefault: true,
       });
+    };
     const back = link(t("admin.ui.field.reset"), toDefault, {
       "aria-label": t("admin.ui.field.reset_of", { name: shape.label }),
       title: shorten(t("admin.ui.field.default", { value: shown(key, shape.default) }), 160),
@@ -1112,9 +1280,11 @@ const editor = (() => {
       step(
         ({ read, set }) => {
           const now = read(path);
-          const follows = made.has(now) && now.name === freshName(listOf(path), now.caption, now);
+          const follows = made.has(now) && made.get(now) === now.name;
           const name = follows ? freshName(listOf(path), value, now) : now.name;
-          set(path, changed(now, { caption: value, name }));
+          const next = changed(now, { caption: value, name });
+          if (follows) made.set(next, name);
+          set(path, next);
           if (inHeader || now.header) renameColumns(set, path, name, typing);
         },
         { typing, keep: true },
@@ -1408,16 +1578,53 @@ const editor = (() => {
     }
   }
 
-  // Tries a pattern out on a text. `ignoreCase` as the program searches with it.
-  function tester(pattern, ignoreCase = false) {
+  // What the server said about hits of date forms: `dayKey` -> the day it reads or null.
+  const readDays = new Map();
+  let countedYears = [];
+  const dateParts = ({ groups = {} }) =>
+    Object.fromEntries(["day", "month", "month_name", "year"].map((name) => [name, groups[name] ?? ""]));
+  const dayKey = (hit, months = valueOf(MONTHS)) => JSON.stringify([dateParts(hit), months]);
+
+  // Asks the server which dates it reads in these hits; false if there is no answer.
+  async function readDates(hits) {
+    const months = valueOf(MONTHS);
+    const answer = await ask("/api/read-dates", { hits: hits.map(dateParts), months });
+    if (!answer.ok) return false;
+    hits.forEach((hit, n) => readDays.set(dayKey(hit, months), answer.dates[n]));
+    countedYears = answer.years;
+    return true;
+  }
+
+  // One line per hit of a date form: the day the program reads, or that it drops the hit.
+  function dateLines(hits) {
+    const inWords = (day) =>
+      new Date(`${day}T00:00:00Z`).toLocaleDateString(languageTag(), { dateStyle: "long", timeZone: "UTC" });
+    const lines = hits.map((hit) => {
+      const day = readDays.get(dayKey(hit));
+      return day
+        ? t("admin.ui.editor.pattern.read", { text: hit[0], date: inWords(day) })
+        : t("admin.ui.editor.pattern.dropped", { text: hit[0] });
+    });
+    const [first, last] = countedYears;
+    const isAnyDropped = hits.some((hit) => !readDays.get(dayKey(hit)));
+    return [
+      h("ul", {}, [...new Set(lines)].map((line) => h("li", {}, line))),
+      isAnyDropped ? h("div", { class: "hint" }, t("admin.ui.editor.pattern.years", { first, last })) : "",
+    ];
+  }
+
+  // Tries a pattern out on a text. A date form is searched for without regard to case, and of its
+  // hits only those count in which the program reads a date.
+  function tester(pattern, isDate = false) {
     if (sample === null) sample = t("admin.ui.editor.pattern.sample");
     const id = "editor-sample";
     const input = h("textarea", { id, class: "code", rows: 6, maxlength: SAMPLE_MAX, spellcheck: "false" });
     const out = h("div", { class: "out", "aria-live": "polite" });
     input.value = sample;
-    const search = () => {
+    // `answered`: null before the server was asked, then whether it answered.
+    const search = (answered = null) => {
       const source = pattern();
-      const expression = source ? expressionOf(source, ignoreCase) : null;
+      const expression = source ? expressionOf(source, isDate) : null;
       if (!expression) {
         out.replaceChildren(
           source ? t("admin.ui.editor.pattern.untranslatable") : t("admin.ui.editor.pattern.empty"),
@@ -1425,20 +1632,29 @@ const editor = (() => {
         return;
       }
       const hits = [...sample.matchAll(expression)].filter((hit) => hit[0]);
+      const unknown = isDate ? hits.filter((hit) => !readDays.has(dayKey(hit))) : [];
+      if (unknown.length && answered === null) readDates(unknown).then(search);
+      const isDropped = (hit) => isDate && readDays.get(dayKey(hit)) === null;
       const parts = [];
       let end = 0;
       for (const hit of hits) {
-        parts.push(sample.slice(end, hit.index), h("mark", {}, hit[0]));
+        const mark = h("mark", { class: isDropped(hit) ? "dropped" : null }, hit[0]);
+        parts.push(sample.slice(end, hit.index), mark);
         end = hit.index + hit[0].length;
       }
-      const count = h("div", { class: "hint" }, t("admin.ui.editor.pattern.hits", { n: hits.length }));
-      out.replaceChildren(...parts, sample.slice(end), count);
+      parts.push(sample.slice(end));
+      const hint = (text) => parts.push(h("div", { class: "hint" }, text));
+      if (!unknown.length) {
+        hint(t("admin.ui.editor.pattern.hits", { n: hits.filter((hit) => !isDropped(hit)).length }));
+        if (isDate && hits.length) parts.push(...dateLines(hits));
+      } else if (answered === false) hint(t("admin.ui.editor.pattern.unread"));
+      out.replaceChildren(...parts);
     };
     input.addEventListener("input", () => {
       sample = input.value;
       search();
     });
-    live.push(search);
+    live.push(() => search());
     search();
     return h("div", {}, row(id, t("admin.ui.editor.pattern.try"), input), out);
   }
@@ -1492,7 +1708,8 @@ const editor = (() => {
 
   function dateFormBody(path) {
     const id = `editor-${path.join("/")}-first`;
-    const set = (value) => step((tx) => tx.set(path, value), { typing: id, keep: true });
+    // A line break or blank at the end would be part of the pattern, and nobody sees it.
+    const set = (value) => step((tx) => tx.set(path, value.trim()), { typing: id, keep: true });
     return [
       textRow(id, t("admin.ui.editor.legend.pattern"), at(path), { set, rows: 4, code: true }),
       tester(() => withMonths(at(path)), true),
@@ -1537,8 +1754,8 @@ const editor = (() => {
     const lists = [...valueOf(LISTS)];
     const fields = [];
     for (const { caption, type, list, terms, ask: instruction } of guide.fields) {
-      const field = newField({ caption: caption.trim(), type, instruction: instruction.trim() });
-      field.name = nameFrom(caption, fields);
+      const name = nameFrom(caption, fields);
+      const field = newField({ name, caption: caption.trim(), type, instruction: instruction.trim() });
       if (LISTED.includes(type)) {
         field.value_list = list || unique(slug(caption, "list"), listTaken(lists));
         if (!list) lists.push({ ...blank(LISTS), name: field.value_list, values: termsOf(terms) });
@@ -1590,6 +1807,17 @@ const editor = (() => {
       },
     );
     focusRow();
+  }
+
+  // Whether something typed in the guide is not made into a snippet yet, also while it is put aside.
+  const isGuideFilled = () =>
+    guide !== null &&
+    [guide, ...guide.fields].some((part) =>
+      ["question", "topic", "ask", "caption", "terms"].some((name) => part[name]?.trim()),
+    );
+
+  function forgetGuide() {
+    guide = null;
   }
 
   function closeGuide() {
@@ -2124,7 +2352,7 @@ const editor = (() => {
   function drawStatus() {
     place.said.textContent = said;
     place.undo.hidden = !isLast();
-    place.due.hidden = same(valueOf(PAGE), state.values[PAGE]);
+    place.due.hidden = [PAGE, HEADER].every((key) => same(valueOf(key), state.values[key]));
   }
 
   function say(text) {
@@ -2147,10 +2375,11 @@ const editor = (() => {
         ...refusalsOf(now)
           .filter(({ key }) => !now.keys.includes(key))
           .map((message) => h("p", { class: "rejected" }, reasonParts(message))),
-        ...effectsOf(now).map((text) => h("p", { class: "reason" }, text)),
+        ...effectsOf(now),
       );
     };
     show();
+    effects.show = () => notices.isConnected && show();
     live.push(show);
     const fine = fineOf(node);
     const whole = listKey(node);
@@ -2163,6 +2392,7 @@ const editor = (() => {
       node.body?.() || null,
       drawFine(node, fine),
       drawTools(node, way.at(-2)),
+      drawRefill(node),
       whole ? defaultLine(whole, label(whole)) : null,
     ];
     if (node.kind === "snippet") {
@@ -2232,6 +2462,11 @@ const editor = (() => {
     const drawPanel = { node: drawPlace, guide: drawGuide, templates: drawTemplates }[panel];
     live = [];
     place.right.replaceChildren(...drawPanel().flat(Infinity).filter(Boolean));
+    const shown = panel === "node" ? selected : panel;
+    // Another entry begins at its top; the same one drawn anew stays where it was.
+    if (shown !== shownRight) place.right.scrollTop = 0;
+    shownRight = shown;
+    keepRejection();
     if (!hadFocus) return;
     back();
     // What had the focus is gone or cannot be pressed any more.
@@ -2244,6 +2479,7 @@ const editor = (() => {
     refusals = refusedNow();
     // The chosen entry is gone, such as after discarding all changes: then the one around it.
     selected = nodeAt(selected)?.id ?? "page";
+    askEffects();
     if (panel === "templates" && !templates().length) panel = "node";
     if (guide) keepGuide();
     drawTree();
@@ -2304,5 +2540,5 @@ const editor = (() => {
     return element;
   }
 
-  return { draw, show };
+  return { draw, show, isGuideFilled, forgetGuide, forgetStep };
 })();

@@ -504,6 +504,7 @@ def test_broken_request_without_machine_and_time():
                 "fault_detect",
                 "fault_change",
                 "fault_past",
+                "dossier_refill",
             },
         ),
         (

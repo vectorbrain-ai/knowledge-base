@@ -1655,6 +1655,33 @@ def test_parties_without_occurrences_not_due(world: World):
     assert world.items(NIGHT, task_list.Switch(parties=True)).item == ()
 
 
+def test_captions_in_the_jobs_make_nothing_due(tmp_path: Path, fake_clock: FakeClock):
+    """The stored values are those of the time before the jobs named the captions: neither a
+    document nor the key facts nor the parties nor the dossier may become due by that alone."""
+    page = json.loads(json.dumps(PAGE))
+    for section in page:
+        section["snippet"][0]["fields"][0]["caption"] = "Überschrift: A"
+    header = {**CONFIG["dossier"]["header_fields"][0], "caption": "Lage"}
+    world = World(tmp_path, fake_clock, {"dossier": {"page": page, "header_fields": [header]}})
+    world.occurrences[_id(3301)] = _occurrences("Muster GmbH, 12345 Ort")
+    world.dossier(
+        3301,
+        filled=True,
+        parts={"reason": {}, dossier_parts.PARTIES: {"parties": []}},
+        state={
+            "facts_fingerprint": "53df588fef48a28004cdf0f1bc379388e23193370dd6aeffc38c5e052441a45c",
+            "parties_base": "659f9428e02f0e46f037d86d285786bf523f2a0e9fbac92386ff2618b4d78847",
+        },
+    )
+    world.facts(
+        world.total(3301, "Vertrag.txt"),
+        {"document_type": "Vertrag", "numbers": [{"type": "Auftragsnummer", "value": "A-1"}]},
+        job="cc0e46297b59",
+    )
+    assert world.items(NIGHT, dataclasses.replace(WITH_EDITION, parties=True)).item == ()
+    ledger.close(world.book)
+
+
 # --- Before the session ------------------------------------------------------------------------
 
 
