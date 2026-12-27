@@ -597,6 +597,33 @@ def test_pdftotext_and_tesseract_take_deadline_and_language_from_the_config(tmp_
     assert tesseract["command"][3:5] == ["--tessdata-dir", str(tessdata)]
 
 
+RUN_WITH_DEADLINE = processes.run_with_deadline  # the real one, before a test replaces it
+
+
+def test_only_tesseract_is_limited_to_one_thread(tmp_path, environment, monkeypatch):
+    """Several Tesseract processes run at once; each with several threads of its own they slow
+    each other down until the deadline. A real child process per program shows what it inherits."""
+    values, programs = environment()
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    monkeypatch.setenv("VBKB_TEST_INHERITED", "kept")
+    script = (
+        "import os; print(os.environ.get('OMP_THREAD_LIMIT', '-'), "
+        "os.environ.get('VBKB_TEST_INHERITED', '-'), end='')"
+    )
+    seen: dict[str, bytes] = {}
+
+    def run(command, **options):
+        child = RUN_WITH_DEADLINE([sys.executable, "-c", script], **options)
+        seen[Path(command[0]).stem] = child.output
+        return programs(command, **options)
+
+    monkeypatch.setattr(processes, "run_with_deadline", run)
+    before = dict(os.environ)
+    reader.read(_scan(tmp_path, "Scan.pdf", 1), depth=BEGINNING, values=values)
+    assert seen == {"pdftotext": b"- kept", "tesseract": b"1 kept"}
+    assert dict(os.environ) == before
+
+
 def test_pdftotext_gets_the_path_without_long_path_prefix(tmp_path, environment):
     values, programs = environment()
     path = _pdf(tmp_path, "LV.pdf", _page(TEXT))

@@ -246,11 +246,18 @@ def _program(values: settings.Settings, key: str, name: str) -> str:
 
 
 def _run(
-    name: str, command: Sequence[str], deadline_s: float, *, folder: str | None = None
+    name: str,
+    command: Sequence[str],
+    deadline_s: float,
+    *,
+    folder: str | None = None,
+    environment: dict[str, str] | None = None,
 ) -> processes.Result:
     """Starts an external program with a deadline; deadline and missing program as terms."""
     try:
-        return processes.run_with_deadline(command, deadline_s=deadline_s, work_dir=folder)
+        return processes.run_with_deadline(
+            command, deadline_s=deadline_s, work_dir=folder, environment=environment
+        )
     except processes.Timeout as error:
         text = f"{name}: deadline of {deadline_s:g} s exceeded"
         raise domain.Timeout(text) from error
@@ -510,7 +517,14 @@ def _tesseract(image: Path, values: settings.Settings) -> str:
         command += ["--tessdata-dir", variables.expand(tessdata.strip())]
     command += [files.for_program(files.long(image)), "stdout"]
     command += ["-l", values.value("read.ocr_language")]
-    result = _run("Tesseract", command, values.value("read.deadline_text_s"))
+    # Several pages are already recognized in parallel; with threads of its own, each Tesseract
+    # process slows the others down until the deadline is exceeded.
+    result = _run(
+        "Tesseract",
+        command,
+        values.value("read.deadline_text_s"),
+        environment={"OMP_THREAD_LIMIT": "1"},
+    )
     if result.return_value != 0:
         raise _failed("Tesseract", result)
     return result.output.decode("utf-8", "replace")
