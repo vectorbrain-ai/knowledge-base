@@ -21,7 +21,7 @@ if exist "%CODE%\.venv\pyvenv.cfg" (
 )
 if defined BASIS goto :start
 rem Ohne venv (z. B. Kopie des Code-Ordners): ein Python, das uv findet.
-for /f "usebackq delims=" %%i in (`uv python find --no-project`) do set "BASIS=%%~dpi."
+for /f "usebackq delims=" %%i in (`uv python find --no-project 3.14`) do set "BASIS=%%~dpi."
 :start
 if defined ALT chcp %ALT% >nul
 if not defined BASIS (

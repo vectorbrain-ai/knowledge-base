@@ -243,9 +243,13 @@ dort, Claude Code holt sie bei jedem Start über den Abgleich — auch den Einri
 
 ## Mailassistent für Thunderbird, auf Wunsch
 
-Mit dem Mailassistenten bearbeitet die KI Mails aus Thunderbird: Sie findet den Vorgang, schlägt nach und
-schreibt die Antwort, gesendet wird von Hand. Die Einrichtung des Arbeitsplatzes installiert ihn
-nicht und fragt nicht danach. Ist der Arbeitsplatz fertig, sagen Sie Ihrem KI-Agenten:
+Mit dem Mailassistenten bearbeitet die KI Mails aus Thunderbird. Ein Knopf an der Mail öffnet ein kleines
+Fenster: Dort legen Sie die Mail oder ihre Anhänge per Klick beim passenden Vorgang ab oder schreiben eine
+kurze Anweisung ins Textfeld, etwa „Antworte, dass wir bis Freitag prüfen“. Für Größeres geben Sie die Mail
+an Ihren KI-Agenten weiter und bearbeiten sie mit ihm im Gespräch. Gesendet wird immer von Hand.
+
+Die Einrichtung des Arbeitsplatzes installiert ihn nicht und fragt nicht danach. Ist der Arbeitsplatz
+fertig, sagen Sie Ihrem KI-Agenten:
 
 > **„Richte den Mailassistenten ein.“**
 
@@ -287,10 +291,36 @@ sehen jeden alten und neuen Wert, tragen einen Grund ein und drücken „Speiche
 der nächsten Runde des Scan-Rechners. Passwörter speichern Sie einzeln mit „Setzen“; angezeigt werden
 sie nie. Seltene Einstellungen erscheinen, wenn Sie „Erweitert“ einschalten.
 
+**Aufbau der Akte:** Auf der Seite „Akte“ legen Sie fest, was in den Akten steht und wonach die KI sucht.
+Links sehen Sie den Aufbau als Baum, rechts bearbeiten Sie die gewählte Stelle. Ein „Schnipsel“ ist ein Teil
+der Akte zu einem Thema, den die KI mit einer eigenen Anweisung schreibt.
+
+- **Mit einer Vorlage anfangen:** Unter „Vorlagen“ übernehmen Sie einen ganzen Aufbau oder einzelne
+  Schnipsel. Ein ganzer Aufbau ersetzt Ihre Abschnitte, Kopffelder und Wertelisten.
+- **Etwas Eigenes ergänzen:** „Neuer Schnipsel“ führt Sie in fünf Schritten von der Frage, die die Akte
+  beantworten soll, bis zum Platz auf der Projektseite.
+- **Suchmuster prüfen:** Bei Datum, Postleitzahl und E-Mail-Adresse sehen Sie unter „An einem Text
+  ausprobieren“ sofort, was das Muster findet.
+
+Mit „Rückgängig“ nehmen Sie den letzten Schritt zurück; bis zum Speichern gilt noch nichts. Vor dem Speichern
+lesen Sie unter „Was das für fertige Akten bedeutet“, was die KI neu schreibt und was bleibt. Ein neues Feld
+zum Beispiel lässt sie den Teil in allen fertigen Akten neu schreiben; das kostet KI-Kontingent.
+
+Ändern Sie nur die Anweisung an die KI, bleiben fertige Akten, wie sie sind. Sollen auch sie der neuen
+Anweisung folgen, drücken Sie bei diesem Teil „In allen fertigen Akten neu befüllen“ und speichern. Auch das
+kostet KI-Kontingent, bei vielen Akten viel.
+
+Bis die KI eine Akte neu geschrieben hat, bleibt dort der bisherige Text stehen. Nur wenn er nicht mehr zum
+geänderten Aufbau passt, steht an der Stelle „noch nicht erfasst“.
+
 **Sicherungen:** Auf der Seite „Sicherungen“ halten Sie mit „Sicherung anlegen“ den Stand der
 Einstellungen fest und holen ihn mit „Zurückspielen“ wieder; vorher sehen Sie, was sich ändert.
 Passwörter, Akten und Dokumente sind nicht dabei. Beim Speichern entsteht keine Sicherung von selbst,
 vor dem Zurückspielen schon.
+
+Zurück kommen nur die Einstellungen, nicht der Inhalt der Akten. Taucht dadurch ein Feld wieder auf, das Sie
+entfernt hatten, kann es in fertigen Akten leer bleiben; die Seite weist nicht darauf hin. Drücken Sie dann
+bei diesem Teil „In allen fertigen Akten neu befüllen“.
 
 **Wecken und Schlafen:** Ob der Rechner schlafen darf, wählen Sie auf der Seite „Betriebszeiten“ unter
 „Betriebsart“, die Weckzeiten auf der Seite „Wecken und Schlafen“. Beide zeigen, wie die Woche dann
@@ -310,8 +340,10 @@ Personalakten, Lohn und andere private Ordner sollten nie gelesen werden. Sagen 
 auf dem Scan-Rechner, welche Ordner draußen bleiben, etwa „lies den Ordner Personal nie“. Dateien aus
 diesen Ordnern werden auch nicht per Mail oder Telegram verschickt.
 
-Schließen Sie solche Ordner aus, bevor der Scan-Rechner sie liest. Sperren Sie einen Vorgang erst später,
-bleiben seine Akte, die Notizen und die Beteiligten im Gedächtnis stehen.
+Schließen Sie solche Ordner aus, bevor der Scan-Rechner sie liest. Eine Sperre wirkt nur für künftiges
+Lesen, auch wenn Sie sie in der Verwaltung unter „Ausgenommene Ordner“ eintragen: Was die KI schon in eine
+Akte geschrieben hat, bleibt stehen. Sperren Sie einen ganzen Vorgang erst später, bleiben seine Akte, die
+Notizen und die Beteiligten im Gedächtnis.
 
 **Achtung:** Eine Sperre gilt nicht für einen Ordner darunter, den Sie als eigene Datenquelle
 eingetragen haben. Er braucht eine eigene Sperre. Die Regeln dahinter stehen im Anhang („Ordner
@@ -337,7 +369,7 @@ Dauerbetrieb. Wie viel noch offen ist, zeigt `vbkb ai-run --quota-report`:
 | Zeile | Was sie zählt |
 |---|---|
 | „Laufend, noch nicht aufbereitet“ | Vorgänge mit Änderungen in den letzten sieben Tagen, die die KI noch nie gefüllt hat, und wie viel Text das ist; sie kommen zuerst |
-| „Nachzufüllen“ | Akten, in denen nach dem ersten Füllen noch Teile fehlen |
+| „Nachzufüllen“ | Akten, in denen nach dem ersten Füllen noch Teile fehlen oder neu zu schreiben sind |
 | „Archive“ | ruhende Vorgänge, also ohne Änderung in den letzten sieben Tagen: befüllt, offen und wann sie in etwa fertig sind; „nichts offen“ heißt: alle sind einmal gefüllt |
 
 ### Auf Energiesparmodus umstellen
@@ -532,6 +564,28 @@ gestartet haben, läuft weiter: Lassen Sie die beiden Stop-Zeilen weg, beenden S
 
 Zum Schluss erneuern Sie die Skills wie oben.
 
+## Den Scan-Rechner umziehen
+
+**Der Log-Ordner muss mit.** Nur dort steht, was die KI aus jedem Dokument gelesen hat. Fehlt er auf dem
+neuen Rechner, legt die Einrichtung einen leeren an, ohne Sie zu warnen, und die KI liest die Dokumente aller
+fertigen Akten noch einmal. Das kostet KI-Kontingent.
+
+1. **Halten Sie zuerst den alten Rechner an**, und starten Sie vbkb dort nicht wieder; zwei Scan-Rechner
+   bemerken einander nicht. Nehmen Sie den Dauerbetrieb im Code-Ordner heraus (Linux
+   `./vbkb_setup.sh --remove`, Windows das Skript aus Teil 1 mit `-Remove` statt `-Setup`). Was noch läuft,
+   beenden Sie selbst: unter Linux mit `systemctl --user stop vbkb-service.service vbkb-ai.service`, unter
+   Windows das `python.exe` von vbkb im Task-Manager.
+2. **Kopieren Sie auf den neuen Rechner**, bevor Sie dort etwas einrichten: den Log-Ordner, den
+   Konfigurationsordner `_Config` und die Datei mit den Passwörtern. Nehmen Sie auch den Arbeitsordner mit,
+   sonst liest der Scan-Rechner alle Vorgänge neu ein. Das Gedächtnis kopieren Sie nur, wenn es auf dem
+   alten Rechner liegt.
+3. **Richten Sie den neuen Rechner ein** wie in Teil 1. Sagen Sie dem KI-Agenten gleich, dass der
+   Scan-Rechner umgezogen ist und wo die kopierten Ordner liegen. Diese Pfade müssen in der Anpassung
+   stehen, bevor Sie den Dauerbetrieb starten.
+
+Liegt das Gedächtnis danach an einem anderen Ort, sagen Sie an jedem Arbeitsplatz noch einmal „richte
+diesen Arbeitsplatz ein“ und nennen den neuen Pfad.
+
 ## Befehle für den Alltag
 
 | Befehl | Was er tut |
@@ -545,6 +599,7 @@ Zum Schluss erneuern Sie die Skills wie oben.
 | `vbkb wake-times` | Die Weckzeiten des Energiesparmodus je Wochentag anzeigen |
 | `vbkb value <schlüssel>` | Einen Wert der Anpassung anzeigen |
 | `vbkb set <schlüssel> <wert> --reason "…"` | Einen Wert der Anpassung ändern, dann prüfen; kurze Zahlenlisten in einfachen Anführungszeichen, andere Listen und Objekte als JSON in einer Datei: `--value-file <datei>` statt `<wert>` |
+| `vbkb set <schlüssel> <wert> --preview` | Nur zeigen, was die Änderung für fertige Akten bedeutet, etwa bei einem neuen Aufbau der Akte; schreibt nichts, ein Grund ist nicht nötig |
 | `vbkb test-mail` | Die Probe-Störmeldung an alle Empfänger schicken |
 | `vbkb docs` | Die Doku ins Gedächtnis legen (macht die Einrichtung) |
 
@@ -673,7 +728,7 @@ beliebig viele Ebenen; Groß- und Kleinschreibung ist egal; alles unter einem au
 ist mit ausgeschlossen. `vbkb check` meldet einen Eintrag, der auf keinen Ordner trifft. Für einzelne
 Ordner gibt es außerdem `storage.blocklist`; ein Ordner darin bleibt auch nach dem Umbenennen
 gesperrt. In der Verwaltung steht beides auf der Seite „Datenquellen“ („Ausgenommene Ordner“ und
-„Sperrliste“).
+„Gesperrte Ordner“).
 
 Beides gilt für das Einlesen und für das Verschicken von Originalen. Wer nach einer gesperrten Datei
 fragt, bekommt dieselbe Antwort, als gäbe es sie nicht. Ist ein Ordner unterhalb einer Sperre als eigene

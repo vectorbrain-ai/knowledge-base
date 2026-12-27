@@ -62,12 +62,16 @@ flowchart TD
     WK --> N{"task_list.open_categories"}
     N -->|"quiet window, no dossier request in inbox"| M["maintenance_wait: may_launch(MAINTENANCE, 1 KB)"]
     M -->|no| W3["End.WAIT (maintenance), no list"]
-    M -->|yes| TL
+    M -->|yes| RO
     N -->|"only hours for archived cases, no dossier request in inbox"| ML["maintenance_wait: may_launch(LEGACY, 1 KB)"]
-    ML -->|yes| TL
+    ML -->|yes| RO
     ML -->|no| TLO["task_list.build without archived cases"]
     TLO --> S
-    N -->|otherwise| TL["task_list.build"]
+    N -->|otherwise| RO{"open refill orders, and maintenance or legacy may start?"}
+    RO -->|yes| RW["dossier_refill.work: note the parts, enter the events"]
+    RW -->|"location gone"| Q
+    RW --> TL
+    RO -->|no| TL["task_list.build"]
     TL --> S{"quota calculator brings agents?"}
     S -->|yes| P["_SideBySide.run: groups of items, one thread each"]
     P --> PE["End.FINISHED / WAIT / CIRCUIT_BREAKER / FAILED"]
@@ -89,6 +93,7 @@ Steps (`_Round.expire` → `_Round.work` → `_Agent.item`):
 4. **Circuit breakers** `circuit_breakers.situation(round, book, observe)` (see below). DISABLED, LOGOUT/WAIT without hello, or unanswered hello end the round.
 5. **Work.** `run = run.run_identifier("ai_round")`; `features(round)` builds `Features` (switches and values for all steps, once per round). If `REQUEST` is locked → `End.WAIT`.
 6. **Time gate.** `task_list.open_categories(round, now)` says whose time it is: `request` always, `maintenance` in the quiet window, `legacy` in the quiet window or in the hours for archived cases (see "Hours" below). If no `RequestType.HUB` request lies in the inbox, `maintenance_wait` asks before any dossier is read: for `maintenance` in the quiet window, for `legacy` if only the hours for archived cases are open. It first honours a running lock time, then asks `may_launch(round, category, PRELIMINARY_QUESTION_KB=1, None)` through `circuit_breakers.protected`. Without a task type a calculator may answer more strictly than for the real session. A "no" locks the category like any refusal; for `maintenance` it ends the round (`End.WAIT`) before `task_list.build`; a "no" for `legacy` builds the list without archived cases, and the round ends as `End.WAIT` (legacy) after its items. With a pending request nothing is asked, but in the hours for archived cases a known `legacy` lock also leaves these out.
+   - **Refill orders** (`_Round.refill_orders`): if the quiet window or the hours for archived cases are open and nothing was refused, the open orders are carried out now, before the list and before any session, see "Refill orders" below. If a request is pending, `maintenance_wait` is asked here after all, but only if there are open orders; after a "no" they stay for a later round. A location that is gone meanwhile → `End.QUIET`.
 7. **Task list** `task_list.build(round, book, now=, switch=, run=, legacy=)`, see "Task list" below. Dossiers in `List.errors` get their `errors.md` aligned (see "Given-up documents"), those in `List.not_possible` their line "Nicht möglich: …" (`_Round.line_align`, see "Classification" below).
 8. **Per item**, with one agent (with several see "Several agents side by side"):
    - Before a non-request item: if the list is older than `LIST_AGE` = 1 hour, the round ends and the next one builds it anew; if the time of the category is over (`has_time`), the item is skipped, because items behind it may still have time; if a dossier request waits in the inbox, the round ends (`End.FINISHED`, log `A request is waiting`).
@@ -129,6 +134,17 @@ What the agents share (lock times, requests, results, reasons to close) lies in 
 | 7 | resting, never prepared: documents, key facts | `legacy` | same, only with `ai.legacy_prepare` |
 
 Raised to level 2 are documents and key facts as long as a note is not yet read or not yet incorporated into the key facts, and the update as long as a correction is open. Within a level: documents, key facts, update, initial fill, refill, parties; most recently changed case first. Details of due rules: `tasks/task_list.py` docstring.
+
+### Refill orders (`vbkb/tasks/dossier_refill.py`)
+
+An entry of `dossier.refill` (`part` = file name of a snippet or `header`, `mark` = free text) orders that this part is written anew in all finished dossiers. The program notes the part once in the state of each dossier (field `rewrite` in `_Parts/state.json`, a list of part names), without AI; the old content stays. A noted part is due like a missing one, as long as the shape has it (`marked`): `refill` for AI parts and header, `key_facts` for parts with source `facts`. The step that delivers the part replaces it and takes it off the note in the same change (`done`). Who enters orders: `vbkb set`, the admin interface ([config-and-addons.md](config-and-addons.md)) or a person in the config file.
+
+- **Open** (`open_orders`) is an order without a system event `dossier_refill` whose text is `[part, mark]`. A done entry may stay; a new `mark` is a new order. Passed over without an event: a part the shape does not have, `header` without `dossier.header_fields`, and every order while the shape is invalid (`vbkb check` reports all three).
+- **Noted** (`work`, `_to_mark`) are the parts that are there, in all dossiers with a manifest, through `dossier_publish.change`, then the web page. Before the initial fill only parts with source `facts` are noted; dossiers without documents are not touched.
+- **Done.** The events are entered after all dossiers. If the work breaks off or a location is gone, there is none, and the next round repeats it. A dossier that cannot be changed gets a warning in the log and no note, and does not hold up the event.
+- **Waiting for manifests.** If no dossier has a manifest (work folder created anew) but the memory holds finished dossiers or others with something to note, the order waits. The waiting ends with the first manifest: dossiers still without one then get no note, until a new `mark` orders it again.
+- **New attempts.** The `inputs` of `refill` and `key_facts` contain the marks of the orders for their missing or noted parts (`_Context.parts_inputs`), so a part given up earlier is tried again after a new order. Removing the entry of a part that is still to be written changes the `inputs` too.
+- **Until then the old text stays**, also while the AI is off, not reachable or has given up the step. The page shows it without unknown fields; a part whose content is invalid in the shape of today says "not captured yet", as without an order. The steps follow the levels above: a resting case gets its new text only as `legacy` or with a request, a never prepared one only on request while `ai.legacy_prepare` is off.
 
 ### Hours
 
@@ -210,7 +226,7 @@ sequenceDiagram
 | refusal (`wait`) or no connector (`disabled`) | `environment` | no fault; `round_end` |
 | other exception | `error` (attempt context) and re-raised | circuit breaker 2 check |
 
-`ai_session.tally` counts a unit's attempts minus those excused by circuit breaker 2. A step given up after two failures at the same `inputs` writes the dossier line "Nicht möglich: …" (`dossier_session._abandon`, `key_facts._abandon`); parties never, documents write `errors.md` instead. If a step (any but documents and parties) is given up and the dossier has no line, because the process ended, or one that fits no given-up step in the ledger, the next round that reads the dossier for its list writes the right one (`dossier_session.line_align` for `List.not_possible`). A successful dossier or key-facts session removes the line; if another step is still given up after the key facts, its line is written at once.
+`ai_session.tally` counts a unit's attempts minus those excused by circuit breaker 2. For missing or noted parts the `inputs` of `refill` and `key_facts` include the `mark` of their refill orders. A step given up after two failures at the same `inputs` writes the dossier line "Nicht möglich: …" (`dossier_session._abandon`, `key_facts._abandon`); parties never, documents write `errors.md` instead. If a step (any but documents and parties) is given up and the dossier has no line, because the process ended, or one that fits no given-up step in the ledger, the next round that reads the dossier for its list writes the right one (`dossier_session.line_align` for `List.not_possible`). A successful dossier or key-facts session removes the line; if another step is still given up after the key facts, its line is written at once.
 
 Failures are assessed and reported under one lock (`ai_session._report`), so sessions failing at the same time open a fault only once.
 
@@ -243,6 +259,8 @@ Pure renderer: everything passed in, nothing read or written, nothing provider-s
 
 `ai_jobs.version(FactsValue)` = first 12 hex chars of SHA-256 over the rendered facts part (documents + notes) and a fixed text; the answer shape does not count. Stored facts with another version are re-asked; changing lists, hints, reference or the fixed wording therefore re-reads all documents' facts.
 
+The jobs of the dossier session, the key facts and the parties list their fields one per line (`field_description`): name, type, caption, instruction, allowed terms. The caption (`caption`) is left out if it is empty or only repeats the name; `CAPTION_RULE` tells the AI to answer with the name, never the caption. The document job carries no captions. A changed caption alone makes no AI step due: it is in no `inputs` and not in `version`, and it brings no refill order. In `dossier.page` or `dossier.header_fields` it does change the rating, so ingest reads every case again and rebuilds the page with the new caption, without AI ([ingest.md](ingest.md)).
+
 `ai_jobs.bundle(documents, max_documents, max_char)`: bundles by count and characters, one document per checksum, an oversized document alone.
 
 ### Answers in lines (`vbkb/rules/answer_lines.py`)
@@ -262,16 +280,16 @@ Afterwards the quote-total look-up (`_look_up`): documents of a type from `featu
 
 ### Dossier session (`vbkb/tasks/dossier_session.py`)
 
-The AI only reads: the working copy holds nothing but the core-document extract (up to `ai.core_document_max_kb`; for the update only the core documents not yet in the base). For the update the job shows today's content of the parts it may change, in answer lines. If the AI wrote into the real dossier, the snapshot restores it and the session is an error. Otherwise `_check` builds the parts from the answer:
+The AI only reads: the working copy holds nothing but the core-document extract (up to `ai.core_document_max_kb`; for the update only the core documents not yet in the base). For the update the job shows today's content of the parts it may change, in answer lines. The refill job shows the content so far of its parts only if the AI does not see everything they were written from: not all core documents fit into the extract, or the state `base` names one that is gone. What no longer fits the fields of today stands below it under its old name. If the AI wrote into the real dossier, the snapshot restores it and the session is an error. Otherwise `_check` builds the parts from the answer:
 
-- **Initial fill, refill** (`_delivered`): every part that came completely is adopted; what is missing, or where the answer broke off, is left to the refill. No part at all → `UnitError`.
-- **Update** (`_changed`, `_supplement`): all or nothing. No closing line, misplaced lines or a block without anything readable → `UnitError`. A block not named stays; in a named block a field not named keeps its content, one named without a value is emptied, a list is replaced (removed entries go to the log). In a block with unreadable lines nothing is emptied, lists only grow, and a changed text is a `UnitError`. A part never becomes empty.
+- **Initial fill, refill** (`_delivered`): every part that came completely is adopted; what is missing, or where the answer broke off, is left to the refill. A part whose content so far was shown is adopted only if its block is undamaged and not empty; otherwise old content and note stay, with a warning in the log. No part at all → `UnitError`. Adopted parts go off the note of the [refill orders](#refill-orders-vbkbtasksdossier_refillpy) in the same change.
+- **Update** (`_changed`, `_supplement`): all or nothing. No closing line, misplaced lines or a block without anything readable → `UnitError`. A block not named stays; in a named block a field not named keeps its content, one named without a value is emptied, a list is replaced (removed entries go to the log). In a block with unreadable lines nothing is emptied, lists only grow, and a changed text is a `UnitError`. A part never becomes empty. Fields the config no longer knows drop out of a changed part (names in the log), except in a part noted for the refill, which may still need them; the note stays.
 
 Adoption via `dossier_publish` under the dossier lock, then the web page.
 
 ### Key facts (`vbkb/tasks/key_facts.py`)
 
-Builds the facts list from all documents' and notes' cached facts (`facts_list_of_dossier`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position), then web page. `only_advance` items advance the correction read position without AI.
+Builds the facts list from all documents' and notes' cached facts (`facts_list_of_dossier`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position; the written parts go off the note `rewrite`), then web page. `only_advance` items advance the correction read position without AI.
 
 ### Parties (`vbkb/tasks/parties_ai.py`)
 
@@ -298,6 +316,8 @@ Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-onl
 | log | `<log_folder>/_ai.log` | |
 | attempts | ledger attempts, type `ai`, unit `AttemptAi(step, inputs)` | `ai_session` via `tasks/attempt.py` |
 | faults | system events `halted`, `logout`, `ai_from`, `quota` | `circuit_breakers` |
+| refill orders done | system events `dossier_refill` (process `ai`) | `dossier_refill` |
+| parts still to be written anew | field `rewrite` in `_Parts/state.json` of the dossier | `dossier_refill` enters, `dossier_session` and `key_facts` take off |
 | cache | ledger tables `keyword`, `fact` | `document_ai` |
 | connector tables | `connector.tables` | connector |
 | working copy | `<work_dir>/running/session/<dossier ID>/`: only `core_documents.md` for the AI to read, always discarded | `dossier_session` |
@@ -328,6 +348,7 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 | `times.active_days` | running vs. resting case (levels 2–4 vs. 5–7, default 7) |
 | `features.deep_scan.enabled` | keywords switch (`Switch.keywords`) |
 | page shape section with source `facts` | facts / key facts switch |
+| `dossier.refill` | refill orders (`part`, `mark`; default none) |
 | `features.parties.*` | parties switch, template, fields, case word |
 | `features.facts.*` | term lists, rules, hints, months, date patterns, `total_from` |
 | `company.name`, `company.tag` | own company line in jobs |
@@ -335,11 +356,12 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 
 ## Quota report (`quota_report`)
 
-Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions with dossier, category and task by name (`ai.category.*`, `ai.step.*`) and start (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (both without cases that have no documents), archived cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
+Reads config, ledger, inbox and all dossiers; prints: connector name, open AI faults (`HELLO_TRIGGERS` + `ai_from`), running sessions with dossier, category and task by name (`ai.category.*`, `ai.step.*`) and start (`ai_ledger.run_end`), pending dossier requests, running cases not prepared yet with the text size of their core documents, dossiers to be refilled (an AI part or the header missing, or any part noted by a refill order; both without cases that have no documents), archived cases filled/open with forecast (successful `initial_fill` attempts of the last `REPORT_DAYS` = 7 days; "paused" if `ai.legacy_prepare` is off), given-up dossiers; then `connector.display(round)` verbatim.
 
 ## Failure behavior
 
 - Config/locations missing at round start → `End.QUIET`; start check findings → `End.QUIET`.
+- Memory, work folder or log folder gone while refill orders are carried out → `End.QUIET`, no event; the next round repeats them.
 - Program error in an item → that item `Result.ERROR` (logged with traceback); the round continues.
 - `ledger.NotReadable` or any error outside an item → `End.FAILED`, with several agents only once nobody works any more; requests reset to "wartet". The process continues with the next tick.
 - Refusal, unless other agents work (then see "Several agents side by side") → round ends cleanly (`End.WAIT`), nothing counted, no fault; category and all lower ones locked until `until` or `ai.new_check_min`. A refusal of `legacy` before the list only leaves archived cases out.
@@ -356,6 +378,7 @@ Reads config, ledger, inbox and all dossiers; prints: connector name, open AI fa
 | `vbkb/flows/ai_round.py` | process loop, awake hold (`Awake`), round control (`_Round`), work on the items (`_Agent`), several agents (`_SideBySide`), category locks, request feedback, quota report, re-enable |
 | `vbkb/flows/ai_agents.py` | threads side by side, one per dossier (`Pool`); knows neither AI nor round |
 | `vbkb/tasks/task_list.py` | what is due, levels, ordering, `open_categories`, `still_open`, `given_up`, `documents_given_up`, `not_possible_lines`, `look_up_due`, `initial_fills` (count for the AI page) |
+| `vbkb/tasks/dossier_refill.py` | refill orders: which are open, noting the parts (`marked`, `done`), event |
 | `vbkb/rules/time_rule.py` | quiet window, hours for archived cases, energy saving mode, `stay_awake` |
 | `vbkb/rules/answer_lines.py` | form of the answers: section of the job and reader |
 | `vbkb/tasks/document_errors.py` | `errors.md` for given-up documents |

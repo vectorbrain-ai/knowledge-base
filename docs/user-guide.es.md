@@ -83,6 +83,7 @@ proyectos.
 | el texto completo de un caso | «Solicita un escaneo profundo para el 1234» · más tarde «¿Ya está?» | El equipo de escaneo lee el caso por completo; la IA lo comprueba cuando se lo preguntas |
 | dejar algo anotado para los compañeros | «Anota en el 1234: …» | Una entrada con la fecha y tu nombre, todos los compañeros la ven |
 | corregir un dato del expediente | «En el 1234 pone cliente X, lo correcto es Y» | El resumen lo recoge en la próxima pasada |
+| responder un correo conversando | «Coge el correo» | Con el asistente de correo para Thunderbird, véase más abajo: la IA lee el correo, te dice de qué caso es y escribe la respuesta contigo |
 | saber cómo funciona algo | «¿Cómo era eso?» · «¿Por qué falta el caso 1234?» | La IA lo consulta en la descripción del sistema |
 
 En lugar de «caso» puedes usar la palabra que use tu empresa, por ejemplo «oferta 1234» o
@@ -103,6 +104,7 @@ skill adecuado. Los skills se suministran para opencode y Claude Code.
 | `vbkb-case-notes` | notas para los compañeros, correcciones del expediente | Solo escribe en el `_Notes.md` del caso. |
 | `vbkb-deep-scan` | solicitar un escaneo profundo; mirar, cuando se lo preguntas, si ya está | Solo tras tu sí deja una petición en el buzón. Si ya hay una, te dice que sigue esperando. |
 | `vbkb-docs` | responder preguntas sobre la base de conocimiento; decir si el equipo de escaneo está funcionando o tiene una avería | No, solo lee. |
+| `vbkb-mail` | trabajar con correos de Thunderbird; solo está si has instalado el asistente de correo | Escribe respuestas y citas en una carpeta de tu equipo. Cuando se lo dices, archiva un correo o un adjunto en la carpeta del caso. No puede enviar nada. |
 | `vbkb-setup` | instalar un equipo, comprobar o cambiar la instalación | Sí: los ajustes de vbkb en este equipo y entradas en los ajustes de tu agente de IA; en el equipo de escaneo, también los skills de la memoria. |
 
 ### De dónde vienen los skills
@@ -117,6 +119,8 @@ cuando se publican allí versiones nuevas, todos los puestos de trabajo las reci
   memoria, todos los puestos de trabajo los reciben igual.
 - **Mismo nombre:** Si tienes un skill propio con el nombre de uno suministrado, en opencode vale el
   suministrado. En Claude Code el tuyo se queda y el suministrado no se instala.
+- **Excepción, el asistente de correo:** Su skill `vbkb-mail` no llega por sí solo. Solo se instala
+  y se actualiza cuando le dices a tu IA: «Instala el asistente de correo».
 
 Lo siguiente vale solo para Claude Code:
 
@@ -307,6 +311,24 @@ funcionando ahora. Casi siempre la respuesta es sencilla:
 - El equipo de escaneo está dormido ahora mismo.
 
 Si eso no ayuda, mira en el equipo de escaneo; el agente de IA de allí te ayuda.
+
+---
+
+## Correos de Thunderbird
+
+Si trabajas con Thunderbird, el asistente de correo te ayuda directamente en el correo:
+
+- **Archivar:** Un clic, y el correo o sus adjuntos están en la carpeta correcta del caso.
+- **Decir en pocas palabras qué hacer:** «Responde que la fecha está bien y apunta la cita.» La
+  respuesta y la cita se abren ya preparadas.
+- **Conversando:** Para algo más grande, le pasas el correo a tu IA y ella escribe la respuesta
+  contigo.
+
+Cada respuesta la lees y la envías tú.
+
+El **asistente de correo** es opcional. Dile a tu IA «Instala el asistente de correo» y ella te guía
+por la instalación. Todo lo demás está en su guía:
+[user-guide-mail-assistant.es.md](user-guide-mail-assistant.es.md)
 
 ---
 

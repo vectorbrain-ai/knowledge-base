@@ -81,7 +81,7 @@ Viele haben beides: freie Ordner für das Allgemeine und ein paar Vorgänge für
 | den vollen Text eines Vorgangs | „Fordere einen Tiefenscan für 1234 an“ · später „Ist er fertig?“ | Der Scan-Rechner liest den Vorgang vollständig ein; die KI sieht auf Ihre Frage nach |
 | etwas fürs Team festhalten | „Notier zu 1234: …“ | Eintrag mit Datum und Ihrem Namen, alle Kollegen sehen ihn |
 | eine Angabe in der Akte berichtigen | „Bei 1234 steht Auftraggeber X, richtig ist Y“ | Die Übersicht übernimmt es beim nächsten Lauf |
-| eine Mail beantworten | „Nimm die Mail“ | Mit dem Mailassistenten für Thunderbird, siehe unten: Die KI liest die Mail, nennt den Vorgang und schreibt mit Ihnen die Antwort |
+| eine Mail im Gespräch beantworten | „Nimm die Mail“ | Mit dem Mailassistenten für Thunderbird, siehe unten: Die KI liest die Mail, nennt den Vorgang und schreibt mit Ihnen die Antwort |
 | wissen, wie etwas geht | „Wie geht das noch?“ · „Warum fehlt Vorgang 1234?“ | Die KI schlägt in der Beschreibung des Systems nach |
 
 Statt „Vorgang“ können Sie das Wort nehmen, das Ihre Firma benutzt, etwa „Angebot 1234“ oder
@@ -313,9 +313,15 @@ Hilft das nicht, sehen Sie am Scan-Rechner nach; der KI-Agent dort hilft Ihnen d
 
 ## Mails aus Thunderbird
 
-Arbeiten Sie mit Thunderbird, kann Ihre KI auch Ihre Mails bearbeiten: Ein Klick gibt ihr die Mail,
-sie sagt, zu welchem Vorgang sie gehört, und schreibt mit Ihnen die Antwort. Ein zweiter Klick
-öffnet die Antwort in Thunderbird. Sie lesen sie und senden selbst.
+Arbeiten Sie mit Thunderbird, hilft Ihnen der Mailassistent direkt an der Mail:
+
+- **Ablegen:** Ein Klick, und die Mail oder ihre Anhänge liegen im passenden Ordner des Vorgangs.
+- **Kurz sagen, was zu tun ist:** „Antworte, dass der Termin passt, und trag ihn ein.“ Antwort und
+  Termin gehen fertig auf.
+- **Im Gespräch:** Für alles Größere geben Sie die Mail Ihrer KI, und sie schreibt mit Ihnen die
+  Antwort.
+
+Sie lesen jede Antwort und senden selbst.
 
 Der **Mailassistent** ist freiwillig. Sagen Sie Ihrer KI „Richte den Mailassistenten ein“, sie führt
 Sie durch die Installation. Alles Weitere steht in seiner Anleitung:

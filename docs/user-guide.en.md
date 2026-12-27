@@ -82,6 +82,7 @@ Many have both: free folders for general matters and a few cases for customers o
 | get the full text of a case | "Request a deep scan for 1234" · later "Is it done?" | The scan computer reads the case in full; the AI checks when you ask |
 | record something for the team | "Note for 1234: …" | An entry with the date and your name, all colleagues see it |
 | correct an entry in the dossier | "For 1234 it says client X, the right one is Y" | The overview picks it up on the next run |
+| answer a mail in a conversation | "Take the mail" | With the mail assistant for Thunderbird, see below: the AI reads the mail, names the case and writes the answer with you |
 | find out how something works | "How does that work again?" · "Why is case 1234 missing?" | The AI looks it up in the description of the system |
 
 Instead of "case" you can use the word your company uses, for example "quote 1234" or "order
@@ -102,6 +103,7 @@ The skills are supplied for opencode and Claude Code.
 | `vbkb-case-notes` | notes for the team, corrections to the dossier | It writes only into the `_Notes.md` of the case. |
 | `vbkb-deep-scan` | request a deep scan; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
 | `vbkb-docs` | answer questions about the knowledge base; say whether the scan computer is running or has a fault | No, it only reads. |
+| `vbkb-mail` | work on mails from Thunderbird; only there if you have set up the mail assistant | It writes answers and appointments into a folder on your computer. At your word it files a mail or an attachment in the folder of the case. It cannot send anything. |
 | `vbkb-setup` | set up a computer, check or change the setup | Yes: the vbkb settings on this computer and entries in the settings of your AI agent; on the scan computer also the skills in the memory. |
 
 ### Where the skills come from
@@ -116,6 +118,8 @@ when new versions are published there, every workplace gets them by itself.
   memory, every workplace gets them the same way.
 - **Same name:** If you have a skill of your own with the name of a supplied one, opencode uses the
   supplied one. With Claude Code yours stays, and the supplied one is not installed.
+- **Exception, the mail assistant:** Its skill `vbkb-mail` does not come by itself. It is installed
+  and updated only when you tell your AI: "Set up the mail assistant".
 
 The following applies to Claude Code only:
 
@@ -297,6 +301,24 @@ Most of the time the answer is simple:
 - The scan computer is asleep right now.
 
 If that does not help, take a look at the scan computer; the AI agent there helps you with it.
+
+---
+
+## Mails from Thunderbird
+
+If you work with Thunderbird, the mail assistant helps you right at the mail:
+
+- **Filing:** One click, and the mail or its attachments are in the right folder of the case.
+- **Saying briefly what to do:** "Reply that the date is fine, and enter it." The answer and the
+  appointment open ready.
+- **In a conversation:** For anything bigger, you give the mail to your AI, and it writes the answer
+  with you.
+
+You read every answer and send it yourself.
+
+The **mail assistant** is optional. Tell your AI "Set up the mail assistant", and it takes you
+through the installation. Everything else is in its guide:
+[user-guide-mail-assistant.en.md](user-guide-mail-assistant.en.md)
 
 ---
 

@@ -9,7 +9,7 @@ CODE=$(dirname "$(readlink -f "$0")")
 PY="$CODE/.venv/bin/python"
 if [ ! -x "$PY" ]; then
     # Without venv (e.g. a copy of the code folder): a Python that uv finds.
-    PY=$(uv python find --no-project 2>/dev/null)
+    PY=$(uv python find --no-project 3.14 2>/dev/null)
 fi
 if [ -z "$PY" ] || [ ! -x "$PY" ]; then
     echo 'vbkb: no Python found. Run "uv sync" first.' >&2

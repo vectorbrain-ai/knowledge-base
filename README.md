@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="License: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Status: open beta 0.8.3.0" src="https://img.shields.io/badge/status-open%20beta%200.8.3.0-orange">
+  <img alt="Status: open beta 0.8.4.0" src="https://img.shields.io/badge/status-open%20beta%200.8.4.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests on Windows and Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -30,11 +30,15 @@ a dossier per case and writes everything as Markdown into a folder of its own, t
 AI reads the memory, on the same computer or at any workstation in the network. Your files stay
 untouched.
 
+**Where it belongs:** vbkb goes in the direction of SharePoint with Copilot, not in the direction of
+Paperless-ngx. The AI answers questions from your company's documents, only openly and on your own
+server.
+
 **One computer is enough.** The network is an option, not a requirement — see
 [Two ways to set it up](#two-ways-to-set-it-up).
 
 > [!NOTE]
-> **Open beta, version 0.8.3.0.** Tested on Windows 11 and Ubuntu LTS with opencode and Claude Code.
+> **Open beta, version 0.8.4.0.** Tested on Windows 11 and Ubuntu LTS with opencode and Claude Code.
 > Settings and memory formats may still change before 1.0 — read the release notes before you
 > update.
 > Found a bug? [Report it](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose).
@@ -54,6 +58,33 @@ works with it does not matter; the size of the archive does.
 
 It is not worth it if your files are already plain text, or if you work on one long project:
 your AI can read those directly.
+
+## Isn't that the same as Paperless-ngx?
+
+No, it is built for a different job. **Paperless-ngx** is an archive: you put invoices, receipts and
+mail into it, and they are tagged and managed there. It is very good at that.
+
+**vbkb** does not manage receipts. It reads the folders a company has been working in for years,
+with contracts, plans, offers and correspondence, and leaves them where they are. Each case gets a
+dossier, and your AI uses it to answer everyday questions. The front office asks: Who is the client,
+who is the contact, and what is the phone number? The engineer asks: Where do the expert report and
+the bill of quantities contradict each other? The boss asks: What did we agree back then?
+
+The two run well side by side: Paperless for the receipts, vbkb for the projects.
+
+## And Microsoft 365 Copilot?
+
+That is the closer comparison: there, too, an AI answers questions from the company's documents.
+Copilot is made for data that lies in the Microsoft cloud. **vbkb** opens up the file server that has
+grown over the years right where it stands, without a move, and creates a dossier for each case by
+itself. For this job it can replace Copilot. For meetings and working in Word it cannot, with mail it
+so far helps only in Thunderbird, and it does not know permissions per person yet.
+
+- **Free and open.** The source code is open and the program costs nothing, not per employee either.
+  You only pay for the AI you choose.
+- **Your dossiers stay on your server**, as plain text files that can be read without vbkb too.
+- **You decide which AI works with them.** Only what the AI has to read for its work goes to its
+  provider. With a local model everything stays in-house.
 
 ## What makes it different
 
@@ -93,9 +124,10 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
   archives.
 - **Plain files, any AI.** The memory is Markdown and plain HTML: start page, case pages,
   full-text search. Any AI at the workplace can read it, and so can you.
-- **Answer mails with it.** Optional, for Thunderbird: one click hands a mail to your AI; it finds
-  the case, looks things up and writes the answer. A second click opens the answer in Thunderbird.
-  You read it and send it yourself.
+- **Work through your mail with it.** Optional, for Thunderbird: one click files a mail or its
+  attachments in the right folder of the case. One sentence such as "answer that Friday is fine and
+  enter the appointment" prepares both. For anything bigger you hand the mail to your AI and write
+  the answer together. You read every answer and send it yourself.
 - **Ask from the road.** Optional add-ons: ask by mail or Telegram, have originals sent to you,
   file a document into the right folder by one sentence.
 - **Runs on its own, within your limits.** A service that looks for changes every few
@@ -104,6 +136,10 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
 - **Settings in the browser.** `vbkb admin` opens the administration on the scan machine: what it is
   doing right now, every setting with an explanation, passwords and keys, and backups of the
   settings that you can restore.
+- **Dossiers cut to your business.** An editor in the administration shows what stands in a dossier
+  as a tree. Start from a template, such as law office or construction company in German or equipment
+  supplier in English and Spanish, and change it. Before you save, it says what that means for
+  dossiers that are already finished.
 
 <p align="center">
   <img src=".github/assets/admin-waking.png" width="900"

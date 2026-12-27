@@ -249,6 +249,34 @@ A partir de ahí, los skills llegan solos desde la memoria: opencode los lee dir
 en cada arranque, Claude Code los recoge mediante la sincronización en cada arranque, incluido el
 propio skill de instalación.
 
+## Asistente de correo para Thunderbird, si lo quieres
+
+Con el asistente de correo, la IA trabaja con los correos de Thunderbird. Un botón en el correo abre una
+ventana pequeña: allí archivas el correo o sus adjuntos en el caso correcto con un clic, o escribes una
+instrucción corta en el campo de texto, por ejemplo «Responde que lo revisaremos para el viernes». Para algo
+más grande, entregas el correo a tu agente de IA y lo trabajas con él en una conversación. El correo lo
+envías siempre tú.
+
+La instalación del puesto de trabajo no lo instala ni pregunta por él. Cuando el puesto de trabajo esté
+listo, dile a tu agente de IA:
+
+> **«Instala el asistente de correo.»**
+
+Él te guía: inicias tú mismo un pequeño programa de instalación, instalas un complemento en Thunderbird y
+compruebas sus ajustes. No hacen falta derechos de administrador.
+
+- **Python 3.14** lo necesita el programa auxiliar que conecta Thunderbird con la IA. Si falta, la
+  instalación lo descarga: en Linux con `uv` de astral.sh, para tu cuenta de usuario; en Windows de
+  www.python.org (unos 12 MB), solo en la carpeta `vbkb-mail\program` de tu carpeta de usuario. Si un
+  cortafuegos bloquea estas direcciones, permítelas o instala antes Python 3.14 por tu cuenta.
+- **A mano:** si quieres hacer tú cada paso, díselo al agente de IA o sigue las instrucciones de
+  `manual-setup.md` (en inglés), en la carpeta `skills/vbkb-mail/assets` del programa.
+- **Después de una actualización de vbkb**, el asistente de correo no se renueva solo. Di la frase otra vez e
+  instala después el complemento nuevo.
+
+Uso, privacidad, renovar y quitar:
+[Asistente de correo para Thunderbird](user-guide-mail-assistant.es.md).
+
 ## Equipo de escaneo y puesto de trabajo en un solo equipo
 
 Se puede: instala primero el equipo de escaneo y después el puesto de trabajo en el mismo
@@ -274,10 +302,36 @@ nuevo, escribes un motivo y pulsas «Guardar». El cambio vale a partir de la si
 de escaneo. Las contraseñas se guardan una a una con «Establecer»; nunca se muestran. Los ajustes poco
 frecuentes aparecen cuando activas «Avanzado».
 
+**Estructura del expediente:** en la página «Expediente» decides qué contienen los expedientes y qué busca la
+IA. A la izquierda ves la estructura en forma de árbol; a la derecha cambias el lugar que has elegido. Un
+«fragmento» es una parte del expediente sobre un tema, que la IA escribe siguiendo una instrucción propia.
+
+- **Empezar con una plantilla:** en «Plantillas» puedes usar una estructura completa o fragmentos sueltos. Una
+  estructura completa sustituye tus secciones, campos de cabecera y listas de valores.
+- **Añadir algo propio:** «Fragmento nuevo» te lleva en cinco pasos desde la pregunta que debe responder el
+  expediente hasta el lugar en la página del caso.
+- **Comprobar los patrones de búsqueda:** para la fecha, el código postal y la dirección de correo, «Probarlo
+  con un texto» te muestra enseguida qué encuentra el patrón.
+
+«Deshacer» anula el último paso; hasta que guardes, nada tiene efecto. Antes de guardar, lee en «Qué significa
+esto para los expedientes terminados» qué vuelve a escribir la IA y qué se queda como está. Un campo nuevo, por
+ejemplo, hace que vuelva a escribir esa parte en todos los expedientes terminados; eso consume cuota de IA.
+
+Si solo cambias la instrucción para la IA, los expedientes terminados se quedan como están. Si quieres que
+también sigan la instrucción nueva, pulsa «Volver a rellenar en todos los expedientes terminados» en esa parte
+y guarda. Eso también consume cuota de IA, y mucha si tienes muchos expedientes.
+
+Hasta que la IA haya vuelto a escribir un expediente, allí se queda el texto anterior. Solo si ya no encaja en
+la estructura cambiada, en ese lugar pone «aún sin registrar».
+
 **Copias de seguridad:** en la página «Copias de seguridad», «Crear copia de seguridad» conserva el
 estado actual de los ajustes y «Restaurar» lo recupera; antes ves qué va a cambiar. No incluyen
 contraseñas, expedientes ni documentos. Al guardar no se crea ninguna copia por sí sola; antes de
 restaurar, sí.
+
+Solo se recuperan los ajustes, no el contenido de los expedientes. Si así vuelve un campo que habías quitado,
+puede quedarse vacío en los expedientes terminados; la página no lo avisa. En ese caso, pulsa «Volver a
+rellenar en todos los expedientes terminados» en esa parte.
 
 **Despertar y dormir:** si el equipo puede dormir lo eliges en la página «Horarios de funcionamiento»,
 en «Modo de funcionamiento»; las horas de despertar, en la página «Despertar y dormir». Las dos muestran
@@ -297,8 +351,10 @@ Los expedientes de personal, las nóminas y otras carpetas privadas no deberían
 al agente de IA del equipo de escaneo qué carpetas se quedan fuera, por ejemplo «no leas nunca la
 carpeta Personal». Los archivos de esas carpetas tampoco se envían por correo ni por Telegram.
 
-Excluye esas carpetas antes de que el equipo de escaneo las lea. Si bloqueas un caso más tarde, su
-expediente, las notas y las partes se quedan en la memoria.
+Excluye esas carpetas antes de que el equipo de escaneo las lea. Un bloqueo solo afecta a lo que se lea
+después, también si lo pones en la administración, en «Carpetas excluidas»: lo que la IA ya ha escrito en un
+expediente se queda. Si bloqueas un caso entero más tarde, su expediente, las notas y las partes se quedan en
+la memoria.
 
 **Atención:** un bloqueo no vale para una carpeta que esté debajo y que hayas registrado como fuente
 de datos propia. Esa carpeta necesita su propio bloqueo. Las reglas que hay detrás están en el anexo
@@ -325,7 +381,7 @@ en el funcionamiento continuo. Cuánto queda abierto lo muestra `vbkb ai-run --q
 | Línea | Qué cuenta |
 |---|---|
 | «En curso, aún sin preparar» | casos con cambios en los últimos siete días que la IA no ha llenado nunca, y cuánto texto es; van primero |
-| «Por completar» | expedientes a los que, después de llenarlos por primera vez, aún les faltan partes |
+| «Por completar» | expedientes a los que, después de llenarlos por primera vez, aún les faltan partes o en los que hay partes que se deben volver a escribir |
 | «Casos archivados» | casos sin cambios en los últimos siete días: cargados, abiertos y cuándo estarán terminados más o menos; «nada abierto» significa que todos se han llenado una vez |
 
 ### Cambiar al modo de ahorro de energía
@@ -523,6 +579,28 @@ Administrador de tareas y luego ejecuta las dos líneas de arrancar.
 
 Al final, renueva los skills como arriba.
 
+## Trasladar el equipo de escaneo
+
+**La carpeta de registros tiene que ir también.** Solo allí consta qué ha leído la IA de cada documento. Si
+falta en el equipo nuevo, la instalación crea una vacía sin avisarte, y la IA vuelve a leer los documentos de
+todos los expedientes terminados. Eso consume cuota de IA.
+
+1. **Detén primero el equipo antiguo** y no vuelvas a arrancar vbkb en él; dos equipos de escaneo no se dan
+   cuenta el uno del otro. Quita el funcionamiento continuo en la carpeta del código (Linux
+   `./vbkb_setup.sh --remove`, Windows el script de la Parte 1 con `-Remove` en lugar de `-Setup`). Lo que
+   siga funcionando, termínalo tú mismo: en Linux con
+   `systemctl --user stop vbkb-service.service vbkb-ai.service`, en Windows el `python.exe` de vbkb en el
+   Administrador de tareas.
+2. **Copia al equipo nuevo**, antes de instalar nada allí: la carpeta de registros, la carpeta de
+   configuración `_Config` y el archivo con las contraseñas. Llévate también la carpeta de trabajo; si no, el
+   equipo de escaneo vuelve a leer todos los casos. Copia la memoria solo si está en el equipo antiguo.
+3. **Instala el equipo nuevo** como en la Parte 1. Dile enseguida al agente de IA que el equipo de escaneo se
+   ha trasladado y dónde están las carpetas copiadas. Estas rutas tienen que estar en la configuración antes
+   de que arranques el funcionamiento continuo.
+
+Si después la memoria está en otro lugar, di otra vez «instala este puesto de trabajo» en cada puesto de
+trabajo e indica la ruta nueva.
+
 ## Comandos del día a día
 
 | Comando | Qué hace |
@@ -536,6 +614,7 @@ Al final, renueva los skills como arriba.
 | `vbkb wake-times` | Mostrar las horas de despertar del modo de ahorro de energía para cada día de la semana |
 | `vbkb value <clave>` | Mostrar un valor de la configuración |
 | `vbkb set <clave> <valor> --reason "…"` | Cambiar un valor de la configuración y comprobar; listas cortas de números entre comillas simples, otras listas y objetos como JSON en un archivo: `--value-file <archivo>` en lugar de `<valor>` |
+| `vbkb set <clave> <valor> --preview` | Mostrar solo qué supone el cambio para los expedientes terminados, por ejemplo con una estructura nueva del expediente; no escribe nada, no hace falta un motivo |
 | `vbkb test-mail` | Enviar el correo de avería de prueba a todos los destinatarios |
 | `vbkb docs` | Poner la documentación en la memoria (lo hace la instalación) |
 
@@ -666,7 +745,7 @@ cualquier número de niveles; da igual mayúsculas o minúsculas; todo lo que ha
 carpeta excluida queda excluido también. `vbkb check` avisa de una entrada que no coincide con
 ninguna carpeta. Para carpetas sueltas existe además `storage.blocklist`; una carpeta que esté ahí
 sigue bloqueada aunque se le cambie el nombre. En la administración, ambas cosas están en la página
-«Fuentes de datos» («Carpetas excluidas» y «Lista de bloqueo»).
+«Fuentes de datos» («Carpetas excluidas» y «Carpetas bloqueadas»).
 
 Las dos valen para la lectura y para el envío de originales. Quien pregunta por un archivo bloqueado
 recibe la misma respuesta que si no existiera. Si una carpeta que está debajo de un bloqueo está

@@ -24,6 +24,8 @@ Package layout involved:
 | `vbkb/config/config_reference.py` | generates `config_reference.json` (core, per system) and per add-on, and the overview page `docs/configuration.md` (`overview`, `OVERVIEW`) from the same slips; builds the page of the customization (`customization`) |
 | `vbkb/config/self_check.py` | contextual config checks (warnings) for `vbkb check` |
 | `vbkb/config/page_shape.py` | shape of the project page from `dossier.*` (see [rendering.md](rendering.md)) |
+| `vbkb/config/dossier_templates.py`, `templates/<language>/<name>.json` | templates for the structure of a dossier (see "Dossier templates") |
+| `vbkb/cli/settings_change.py` | `set_values` of `vbkb set` and the admin interface: `write.set_values` plus the refill orders the change needs |
 | `vbkb/base/catalog.py` | language files, `Catalog`, the one process-wide language state |
 | `vbkb/render/wording/<code>.py` | core language files: `NAME`, `TEXTS`, `DEFAULTS` |
 | `vbkb/cli/__init__.py` | command table `COMMANDS`, dispatch to add-on commands |
@@ -134,9 +136,11 @@ Steps:
   `%NAME%`: for whoever shows or writes values (`write`, admin interface).
 
 Contextual checks (required values, contradicting sources/volumes, pattern groups, features
-lacking prerequisites, `company.tag`, page shape, work/log folder on a network path) are not in
+lacking prerequisites, `company.tag`, page shape, `dossier.refill` entries without a part,
+work/log folder on a network path) are not in
 `load` but in `self_check.check(loaded, depth_extensions=...)`, all `Severity.WARNING`, shown by
-`vbkb check`. See [reconcile.md](reconcile.md) for the overall check in the nightly run.
+`vbkb check`. Its `page(values)` and `party_fields(values)` also serve the admin interface when it
+saves. See [reconcile.md](reconcile.md) for the overall check in the nightly run.
 
 ## The settings registry
 
@@ -157,7 +161,7 @@ Helpers: `_text`, `_path`, `_figure(default, smallest=, largest=)`, `_comma` (de
 customization (blocklist, recipients, login names, secrets file; see "Page of the
 customization").
 Object-list parts live in `registry._PARTS` (`volume`, `source`, `collection_folder`, `lock`,
-`phase`, `section`, `snippet`, `field`, `value_list`, `required_facts`, `list_column`).
+`phase`, `section`, `snippet`, `field`, `value_list`, `required_facts`, `list_column`, `refill`).
 
 System-dependent defaults: `machine.tar`, `machine.soffice` from
 `base.processes.DEFAULTS_BY_SYSTEM`; `registry.for_system(system)` yields the entries for another
@@ -178,7 +182,7 @@ texts `config_reference.hint.<name>`): read an explanation with `config_referenc
 
 ## Writing the config
 
-`write.set_values(file, values, reason, addons=..., remove=..., test=False, before_writing=...)`,
+`write.set_values(file, values, reason, addons=..., remove=..., test=False, follow_up=..., before_writing=...)`,
 `write.term_add(file, {"read.<list>": [terms]}, reason, ...)` and
 `write.restore(file, content, values, reason, ...)`:
 
@@ -189,6 +193,19 @@ texts `config_reference.hint.<name>`): read an explanation with `config_referenc
   change.
 - `remove` takes keys out of the file, so the base or the default applies again. `before_writing`
   gets the whole new content immediately before writing and can refuse it (admin interface).
+- `follow_up(before, after, raw)` returns further values that the change brings along: it gets the
+  effective values before and after and the new file content, runs only if something changes (also
+  with `test=True`), and its values are checked and written in the same write.
+- `vbkb set` and the admin interface call `cli.settings_change.set_values` instead. Its
+  `follow_up` acts on changes to `rules.refill_order.KEYS` (`dossier.page`,
+  `dossier.header_fields`, `dossier.value_lists`, `dossier.refill`): `refill_order.of_change`
+  judges the consequences for finished dossiers, the entries in `dossier.refill` of removed parts
+  are taken out (not while the new shape is invalid) and the orders needed are entered with the
+  time as `mark`. It returns a `Change(new, consequences, refill)`; `as_data` turns the
+  consequences into JSON with the sentences of `render/refill_text.py`
+  ([rendering.md](rendering.md#refill-sentences-renderrefill_textpy)). A config edited by hand
+  gets no orders. How orders are carried out: `tasks/dossier_refill.py`
+  ([ai-round.md](ai-round.md)).
 - Writes only the named file, never its base: backup `<file>.bak` (state before), then atomic
   JSON write (keeps `base`, comments, unknown keys), then one line per change appended to
   `config_changes.log` next to the file: `<time>\t<file name>:<key>\t<JSON value>\t<reason>`.
@@ -196,6 +213,17 @@ texts `config_reference.hint.<name>`): read an explanation with `config_referenc
   at_most)` returns the last lines of the change log, newest first.
 - `term_add` writes learned terms under `supplement.read.<list>`, one log line per term (used by
   `vbkb calibration`).
+
+## Dossier templates
+
+`vbkb/config/dossier_templates.py` reads `vbkb/config/templates/<language>/<name>.json`, pure data;
+a new file is a new template, without a change to the program. A template belongs to one language
+and needs no counterpart in another. Fields: `title`, `text`, optional `notes` (sentences to read
+before taking it over), `settings` with exactly `dossier.page`, `dossier.header_fields` and
+`dossier.value_lists`, written as in the config. `of_language(language)` returns them by file
+name; a file that is unreadable or fails the registry's value check (warnings count) is left out
+with a log warning. The editor of the dossier in the admin interface offers those of the set
+language ([admin-interface.md](admin-interface.md)).
 
 ## Secrets
 
@@ -497,7 +525,7 @@ from the catalog of the chosen calculator (`quota_<name>.cli.ai_quota.*`). Every
 | `ai-run [--once \| --quota-report \| --ai-reenable]` | `ai_run` | AI process ([ai-round.md](ai-round.md)) | 0 / 1 |
 | `reconcile` | `reconcile_launch` | nightly reconcile + check ([reconcile.md](reconcile.md)) | 0 report written, 1 |
 | `check [FILE]` | `config_check` → `_check` | `overall_check.check`; prints `cli.check.ok` or one line per finding + `cli.check.count` | 0 clean, 1 findings/impossible |
-| `set KEY (VALUE \| --value-file FILE) --reason "…"` | `value_set` → `_set` | VALUE parsed as JSON else text; `--value-file` instead of VALUE (exactly one of the two): the UTF-8 file (BOM allowed, trailing line breaks dropped) is read the same way, so lists and objects pass no shell; unreadable → `cli.set.value_file_unreadable`, return 2; `write.set_values` with keys of switched-on add-ons (none if file missing); prints `cli.set.done`/`cli.set.unchanged`, after a change to a key of `time_rule.WAKE_KEYS` also `cli.set.setup_again` (run the setup again); then `_check` | 2 nothing written, else as `check` |
+| `set KEY (VALUE \| --value-file FILE) (--reason "…" \| --preview)` | `value_set` → `_set` | VALUE parsed as JSON else text; `--value-file` instead of VALUE (exactly one of the two): the UTF-8 file (BOM allowed, trailing line breaks dropped) is read the same way, so lists and objects pass no shell; unreadable → `cli.set.value_file_unreadable`, return 2; `settings_change.set_values` with keys of switched-on add-ons (none if file missing); prints `cli.set.done`/`cli.set.unchanged`, after a change to a key of `time_rule.WAKE_KEYS` also `cli.set.setup_again` (run the setup again), after a change to `refill_order.KEYS` the consequences (`_consequences`: groups, `cli.set.orders`, `cli.set.refill_how` with the `dossier.refill` value that fills anew what stays, notes); then `_check`. `--preview`: nothing written, no reason needed, `cli.set.preview` (or `unchanged`), the same consequences (`cli.set.refill_later` instead of the value), errors of an invalid new page shape, no `_check` | 2 nothing written (also `--reason` missing without `--preview`); preview 0; else as `check` |
 | `value KEY` | `value_display` | prints exactly one line on stdout (text raw, else JSON); all logging redirected to stderr (start scripts read it) | 0, 1 config unreadable, 2 unknown key |
 | `wake-times` | `wake_times_display` | the wake plan for the setup (`time_rule.wake_times`), one line per weekday with wake times (`Mon 04:00 08:00`, weekdays always English); in continuous operation or without any wake time stdout stays empty and the reason goes to stderr (see [service.md](service.md)) | 0 (also without a plan), 1 config unreadable, 2 call |
 | `config-reference [TARGET]` | `config_reference_create` | regenerate core (all systems) + every add-on reference + `configuration.md` | 0, 1 not writable or add-on not loadable |
@@ -565,6 +593,7 @@ and with the same name in two folders the first of `features.addon_paths` wins.
 | Add a core setting | entry in `registry._ENTRIES` (helper with limits); `config.<key>` in `TEXTS` of **every** file in `vbkb/render/wording/`; its place in `cli/admin/pages.py` and `admin.label.<key>` in the same files; if contextual validation needed, `self_check.py`; run `vbkb config-reference` (shipped references must match) |
 | Language-dependent default | `_by_language(Type.X)` in registry + `DEFAULTS["<key>"]` in every core language file |
 | New object-list part | `registry._PARTS["<part>"]`, `_objects("<part>", [])`, explanations `config.part.<part>.<field>`, names `admin.label.<key>.<field>` |
+| New dossier template | file `vbkb/config/templates/<language>/<name>.json` (see "Dossier templates") |
 | New add-on | `vbkb/addons/<name>/__init__.py` with the fixed names; `texts/<code>.py` per core language (`TEXTS`, optional `DEFAULTS`); `wording.py` with `CATALOG = catalog.Catalog.of_package(...)`; keys under `<name>.*`; page in the admin interface: [admin-interface.md](admin-interface.md#a-page-of-an-add-on); run `vbkb config-reference`; switch on via `vbkb set features.addons '["<name>"]' --reason "…"` |
 | New add-on CLI command | `COMMANDS = {"<cmd>": (function, "<addon>.cli.<cmd_underscored>.help")}` + key in every language file of the add-on |
 | New core CLI command | function in `vbkb/cli/__init__.py`, entry in `COMMANDS`, name in `module_directory.CORE_COMMAND`, `cli.<cmd>.help` in every core language file |

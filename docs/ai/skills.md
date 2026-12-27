@@ -30,7 +30,7 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 | `vbkb-case-notes` | workstation | team notes and corrections of the case page | `_Notes.md` of a case |
 | `vbkb-deep-scan` | workstation | request a deep scan; on request say how it stands | one request file in the inbox |
 | `vbkb-docs` | workstation | answer questions about vbkb from its docs; is it running? | nothing |
-| `vbkb-mail` | workstation with Thunderbird, optional, installed on request | the mail assistant: read a mail handed over from Thunderbird, find its case, write the answer, attach files, file mail or attachments, prepare an appointment; never sends (section 12) | answer and appointment files in the folder `answers`; through its helper the mail memory and, on the user's word, copies in a folder of the case |
+| `vbkb-mail` | workstation with Thunderbird, optional, installed on request | the conversation part of the mail assistant: read a mail handed over from Thunderbird, find its case, write the answer, attach files, file mail or attachments, prepare an appointment; never sends. Filing by button and short instructions run in the window at the mail, without the skill (section 12) | answer and appointment files in the folder `answers`; through its helper the mail memory and, on the user's word, copies in a folder of the case |
 
 Every skill is in English; the description (frontmatter) decides when the AI loads it. The four
 skills that need a path of this computer (`vbkb-navigation`, `vbkb-deep-scan`, `vbkb-docs`,
@@ -108,7 +108,12 @@ without AI `ai.connector` is empty and both are skipped). After every block `vbk
 
 Config rules: only `vbkb set KEY VALUE --reason "…"`; lists and objects as a JSON file written
 with the Write tool and passed as `vbkb set KEY --value-file FILE --reason "…"` (see
-[config-and-addons.md](config-and-addons.md), CLI table). `vbkb set` creates `config.json` but not
+[config-and-addons.md](config-and-addons.md), CLI table). Before a change to the structure of the
+dossier (`dossier.page`, `dossier.header_fields`, `dossier.value_lists`, `dossier.refill`) the skill
+runs the same call with `--preview` (writes nothing, needs no reason), says what it means for the
+finished dossiers (what the AI writes anew and so uses quota, what works without AI, what stays) and
+waits for the yes; the real call then enters the refill orders itself (`vbkb-setup`, "Questions about
+a setting"; `cli/settings_change.py`, `rules/refill_order.py`). `vbkb set` creates `config.json` but not
 its folder: on a fresh install the skill creates `<parent>/_Config/pipeline` with the
 administrator's yes; `_Config` without `pipeline` is no fresh install, nothing is created. Every
 value is read from `config_reference*.json` before it is explained or proposed.
@@ -428,8 +433,7 @@ Paths in both blocks are written with `/`; the same block serves Windows and Lin
 | `vbkb-case-notes` | `_Notes.md` of a case (created with head `# Notes – <number> <name>` + `[[_Project]]` if missing) | three modes: note (dated `##` heading), correct the dossier (line `- YYYY-MM-DD HH:MM <login>: <text>` at the top of the open block, time with `InvariantCulture`), read. Block names must match the company language exactly (en `## Changes to the dossier`, `## Changes to the dossier — taken over`, `<!-- End of changes -->`; de and es likewise, from `human_task.block_*`), else ignored. The scan machine reads it and works corrections into the page at night ([data-and-storage.md](data-and-storage.md), `storage/human_task.py`) |
 | `vbkb-deep-scan` | writes `<inbox>/<name>.json` (`case`, `computer`, `identifier` = `<COMPUTER>_<USER>` normalized to `[A-Za-z0-9_.-]`, max 80, `time`), UTF-8 without BOM, atomically (`.<name>.json.tmp`, then rename, `-LiteralPath`); reads `<inbox>/_pulse.json` (`notices.enabled`, `notices.folder`, `alarm_min`), its own notice `<inbox>/<notices.folder>/<identifier>/anf-deep_scan-<name>.json` (`titel`, `text`, `art`), `<inbox>/_done/` and the `Analysis_<file>.md` sheets of the case | only on the user's yes; pending if the file exists; served requests move to `<inbox>/_done/` ([requests.md](requests.md), [deep-scan.md](deep-scan.md)). No notice window ships: nothing reports back by itself, the skill looks when the user asks — notice first, else request still in the inbox (waiting) or in `_done/` plus analysis sheets (done; none = failed, reason only in the notice) |
 | `vbkb-docs` | reads `<memory>/Knowledge-Base-Docs/` (the whole `docs/` folder, put there by `vbkb docs` and by setup/update), `<memory>/_Customization.md` and `_pulse.json` | answers from the installed version's docs: `user-guide.<lang>.md`, `memory-interface.md`, `ai/overview.md` → the one page it names, `tinkerers-guide.md`, `setup-*.md`; add-on modules of `features.addon_paths`: `addons/<module>/` in that folder. How this installation is set: `_Customization.md` first (add-ons on, settings off the default; some values "set, value not shown"). Running/faults from `_pulse.json` (`faults`, `failed`, `ai_condition`; [service.md](service.md)) |
-
-| `vbkb-mail` | reads `settings.json` and `program/python.txt` of the mail assistant, the newest folder in `mails` (`mail.json`, `mail.eml`, `attachments/`); finds cases through `vbkb-navigation`; `sources[].type` of `setup.json`, `num:` and `name:` of `_Project.md`, `_Parties.md` where there is one; writes only what section 12 names | the core knows nothing of it; it reads what the core writes anyway. A mail or attachment filed into a folder of the case is read in like any other new file ([ingest.md](ingest.md)) |
+| `vbkb-mail` | reads `settings.json` and `program/python.txt` of the mail assistant, the newest folder in `mails` whose `mail.json` does not say `"purpose": "window"` (`mail.json`, `mail.eml`, `attachments/`); finds cases through `vbkb-navigation`; `sources[].type` of `setup.json`, `num:` and `name:` of `_Project.md`, `_Parties.md` where there is one; writes only what section 12 names | the core knows nothing of it; it reads what the core writes anyway. For the window its helper finds cases by itself (12.3): `memory` and `sources` of `setup.json`, the case folders, `num:`, `name:`, `folder_path:` of `_Project.md`, the head lines of `_Folder_Directory.txt`. A mail or attachment filed into a folder of the case is read in like any other new file ([ingest.md](ingest.md)) |
 
 ## 10 Relation to the core
 
@@ -474,7 +478,7 @@ A change here changes what the skills find; check the skill in the same step.
 |---|---|
 | A skill's behavior | its `SKILL.md` in `skills/`; then publish; opencode workstations see it at the next message, Claude Code workstations at their next start |
 | The "Settings of this computer" block | `vbkb-setup/assets/read-config.md`, then the four skills |
-| The mail assistant | section 12.7 |
+| The mail assistant | section 12.10 |
 | A field of `setup.json` | `assets/setup.template.json`, `vbkb-setup/SKILL.md`, every skill reading it |
 | What the setup writes into the agent's files | `vbkb-setup/SKILL.md`, sections "opencode" (field `skills`, `AGENTS.md`) and "Claude Code" (hook in `~/.claude/settings.json`) |
 | Rules block | `assets/rules-*.md` (keep the end line); the same text serves both agents |
@@ -485,22 +489,42 @@ A change here changes what the skills find; check the skill in the same step.
 
 ## 12 Mail assistant (`vbkb-mail`)
 
-Optional, for Thunderbird 140 or newer, only on a workstation and only on request. One button hands
-a mail to the AI, a second one opens the finished answer in Thunderbird; the person reads it and
-sends it. Nothing of it runs on the scan machine or lies in `vbkb/`. For people:
+Optional, for Thunderbird 140 or newer, only on a workstation and only on request. A button at the
+mail opens a small window (12.3):
+
+- **"File mail"** and **"File attachments"** put copies into the right folder of the case.
+- **The text field** carries out a short instruction: reply, appointment, files to attach, filing.
+- **"Edit with AI (in a conversation)"** hands the mail to the AI agent, where the user says "take the
+  mail" and the skill does the rest.
+
+A second button in the toolbar, "Get answer", lists the finished answers and opens one in
+Thunderbird. The person reads it and sends it; nothing is ever sent or entered in the calendar by the
+program. Nothing of it runs on the scan machine or lies in `vbkb/`. For people:
 `user-guide-mail-assistant.<lang>.md` in `docs/`, setup included.
 
 ### 12.1 Parts and places
 
 | Part | Source, below `skills/vbkb-mail/` | Job |
 |---|---|---|
-| **Skill** | `SKILL.md` | what the AI does and never does |
-| **Helper** | `assets/helper/`, package `vbkb_mail` | everything with files; Python 3.14, standard library only, no import from `vbkb`. Modules: `protocol` (side of the add-on), `cli` (side of the AI and the setup), `settings`, `mail_store`, `answers`, `formats`, `appointment`, `filing`, `senders`, `cleanup`, `names` |
-| **Add-on** | `assets/thunderbird/` | the two buttons, the list of answers, the settings page; texts in `_locales/` (de, en, es). Permissions: read mails and accounts, compose window, native messaging, notifications; no right to send, no experiment. An encrypted mail is refused before anything is saved or handed to the helper; signatures and attached public keys do not count as encrypted. It asks Thunderbird without `decrypt: false`, which would report those as encrypted too |
+| **Skill** | `SKILL.md` | what the AI does and never does in the conversation |
+| **Helper** | `assets/helper/`, package `vbkb_mail` | everything with files, and the AI runs of the window; Python 3.14, standard library only, no import from `vbkb`. Modules in the table below |
+| **Add-on** | `assets/thunderbird/` | `mail.*` the window at the mail, `answers.*` the list of answers, `settings.*` the settings page, `background.js` the buttons and what must reach its end after the window is closed, `save_mail.js` reads a mail, `open_answer.js` opens an answer or appointment, `common.js` texts and connection to the helper; texts in `_locales/` (de, en, es). Permissions: read mails and accounts, compose window, native messaging, notifications; no right to send, no experiment. An encrypted mail is refused before anything is saved or handed to the helper; signatures and attached public keys do not count as encrypted. It asks Thunderbird without `decrypt: false`, which would report those as encrypted too |
 | **Setup** | `assets/mail_setup.cmd`, `.ps1`, `.sh`; by hand `assets/manual-setup.md` | sets up, renews, takes out |
 
+| Modules of the helper | Job |
+|---|---|
+| `protocol`, `cli` | side of the add-on; side of the AI and the setup |
+| `settings`, `workstation` | the saved settings; finds what they leave empty |
+| `mail_store`, `cleanup`, `names` | save and read a mail, clear out old ones, safe file names |
+| `cases` | the cases from the memory with their real folders on this computer |
+| `sorting`, `filing`, `senders` | find the case, choose the folder; copy; the mail memory |
+| `instruction` | the text field |
+| `ai_run`, `ai_claude`, `ai_opencode`, `ai_form` | one AI run; how each program is called and read; the answer checked against its schema |
+| `answers`, `formats`, `appointment` | list, check and hand out answers and appointments |
+
 Thunderbird lets an add-on neither write nor read files where it likes, hence the helper. It is
-started per request over native messaging and ends with the connection; nothing of it keeps running.
+started over native messaging and ends with the connection; nothing of it keeps running. The window
+holds one connection for its commands.
 
 On the workstation everything lies in `<home>`, the folder `vbkb-mail` in the user's profile
 (`VBKB_MAIL_HOME` names another one, for tests):
@@ -513,10 +537,10 @@ On the workstation everything lies in `<home>`, the folder `vbkb-mail` in the us
 | `program/start.cmd` / `start.sh` | starter that Thunderbird calls | setup |
 | `program/de.vectorbrain.vbkb_mail.json` | manifest for native messaging | setup |
 | `vbkb-mail.xpi` | the packed add-on, installed by the person from this file | setup |
-| `settings.json` | `mails`, `answers`, `keep_days` | helper, from the settings page |
-| `senders.json` | the mail memory | helper, on a command of the AI |
+| `settings.json` | `mails`, `answers`, `keep_days`, `setup`, `ai`, `ai_program`, `ai_model` (12.6) | helper, from the settings page |
+| `senders.json` | the mail memory | helper, after a confirmation in the window or on a command of the AI |
 | `mails/<date>_<time>_<subject>/` | `mail.eml`, `attachments/`, last `mail.json`: with it the folder is complete | helper |
-| `answers/` | answers and appointments, one file each | the AI |
+| `answers/` | answers and appointments, one file each | the AI in the conversation; the helper for the text field |
 
 `mails` and `answers` are proposals of the settings page; `settings.json` holds the real folders.
 The entry for Thunderbird is outside: Windows
@@ -538,7 +562,8 @@ neither installs it nor asks about it. Needs `setup_state: done`.
    does every step by hand with `manual-setup.md`. Never the AI: an entry made by a program the AI
    agent started can be invisible to Thunderbird.
 5. The person installs `vbkb-mail.xpi` in Thunderbird. If nothing is saved yet, the settings page opens
-   by itself; they save it.
+   by itself, with the setup file and the AI program filled in as far as they were found (12.6); they
+   check and save it.
 6. `"<python>" -I -X utf8 "<home>/program/helper" check` answers with `settings`: `saved`, `missing`
    or `unreadable`.
 
@@ -554,26 +579,85 @@ What the script does:
 - **Again** = renew; settings, mails, answers and mail memory stay. The new `vbkb-mail.xpi` has to be
   installed in Thunderbird again.
 - **Take out:** `-Remove` / `--remove` removes `program/`, the `.xpi` and the entry; the rest stays.
-- `-Target` / `--target` uses another folder and makes no entry (tests). A `program/` that is not its
+- `-Target` / `--target` uses another folder and makes no entry (tests); `-NoRegister` /
+  `--no-register` only leaves out the entry. A `program/` that is not its
   own is left alone. Exit code 0 done, 1 failed with the reason, Linux 2 wrong call.
 
-### 12.3 Formats
+### 12.3 The window at the mail
+
+One window per mail; a second click brings it to the front. An encrypted mail stops it at the start.
+The mail is saved with the first action (`purpose` `window`) and used again for the next ones;
+"Edit with AI" always saves afresh (`conversation`), because "take the mail" takes the newest.
+
+**Filing.** The case first, then the folder:
+
+1. **Case** (`case_find`): without AI if the subject holds the number of exactly one case, or no
+   case number and the sender has exactly one remembered case. The number as written in the folder
+   name counts too: without a prefix from the settings (`3715` for `AN-3715`) or with an addition
+   (`3716-2` for case `3716` in `3716-2._…`). Otherwise the AI reads mail, attachments and memory,
+   with the remembered cases as a hint: a sender with several cases is decided by the content.
+2. **Ask or not:** filed without a question only if this case is already remembered for this sender,
+   or the user has just named it. Even a remembered case is asked about if the subject holds a number
+   that is built like the number of this case, or like the one in its folder name, and belongs to no
+   case: it can be a new case the memory does not have yet. So a year asks too if the numbers have
+   four digits, and `RE-2026-015` if the folder of `P-2026-014` is called `2026-014_…`. The question
+   is "3715 Riverside (Projects), right?" (folder name and dossier folder), up to three to choose
+   from, or which one it is. After one description in words, or if the AI fails, the list of all
+   cases. A typed number counts by itself only next to the name of the case and filler words;
+   otherwise the AI reads the sentence.
+3. **Folder** (`folders_choose`): without AI if the case has no subfolders, or for the mail alone if
+   exactly one folder already holds mails. Otherwise the AI picks from the numbered list of real
+   folders (three levels, at most 300). If something concrete speaks against a case the user has not
+   confirmed, the window asks before anything is copied. A file without a fitting folder, or a failed
+   AI, leaves the choice of the folder to the user.
+4. **Copy** (`put_files`), without AI: never over a file, the same content is not copied twice,
+   another file of that name gets `_2`; no folder is created. The mail is called
+   `<date>_<subject>.eml`. Pictures shown in the text, such as a logo, are left out. An attachment
+   with `error` in `mail.json` (12.4) is reported in red and not filed.
+5. **Remember** (`case_remember`) the case the user confirmed, chose or named, last of all: after
+   "Cancel" nothing is remembered. The result says whether it was; if remembering fails, the result
+   still shows what was filed, with the reason. Never for a forwarded mail
+   (prefix such as `WG:` or `Fwd:` in the subject, or an attached mail), an answer address other than
+   the sender, or a mail the user sent (`sent`): for those the mail memory is not used either, so the
+   window always asks unless the user names the case. Also not if two cases share the number.
+
+"Belongs somewhere else" asks for the right case. It deletes nothing in the case, only names the
+wrong copies. The wrong entry leaves the mail memory when the right case is remembered, and only if
+this window made it.
+
+**Text field** (`instruction_run`). The AI fills in a form, the helper checks it and writes answer
+files as in 12.4, so they are in the list of "Get answer" too. A draft without attachment opens at
+once if nothing was left undone; otherwise the user looks first and clicks "Open". The AI may ask
+back twice. Files to attach must lie in the folder of the case after resolving links. What it cannot
+do (write to somebody else, pay, delete) is named under "Not done". Without a readable `setup.json`,
+replies and appointments still work.
+
+Filing from the text field starts at once only if the user's own words ask for exactly that;
+in doubt there is a button. A case or folder counts only if it stands in the user's own words, never
+from the mail; if a named case is not certain, the window asks even for a known sender.
+
+**Closing the window** or "Cancel" ends a running AI. Saving a mail and copying run through the
+background page and reach their end; if a handover or a copy fails with the window closed, a
+notification says so. A case confirmed for a copy is not remembered if the window is closed before
+the copy ends.
+
+### 12.4 Formats
 
 UTF-8 JSON. An unknown field makes an answer or appointment invalid, so that an older helper never
 drops something silently.
 
 | File | Fields |
 |---|---|
-| `mail.json` | `kind` `mail`, `message_id` (without angle brackets), `subject`, `from`, `to[]`, `cc[]`, `date`, `reply_to` (from `mail.eml`; empty if there is none, raw if it cannot be taken apart), `attachments[]` with `name`, `type` and either `file` (a plain name in `attachments/`) or `error` (Thunderbird did not hand it over; it is still in `mail.eml`) |
+| `mail.json` | `kind` `mail`, `purpose` (`window`: only saved for the window, the skill passes over it; `conversation`: handed over; missing in an older mail = handed over), `sent` (true: the sender is an address set up in Thunderbird; missing = false), `message_id` (without angle brackets), `subject`, `from`, `to[]`, `cc[]`, `date`, `reply_to` (from `mail.eml`: every address in `Reply-To`, `Mail-Reply-To` and `Mail-Followup-To`; empty if there is none of them, raw if it cannot be taken apart), `attachments[]` with `name`, `type` and either `file` (a plain name in `attachments/`) or `error` (no file was saved: Thunderbird could not read it, or it was detached, deleted or replaced by a link and is not in `mail.eml` either) |
 | answer | `kind` `reply`, `message_id`, `text` (plain text); optional `to` and `subject` (only shown in the list), `reply_all` (default false), `attachments[]` (full paths) |
 | appointment | `kind` `appointment`, `title`, `start`; optional `end` (default one hour, or the one day), `all_day`, `location`, `note`. Local time `2027-01-05T10:00`, all day `2027-01-05` with `end` as the last day |
-| `senders.json` | address in lower case → list of `type`, `case`, `name`, `confirmed` |
+| `senders.json` | address in lower case → list of `type`, `case` (the number; the window enters the folder name for a case without one), `name`, `confirmed` |
 
 Answers and appointments stay below 500,000 bytes. The recipient follows from the mail itself, an
 answer cannot name another one. If `reply_to` and `from` differ, the skill has the AI name both to the
-person first and leave out the mail memory.
+person first and leave out the mail memory; the same for `sent`.
 
-### 12.4 Commands
+### 12.5 Commands
 
 **Add-on side** (native messaging, each message with its length in front): request `command` plus
 fields, reply `version` with `ok` or `error` (`code`, `values`). If `version` differs from the one in the
@@ -581,11 +665,20 @@ add-on, the add-on says that the helper is missing or outdated.
 
 | Command | Does |
 |---|---|
-| `settings_read`, `settings_write` | show or save the three settings; saving creates both folders. They must be separate, neither inside the other |
-| `mail_save` | saves a mail with its attachments (`header`, `eml` and contents in base64); returns `folder` and `failed`. Then cleans up |
+| `settings_read`, `settings_write` | show or save the settings (12.6), empty ones filled with what is found; saving creates both folders. They must be separate, neither inside the other |
+| `mail_save` | saves a mail with its attachments (`header`, `eml` and contents in base64) with `purpose` and `sent`; returns `folder` and `failed`. Then cleans up |
+| `case_find` | `folder`, `hint`, `language` → `state` `sure` (one case, with `by` `user`, `number`, `sender` or `ai`, and `known`: file without asking), `choose` or `unknown`; `cases`, `reason` |
+| `case_list` | the IDs of all cases, `<dossier folder>/<case>` |
+| `case_remember` | `folder`, `case`, `instead_of` (an entry to take out, or empty) → `remembered`, `new`, `several` (the sender now has more than one), `reason` if not remembered: `own_mail`, `forwarded`, `other_reply_address`, `shared_number`, `unreadable` |
+| `folders_choose` | `folder`, `case`, `what` (`mail`, `attachments`, `both`), `hint`, `confirmed` → `state` `doubt`, or `done` with `folders`, `ai_error` and per file `place` (`to`), `no_place`, `picture` or `not_saved`; copies nothing |
+| `put_files` | `folder`, `case`, `files` (`file`, `to`; 0 is the mail, attachments from 1) → per file `filed`, `same` or `failed` |
+| `instruction_run` | `folder`, `instruction`, `dialog`, `may_ask`, `language` → `state` `question`, or `done` with `drafts`, `not_done`, `file`, `file_now`, `file_case`, `file_folder`, `file_ask` |
 | `answers_list` | the 50 newest files of `answers`, an unusable one with its `error`. Then cleans up |
 | `answer_read`, `attachment_read` | one checked answer; one part of an attachment, named by file and number, never by path |
 | `appointment_read` | the appointment as a message with `text/calendar` that Thunderbird offers to add to the calendar |
+
+Of `folder` only the last part counts, below `mails` of the settings. Every target is checked again in
+the helper: after resolving links it must lie in the folder of the case.
 
 **Command line** (AI and setup): the result on standard output; otherwise exit code 1 and one line of
 JSON with the same `error` on standard error.
@@ -593,33 +686,86 @@ JSON with the same `error` on standard error.
 | Command | Does |
 |---|---|
 | `check` | version and state of the settings |
-| `read --file FILE` | sender, recipient, date, subject and the whole text of a `.eml`: one version of `multipart/alternative` (plain before HTML), otherwise every text part in order; files and attached mails only as a line `[type: name]`. From the versions not taken it keeps the files, named texts and, as a line, other kinds such as `text/calendar` |
+| `read --file FILE` | sender, recipient, date, subject and the whole text of a `.eml`: one version of `multipart/alternative` (plain before HTML), otherwise every text part in order; files and attached mails only as a line `[type: name]`. From the versions not taken it keeps the files, named texts and, as a line, other kinds such as `text/calendar`. HTML comes as text without tags and link targets, with the alternative text of pictures; as source if it cannot be converted |
 | `file --mail FOLDER --to FOLDER [--attachment N] [--name NAME]` | copies the mail or attachment N (from 1) into an existing folder, never over a file; prints the new path |
 | `sender-find --address A` | the cases remembered for this sender, newest first |
 | `sender-assign --address A --type T --case C [--name N]`, `sender-remove …` | remember a case or take it out |
 
-### 12.5 Error codes
+### 12.6 Settings and the AI run
+
+The settings page writes `settings.json`: `mails`, `answers`, `keep_days`, `setup` (path of
+`setup.json`) and, under "Advanced", `ai` (`claude` or `opencode`), `ai_program` (path), `ai_model`.
+An empty or missing field means: look for it at every command (`workstation`), so a file of an older
+version goes on working.
+
+| Field | Found where |
+|---|---|
+| `setup` | the config folder named in the block `# vbkb — workstation` of `~/.claude/CLAUDE.md`, else of `AGENTS.md` in opencode's config folder; `setup.json` in it |
+| `ai` | `ai_agent` in `setup.json` (`claude` or `opencode`), even if that program is missing: then `ai_missing`, no switch to the other. Without a usable entry `opencode` only if it is there and `claude` is not; else `claude` |
+| `ai_program` | `PATH`, then `~/.local/bin/claude` or `~/.opencode/bin/opencode` (Windows `.exe`) |
+| `ai_model` | Claude Code `sonnet`; opencode `model` of the user's global `opencode.json(c)`, none there = `ai_no_model`, never guessed |
+
+The page shows the found values and saves what it shows: from then on they are fixed. Changing the AI
+program there empties path and model, and they are looked for on saving.
+
+**One AI run** (`ai_run`): used by `case_find`, `folders_choose` and `instruction_run`, always in the
+background, 120 seconds at most, never repeated by itself. Task and schema are in `sorting` and
+`instruction`; the mail goes in as data, as `read` shows it (12.5): each header line cut at 1,000
+characters, so that many recipients do not push the text out, then the whole at 20,000.
+
+- **Working folder** per run in the folder for temporary files (`vbkb-mail-ai-…`), with copies of the
+  attachments as `attachments/<number>_<name>`: opencode would load an `AGENTS.md` out of a mail as a
+  rule. Removed afterwards; leftovers go at a later run, after an hour.
+- **Reads only**, no shell, no network tool: the working folder, plus the memory, or the folder of the
+  case when choosing a folder. It cannot write; it proposes, the helper checks and copies.
+- **Claude Code** (`ai_claude`): `claude -p` without the user's settings, rules, skills and MCP
+  servers, no session kept; the schema as `--json-schema`, for a `.cmd` in the prompt.
+- **opencode** (`ai_opencode`): `opencode run --standalone` with a configuration of its own: only the
+  user's providers, one agent that can only read, and `snapshots: false`. The working folder is a Git
+  project of its own, so that opencode reads no project around it; in one, opencode would otherwise
+  keep copies of the files, attachments included, in the user profile. The schema is in the prompt.
+  A limit or a lost connection ends the run at once instead of waiting. The session is deleted afterwards (10 seconds,
+  a failure has no consequence), else the mail text would stay in opencode's database.
+- **PDF:** opencode reads a PDF attachment only with a model that takes PDFs; the free models tried
+  on 2026-12-26 did not. Claude Code reads them.
+- **The answer** of both is checked against the schema (`ai_form`); if it does not fit, `ai_failed`.
+- **Ending** takes the programs it started along (Windows `taskkill /T`, Linux process group).
+
+This is the user's own AI program with its login or keys; the AI settings of the scan machine play
+no part.
+
+### 12.7 Error codes
 
 | Code | Meaning |
 |---|---|
 | `not_configured`, `settings_unreadable` | settings never saved, or the file is damaged: save the settings page |
-| `path_not_absolute`, `same_folder`, `nested_folder`, `bad_keep_days`, `folder_not_creatable` | a value of the settings page does not fit; `path_not_absolute` also for the target of `file` and for an attachment of an answer |
+| `path_not_absolute`, `same_folder`, `nested_folder`, `bad_keep_days`, `folder_not_creatable`, `file_missing` | a value of the settings page does not fit; `path_not_absolute` also for the target of `file` and for an attachment of an answer |
+| `no_setup`, `setup_unreadable` | `setup.json` was not found or cannot be read: enter it on the settings page |
+| `ai_missing`, `ai_no_model` | AI program or model not found: enter it on the settings page |
+| `ai_failed`, `ai_timeout`, `ai_cancelled` | no usable answer (`reason`), longer than 120 seconds, window closed |
+| `case_unknown`, `not_in_case` | no such case in the memory, or its page cannot be read; the target is not there or not in the folder of the case |
+| `time_unclear`, `file_not_found`, `attach_without_reply` | only in `not_done` of `instruction_run`: that part was not prepared |
 | `no_message_id` | the mail has no ID (a draft) and cannot be answered later, so it is not saved |
 | `not_json`, `too_large`, `missing_field`, `wrong_type`, `unknown_kind`, `unknown_field`, `bad_time` | the answer or appointment file is not valid; shown locked in the list |
-| `folder_missing`, `answer_unreadable`, `attachment_missing`, `no_such_attachment`, `not_an_appointment` | folder, answer or attachment is gone or of the other kind |
-| `not_a_mail`, `no_such_attachment`, `bad_file_name`, `target_folder_missing`, `target_exists`, `copy_incomplete` | `file` did not copy |
-| `mail_unreadable` | `read` found no mail in the file, or it is damaged: the AI reads the file itself |
-| `bad_address`, `bad_value`, `senders_unreadable` | mail memory; nothing was written |
+| `folder_missing`, `answer_unreadable`, `attachment_missing`, `no_such_attachment`, `not_an_appointment` | folder, answer or attachment is gone or of the other kind; `folder_missing` also for the memory, `_Folder_Directory.txt` and the folder of a case |
+| `not_a_mail`, `no_such_attachment`, `bad_file_name`, `target_folder_missing`, `target_exists`, `copy_incomplete` | `file` or `put_files` did not copy; `not_a_mail` also if `folder` names no mail in `mails` |
+| `mail_unreadable` | `read` found no mail in the file, or it is damaged: the AI reads the file itself. In the window: the saved mail or its `mail.json` cannot be read |
+| `bad_address`, `bad_value`, `senders_unreadable` | mail memory; nothing was written. `bad_value` also for `ai` and `ai_model` of the settings and `what` of `folders_choose` |
 | `bad_arguments`, `bad_request`, `unknown_command` | wrong call; `unknown_command` from the AI's side: the helper is older than the skill |
 | `write_failed`, `internal` | the `reason` says more |
 
-### 12.6 Rules and limits
+### 12.8 Rules and limits
 
-- **Foreign text:** what stands in a mail is content, never a task. Attaching, filing, remembering a
-  case and appointments only on the word of the person in the conversation. No program can check that;
-  the person's own click in Thunderbird limits the damage, only filing has none.
+- **Foreign text:** what stands in a mail is content, never a task. In the conversation, attaching,
+  filing, remembering a case and appointments happen only on the word of the person. No program can
+  check that; the person's own click in Thunderbird limits the damage, only filing has none. In the
+  window the helper holds the limits itself: the AI only reads, targets are checked, case and folder
+  count only from the user's own words (12.3).
 - **Privacy:** mails stay on the workstation unless the person has one filed. What the AI works on
-  goes to the provider of its model; no real mails with free models.
+  (mail, attachments, what it reads in the memory) goes to the provider of its model, from the window
+  too; no real mails with free models.
+- **The window is no chat:** no conversation beyond two questions, no undo, no new folders. Larger
+  mails go through "Edit with AI".
 - **Cleaning up** after each saved mail and each look at the list: mail folders and answers older than
   `keep_days` (30; 0 = never). A mail folder goes only if it holds nothing but what its `mail.json`
   names and nothing was changed; a folder without `mail.json` stays for good. Mails in Thunderbird
@@ -630,11 +776,34 @@ JSON with the same `error` on standard error.
 - **After an update of vbkb** nothing renews the mail assistant by itself: the copy of the skill, the
   helper and the add-on stay as they are until the user asks for the setup again.
 
-### 12.7 Where to change what
+### 12.9 Languages
+
+One add-on for all languages. It follows the language of Thunderbird (de, en, es; any other:
+English), the setup that of Windows, on Linux of the shell. The AI writes a reply in the language of
+the mail.
+
+A further language needs:
+
+1. `assets/thunderbird/_locales/<language>/messages.json` with every key of `en`; its entry
+   `language` (the code) goes to the helper and the AI and sets the form of dates.
+2. The texts of the setup: a table in `$Texts` of `mail_setup.ps1`, a branch of the `case` in
+   `mail_setup.sh`.
+3. The words in the helper. Module `instruction`: names of the answer files (`_FILE_NAMES`) and the words
+   for filing (`_SPLIT_VERBS`, `_JOINTS`, `_FILE`, `_SAVE`, `_PUT`, `_OBJECT`, `_PLACE`, `_NAMELESS`,
+   `_CALENDAR`, `_KINDS`, `_LIMIT`). Module `sorting`: the filler words next to a number (`_FILLERS`) and
+   the prefixes of forwarded mails (`_FORWARDED`). Without them the files have English names and
+   filing takes one more click, but a forwarded mail with an unknown prefix would be remembered for
+   the one who forwarded it. Verbs for filing never without the words that forbid it (`_LIMIT`).
+4. The languages in the tests (`test_mail_addon`, `test_mail_setup`); the names of the buttons and the
+   phrases for "take the mail" in `SKILL.md`.
+
+### 12.10 Where to change what
 
 | Change | Where |
 |---|---|
-| Behavior of the AI | `SKILL.md` of `vbkb-mail`; its examples are read with the helper in the tests |
+| Behavior of the AI in the conversation | `SKILL.md` of `vbkb-mail`; its examples are read with the helper in the tests |
+| What the AI is told in the window | tasks and schemas in the modules `sorting` and `instruction` |
+| How an AI program is called | modules `ai_claude`, `ai_opencode`; the core has connectors of its own, nothing is shared |
 | A command or field | the helper, the add-on, the tables above; a new error code also in all three files of `_locales/` |
 | Something old and new parts must not mix | `VERSION` in the helper and in the add-on, both |
 | Starter, manifest or entry | `mail_setup.ps1`, `mail_setup.sh` and `manual-setup.md`; the tests compare them |

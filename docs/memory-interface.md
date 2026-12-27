@@ -29,7 +29,7 @@ inside the files follow the language file. Paths below are relative to the memor
 | `_Requests/_notices/` | scan machine, add-ons | workstations | [Notice board](#notice-board) |
 | `<dossier folder>/<case>/` | scan machine and people | everyone | [Case folders](#case-folders) |
 | `_Dossier_Structure.json` | scan machine | the AI at the workstation | [Dossier structure](#dossier-structure) |
-| `_Folder_Directory.txt` | scan machine, after each sweep | search at the workstation | [Folder directory](#folder-directory) |
+| `_Folder_Directory.txt` | scan machine, after each sweep | search and mail assistant at the workstation | [Folder directory](#folder-directory) |
 | `_Customization.md` | scan machine | people and the AI at the workstation | [Customization](#customization) |
 | `Web/` | scan machine | browsers | [Web folder](#web-folder) |
 | `Knowledge-Base-Docs/` | `vbkb docs` | people and AIs | copy of `docs/` from the code; the docs of an add-on module under `addons/<module>/` |
@@ -194,7 +194,9 @@ The file is read as UTF-8 or UTF-16, with or without BOM.
 
 An AI at the workstation may fill `header.json` and the `<part>.json` files. The fields are
 described in `_Dossier_Structure.json`. The scan machine changes `_Parts/` only under the lock,
-and either all files change or none do.
+and either all files change or none do. After an order in `dossier.refill` the AI of the
+scan machine writes the named part anew once in all finished dossiers, whoever filled it. Until then
+the part stays as it is.
 
 ## Dossier structure
 
@@ -222,6 +224,10 @@ project<TAB>2026/P-2026-014 Kitchen Riverside
 
 The listing reaches down to the recognised case, or to `features.folder_directory.depth` levels
 for unrecognised folders. Paths use `/`.
+
+The `# <type><TAB><path>` lines at the top name the root of each type on the scan machine. With them
+a workstation turns `folder_path` from the header of `_Project.md` into the folder on its own drive.
+The window of the mail assistant needs them: without this file it files nothing into a case.
 
 ## Customization
 
@@ -255,8 +261,8 @@ skill sync.
 
 | Path | Content |
 |---|---|
-| `Skills/<skill>/` | one folder per skill with its `SKILL.md`; the `vbkb-*` skills are replaced on every publish, other folders are left alone |
-| `Skills/.optional/<skill>/` | shipped skills that a workstation gets only when its user asks for them, today `vbkb-mail` (mail assistant for Thunderbird); replaced on every publish too. A dot folder, so that no AI loads them by itself |
+| `Skills/<skill>/` | one folder per skill with its `SKILL.md`; the shipped skills (`vbkb-*`, except the optional ones below) are replaced on every publish, other folders are left alone |
+| `Skills/.optional/<skill>/` | shipped skills that a workstation gets only when its user asks for them, today `vbkb-mail` (mail assistant for Thunderbird, with its helper program and add-on in `assets/`); replaced on every publish too. A workstation takes a copy; a later publish does not change that copy. A dot folder, so that no AI loads them by itself |
 | `Skills/_stand.txt` | one line: time of the last publish (`yyyy-MM-dd HH:mm`), then the git commit of the code if there is one |
 | `Skills/_Template/setup.json` | template for the setup of a workstation: the data sources with `type`, `name`, `purpose` and their path on the scan machine, `inbox_moved` |
 | `Skills/.backup/<skill>.<yyyy-MM-dd-HHmm>/` | the old version of a skill, kept on every publish; a dot folder, so that opencode does not load it |

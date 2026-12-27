@@ -63,7 +63,7 @@ Enumerations:
 | `AttemptType` | `read`, `depth`, `case`, `depth_case`, `ai` |
 | `AiStep` | `initial_fill`, `update`, `refill`, `key_facts`, `documents`, `parties`, `calibration` |
 | `Process` | `service`, `ai`, `reconcile`, `hand` |
-| `Event` | `run_begin`, `run_finish`, `fault_detect`, `fault_change`, `fault_past` |
+| `Event` | `run_begin`, `run_finish`, `fault_detect`, `fault_change`, `fault_past`, `dossier_refill` (a refill order is through, see [ai-round.md](ai-round.md#refill-orders-vbkbtasksdossier_refillpy)) |
 | `FaultTrigger` | `precheck`, `logout`, `halted`, `ai_from`, `quota`, `connector`, `round`, `encryption`, `mail`, `daemon` |
 | `MailType` | `new`, `reminder`, `all_clear` |
 | `Severity` | `hint`, `warning`, `fault` |
@@ -109,6 +109,27 @@ Outside the table: `config/backup.py` keeps the backups of the settings in a fol
 
 Dossier ID: 12 lowercase hex chars (`dossier_key.DOSSIER_ID`, `new_dossier_id()`), assigned once, never changed. A broken key is `Unreadable`, never "missing" (else the folder would get a new ID).
 
+### Moving the scan machine
+
+The three locations are named in the config file (`machine.memory`, `machine.work_dir`, `machine.log_folder`); the secrets file lies where `machine.secrets_file` says. **The log folder has to move along**: the ledger in it is the only place for what the AI read from each document. Nothing in the program moves a location or notices that one is new.
+
+| Location | On a move | If it is lost |
+|---|---|---|
+| memory | stays or moves along | the dossiers are gone, with the notes people wrote |
+| log folder | **move along** | see below |
+| work folder | worth moving along | created anew by the start check if only it is missing. Every case is read again (`manifest_missing`), full texts too. The dossiers are found by their keys, and what the AI read stays valid, because it lies in the ledger by checksum. The state of the quota calculator starts anew. Open refill orders wait for the first manifest ([ai-round.md](ai-round.md#refill-orders-vbkbtasksdossier_refillpy)) |
+
+- **Order.** Stop every process on the old machine first and do not start it again: the process locks lie in the local work folder (`running/`), so two machines do not see each other's. Then copy, enter the paths in the config on the new machine and run the setup there.
+- **No message for an empty ledger.** If the log folder is missing, the start check reports it and no round runs. But the setup creates a missing log folder (`New-LogFolder`, `create_log_folder`), and in an existing folder `open_ledger` creates a missing `ledger.sqlite`. Whoever takes only config and memory along therefore goes on with an empty ledger.
+
+What an empty ledger means, with the dossiers still there:
+
+- Keywords and facts (`keyword`, `fact`) are gone: the AI reads all documents of the prepared dossiers again, running cases as `maintenance`, resting ones as `legacy`. This costs quota. Key facts follow where the facts come out differently.
+- No successful initial fill or update is known any more (`task_list._Ledger.text_session_since`): every dated correction in `_Notes.md` counts as open and makes the update due.
+- Every entry still in `dossier.refill` that can be carried out counts as open again: its part is noted and written again in all finished dossiers.
+- Failure counts, "once more" lines and open faults are forgotten: given-up files and steps get new attempts, a fault that persists is detected as new. The next quiet window begins with a sweep.
+- Lines of add-on tables are gone. Free folders keep their dossier ID only through their manifest; without work folder and ledger they get a new one.
+
 ## 5. Ledger (`vbkb/storage/ledger.py`)
 
 The only module with SQL. File `ledger.sqlite` in the log folder. Opened via `open_ledger(log_folder, *, addons=(), tables=())`; one connection per file per process (cache `_open`, key = normcased path), shared by threads under an `RLock`; `sqlite3.connect(timeout=WAIT_S=30.0, isolation_level=None, check_same_thread=False)`, `PRAGMA synchronous = FULL`. Writes run in `BEGIN IMMEDIATE … COMMIT`. Between processes SQLite orders writing.
@@ -141,7 +162,7 @@ Whoever only looks takes `open_read_only(log_folder, *, tables=(), incomplete=Fa
 
 Indexes: `attempt_dossier`, `once_more_dossier`, `keyword_checksum`, `fact_checksum`. Booleans are stored as `"yes"`/`"no"`; mail result as `"send"`/`"failed"`. Times as `clock.time_fact` text `%Y-%m-%dT%H:%M:%S` (local, no zone, seconds).
 
-Validation in `event_enter`: run events (`run_begin`, `run_finish`) need `run` and no trigger; fault events need a trigger. `mail_enter`: sent ⇒ no error; failed ⇒ non-empty error. `attempt_begin`: unit class must match the type; `dossier_id` required, except for an add-on type with `with_dossier=False`, where it must be `None`; `run` required. Add-on writing without attempt: `addon_line_enter` (table of `domain.AddonTable`), read by `addon_lines`/`last_addon_line`. `close(book)` drops the cached connection.
+Validation in `event_enter`: run events (`run_begin`, `run_finish`) need `run` and no trigger; `dossier_refill` needs `text` (the order as JSON `[part, mark]`) and no trigger; fault events need a trigger. `mail_enter`: sent ⇒ no error; failed ⇒ non-empty error. `attempt_begin`: unit class must match the type; `dossier_id` required, except for an add-on type with `with_dossier=False`, where it must be `None`; `run` required. Add-on writing without attempt: `addon_line_enter` (table of `domain.AddonTable`), read by `addon_lines`/`last_addon_line`. `close(book)` drops the cached connection.
 
 ### Structure check and add-ons
 
@@ -268,7 +289,7 @@ Dossier name (bracket rule, `names`/`dossier_name`/`fits`): candidates `<name>`,
 
 ### `change.py` — is a case due
 
-`due(...)` → `Reason`: `manifest_missing`, `folder_change` (path, folder time, file set, date or size differ; contents of packed files do not count), `rating_deviates` (imprint from `rating(value)`: `read.core_documents`, `features.archives.enabled`, all `read.*` list settings, checksum of `dossier.page`, plus overall checksum), `without_result` (only in sweep: `only_in_sweep`). `compare` (new / gone / replaced by checksum), `duplicates` (same checksum at several places, attachments as `<mail> › <name>`).
+`due(...)` → `Reason`: `manifest_missing`, `folder_change` (path, folder time, file set, date or size differ; contents of packed files do not count), `rating_deviates` (imprint from `rating(value)`: `read.core_documents`, `features.archives.enabled`, all `read.*` list settings, checksum of the page shape, plus overall checksum; the page shape is `dossier.page` together with `dossier.header_fields`, without header fields `dossier.page` alone), `without_result` (only in sweep: `only_in_sweep`). `compare` (new / gone / replaced by checksum), `duplicates` (same checksum at several places, attachments as `<mail> › <name>`).
 
 ### `series_rule.py` — mass data read by sample
 
@@ -285,13 +306,15 @@ Two steps around I/O: `proposal(files, SeriesRule)` groups files by `collection_
 - Window for archived cases: `legacy_rest` builds a second `Rest` from `times.legacy_window_start`/`_end` (0/0) and `times.legacy_rest_days` ([5, 6]); start equal to end = the quiet window itself. It says when archived (resting) cases may be prepared ([ai-round.md](ai-round.md)).
 - Energy saving mode: all seven weekdays in `times.rest_days` (`energy_saving`). The wake plan (`wake_from`, `wake_times`, `next_wake`) uses `times.wake_every_h`, `wake_free_day_every_h`, `wake_night_every_h`, `wake_window_start`/`_end`; `stay_awake` decides whether the machine is held (flow: [service.md](service.md)). After a change of a key in `WAKE_KEYS` the setup has to run again (`vbkb set` and the admin interface say so; `vbkb wake-times` prints the plan).
 
-Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (unsuccessful counts, `LIMIT = 2`), `fault_state.py` (open faults from `system` events), `facts_list.py` (facts of a dossier merged from sources, parties, revokes), `reconcile_rule.py` (`NL-xx` catalog and checks, see [reconcile.md](reconcile.md)), `answer_lines.py` (the AI answers in plain lines: one field table gives both the answer section of the job and the reader, see [ai-round.md](ai-round.md)).
+Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (unsuccessful counts, `LIMIT = 2`), `fault_state.py` (open faults from `system` events), `facts_list.py` (facts of a dossier merged from sources, parties, revokes), `reconcile_rule.py` (`NL-xx` catalog and checks, see [reconcile.md](reconcile.md)), `answer_lines.py` (the AI answers in plain lines: one field table gives both the answer section of the job and the reader, see [ai-round.md](ai-round.md)), `shape_change.py` (`judge`: what a change of `dossier.page`, `dossier.header_fields` or the value lists means for each part of the finished dossiers), `refill_order.py` (`of_change`: which orders in `dossier.refill` such a change needs; `entered`, `without`: the list with or without orders for parts; used by `vbkb set` and the admin interface, see [config-and-addons.md](config-and-addons.md)).
 
 ## 10. Failure behavior summary
 
 | Situation | Result |
 |---|---|
 | ledger file corrupt / foreign structure | `ledger.NotReadable` (Environment); start check reports; nothing written |
+| log folder missing | start check reports; never created at a start |
+| ledger file missing in an existing log folder | created empty by the next `open_ledger`, without a message (consequences: [Moving the scan machine](#moving-the-scan-machine)) |
 | file store unreachable | `domain.Environment` from `file_store`; flows may escalate to `RunImpossible` |
 | JSON part broken | `files.Unreadable` — never treated as missing (manifest and text-cache entries that do not match the format exactly count as missing and are re-read) |
 | short lock not obtained in 10 s | `locks.Occupied` + warning line with holder |
@@ -317,6 +340,7 @@ Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (un
 | core documents, phases, own work | `vbkb/rules/document_rule.py` |
 | quiet window, window for archived cases, wake plan, sweep interval | `vbkb/rules/time_rule.py` |
 | form of the AI answer lines | `vbkb/rules/answer_lines.py` |
+| consequences of a changed page shape, refill orders it needs | `vbkb/rules/shape_change.py`, `vbkb/rules/refill_order.py` |
 | retry limit | `LIMIT` in `vbkb/rules/tally_rule.py` |
 | new file family | new module in `vbkb/storage/` (the only layer with file names) |
 

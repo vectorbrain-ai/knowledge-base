@@ -465,7 +465,7 @@ active cases) waits, and the state of the archived cases.
 | Line | Meaning |
 |---|---|
 | "Running, not yet prepared" | Active cases still waiting for their initial fill, with the amount of text. They come first and may use up the budget or the subscription |
-| "To be refilled" | Dossiers in which parts are still missing |
+| "To be refilled" | Dossiers in which parts are still missing or are to be written anew |
 | "Archived cases" | Resting cases filled and open, with the forecast |
 | "Abandoned dossiers" | Dossiers the AI has given up on |
 

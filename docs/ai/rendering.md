@@ -75,6 +75,7 @@ No CLI command renders pages on its own; rendering is a step inside other flows.
 | `flows/requests.py` `afterwards()` | `web_output.maintain()` | after inbox requests ([requests.md](requests.md)) |
 | `flows/ai_round.py` `_Round.errors_align()` | `document_errors.align()`: writes or removes `errors.md`; only on a change `dossier_publish.change()` and `web_page()` | AI round: after a documents step, and for the dossiers the task list reports in `errors` ([ai-round.md](ai-round.md)) |
 | `flows/ai_round.py` `_Round.line_align()` | `dossier_session.line_align()`: writes the "Not possible:" line into `edit.md` if a step is given up and no fitting line stands there; only then `dossier_publish.change()` and `web_page()` | AI round: at the start for the dossiers the task list reports in `not_possible`, and after successful key facts removed the line ([ai-round.md](ai-round.md)) |
+| `tasks/dossier_refill.py` `work()` | `dossier_publish.change()` notes the ordered parts in the state (`rewrite`), their content stays; `web_page()` for each dossier noted | AI round, before its task list, while refill orders are open ([ai-round.md](ai-round.md)) |
 | `flows/run.py` `errors_clear()` (also from `flows/requests.py`) | `document_errors.clear()`: removes `errors.md`, rebuilds as above | the documents are asked for anew (case read by hand, request) |
 | `flows/deep_scan_trace.py` `result()` | `web_output.overview_write()` | after a full-text pass ([deep-scan.md](deep-scan.md)) |
 | `flows/tick.py` | `heartbeat.state_write()`; `_ai_page_write()` → `web_output.ai_page_write()` or `overview_write(with_lists=False, ai=ai)` | every tick ([service.md](service.md)) |
@@ -164,8 +165,8 @@ sequenceDiagram
    `_Parts\header.json`, then header-flagged fields from snippets (first value wins), then
    program fields: `folder_path` (single-quoted), `incorporated_until`,
    `change_incorporated_until` (from `state.change_until`), `still_not_incorporated`,
-   `count_documents`, `deep_scan_state`, `excluded`, `tags: [...]`. Names in `_SCRIPT_FIELD`
-   (also `base`) cannot be overridden by company fields.
+   `count_documents`, `deep_scan_state`, `excluded`, `tags: [...]`. Names in
+   `page_shape.PROGRAM_FIELDS` (also `base`) cannot be overridden by company fields.
 2. `# <num> — <name>`.
 3. The literal line `wording.text("web.index_ref")` — `web_pages.dossier_page` searches for this
    exact line and drops it from the HTML view.
@@ -323,6 +324,8 @@ tick can call it every time. Details of the connector display: [ai-connector-cla
 `shape(round_)` reads `dossier.page`, `dossier.header_fields`, `dossier.value_lists` and checks
 them; messages go to `PageShape.error` (`valid` = none). Invalid shape: no `_Project.md` rebuild,
 no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as a warning.
+`of_values(values)` builds the same shape from the values of all settings, without a round
+(`rules/refill_order.py` compares the shape before and after a change).
 
 - Section `source`: `ai`, `facts` (carry `snippet` parts, `_Parts\<part>.json`), `script`
   (`script`: `inventory`/`further`/`edit`, each at most once), `fixed` (needs `text`). Exactly one
@@ -339,6 +342,21 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
 - Values: `value_check`/`missing`/`only_known`/`has_content`; empty is always valid; dates
   `YYYY`, `YYYY-MM` or `YYYY-MM-DD`; foreign fields are dropped when rendering. `party_field_check`
   checks `features.parties.fields` the same way.
+
+## Refill sentences (`render/refill_text.py`)
+
+Turns `refill_order.Consequences` (what a change of the page shape or value lists means for
+finished dossiers) into sentences of the set language, for `vbkb set` and the admin interface
+([config-and-addons.md](config-and-addons.md#writing-the-config)); nothing of it goes onto a page.
+
+- `groups()`: up to three `Group`s in fixed order, `quota` (AI writes anew), `free` (without AI),
+  `keep` (stays until a refill is ordered); one `refill.line` per reason with all its parts. A part
+  that is refilled, or written in every finished dossier, shows only its decisive reason.
+- `notes()`: `refill.note.*` for the change as a whole, `waiting` naming parts with an earlier order.
+- `staying()`: parts that stay in at least some dossiers, what an order could fill anew.
+- `name()`: section title with file name, or header / project page (`refill.part.*`).
+- Keys: `refill.group.<kind>`, `refill.line`, `refill.part.*`, `refill.reason.<reason>` (values of
+  `rules/shape_change.py` `Reason`; `refill.reason.page` for the page itself), `refill.note.*`.
 
 ## Wording catalog and language
 
@@ -359,7 +377,8 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
   language. Missing key or placeholder → `KeyError`; no fallback language.
 - Key prefixes used here: `case_page.*`, `document_index.*`, `side_sheets.*`, `web.*`
   (`web.start_page.*`, `web.list.*`, `web.activity.*`, `web.dossier.*`, `web.general.*`,
-  `web.ai.*`, `web.night_run.*`), `parties.*`, `time.*`, `weekday.*`, `full_text.*`, `ai.forecast_*`.
+  `web.ai.*`, `web.night_run.*`), `parties.*`, `time.*`, `weekday.*`, `full_text.*`, `ai.forecast_*`;
+  `refill.*` for [refill sentences](#refill-sentences-renderrefill_textpy).
 - Date forms come from the catalog (`time.date`, `time.month`, `time.date_time`), e.g. de
   `DD.MM.YYYY`, en ISO. `web.night_run.*` templates are shipped wholesale into the start page
   script (`_night_script`).
@@ -433,6 +452,7 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
 | `vbkb/render/web_pages.py` | all HTML: style, scripts, start/list/activity/general/AI pages, dossier web page, Markdown→HTML, file links |
 | `vbkb/render/wording/<code>.py` | every visible text and language defaults; add a key to all language files |
 | `vbkb/render/wording/__init__.py` | composed texts (times, incidents, mail texts) |
+| `vbkb/render/refill_text.py` | sentences on what a settings change means for finished dossiers |
 | `vbkb/tasks/dossier_publish.py` | gate parts → page; web page assembly; reference order; `NAMES` of linked pages |
 | `vbkb/tasks/web_output.py` | collecting values for overview pages, AI page, dossier structure |
 | `vbkb/tasks/case_read.py` | when index/sidecar/inventory are built during ingest |

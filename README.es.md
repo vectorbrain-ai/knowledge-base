@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Licencia: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Estado: beta abierta 0.8.3.0" src="https://img.shields.io/badge/status-open%20beta%200.8.3.0-orange">
+  <img alt="Estado: beta abierta 0.8.4.0" src="https://img.shields.io/badge/status-open%20beta%200.8.4.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Pruebas en Windows y Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -32,11 +32,15 @@ están, lleva un expediente por caso y lo escribe todo en Markdown en una carpet
 *memoria*. Tu IA lee la memoria, en el mismo equipo o en cualquier puesto de trabajo de la red. Tus
 archivos no se tocan.
 
+**Para situarlo:** vbkb va en la dirección de SharePoint con Copilot, no en la de Paperless-ngx. La IA
+responde preguntas a partir de los documentos de tu empresa, solo que de forma abierta y en tu propio
+servidor.
+
 **Basta con un equipo.** La red es una opción, no un requisito; mira
 [Dos formas de instalarlo](#dos-formas-de-instalarlo).
 
 > [!NOTE]
-> **Beta abierta, versión 0.8.3.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
+> **Beta abierta, versión 0.8.4.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
 > Los ajustes y los formatos de la memoria aún pueden cambiar antes de la 1.0: lee las notas de la versión
 > antes de actualizar. ¿Has encontrado un fallo?
 > [Avísanos](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Las preguntas
@@ -56,6 +60,36 @@ documentos que todavía no son texto: PDF, escaneos, Word, Excel, correos. Da ig
 
 No compensa si tus archivos ya son texto plano o si trabajas en un único proyecto largo: tu IA
 puede leerlos directamente.
+
+## ¿No es lo mismo que Paperless-ngx?
+
+No, está hecho para otra tarea. **Paperless-ngx** es un archivo: metes en él facturas, recibos y
+correspondencia, y allí se etiquetan y se gestionan. Eso lo hace muy bien.
+
+**vbkb** no gestiona recibos. Lee las carpetas en las que una empresa trabaja desde hace años, con
+contratos, planos, ofertas y correspondencia, y las deja donde están. Cada caso recibe un expediente,
+y tu IA lo usa para responder las preguntas del día a día. En secretaría preguntan: ¿Quién es el
+cliente, quién es la persona de contacto y cuál es el número de teléfono? El ingeniero pregunta:
+¿Dónde se contradicen el informe pericial y las mediciones? El jefe pregunta: ¿Qué acordamos en su
+día?
+
+Los dos funcionan bien uno al lado del otro: Paperless para los recibos, vbkb para los proyectos.
+
+## ¿Y Microsoft 365 Copilot?
+
+Esa es la comparación más cercana: también ahí una IA responde preguntas a partir de los documentos
+de la empresa. Copilot está hecho para datos que están en la nube de Microsoft. **vbkb** abre a la IA el
+servidor de archivos que ha ido creciendo con los años, allí donde está, sin mudanza, y crea por sí
+solo un expediente para cada caso. Para esta tarea puede sustituir a Copilot. Para las reuniones y el
+trabajo en Word, no; con el correo, por ahora solo ayuda en Thunderbird, y todavía no conoce permisos
+por persona.
+
+- **Libre y abierto.** El código fuente es abierto y el programa no cuesta nada, tampoco por empleado.
+  Solo pagas la IA que elijas.
+- **Tus expedientes se quedan en tu servidor**, como archivos de texto plano que también se pueden leer
+  sin vbkb.
+- **Tú decides qué IA trabaja con ellos.** A su proveedor solo llega lo que la IA tiene que leer para
+  su trabajo. Con un modelo local, todo se queda en casa.
 
 ## Qué lo hace distinto
 
@@ -99,6 +133,10 @@ Telegram.
 - **Archivos sencillos, cualquier IA.** La memoria es Markdown y HTML sencillo: página de inicio,
   páginas de caso, búsqueda de texto completo. Cualquier IA del puesto de trabajo puede leerla, y
   tú también.
+- **Trabaja con él tu correo.** Opcional, para Thunderbird: un clic archiva un correo o sus adjuntos en
+  la carpeta correcta del caso. Una frase como «responde que el viernes está bien y apunta la cita»
+  prepara las dos cosas. Para algo más grande, le pasas el correo a tu IA y escribes la respuesta con
+  ella. Cada respuesta la lees y la envías tú.
 - **Pregunta desde fuera.** Complementos opcionales: preguntar por correo o Telegram, recibir los
   originales, guardar un documento en la carpeta correcta con una frase.
 - **Funciona solo, dentro de tus límites.** Un servicio que busca cambios cada pocos minutos,
@@ -108,6 +146,10 @@ Telegram.
 - **Ajustes en el navegador.** `vbkb admin` abre la administración en el equipo de escaneo: qué está
   haciendo ahora mismo, cada ajuste con su explicación, contraseñas y claves, y copias de seguridad
   de los ajustes que puedes restaurar.
+- **Expedientes a la medida de tu negocio.** Un editor en la administración muestra en forma de árbol
+  qué figura en un expediente. Empieza con una plantilla, como despacho de abogados o empresa de
+  construcción en alemán, o proveedor de equipamiento en inglés y español, y cámbiala. Antes de que
+  guardes, te dice qué significa eso para los expedientes que ya están terminados.
 
 <p align="center">
   <img src=".github/assets/admin-waking.png" width="900"
@@ -183,6 +225,7 @@ IA, o Claude Code si tienes una suscripción de Claude. Todo paso a paso está e
   iniciada.
 - **Despertar:** que vbkb pueda despertar un equipo dormido en el modo de ahorro de energía depende
   del hardware y de los ajustes de energía del sistema.
+- **Asistente de correo:** Thunderbird 140 o posterior, no de Snap ni Flatpak. Outlook no es compatible.
 - **Estructura de carpetas:** una carpeta de caso por asunto (mira
   [Para qué está hecho](#para-qué-está-hecho)).
 - **Seguridad:** el equipo de escaneo lee documentos de desconocidos, y la IA puede dejarse engañar
@@ -210,7 +253,8 @@ Salvo la guía de instalación y la guía para el personal, la documentación es
   propia supervisión o herramientas.
 - **[Guía para el personal](docs/user-guide.es.md)**: para el puesto de trabajo: las páginas del
   caso, notas, peticiones, preguntar a la IA; preguntas desde fuera por
-  [correo](docs/user-guide-mail.es.md) y [Telegram](docs/user-guide-telegram.es.md).
+  [correo](docs/user-guide-mail.es.md) y [Telegram](docs/user-guide-telegram.es.md);
+  el [asistente de correo para Thunderbird](docs/user-guide-mail-assistant.es.md).
 - **En la memoria**: la instalación deja allí la documentación para que la IA de cada puesto de
   trabajo pueda responder preguntas sobre vbkb.
 

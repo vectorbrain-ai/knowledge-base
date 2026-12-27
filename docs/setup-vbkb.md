@@ -235,6 +235,33 @@ From then on the skills come from the memory by themselves: opencode reads them 
 there at every start, Claude Code gets them through the sync at every start — the setup skill
 itself included.
 
+## Mail assistant for Thunderbird, if you want it
+
+With the mail assistant, the AI works on mails from Thunderbird. A button at the mail opens a small window:
+there you file the mail or its attachments in the right case with one click, or write a short instruction
+in the text field, such as "Reply that we will check it by Friday". For anything bigger, you hand the mail
+over to your AI agent and work on it with the agent in a conversation. You always send the mail yourself.
+
+The setup of the workstation does not install it and does not ask about it. Once the workstation is ready,
+tell your AI agent:
+
+> **"Set up the mail assistant."**
+
+It guides you through: you start a small setup program yourself, install an add-on in Thunderbird and check
+its settings. No admin rights are needed.
+
+- **Python 3.14** is needed by the helper program that connects Thunderbird with the AI. If it is missing,
+  the setup gets it: on Linux with `uv` from astral.sh for your user account, on Windows from
+  www.python.org (about 12 MB), only into the folder `vbkb-mail\program` in your user folder. If a firewall
+  blocks these addresses, allow them or install Python 3.14 yourself beforehand.
+- **By hand:** if you want to do every step yourself, tell the AI agent so, or follow the instructions in
+  `manual-setup.md` in the folder `skills/vbkb-mail/assets` of the program.
+- **After an update of vbkb** the mail assistant does not renew itself. Say the sentence once more, and then
+  install the new add-on.
+
+Using it, privacy, renewing and removing:
+[Mail assistant for Thunderbird](user-guide-mail-assistant.en.md).
+
 ## Scan machine and workstation on one computer
 
 That works: set up the scan machine first, then the workstation on the same computer.
@@ -258,9 +285,35 @@ value, enter a reason and press "Save". The change applies from the next round o
 Passwords are saved one by one with "Set"; they are never shown. Settings that are rarely needed
 appear when you switch on "Advanced".
 
+**Structure of the dossier:** on the page "Dossier" you decide what the dossiers contain and what the AI
+looks for. On the left you see the structure as a tree, on the right you edit the place you have selected. A
+"snippet" is a part of the dossier on one topic, which the AI writes following an instruction of its own.
+
+- **Starting with a template:** under "Templates" you take over a whole structure or single snippets. A
+  whole structure replaces your sections, header fields and value lists.
+- **Adding something of your own:** "New snippet" takes you in five steps from the question the dossier
+  should answer to the place on the project page.
+- **Checking search patterns:** for date, postal code and mail address, "Try it on a text" shows you at once
+  what the pattern finds.
+
+"Undo" takes back the last step; until you save, nothing applies yet. Before saving, read under "What this
+means for finished dossiers" what the AI writes anew and what stays. A new field, for example, makes it write
+that part anew in all finished dossiers; this uses AI quota.
+
+If you change only the instruction to the AI, finished dossiers stay as they are. If they are to follow the
+new instruction too, press "Fill anew in all finished dossiers" at that part and save. This uses AI quota as
+well, a lot of it if you have many dossiers.
+
+Until the AI has written a dossier anew, the text so far stays there. Only if it no longer fits the changed
+structure does it say "not captured yet" in that place.
+
 **Backups:** on the page "Backups", "Create backup" keeps the current state of the settings, and
 "Restore" brings it back; before that you see what will change. Passwords, dossiers and documents are
 not included. Saving does not create a backup by itself, restoring does so beforehand.
+
+Only the settings come back, not the content of the dossiers. If this brings back a field that you had
+removed, it may stay empty in finished dossiers; the page does not point this out. In that case, press "Fill
+anew in all finished dossiers" at that part.
 
 **Waking and sleeping:** whether the computer may sleep is chosen on the page "Operating times" under
 "Operating mode", the wake times on the page "Waking and sleeping". Both show what the week then looks
@@ -280,8 +333,9 @@ Personnel files, payroll and other private folders should never be read. Tell th
 scan machine which folders stay out, for example "never read the folder Personnel". Files from these
 folders are not sent by mail or Telegram either.
 
-Exclude such folders before the scan machine reads them. If you block a case only later, its dossier,
-the notes and the parties stay in the memory.
+Exclude such folders before the scan machine reads them. A block only affects future reading, even if you
+enter it in the administration under "Excluded folders": what the AI has already written into a dossier
+stays. If you block a whole case only later, its dossier, the notes and the parties stay in the memory.
 
 **Caution:** a block does not apply to a folder below it that you have entered as a data source of
 its own. That folder needs its own block. The rules behind it are in the appendix ("Excluding folders:
@@ -307,7 +361,7 @@ much is still open is shown by `vbkb ai-run --quota-report`:
 | Line | What it counts |
 |---|---|
 | "Running, not yet prepared" | cases with changes in the last seven days that the AI has never filled, and how much text that is; they come first |
-| "To be refilled" | dossiers in which parts are still missing after the first filling |
+| "To be refilled" | dossiers in which parts are still missing after the first filling or are to be written anew |
 | "Archived cases" | cases without a change in the last seven days: filled, open and roughly when they will be done; "nothing open" means: all have been filled once |
 
 ### Switching to energy saving mode
@@ -498,6 +552,27 @@ two start lines.
 
 Finally, renew the skills as above.
 
+## Moving the scan machine
+
+**The log folder must move too.** Only there is recorded what the AI has read from each document. If it is
+missing on the new computer, the setup creates an empty one without warning you, and the AI reads the
+documents of all finished dossiers once more. This uses AI quota.
+
+1. **Stop the old computer first**, and do not start vbkb there again; two scan machines do not notice each
+   other. Take out continuous operation in the code folder (Linux `./vbkb_setup.sh --remove`, Windows the
+   script from Part 1 with `-Remove` instead of `-Setup`). Whatever is still running, end it yourself: on
+   Linux with `systemctl --user stop vbkb-service.service vbkb-ai.service`, on Windows the `python.exe` of
+   vbkb in Task Manager.
+2. **Copy to the new computer**, before you set anything up there: the log folder, the config folder
+   `_Config` and the file with the passwords. Take the work folder along too, otherwise the scan machine
+   reads all cases in again. Copy the memory only if it is on the old computer.
+3. **Set up the new computer** as in Part 1. Tell the AI agent right away that the scan machine has moved
+   and where the copied folders are. These paths must be in the config before you start continuous
+   operation.
+
+If the memory is in a different place afterwards, say "set up this workstation" once more on every
+workstation and give the new path.
+
 ## Everyday commands
 
 | Command | What it does |
@@ -511,6 +586,7 @@ Finally, renew the skills as above.
 | `vbkb wake-times` | Show the wake times of energy saving mode for each day of the week |
 | `vbkb value <key>` | Show one value of the config |
 | `vbkb set <key> <value> --reason "…"` | Change one value of the config, then check; short lists of numbers in single quotes, other lists and objects as JSON in a file: `--value-file <file>` instead of `<value>` |
+| `vbkb set <key> <value> --preview` | Only show what the change means for finished dossiers, for example with a new structure of the dossier; writes nothing, no reason needed |
 | `vbkb test-mail` | Send the test fault mail to all recipients |
 | `vbkb docs` | Put the docs into the memory (done by the setup) |
 
@@ -636,7 +712,7 @@ Paths go from the root of the drive; `*` stands for exactly one folder name, `**
 of levels; upper and lower case do not matter; everything below an excluded folder is excluded
 too. `vbkb check` reports an entry that matches no folder. For single folders there is also
 `storage.blocklist`; a folder in it stays blocked even after it is renamed. In the administration both
-are on the page "Data sources" ("Excluded folders" and "Blocklist").
+are on the page "Data sources" ("Excluded folders" and "Blocked folders").
 
 Both apply to reading in and to sending originals. Anyone who asks for a blocked file gets the same
 answer as if it did not exist. If a folder below a block is entered as a source of its own, the block

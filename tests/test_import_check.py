@@ -673,9 +673,11 @@ DOCS_FILES: frozenset[str] = frozenset(
         "docs/user-guide.en.md",
         "docs/user-guide-mail.en.md",
         "docs/user-guide-telegram.en.md",
+        "docs/user-guide-mail-assistant.en.md",
         "docs/user-guide.es.md",
         "docs/user-guide-mail.es.md",
         "docs/user-guide-telegram.es.md",
+        "docs/user-guide-mail-assistant.es.md",
     }
 )
 # Docs for people also ship as PDF: next to its Markdown source (same name, `.pdf`), and the

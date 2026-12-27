@@ -189,7 +189,7 @@ Example from the demo data: `demo/projects/P-2026-014 …` is a case of the proj
 
 - `list_files(folder, round_)` calls `file_store.file_list`. It uses the blocks/excludes of the volume the folder actually lies on, falling back to the folder type. It ignores `read.ignore_file_names` (default `thumbs.db`, case-insensitive) plus `_Notes.md`. Office lock files `~$…` and symlinks are always missing (symlinks are never followed). Blocked/excluded subfolders are not entered and are missing with everything below. An unreadable folder raises `domain.Environment`.
 - `state(items)` is SHA-256 over folder time plus `(rel_path, date, size)` per file. It is the attempt unit `domain.AttemptCase(folder_name, state)`.
-- `due(assignment, items, round_)` calls `change.due`, which returns `Reason.MANIFEST_MISSING`, `FOLDER_CHANGE` (other path/folder time/file set/date/size), `RATING_DEVIATES` or `WITHOUT_RESULT`. The rating is computed by `change.rating(round_.value)` over `read.core_documents`, `features.archives.enabled`, the `read.*` lists and the checksum of `dossier.page`. Its keys are `manifest.RATING_FIELDS`.
+- `due(assignment, items, round_)` calls `change.due`, which returns `Reason.MANIFEST_MISSING`, `FOLDER_CHANGE` (other path/folder time/file set/date/size), `RATING_DEVIATES` or `WITHOUT_RESULT`. The rating is computed by `change.rating(round_.value)` over `read.core_documents`, `features.archives.enabled`, the `read.*` lists and the checksum of the page shape: `dossier.page` together with `dossier.header_fields`, without header fields `dossier.page` alone. Its keys are `manifest.RATING_FIELDS`.
 - `read(...)`:
   - `attempt.tally(kind=CASE, …)`. If `abandon` is set (`tally_rule.LIMIT` = 2 unsuccessful attempts at the same state since the last "once more"), the case is not touched and `was_read=False`.
   - Otherwise the work runs inside `attempt.attempt(...)`: `_Read(...).execute()`.
@@ -270,8 +270,9 @@ flowchart TD
 
 - `read(path, depth, values)` dispatches by extension, after these checks in order: Office lock file, no reader, empty file. Beginning extensions: `EXTENSION_BEGINNING` = pdf, docx, xlsx, xlsm, xls, doc, txt, csv, md, msg, eml. Full depth (`EXTENSION_FULL`) excludes mails. Kind = extension (`text-pdf` for PDF, `xlsm` becomes `xlsx`).
 - Mails (`.eml` via `email`, `.msg` via olefile) yield subject, sender, mail date and attachment list (name, checksum) into the manifest entry, plus the attachments as container content.
-  - `.eml` text (`_eml_shown`): all visible `text/plain` and `text/html` parts in order, joined by a blank line, not into attached mails. Of a `multipart/alternative` one version: plain before HTML, unless it is empty. A named inline text part gets `[name]` in front and stays an attachment.
-  - `.eml` attachments (`_eml_files`, for both lists): what `iter_attachments` names, without unnamed text parts that stand in the text; then files inside any version of a `multipart/alternative`, each once. Embedded images, style sheets, RTF versions and calendar parts there do not count. A further text part with an unknown character set stays an attachment.
+  - `.eml` text (`_eml_shown`): all visible `text/plain` and `text/html` parts in order, joined by a blank line, not into attached mails. Of a `multipart/alternative` one version: plain before HTML, unless it is empty. A named inline text part gets `[name]` in front and stays an attachment; one part alone stays exactly as it is. If the mail text itself has an unknown character set, the read fails.
+  - `.eml` attachments (`_eml_files`, for the attachment list and the container content): what `iter_attachments` names, without text parts that stand in the text and are unnamed or the first text of a version of a `multipart/alternative` (also with a name); then files inside any version of a `multipart/alternative`, each once. Embedded images there do not count, nor do style sheets, RTF versions (`text/rtf`) and calendar parts unless marked as an attachment. A further text part with an unknown character set stays an attachment.
+  - Only the container content (`_eml_layer`, `_eml_parts`) opens nested multiparts, reads just the signed content of a signed mail (the signature is no attachment there) and goes into attached mails; the text parts `iter_attachments` names in those stay attachments.
 - Special text sources (literal values):
   - `"lock_file"` (Office `~$` file)
   - `"ohne-leser"` (no reader: name only, warning `"no text extractor for .<ext>"`)
@@ -280,7 +281,7 @@ flowchart TD
   - kind `"ohne-endung"` for a file without an extension
 - PDF:
   - Text comes from `pdftotext` (`machine.pdftotext`).
-  - If the whole text is below `read.scan_threshold_char` (default 20 real characters), the file is a scan: OCR of the first `read.ocr_pages` pages (default 2; pypdfium2 renders a gray PGM at 300 dpi, Tesseract with `--dpi 300` `machine.tesseract` and optional `machine.tessdata`, language `read.ocr_language`, default `eng`), kind `scan-pdf`, source `ocr`. Each OCR page starts with `===== Page N =====`. Only pages with an image or vector drawing are recognized.
+  - If the whole text is below `read.scan_threshold_char` (default 20 real characters), the file is a scan: OCR of the first `read.ocr_pages` pages (default 2; pypdfium2 renders a gray PGM at 300 dpi, Tesseract with `--dpi 300` `machine.tesseract` and optional `machine.tessdata`, language `read.ocr_language`, default `eng`), kind `scan-pdf`, source `ocr`. Each OCR page starts with `===== Page N =====`. Only pages with an image or vector drawing are recognized. Each Tesseract call runs with `OMP_THREAD_LIMIT=1`: pages are already recognized in parallel.
   - A single page larger than `read.ocr_max_edge_inch` (default 17) is skipped with a warning.
   - In a text PDF, pages below the threshold that contain an image or drawing are OCR'd, at most `read.ocr_pages` of them at beginning depth (`truncated` if more).
 - Word `.docx` uses python-docx. `.doc` uses LibreOffice (`machine.soffice`, deadline `read.deadline_soffice_s`, never two at once, profile under `<work_dir>/running/reader/_soffice_profile`). Excel uses openpyxl/xlrd (`read.xlsx_max_lines`). Excel values are the last saved ones (no formulas). Plain text (txt, csv, md; text source `klartext-<charset>`) is capped by `read.plain_text_max_bytes`; at beginning depth only as many bytes as the truncation needs are read.
@@ -308,8 +309,9 @@ flowchart TD
 - Unrecognized folders are listed down to `features.folder_directory.depth` (default 4).
 - Collection folders are listed with all years.
 - Locked/excluded folders are left out.
+- A folder below the volume root whose listing is denied (`PermissionError`; on Windows only error 5) stays in the directory without anything below it; a warning is logged and the walk goes on.
 
-`features.folder_directory.enabled` is on by default (fallback of the workstation navigation). If it is off, the directory is removed. `maintain` returns `Outcome` `WRITTEN`/`UNCHANGED`/`REMOVE` (was removed)/`DISABLED` (off, nothing there)/`UNREACHABLE` (a volume or folder is not reachable: the old directory stays).
+`features.folder_directory.enabled` is on by default (fallback of the workstation navigation). If it is off, the directory is removed. `maintain` returns `Outcome` `WRITTEN`/`UNCHANGED`/`REMOVE` (was removed)/`DISABLED` (off, nothing there)/`UNREACHABLE` (a volume cannot be listed, or a folder below it fails with any other read error: the old directory stays).
 
 ## Publishing the dossier (`vbkb/tasks/dossier_publish.py`)
 
@@ -366,7 +368,7 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
   - `features.sidecar.*`
   - `features.parties.*`
   - `features.folder_directory.enabled`/`depth`
-- Rating: a change of `read.core_documents`, `features.archives.enabled`, the `read.*` lists or `dossier.page` makes **every** case due (`RATING_DEVIATES`).
+- Rating: a change of `read.core_documents`, `features.archives.enabled`, the `read.*` lists, `dossier.page` or `dossier.header_fields` makes **every** case due (`RATING_DEVIATES`).
 
 ## Failure behavior
 

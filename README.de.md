@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Lizenz: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Stand: offene Beta 0.8.3.0" src="https://img.shields.io/badge/status-open%20beta%200.8.3.0-orange">
+  <img alt="Stand: offene Beta 0.8.4.0" src="https://img.shields.io/badge/status-open%20beta%200.8.4.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests unter Windows und Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -32,11 +32,15 @@ Ihre Ordner dort, wo sie liegen, führt je Vorgang eine Akte und schreibt alles 
 einen eigenen Ordner, das *Gedächtnis*. Ihre KI liest das Gedächtnis, auf demselben Rechner oder an
 jedem Arbeitsplatz im Netz. Ihre Dateien bleiben unberührt.
 
+**Zur Einordnung:** vbkb geht in die Richtung SharePoint mit Copilot, nicht in die Richtung
+Paperless-ngx. Die KI beantwortet Fragen aus den Unterlagen Ihrer Firma, nur offen und auf Ihrem
+eigenen Server.
+
 **Ein Rechner genügt.** Das Netz ist eine Möglichkeit, keine Voraussetzung — siehe
 [Zwei Arten der Einrichtung](#zwei-arten-der-einrichtung).
 
 > [!NOTE]
-> **Offene Beta, Version 0.8.3.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
+> **Offene Beta, Version 0.8.4.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
 > Einstellungen und Formate im Gedächtnis können sich vor 1.0 noch ändern — lesen Sie vor jedem
 > Update die Versionshinweise. Einen Fehler gefunden?
 > [Melden Sie ihn](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Fragen und
@@ -57,6 +61,34 @@ arbeitet oder ein ganzes Büro, spielt keine Rolle; es zählt die Größe des Be
 
 Es lohnt sich nicht, wenn Ihre Dateien schon einfacher Text sind oder Sie an einem einzigen langen
 Projekt arbeiten: Das kann Ihre KI direkt lesen.
+
+## Ist das nicht dasselbe wie Paperless-ngx?
+
+Nein, es ist für eine andere Aufgabe gebaut. **Paperless-ngx** ist ein Archiv: Sie geben Rechnungen,
+Belege und Post hinein, und sie werden dort verschlagwortet und verwaltet. Dafür ist es sehr gut.
+
+**vbkb** verwaltet keine Belege. Es liest die Ordner, in denen eine Firma seit Jahren arbeitet, mit
+Verträgen, Plänen, Angeboten und Schriftverkehr, und lässt sie dort, wo sie sind. Zu jedem Vorgang
+entsteht eine Akte, und Ihre KI beantwortet daraus die Fragen des Alltags. Das Sekretariat fragt:
+Wer ist der Auftraggeber, wer der Ansprechpartner, und wie ist die Telefonnummer? Der Ingenieur
+fragt: Wo widersprechen sich Gutachten und Leistungsverzeichnis? Der Chef fragt: Was haben wir
+damals vereinbart?
+
+Beides läuft gut nebeneinander: Paperless für die Belege, vbkb für die Projekte.
+
+## Und Microsoft 365 Copilot?
+
+Damit ist vbkb eher vergleichbar: Auch dort beantwortet eine KI Fragen aus den Unterlagen der Firma.
+Copilot ist für Daten gemacht, die in der Microsoft-Cloud liegen. **vbkb** erschließt den gewachsenen
+Dateiserver dort, wo er steht, ohne Umzug, und legt zu jedem Vorgang von selbst eine Akte an. Für
+diese Aufgabe kann es Copilot ersetzen. Für Besprechungen und das Arbeiten in Word tut es das nicht,
+bei Mails hilft es bisher nur in Thunderbird, und Rechte je Person kennt es noch nicht.
+
+- **Frei und offen.** Der Quelltext liegt offen, das Programm kostet nichts, auch nicht je
+  Mitarbeiter. Bezahlt wird nur die KI, die Sie wählen.
+- **Ihre Akten bleiben auf Ihrem Server**, als einfache Textdateien, die auch ohne vbkb lesbar sind.
+- **Welche KI damit arbeitet, entscheiden Sie.** An deren Anbieter geht nur, was die KI für ihre
+  Arbeit lesen muss. Mit einem lokalen Modell bleibt alles im Haus.
 
 ## Was es anders macht
 
@@ -99,6 +131,10 @@ Telegram darauf zu.
   und Archive.
 - **Schlichte Dateien, jede KI.** Das Gedächtnis ist Markdown und schlichtes HTML: Startseite,
   Vorgangsseiten, Volltextsuche. Jede KI am Arbeitsplatz kann es lesen, und Sie auch.
+- **Bearbeiten Sie Ihre Mails damit.** Freiwillig, für Thunderbird: Ein Klick legt eine Mail oder ihre
+  Anhänge im passenden Ordner des Vorgangs ab. Ein Satz wie „Antworte, dass Freitag passt, und trag
+  den Termin ein“ bereitet beides vor. Für alles Größere übergeben Sie die Mail Ihrer KI und
+  schreiben die Antwort gemeinsam. Sie lesen jede Antwort und schicken sie selbst ab.
 - **Fragen von unterwegs.** Zuschaltbare Zusatzmodule: Fragen per Mail oder Telegram, Originale
   zuschicken lassen, ein Dokument mit einem Satz in den richtigen Ordner ablegen.
 - **Läuft von selbst, in Ihren Grenzen.** Ein Dienst, der alle paar Minuten nach Änderungen
@@ -108,6 +144,10 @@ Telegram darauf zu.
 - **Einstellungen im Browser.** `vbkb admin` öffnet die Verwaltung auf dem Scan-Rechner: was er
   gerade tut, jede Einstellung mit einer Erklärung, Passwörter und Schlüssel und Sicherungen der
   Einstellungen, die Sie zurückholen können.
+- **Akten, zugeschnitten auf Ihren Betrieb.** Ein Editor in der Verwaltung zeigt als Baum, was in
+  einer Akte steht. Beginnen Sie mit einer Vorlage, etwa Kanzlei oder Bauunternehmen auf Deutsch oder
+  Ausstatter auf Englisch und Spanisch, und ändern Sie sie. Vor dem Speichern sagt er Ihnen, was das
+  für Akten bedeutet, die schon fertig sind.
 
 <p align="center">
   <img src=".github/assets/admin-waking.png" width="900"
@@ -182,6 +222,8 @@ KI-Runde — oder Claude Code, wenn Sie ein Claude-Abo haben. Alles Schritt für
 - **Windows-Dienst:** läuft nur, solange der Benutzer angemeldet ist, der ihn eingerichtet hat.
 - **Wecken:** Ob vbkb einen schlafenden Rechner im Energiesparmodus wecken kann, hängt von der
   Hardware und den Energieeinstellungen des Systems ab.
+- **Mailassistent:** Thunderbird ab Version 140, nicht aus Snap oder Flatpak. Outlook wird nicht
+  unterstützt.
 - **Ordneraufbau:** ein Vorgangsordner je Sache (siehe [Wofür es gebaut ist](#wofür-es-gebaut-ist)).
 - **Sicherheit:** Der Scan-Rechner liest Dokumente von Fremden, und KI lässt sich von dem, was sie
   liest, in die Irre führen. Betreiben Sie ihn ohne Adminrechte, wie es die
@@ -205,9 +247,10 @@ Außer der Einrichtungsanleitung und der Anleitung für Mitarbeiter ist die Doku
 - **[Adding a language](docs/new-language.md)** — eine neue Sprache ist ein Satz Dateien, kein Code.
 - **[Memory interface](docs/memory-interface.md)** — Orte und Formate im Gedächtnis, für eigene
   Überwachung oder Werkzeuge.
-- **[Anleitung für Mitarbeiter](docs/user-guide.de.md)** — für den Arbeitsplatz: Projektseiten,
+- **[Anleitung für Mitarbeiter](docs/user-guide.de.md)** — für den Arbeitsplatz: Vorgangsseiten,
   Notizen, Anfragen, die KI fragen; Fragen von unterwegs per [Mail](docs/user-guide-mail.de.md)
-  und [Telegram](docs/user-guide-telegram.de.md).
+  und [Telegram](docs/user-guide-telegram.de.md); der
+  [Mailassistent für Thunderbird](docs/user-guide-mail-assistant.de.md).
 - **Im Gedächtnis** — die Einrichtung legt die Doku dort ab, damit die KI an jedem Arbeitsplatz
   Fragen zu vbkb beantworten kann.
 
