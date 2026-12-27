@@ -1203,6 +1203,20 @@ def test_eml_html_only_without_markup(tmp_path, environment):
     assert "<" not in was_read.text and "var x" not in was_read.text
 
 
+def test_eml_html_table_cells_stay_apart(tmp_path, environment):
+    """Without whitespace between the cells, two numbers must not merge into one."""
+    values, _ = environment()
+    message = email.message.EmailMessage(policy=email.policy.default)
+    message["Subject"] = "Preise"
+    message.set_content(
+        "<table><tr><th>Menge</th><th>Preis</th></tr><tr><td>12</td><td>5,40</td></tr></table>",
+        subtype="html",
+    )
+    path = _file(tmp_path, "Preise.eml", message.as_bytes())
+    was_read = reader.read(path, depth=BEGINNING, values=values)
+    assert was_read.text == "Menge Preis\n12 5,40"
+
+
 class _OleStorage:
     """Rebuild of `olefile.OleFileIO` over a directory path → content."""
 

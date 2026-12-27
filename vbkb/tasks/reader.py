@@ -902,9 +902,11 @@ def _sender(name: str | None, address: str | None) -> str | None:
 
 
 class _WithoutTags(html.parser.HTMLParser):
-    """Text of an HTML mail: paragraphs and line breaks as lines, without scripts and styles."""
+    """Text of an HTML mail: paragraphs and line breaks as lines, table cells apart,
+    without scripts and styles."""
 
     LINES = frozenset({"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6"})
+    CELLS = frozenset({"td", "th"})
     SILENT = frozenset({"script", "style", "head", "title"})
 
     def __init__(self) -> None:
@@ -917,12 +919,16 @@ class _WithoutTags(html.parser.HTMLParser):
             self._silent += 1
         elif day in self.LINES:
             self.parts.append("\n")
+        elif day in self.CELLS:
+            self.parts.append(" ")
 
     def handle_endtag(self, day):
         if day in self.SILENT:
             self._silent = max(0, self._silent - 1)
         elif day in self.LINES:
             self.parts.append("\n")
+        elif day in self.CELLS:
+            self.parts.append(" ")
 
     def handle_data(self, data):
         if not self._silent:
