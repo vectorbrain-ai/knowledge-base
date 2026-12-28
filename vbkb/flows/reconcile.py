@@ -205,45 +205,38 @@ class _Night:
             rule = name_rule.source_from(self.rules_of_sources, source.type)
             if rule is None:
                 continue
-            own = [vol for vol in source.volumes if vol.type == source.type]
             for volume in source.volumes:
+                own = volume.type == source.type
                 items = self.listed[volume]
                 if items.reason is not None:
                     self.not_check.setdefault(source.type, items.reason)
                     continue
                 for kind, rel_path, reason in items.unreadable:
-                    if volume.type == source.type:
+                    if own:
                         self.unreadable.append((kind, rel_path))
                     self.not_check.setdefault(source.type, reason)
-                if volume.type == source.type:
-                    tally += len(items.folder)
-                    entries = items.folder
-                    own_name = rule["only_text"] and volume != own[0]
-                else:
-                    # Locked folders of another type cover no unit.
-                    entries = [e for e in items.folder if not e.locked]
-                    own_name = True
-                preamble = f"{name_rule.volume_label(volume)} – " if own_name else ""
+                # Locked folders of another type cover no unit.
+                entries = [e for e in items.folder if own or not e.locked]
+                named = [(e.rel_path, e.folder) for e in entries]
+                if rule["only_text"]:
+                    named = [
+                        (name_rule.unit(rule, source, volume, rel_path).name, here)
+                        for rel_path, here in named
+                    ]
+                if own:
+                    tally += len(entries)
+                    if items.itself is not None:
+                        named.append((items.itself.rel_path, items.itself.folder))
                 folder += [
                     reconcile_rule.ServerFolder(
                         type=source.type,
-                        rel_path=preamble + e.rel_path,
-                        path=e.folder.path,
-                        time=e.folder.time,
-                        identifier=e.folder.identifier,
+                        rel_path=rel_path,
+                        path=here.path,
+                        time=here.time,
+                        identifier=here.identifier,
                     )
-                    for e in entries
+                    for rel_path, here in named
                 ]
-                if items.itself is not None and volume.type == source.type:
-                    folder.append(
-                        reconcile_rule.ServerFolder(
-                            type=source.type,
-                            rel_path=items.itself.rel_path,
-                            path=items.itself.folder.path,
-                            time=items.itself.folder.time,
-                            identifier=items.itself.folder.identifier,
-                        )
-                    )
         return folder, tally
 
     def lists(self, volume: locations.Volume) -> "_List":
@@ -329,34 +322,30 @@ class _Night:
         one, whatever is still in memory) and pot. A collection folder and its intermediate levels
         never count, also if nothing below is read by itself: its cases do, one by one."""
         rule = name_rule.source_from(self.rules_of_sources, volume.type)
-        # The source that reads the free folders of this volume, its own or that of `general`.
-        units = next(
-            (s for s in self.location.sources if s.dossier_folder is None and volume in s.volumes),
-            None,
-        )
+        units = self.location.free_folder_source(volume)
         for entry in items.folder:
+            if entry.locked:
+                yield volume.type, None, account_rule.Pot.OUTSIDE
+                continue
             members = name_rule.parts(entry.rel_path)
             verdict, _ = name_rule.place(members, rule)
-            if verdict is None and not entry.locked:
+            if verdict is None:
                 continue
             pot = account_rule.folder(
-                members, rule, locked=entry.locked, free_folders_read=units is not None
+                members, rule, locked=False, free_folders_read=units is not None
             )
             assert pot is not None
-            if entry.locked:
-                yield volume.type, None, pot
-            elif verdict is name_rule.Verdict.FREE_FOLDER and units is not None:
+            if verdict is name_rule.Verdict.FREE_FOLDER and units is not None:
                 unit_rule = name_rule.source_from(self.rules_of_sources, units.type)
                 name = name_rule.unit(unit_rule, units, volume, entry.rel_path).name
                 yield units.type, name, pot
             else:
                 yield volume.type, entry.rel_path, pot
         if items.itself is not None:  # last: a real folder of the same name wins, as in reading in
-            pot = account_rule.folder(
-                (items.itself.rel_path,), rule, locked=items.itself.locked, free_folders_read=True
-            )
-            assert pot is not None
-            yield volume.type, None if items.itself.locked else items.itself.rel_path, pot
+            if items.itself.locked:
+                yield volume.type, None, account_rule.Pot.OUTSIDE
+            else:
+                yield volume.type, items.itself.rel_path, account_rule.Pot.FREE_FOLDER
 
     # --- Memory ---------------------------------------------------------------------------------
 

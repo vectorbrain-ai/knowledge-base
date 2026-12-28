@@ -869,24 +869,23 @@ def _open_volumes(world: World, *names: str) -> tuple[settings.Settings, list]:
     return settings.for_round(settings.start(world.test_locations.config)), paths
 
 
-def test_loose_volume_needs_path_and_name_of_an_own_open_volume(world):
+def test_is_loose_files_needs_path_and_name_of_an_own_open_volume(world):
     round_, (data, scans) = _open_volumes(world, "Daten", "Daten/Scans")
     location = locations.compose(round_)
     projects = world.test_locations.volume("Projekt")
 
     def loose(kind, name, path):
-        volume = dossier_assignment.loose_volume(kind, name, path, location)
-        return volume.path if volume is not None else None
+        return dossier_assignment.is_loose_files(kind, name, path, location)
 
-    assert loose("Allgemein", "Daten (lose Dateien)", data) == data
-    assert loose("Allgemein", "Scans (lose Dateien)", scans) == scans
+    assert loose("Allgemein", "Daten (lose Dateien)", data) is True
+    assert loose("Allgemein", "Scans (lose Dateien)", scans) is True
     # `Scans` as an ordinary free folder of `Daten`, and a real folder with the name of the entry
-    assert loose("Allgemein", "Scans", scans) is None
-    assert loose("Allgemein", "Daten (lose Dateien)", data / "Daten (lose Dateien)") is None
+    assert loose("Allgemein", "Scans", scans) is False
+    assert loose("Allgemein", "Daten (lose Dateien)", data / "Daten (lose Dateien)") is False
     # volume with cases, other type, unknown type
-    assert loose("Projekt", f"{projects.name} (lose Dateien)", projects) is None
-    assert loose("Allgemein", f"{projects.name} (lose Dateien)", projects) is None
-    assert loose("Unbekannt", "Daten (lose Dateien)", data) is None
+    assert loose("Projekt", f"{projects.name} (lose Dateien)", projects) is False
+    assert loose("Allgemein", f"{projects.name} (lose Dateien)", projects) is False
+    assert loose("Unbekannt", "Daten (lose Dateien)", data) is False
 
 
 def test_former_loose_files_lie_on_an_own_open_volume_under_another_name(world):

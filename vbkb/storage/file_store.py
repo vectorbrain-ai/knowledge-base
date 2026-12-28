@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from vbkb import domain
-from vbkb.base import checksum, long_rel_path, rel_path_text
+from vbkb.base import checksum, log, long_rel_path, rel_path_text
 
 # Owner marker that Office puts next to an open file; it is not a document.
 OFFICE_LOCK_FILE = "~$"
@@ -140,7 +140,7 @@ def loose_files(path: Path, *, ignore: Iterable[str] = ()) -> tuple[File, ...]:
     """Only the files directly in `path`, sorted by name, from a single listing; `ignore`, Office
     lock files and symlinks as in `file_list`. If `path` is not readable: `Environment`."""
     path = Path(path)
-    without = {rel_path_text.comparable(name) for name in ignore}
+    without = set(rel_path_text.comparable_all(ignore))
     try:
         with os.scandir(long_rel_path.long_if_necessary(path)) as entries:
             files = [_file(e, e.name) for e in entries if _counts(e, without)]
@@ -163,7 +163,7 @@ def file_list(
     everything below it. If a folder is not readable: `Environment`.
     """
     case = Path(case)
-    without = {rel_path_text.comparable(name) for name in ignore}
+    without = set(rel_path_text.comparable_all(ignore))
     folder: list[str] = []
     files: list[File] = []
     open_: list[tuple[Path, str]] = [(case, "")]
@@ -211,7 +211,7 @@ def names(
     of the folder are only fetched if it reads them.
     """
     path = Path(path)
-    without = {rel_path_text.comparable(name) for name in ignore}
+    without = set(rel_path_text.comparable_all(ignore))
     open_: list[tuple[Path, str, bool]] = [(path, "", False)]
     while open_:
         current, rel_path, junction = open_.pop()
@@ -236,7 +236,7 @@ def names(
         except OSError as error:
             if not rel_path:
                 raise _environment(path, error) from error
-            yield NamesOf(rel_path, reason=JUNCTION if junction else _reason(error))
+            yield NamesOf(rel_path, reason=JUNCTION if junction else log.error_text(error))
             continue
         folder.sort(key=_sort)
         files.sort(key=_sort)
@@ -381,7 +381,7 @@ def ignored(path: Path, ignore: Iterable[str]) -> bool:
     """Whether `file_list` with the same `ignore` leaves out the file `path` because of its name;
     the name after resolving links and short names counts too."""
     path = Path(path)
-    without = {rel_path_text.comparable(name) for name in ignore}
+    without = set(rel_path_text.comparable_all(ignore))
     return not (_apply(path.name, without) and _apply(_resolved(path).name, without))
 
 
@@ -582,7 +582,7 @@ def _total(path: Path) -> str:
 
 
 def _not_writable(path: Path, error: OSError) -> NotWritable:
-    return NotWritable(f"File store not writable: {path} ({_reason(error)})")
+    return NotWritable(f"File store not writable: {path} ({log.error_text(error)})")
 
 
 def _folder(path: Path) -> Folder:
@@ -635,8 +635,4 @@ def _time(state: os.stat_result) -> datetime:
 
 
 def _environment(path: Path, error: OSError) -> domain.Environment:
-    return domain.Environment(f"File store unreadable: {path} ({_reason(error)})")
-
-
-def _reason(error: OSError) -> str:
-    return error.strerror or str(error) or type(error).__name__
+    return domain.Environment(f"File store unreadable: {path} ({log.error_text(error)})")

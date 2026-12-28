@@ -820,9 +820,7 @@ def _candidates(round_: settings.Settings, location: locations.Locations) -> Ite
     blocklist = round_.value("storage.blocklist")
     for source in location.sources:
         rule = name_rule.source_from(rules, source.type)
-        for volume in source.volumes:
-            if volume.type != source.type:
-                continue
+        for volume in source.own_volumes:
             walk = _Walk(location=location, rules=rules, source=source, rule=rule, volume=volume)
             checker = name_rule.checker(volume.type, volume.path, rules, blocklist)
             for folder in file_store.subfolder(volume.path):
@@ -886,14 +884,7 @@ class _Walk:
             name = name_rule.split(rel_path, self.rules, self.source.type)
             yield _new(self.source.type, name.number, rel_path, folder, collect)
         elif verdict is name_rule.Verdict.FREE_FOLDER:
-            units = next(
-                (
-                    q
-                    for q in self.location.sources
-                    if q.dossier_folder is None and self.volume in q.volumes
-                ),
-                None,
-            )
+            units = self.location.free_folder_source(self.volume)
             if units is not None:
                 rule = name_rule.source_from(self.rules, units.type)
                 yield self._unit(units, rule, folder, rel_path, collect)

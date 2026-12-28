@@ -10,6 +10,7 @@ import hashlib
 import os
 import re
 import unicodedata
+from collections.abc import Iterable
 from pathlib import PurePosixPath, PureWindowsPath
 
 PathLike = str | os.PathLike[str]
@@ -66,6 +67,17 @@ def normal(text: str) -> str:
 def comparable(text: str) -> str:
     """The text for a comparison in which neither case nor Unicode form counts."""
     return normal(normal(text).casefold())  # casefold can decompose again
+
+
+def comparable_all(texts: Iterable[str]) -> tuple[str, ...]:
+    """Every text as `comparable`, in the same order; equal and empty ones stay."""
+    return tuple(comparable(text) for text in texts)
+
+
+def comparable_words(words: Iterable[str]) -> tuple[str, ...]:
+    """The words of a list as `comparable`, without spaces around them, each once; empty ones are
+    dropped."""
+    return tuple(dict.fromkeys(comparable(word.strip()) for word in words if word.strip()))
 
 
 def volume(text: PathLike) -> str:

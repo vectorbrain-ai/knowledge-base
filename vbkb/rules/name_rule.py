@@ -91,7 +91,7 @@ def filed_under(folder_name: str) -> str:
 
 
 def _comparable_parts(rel_path: str) -> tuple[str, ...]:
-    return tuple(rel_path_text.comparable(part) for part in parts(rel_path))
+    return rel_path_text.comparable_all(parts(rel_path))
 
 
 def exclude_members(entry: str) -> tuple[str, ...]:
@@ -273,7 +273,7 @@ def unit(rule: Source, source: locations.Source, volume: locations.Volume, rel_p
     (`volume_label`).
     The number is the key prefix of the source before the name.
     """
-    own = [vol for vol in source.volumes if vol.type == source.type]
+    own = source.own_volumes
     if own and volume == own[0]:
         name = rel_path
     else:
@@ -327,18 +327,22 @@ def same_label(volumes: Iterable[locations.Volume], sources: Sequence[Source]) -
             continue
         own = [volume for volume in volumes if volume.type == source["type"]]
         for volume in own:
-            label = volume_label(volume).casefold()  # as in `run.selection`
-            earlier: list[tuple[locations.Volume, ...]] = []
-            for users, used in (
-                (folders, not source["only_text"] or volume != own[0]),
-                (loose_files, source["only_text"]),
-            ):
-                before = users.setdefault(label, []) if used else []
-                earlier.append(tuple(other for other in before if other.path != volume.path))
-                before.append(volume)
-            if any(earlier):
-                found.append(SameLabel(volume=volume, folders=earlier[0], loose_files=earlier[1]))
+            before_folders = not source["only_text"] or volume != own[0]
+            in_folders = _earlier(folders, volume) if before_folders else ()
+            in_loose = _earlier(loose_files, volume) if source["only_text"] else ()
+            if in_folders or in_loose:
+                found.append(SameLabel(volume=volume, folders=in_folders, loose_files=in_loose))
     return found
+
+
+def _earlier(
+    users: dict[str, list[locations.Volume]], volume: locations.Volume
+) -> tuple[locations.Volume, ...]:
+    """The volumes entered before under the label of this one; enters it too."""
+    same = users.setdefault(volume_label(volume).casefold(), [])  # as in `run.selection`
+    before = tuple(other for other in same if other.path != volume.path)
+    same.append(volume)
+    return before
 
 
 def without_duplicates(pairs: Iterable[tuple[str, _T]]) -> tuple[list[_T], list[str]]:
@@ -415,7 +419,7 @@ class Checker:
     def __call__(self, folder: FolderImage) -> bool:
         """For the file store: whether a folder (full path, identifier) is excluded."""
         rel_path = PurePath(folder.path).relative_to(self.root)
-        members = tuple(rel_path_text.comparable(part) for part in rel_path.parts)
+        members = rel_path_text.comparable_all(rel_path.parts)
         return self._match(members, folder.identifier if self.lock_identifiers else None)
 
     def match(self, rel_path: str, identifier: str | None = None) -> bool:

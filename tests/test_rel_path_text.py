@@ -121,6 +121,16 @@ def test_file_name_cuts_a_long_name_before_its_extension(extension):
     assert rel_path_text.NAME_MAX_BYTES - 1 <= len(name.encode()) <= rel_path_text.NAME_MAX_BYTES
 
 
+def test_comparable_all_keeps_order_equal_and_empty_ones():
+    texts = ["Pläne", "", unicodedata.normalize("NFD", "PLÄNE"), " A "]
+    assert rel_path_text.comparable_all(texts) == ("pläne", "", "pläne", " a ")
+
+
+def test_comparable_words_are_trimmed_each_once_and_never_empty():
+    words = [" Pläne", "", unicodedata.normalize("NFD", "PLÄNE"), "  ", "A"]
+    assert rel_path_text.comparable_words(words) == ("pläne", "a")
+
+
 def test_no_file_access(tmp_path, monkeypatch):
     """Pure: the path does not exist, and the current folder plays no role."""
     monkeypatch.chdir(tmp_path)

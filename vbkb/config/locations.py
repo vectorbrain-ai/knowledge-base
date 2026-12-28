@@ -45,6 +45,11 @@ class Source:
     def __post_init__(self) -> None:
         object.__setattr__(self, "volumes", tuple(self.volumes))
 
+    @property
+    def own_volumes(self) -> tuple[Volume, ...]:
+        """The volumes of its own type, without those whose free folders it only takes along."""
+        return tuple(volume for volume in self.volumes if volume.type == self.type)
+
 
 @dataclass(frozen=True)
 class Locations:
@@ -68,6 +73,12 @@ class Locations:
         """Folder of the dossiers of a type in the memory; none for free folders, unknown types."""
         source = self.source(kind)
         return source.dossier_folder if source else None
+
+    def free_folder_source(self, volume: Volume) -> Source | None:
+        """The source that reads the free folders of this volume, its own or that of `general`."""
+        return next(
+            (s for s in self.sources if s.dossier_folder is None and volume in s.volumes), None
+        )
 
     def volume(self, path: Path) -> Volume | None:
         """The volume under which the path lies (with several the deepest); none if it lies under no

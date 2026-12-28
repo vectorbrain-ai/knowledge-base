@@ -228,7 +228,7 @@ def _rel_path(members: tuple[str, ...]) -> str:
 
 
 def _above(members: tuple[str, ...]) -> tuple[str, ...]:
-    return tuple(rel_path_text.comparable(part) for part in members[:-1])
+    return rel_path_text.comparable_all(members[:-1])
 
 
 def _same_place(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
@@ -243,6 +243,7 @@ class _Slot:
 
     folder: ServerFolder
     members: tuple[str, ...]
+    compared: str  # its path as `rel_path_text.comparable`
     verdict: name_rule.Verdict | None  # None: collection folder or intermediate level
     from_itself: bool  # whether reading in reads it itself (not before `starting_at_year`)
     number: str | None
@@ -324,6 +325,7 @@ class _Check:
         return _Slot(
             folder=folder,
             members=members,
+            compared=rel_path_text.comparable(folder.rel_path),
             verdict=verdict,
             from_itself=from_itself,
             number=self.number(folder.rel_path, folder.type) if verdict else None,
@@ -625,21 +627,17 @@ class _Check:
         members = name_rule.parts(rel_path)
         number = self.number(rel_path, dossier.type)
         compared = rel_path_text.comparable(rel_path)
-
-        def equal(slot: _Slot) -> bool:
-            return rel_path_text.comparable(slot.folder.rel_path) == compared
-
         places = [p for p in self.with_identifier(dossier) if p.locked is None]
         if len(places) != 1:
             of_type = [p for p in free if p.folder.type == dossier.type]
-            places = [p for p in of_type if equal(p)] or [
+            places = [p for p in of_type if p.compared == compared] or [
                 p
                 for p in of_type
                 if number and p.number == number and _same_place(p.members, members)
             ]
         extra = ""
         if places:
-            name = "large_small" if equal(places[0]) else "renamed_to"
+            name = "large_small" if places[0].compared == compared else "renamed_to"
             extra = self.extra(name, folder=places[0].folder.rel_path)
             hints[id(places[0])].append(dossier)
         self.notify("NL-03", dossier.type, dossier.name, extra, dossier=dossier.name)

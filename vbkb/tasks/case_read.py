@@ -139,7 +139,7 @@ def list_files(
     """
     location = locations.compose(round_)
     root = Path(folder.path)
-    if dossier_assignment.loose_volume(folder.type, folder.folder_name, root, location) is not None:
+    if dossier_assignment.is_loose_files(folder.type, folder.folder_name, root, location):
         return file_store.FileList(
             folder_time=file_store.folder(root).time,  # before the list, as in `file_list`
             folder=(),

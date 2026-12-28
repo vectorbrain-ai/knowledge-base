@@ -245,24 +245,18 @@ def loose_name(volume: locations.Volume) -> str:
     return wording.text("free_folder.loose_files", volume=name_rule.volume_label(volume))
 
 
-def loose_volume(
+def is_loose_files(
     folder_type: str, folder_name: str, path: Path, location: locations.Locations
-) -> locations.Volume | None:
-    """The volume whose loose files this free folder means; none for every other folder. The only
-    place that decides this: an own volume of an `only_text` source with the same path and the
-    name of the entry. The path alone is not enough, a volume can be a folder of another one."""
+) -> bool:
+    """Whether this free folder means the loose files of a volume. The only place that decides
+    this: an own volume of an `only_text` source with the same path and the name of the entry.
+    The path alone is not enough, a volume can be a folder of another one."""
     source = location.source(folder_type)
     if source is None or source.dossier_folder is not None:
-        return None
-    return next(
-        (
-            volume
-            for volume in source.volumes
-            if volume.type == source.type
-            and volume.path == Path(path)
-            and folder_name == loose_name(volume)
-        ),
-        None,
+        return False
+    return any(
+        volume.path == Path(path) and folder_name == loose_name(volume)
+        for volume in source.own_volumes
     )
 
 
@@ -279,7 +273,7 @@ def former_loose_files(
     source = locations.compose(round_).source(folder_type)
     if source is None or source.dossier_folder is not None:
         return False
-    here = [vol for vol in source.volumes if vol.type == source.type and vol.path == path]
+    here = [vol for vol in source.own_volumes if vol.path == path]
     if not here:
         return not path.name or not folder_name.endswith(path.name)
     rule = name_rule.source_from(round_.value("storage.sources"), source.type)

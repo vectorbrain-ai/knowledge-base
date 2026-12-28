@@ -104,10 +104,12 @@ class SeriesRule:
             sample=value("read.series_sample"),
             similar=value("read.series_similar"),
             outlier_share=value("read.series_outlier_share"),
-            always_ingest=_words(value("read.always_ingest")),
-            series_folder=_words(value("read.series_folder")),
-            never_series_file_word=_words(value("read.never_series_file_word")),
-            series_file_word=_words(value("read.series_file_word")),
+            always_ingest=rel_path_text.comparable_words(value("read.always_ingest")),
+            series_folder=rel_path_text.comparable_words(value("read.series_folder")),
+            never_series_file_word=rel_path_text.comparable_words(
+                value("read.never_series_file_word")
+            ),
+            series_file_word=rel_path_text.comparable_words(value("read.series_file_word")),
             mail_extensions=_extensions(value("read.mail_extensions")),
             text_extensions=_extensions(text_extensions),
             archive_extensions=_extensions(archive_extensions),
@@ -531,9 +533,3 @@ def _extension_pure(extension: str) -> str:
 
 def _extensions(extensions: Iterable[str]) -> frozenset[str]:
     return frozenset(_extension_pure(extension) for extension in extensions if extension.strip())
-
-
-def _words(words: Iterable[str]) -> tuple[str, ...]:
-    return tuple(
-        dict.fromkeys(rel_path_text.comparable(word.strip()) for word in words if word.strip())
-    )

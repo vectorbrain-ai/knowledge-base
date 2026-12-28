@@ -43,7 +43,7 @@ def phase(rel_path: str, phases: Iterable[Mapping[str, Any]]) -> str | None:
     rel_path = rel_path_text.comparable(rel_path)
     for entry in phases:
         abbreviation = entry["abbreviation"].strip()
-        words = _words(entry["words"])
+        words = rel_path_text.comparable_words(entry["words"])
         if abbreviation and any(word in rel_path for word in words):
             return abbreviation
     return None
@@ -84,10 +84,10 @@ def core_documents(
     first. A term hits in the file name or in the name of the direct folder. Not counted files
     (`tally`), those without text and series members are never a core document; files with equal
     content count once (the first in the rank order)."""
-    items = _words(terms)
+    items = rel_path_text.comparable_words(terms)
     find: list[CoreDocument] = []
     for file in _with_text(files):
-        locations = [rel_path_text.comparable(member) for member in _members(file.rel_path)[-2:]]
+        locations = rel_path_text.comparable_all(_members(file.rel_path)[-2:])
         rank = next(
             (
                 place
@@ -137,14 +137,17 @@ def own_tasks(rel_path: str, *, folder: str, files: str, extensions: Iterable[st
     """Whether a file is own work of the company (not read for the parties): under
     a folder whose name begins with `folder` (also deeply nested), a file name
     that begins with `files`, or an extension from `extensions`. Empty values never hit."""
-    *folder_members, name = (rel_path_text.comparable(member) for member in _members(rel_path))
+    *folder_members, name = rel_path_text.comparable_all(_members(rel_path))
     folder = rel_path_text.comparable(folder.strip())
     files = rel_path_text.comparable(files.strip())
     extension = name.rpartition(".")[2] if "." in name else ""
     return (
         (bool(folder) and any(member.startswith(folder) for member in folder_members))
         or (bool(files) and name.startswith(files))
-        or (bool(extension) and extension in {e.lstrip(".") for e in _words(extensions)})
+        or (
+            bool(extension)
+            and extension in {e.lstrip(".") for e in rel_path_text.comparable_words(extensions)}
+        )
     )
 
 
@@ -154,15 +157,17 @@ def own_tasks(rel_path: str, *, folder: str, files: str, extensions: Iterable[st
 def is_log(rel_path: str, words: Iterable[str]) -> bool:
     """Does the file lie under a folder whose name contains one of the word parts (also further
     up in the path)?"""
-    folder = [rel_path_text.comparable(member) for member in _members(rel_path)[:-1]]
-    return any(word in member for word in _words(words) for member in folder)
+    folder = rel_path_text.comparable_all(_members(rel_path)[:-1])
+    return any(
+        word in member for word in rel_path_text.comparable_words(words) for member in folder
+    )
 
 
 def is_image(rel_path: str, names: Iterable[str]) -> bool:
     """Does the file lie under a folder whose name is exactly one of the names (whole segment,
     not part of a name)?"""
-    folder = {rel_path_text.comparable(member) for member in _members(rel_path)[:-1]}
-    return any(name in folder for name in _words(names))
+    folder = rel_path_text.comparable_all(_members(rel_path)[:-1])
+    return any(name in folder for name in rel_path_text.comparable_words(names))
 
 
 # --- Number of documents --------------------------------------------------------------------
@@ -206,9 +211,3 @@ def _archive_rank(entry: domain.ManifestEntry) -> tuple[int, str, str]:
 
 def _members(rel_path: str) -> list[str]:
     return [member for member in _REL_PATH_SEPARATOR.split(rel_path) if member]
-
-
-def _words(words: Iterable[str]) -> list[str]:
-    return list(
-        dict.fromkeys(rel_path_text.comparable(word.strip()) for word in words if word.strip())
-    )

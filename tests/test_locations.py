@@ -121,6 +121,21 @@ def test_volume_under_which_a_path_lies(tmp_path):
     assert result.volume(tmp_path / "X") is None
 
 
+def test_own_volumes_without_those_of_other_types(tmp_path):
+    _, result = _locations(tmp_path, _three_sources(tmp_path))
+    general = result.source("Allgemein")
+    assert [vol.path for vol in general.own_volumes] == [tmp_path / "V", tmp_path / "T"]
+
+
+def test_source_that_reads_the_free_folders_of_a_volume(tmp_path):
+    """The `only_text` source for its own volumes and those of `general`; none for the others."""
+    _, result = _locations(tmp_path, _three_sources(tmp_path))
+    quote, project, general = result.sources
+    for volume in general.own_volumes + project.volumes:
+        assert result.free_folder_source(volume) == general
+    assert result.free_folder_source(quote.volumes[0]) is None
+
+
 def test_source_without_volume_and_volume_without_source(tmp_path):
     values = {
         "machine": {"volumes": [{"type": "Fremd", "path": str(tmp_path / "F")}]},

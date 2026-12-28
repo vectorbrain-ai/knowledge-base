@@ -53,10 +53,8 @@ def maintain(round_: settings.Settings) -> Outcome:
             rule = name_rule.source_from(rules, source.type)
             if rule is None:
                 continue
-            for volume in source.volumes:
-                # The source of the free folders also names the case volumes that hold some.
-                if volume.type != source.type:
-                    continue
+            # The source of the free folders also names the case volumes that hold some.
+            for volume in source.own_volumes:
                 volumes.append((volume.type, str(volume.path)))
                 walk = _Walk(
                     type=volume.type,

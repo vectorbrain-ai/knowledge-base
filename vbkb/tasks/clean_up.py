@@ -44,6 +44,7 @@ its own). If a volume is not reachable, no free folder is removed.
 import dataclasses
 import errno
 import os
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 
@@ -355,7 +356,8 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
         for i, entry in stock.items()
         if entry.header.dossier is not None and entry.header.type in text_only
     }
-    for dossier_id, header in (free | former).items():
+    entries = free | former
+    for dossier_id, header in entries.items():
         source = round_.source(header.type)
         if source is None:
             continue
@@ -394,16 +396,18 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
             if blocked:
                 excluded.add(dossier_id)
     # After a change of the name only in case, the new entry lies in the same folder.
-    staying = {_place(header) for i, header in free.items() if i not in remove}
+    staying: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for i, header in free.items():
+        if i not in remove:
+            staying[_place(header)].append(i)
     removed = []
     by_hand = set()
     for dossier_id, root in remove.items():
-        header = (free | former)[dossier_id]
+        header = entries[dossier_id]
         name = header.folder_name
-        if dossier_id in former or _place(header) not in staying:
+        sharing = staying.get(_place(header), [])
+        if dossier_id in former or not sharing:
             if dossier_id in excluded:
-                place = _place(header)
-                sharing = [i for i, h in free.items() if i not in remove and _place(h) == place]
                 gone = _excluded_remove(round_, root, header, sharing)
             elif _by_hand(name, _memory(root, header)):
                 by_hand.add(dossier_id)
@@ -477,7 +481,7 @@ def _excluded_remove(
             texts = [
                 analysis
                 for analysis in _readable(memory, skipped)
-                if not known or (analysis.rel_path, _source_hash(memory, analysis)) not in known
+                if not known or (analysis.rel_path, analysis.source_hash) not in known
             ]
     except OSError as error:
         _log.warning(
@@ -500,10 +504,6 @@ def _known_files(round_: settings.Settings, dossier_ids: Iterable[str]) -> set[t
     """Path and checksum of the files in these manifests."""
     cases = (manifest.read(round_.start.work_dir, dossier_id) for dossier_id in dossier_ids)
     return {(file.rel_path, file.checksum) for case in cases if case for file in case.files}
-
-
-def _source_hash(memory: Path, analysis: analyses.Analysis) -> object:
-    return (analyses.header_read(memory, analysis.rel_path) or {}).get("source_hash")
 
 
 def _by_hand(name: str, memory: Path) -> bool:
@@ -543,7 +543,7 @@ def _vanished(
     no longer there."""
     entry = (header.type, header.folder_name, header.folder_path)
     former = dossier_assignment.former_loose_files(*entry, round_=round_)
-    if not former and dossier_assignment.loose_volume(*entry, location) is None:
+    if not former and not dossier_assignment.is_loose_files(*entry, location):
         return _on_server(root, members, listed) is False
     # Listing a folder that is gone would only say "not readable".
     if former and _on_server(root, members, listed) is False:
@@ -570,7 +570,7 @@ def _renamed(
     if (
         source is None
         or source.dossier_folder is not None
-        or dossier_assignment.loose_volume(header.type, header.folder_name, path, location)
+        or dossier_assignment.is_loose_files(header.type, header.folder_name, path, location)
     ):
         return False
     rule = name_rule.source_from(rules, source.type)
@@ -612,9 +612,7 @@ def _renamed(
 def _full_texts(memory: Path) -> set[str]:
     """The files with a full text in this folder; a placeholder for an unreadable file is none."""
     return {
-        analysis.rel_path
-        for analysis in analyses.existing_one(memory)
-        if "reason" not in (analyses.header_read(memory, analysis.rel_path) or {"reason": ""})
+        analysis.rel_path for analysis in analyses.existing_one(memory) if analysis.reason is None
     }
 
 

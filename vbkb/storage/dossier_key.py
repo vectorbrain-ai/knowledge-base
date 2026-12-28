@@ -25,7 +25,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from vbkb.base import files
+from vbkb.base import files, log
 from vbkb.config import locations
 from vbkb.storage import dossier_parts
 
@@ -255,9 +255,9 @@ def dossiers_of_type(dossier_folder: Path, kind: str) -> tuple[DossierFolder, ..
         try:
             key = read(dossier)
         except Unreadable as error:
-            state, reason = KeyState.UNREADABLE, _reason(error)
+            state, reason = KeyState.UNREADABLE, log.error_text(error)
         except OSError as error:
-            state, reason = KeyState.NOT_OPENED, _reason(error)
+            state, reason = KeyState.NOT_OPENED, log.error_text(error)
         else:
             if key is None:
                 result.append(DossierFolder(**folder, state=KeyState.MISSING))
@@ -266,10 +266,6 @@ def dossiers_of_type(dossier_folder: Path, kind: str) -> tuple[DossierFolder, ..
             continue
         result.append(DossierFolder(**folder, state=state, reason=reason))
     return tuple(result)
-
-
-def _reason(error: OSError) -> str:
-    return error.strerror or str(error) or type(error).__name__
 
 
 def find(directory: Directory, text: str) -> tuple[Discovery, ...]:

@@ -21,7 +21,7 @@ import errno
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -44,10 +44,13 @@ _log = log.logger(__name__)
 @dataclass(frozen=True)
 class Analysis:
     """An existing analysis of the program: path of the source file in the case and location
-    of the file."""
+    of the file; from its header the checksum of the source file and, only for a placeholder,
+    the reason."""
 
     rel_path: str
     path: Path
+    source_hash: str | None = field(default=None, compare=False)
+    reason: str | None = field(default=None, compare=False)
 
 
 def path(dossier_folder: Path, rel_path: str) -> Path:
@@ -180,7 +183,14 @@ def existing_one(dossier_folder: Path, *, skipped: list[Path] | None = None) -> 
         if header and header.get("type") == TYPE and isinstance(source, str):
             with contextlib.suppress(ValueError):
                 if path(dossier_folder, source) == file:
-                    find.append(Analysis(rel_path=source, path=file))
+                    find.append(
+                        Analysis(
+                            rel_path=source,
+                            path=file,
+                            source_hash=header.get("source_hash"),
+                            reason=header.get("reason"),
+                        )
+                    )
     return find
 
 

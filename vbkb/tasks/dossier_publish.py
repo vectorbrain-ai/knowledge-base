@@ -166,12 +166,12 @@ def document_index_write(
     """Writes `_Document_Index.md` of the dossier or free folder from the manifest and the AI
     cache; `keywords` and `facts` are empty if they are switched off."""
     header = case.header
-    loose_files = dossier_assignment.loose_volume(
+    loose_files = dossier_assignment.is_loose_files(
         header.type, header.folder_name, header.folder_path, locations.compose(round_)
     )
     text = document_index.create(
         number=header.number,
-        folder_name=header.folder_path.name if loose_files is None else header.folder_name,
+        folder_name=header.folder_name if loose_files else header.folder_path.name,
         with_dossier=header.dossier is not None,
         state=header.was_read,
         files=case.files,
