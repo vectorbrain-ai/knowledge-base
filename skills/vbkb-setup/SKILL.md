@@ -74,12 +74,13 @@ bin.
 is both, your rules hold two blocks, `# vbkb — scan machine` (naming `_Config`) and
 `# vbkb — workstation` (naming `_vbkb-Config`): "set up this workstation" and everything about
 the workstation go by the workstation's `setup.json` (none yet: the workstation part from the
-start), everything else by the scan machine's. Then:
+start), everything else by the scan machine's; "continue with the setup" means each one that is not
+`done`, the workstation first. Then:
 
 | `setup_state` | go on with |
 |---|---|
 | no file | ask the machine type, then its part below from the start |
-| `""` | its part, at the first value that is still missing; what is in the file is not asked again |
+| `""` | its part, at the first value that is still missing; what is in the file is not asked again. Scan machine: step 10 if the block is missing, then step 11, at the first point still open (service already set up, section "Check": after its start) |
 | `written` | the check (section "Check") |
 | `done` | asked for the mail assistant: only section "Mail assistant". Otherwise a new setup: name the values found in one sentence, ask only what is missing or no longer exists on this computer (a path that is gone, a new data source in the template) |
 
@@ -90,7 +91,7 @@ scan part first, then the workstation part with the same memory.
 ## Scan machine
 
 The administrator sits in front of it the whole time; everything runs in one go, with one restart
-at the end. Before you start: the code is installed and `uv sync` ran (`docs/setup-vbkb.md`, "Installing the
+at the end; only the yes to the AI (step 11) comes later. Before you start: the code is installed and `uv sync` ran (`docs/setup-vbkb.md`, "Installing the
 programs"). `vbkb` means `.\vbkb.cmd` in the code folder (Linux `./vbkb.sh`), until
 `vbkb_setup.sh --setup` links the command. If it does not start, say so and stop.
 
@@ -150,7 +151,7 @@ Go through it in this order, one question per message, each point explained in o
      each one:
    - **Cases or search only?** Only if the answer to step 0 was "both".
    - **What it is for, in one sentence** ("all projects since 2015", "templates and forms"). Not a
-     setting of vbkb: note it for `setup.json` and the template (steps 10 and 11).
+     setting of vbkb: note it for `setup.json` and the template (steps 9 and 12).
 5. **Locks:** which folders must never be read (personnel, payroll, private)? If a whole disk is
    given (`D:\`), propose `System Volume Information` and `$RECYCLE.BIN` too, as far as they exist
    (hidden: `Test-Path 'D:\$RECYCLE.BIN'`): they are not readable, and the verdict of the structure
@@ -271,93 +272,14 @@ Go through it in this order, one question per message, each point explained in o
 
 Then:
 
-9. **First run**, in this order. Without AI or **search only:** only "Read in", "Start continuous
-   operation", with free folders "One folder as a test" (it needs no AI), and `vbkb check`.
-   - **Read in.** `vbkb run --sweep` reads every case and every free folder whole, one after the
-     other, those with the newest files first; with a large stock this first reading takes days. Say
-     so before you start, run it in the background and wait until it has ended; broken off, the same
-     command goes on where it stopped. In scans the text recognition reads at most 30 pages per file
-     (`read.ocr_pages`): name this limit and ask whether it fits. It can be raised later too; then
-     only the files that were cut off are read again. After a no to "Names" the administrator runs it in their own
-     terminal, because it names every folder and file it could not read; they tell you only whether it
-     worked and the three numbers of the line "Sweep finished: … read, … failed, … skipped" (German
-     "Sweep fertig: …", Spanish "Barrido terminado: …"; the lines below it hold names) and settle the
-     rest alone. Before it has ended the next numbers are wrong.
-   - **How much the AI starts with.** `vbkb ai-run --quota-report`: name the number of cases and
-     the amount of text in the line "Running, not yet prepared" (German "Laufend, noch nicht
-     aufbereitet"; it counts only cases with documents, and the text is that of their core
-     documents) and say that these are prepared first and may use up the budget or the
-     subscription; the archived cases follow by themselves. Ask whether to start with that many. On a no: a
-     smaller `times.active_days` (`vbkb set`), show the report again; the rest then counts as
-     archived. The value stays until it is changed: note it, and propose the default again once these
-     cases are prepared. If all files carry today's date (just copied), even `1` helps only from
-     tomorrow on: then go on with step 10 and leave the rest of step 9 open. Say so, also in your
-     last message: vbkb does not run yet; "continue with the setup" tomorrow takes it up here, with
-     this report.
-   - **Start continuous operation.** The administrator does it in a terminal; it shows the AI agent
-     and the quota once more and asks nothing:
-     `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup` in the code
-     folder (Linux `./vbkb_setup.sh --setup`). It sets up the service and the AI process and puts
-     the docs into the memory. Go on when the administrator says it is done; under Windows it can
-     take up to 15 minutes until both run.
-   - **One case as a test.** Choose with the administrator (after a no to "Names" they choose
-     alone) a small case with readable documents that is **not prepared yet**: its `_Project.md`
-     shows the line "Not prepared yet …" (German "Noch nicht aufbereitet …"). A running case if
-     there is one, else a resting one. Request it: a file `<case>.json` in the folder `hub` of the
-     inbox (`machine.exchange`, empty = `<memory>/_Requests`), format in `docs/ai/requests.md`; for a
-     case without a number `<case>` is the `dossier_id` from its `_Parts/key.json`. Requests run at any hour.
-   - **Wait until it is done.** Done means both: the file has moved to `hub/_done`, **and** the line
-     "Not prepared yet …" is gone from `_Project.md`. The move alone proves nothing, a failed or an
-     empty case is moved too. Otherwise read `vbkb ai-run --quota-report` and `vbkb check`:
-     - File moved, line still there, the report does not name the case under "Abandoned dossiers":
-       it has nothing to read. Take another case.
-     - The case is under "Abandoned dossiers", or the file is still in `hub` after about half an
-       hour: the AI does not answer. Put it right first. A file still in `hub` is then served by
-       itself; request again only what was moved. If the report says that the AI was switched off
-       after several failures, `vbkb ai-run --ai-reenable` after the repair.
-   - **One folder as a test**, with free folders. Ask for a small one with a readable document
-     (PDF, Word, Excel, text or mail) and for a word that is in the document but not in its file
-     name. Request it in the same format, but directly in the inbox, not in `hub`; `case` is the name
-     of the folder on the first search-only drive; on every other drive, also one with cases,
-     `<drive> – <folder>` (`<drive>`: its `name`, else the last folder of its path, for `Z:\` the
-     letter `Z`). Done means both: the file has moved to `_done`, **and** in `<memory>/<type>/<case>` the document has an
-     `Analysis_<file>.md` without `reason` in its header (`reason` = not readable). Search the word
-     there and show the administrator where it is. Still in the inbox after about half an hour: does
-     the service run, is a read-in still running? Then say: this folder is searchable, and so
-     is every other one that has been read. New and changed folders follow by themselves, around the
-     clock, those with the newest files first; a large new stock takes days.
-   - **`vbkb check`.** If it says that the last AI session reported no quota level or no cost, say
-     that the archived cases do not run by themselves as long as that is so. A model that costs nothing:
-     both limits to `-1` (step 8). Otherwise offer to work by hand: on the administrator's word you
-     request the cases whose newest file is from the last week, or from the last month (after a no
-     to "Names": those they name), one file each as above. They are prepared at once instead of
-     waiting for the night or standing still; afterwards look together at what the provider says was
-     used, before you take more. Then go on with the setup.
-
-   Then ask **one** question: "Does this computer run all the time, or does it sometimes sleep?"
-   - **It runs all the time:** change nothing and ask nothing more about it, do not mention the
-     wake intervals. Say in two sentences: vbkb runs in **continuous operation**, the heavy AI work
-     runs at night and at weekends; the administrator can change that at any time by telling you
-     "switch to energy saving mode".
-   - **It sleeps:** ask whether vbkb may wake it by itself, to work off cases and answer requests.
-     Say in one sentence that both are left undone while it sleeps, and that waking now and then is
-     advisable if questions come by mail or Telegram.
-     - **Yes:** let the administrator say in their own words how they work. On wish say what is
-       set, and propose fitting values from the config reference; do not go through the settings
-       one by one. Without a special wish the defaults stay.
-     - **No:** the three wake intervals become `0`.
-     - Either way do steps 2 to 5 of "Switch to energy saving mode" (section "Energy saving
-       mode"), then go on here with step 10.
-10. **`setup.json`** of the scan machine (template above): `machine_type: "scan"`, `memory`,
-    `distributor` = `<memory>\Skills`, `code_dir` = the code folder, `sources` = one entry per
-    volume with `type`, `name`, `purpose` (step 4) and `path` (the path here), `setup_state: ""`.
-    Ask "Which AI agent do you work with on this computer?" (proposal: the AI agent you are running in) → `ai_agent`
-    (`opencode` or `claude`). Say in one sentence that this is the administrator's own AI agent,
-    the one running this setup, not the one `vbkb ai-agent` chose for the program's AI runs; the
-    two may differ. With opencode also `opencode_config` (section "opencode", step "Place").
-    Next to it `README.md` from `assets/config-readme.md`, unchanged.
-11. **Publish** (section below).
-12. **Rules for your AI agent on the scan machine:** the block from `assets/rules-scan-machine.md`
+9. **`setup.json`** of the scan machine (template above): `machine_type: "scan"`, `memory`,
+   `distributor` = `<memory>\Skills`, `code_dir` = the code folder, `sources` = one entry per volume
+   with `type`, `name`, `purpose` (step 4) and `path` (the path here), `setup_state: ""`. Ask "Which
+   AI agent do you work with on this computer?" (proposal: the one you are running in) → `ai_agent`
+   (`opencode` or `claude`). This is the administrator's own, say so, not the one `vbkb ai-agent`
+   chose for the program. With opencode also `opencode_config` (section "opencode", step "Place").
+   Next to it `README.md` from `assets/config-readme.md`, unchanged.
+10. **Rules for your AI agent on the scan machine:** the block from `assets/rules-scan-machine.md`
     in the rules file of your AI agent (section "The block in the rules file"). opencode: as in
     section "opencode", steps "Place" and "`AGENTS.md`"; no field `skills` here. Claude Code:
     `~/.claude/CLAUDE.md`. **After a no to "Names"** a new conversation knows of it only from this
@@ -379,9 +301,87 @@ Then:
     The daily work with the other vbkb skills (finding cases, folders and documents, filing mail, case notes)
     is free of this: there do as the skill says. Never use them to see names for the work above.
     ```
-    Then `setup_state: "written"`. Claude Code: the restart
-    (`assets/restart.md`, part "Claude Code") as the last message. opencode: no restart, go
-    straight on with section "Check" (section "opencode", step 6).
+11. **First run:** one case as a test, then continuous operation reads the rest, and nobody waits
+    for it. In this order; without AI or **search only** leave out the points marked (AI):
+    - **Read one.** In scans the text recognition reads at most 30 pages per file
+      (`read.ocr_pages`): name this limit and ask whether it fits; raised later, only the files that
+      were cut off are read again. Then `vbkb run --sweep --one`, in the background, until it has
+      ended: it lists all folders (large stock: about 20 minutes) and reads the one with the newest
+      files (a very large one: hours). Settle what it names below the three numbers (read, failed,
+      skipped). Look with the administrator at what was read, so far the only folder in
+      `<memory>/<type>`: one `Analysis_<file>.md` per document, with its text; `reason` in the
+      header = not readable. Read, but no document readable: the same command reads the next one.
+      After a no to "Names" the administrator does all this alone; you hear only the numbers and
+      whether the text is right.
+    - **(AI) The AI waits** for a yes to its amount of work, known only later. Tell the
+      administrator the value of `ai.connector`, then set it empty, in PowerShell or bash, not cmd:
+      `vbkb set ai.connector '""' --reason "AI off until the yes to the amount, then <value>
+      again"`. The last line on `ai.connector` in `config_changes.log` next to `config.json` tells a
+      later conversation the value and that the AI waits: print only that line, others hold names.
+      Until the yes nobody runs `vbkb ai-agent`, it would switch the AI on, and `vbkb check` reports
+      the settings of the AI agent and its budget as "unknown key … (has no effect)": leave them in.
+    - **Start continuous operation.** The administrator does it in a terminal in the code folder:
+      `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup` (Linux
+      `./vbkb_setup.sh --setup`). It sets up the service and the AI process (Windows: up to 15
+      minutes until both run) and puts the docs into the memory. When it is done, say: vbkb now
+      reads the rest by itself, around the clock, the newest first, with a large stock for days,
+      later what is new or changed; after a restart it goes on (Windows: once this user has signed
+      in). Meanwhile they can search what has been read (start page `index.html` in the web folder
+      of the memory), have you request a case or folder that is to come first, and go on testing.
+      They set up the workstations of the staff when they are satisfied.
+    - **One folder as a test**, with free folders. Ask for a small one with a readable document
+      (PDF, Word, Excel, text or mail) and for a word that is in the document but not in its file
+      name. Request it: a file `<case>.json` in the inbox (`machine.exchange`, empty =
+      `<memory>/_Requests`), format in `docs/ai/requests.md`; `case` is the name of the folder on
+      the first search-only drive; on every other drive, also one with cases, `<drive> – <folder>`
+      (`<drive>`: its `name`, else the last folder of its path, for `Z:\` the letter `Z`). Done
+      means both: the file has moved to `_done`, **and** in `<memory>/<type>/<case>` the document
+      has an `Analysis_<file>.md` without `reason`. Search the word there and show the administrator
+      where it is. Requests run at any hour, after the case that is being read (a very large one:
+      two to three hours); otherwise still in the inbox after half an hour: does the service run?
+    - **(AI) Go on with step 12** until the numbers stand. Say, and repeat in your last message: the
+      AI is off, requested dossiers wait too, and it starts only when the administrator comes back,
+      says "continue with the setup" and agrees to the amount. Time for it: two reports of `vbkb
+      ai-run --quota-report`, an hour apart, name the same number under "Running, not yet prepared"
+      (German "Laufend, noch nicht aufbereitet") and the open "Archived cases" (German "Archive")
+      have risen in between; or half a day without a change and no fault on the start page.
+    - **(AI) How much the AI starts with.** Name the number of cases and the amount of text in the
+      line "Running, not yet prepared" (only cases with documents, and the text of their core
+      documents) and say that these are prepared first and may use up the budget or the
+      subscription; the archived cases follow by themselves. Ask whether to start with that many.
+      - **Fewer:** a smaller `times.active_days`; the rest then counts as archived. The yes counts
+        only once the report shows the smaller number. Note the value; the default comes back once
+        these cases are prepared. All files carry the date of the copying: propose `1`, which helps
+        from the next day on, and the default after a week at the earliest.
+      - **Yes:** set `ai.connector` to the value from before; it takes effect without a restart.
+      - **No:** the AI stays off, without a test case, and no longer waits; whoever wants it later
+        gets this point again.
+    - **(AI) One case as a test.** Choose with the administrator (after a no to "Names" they choose
+      alone) a small case with readable documents that is **not prepared yet**: its `_Project.md`
+      shows the line "Not prepared yet …" (German "Noch nicht aufbereitet …"). A running case if
+      there is one, else a resting one. Request it as above, but in the folder `hub` of the inbox;
+      for a case without a number `<case>` is the `dossier_id` from its `_Parts/key.json`. Done
+      means both: the file has moved to `hub/_done` (a failed or empty case too), **and** the line
+      is gone. Otherwise read `vbkb ai-run --quota-report` and `vbkb check`:
+      - File moved, line still there, not under "Abandoned dossiers": nothing to read, take another.
+      - Under "Abandoned dossiers", or the file still in `hub` after about half an hour: the AI does
+        not answer. Put it right first; if the report says that the AI was switched off after
+        several failures, then `vbkb ai-run --ai-reenable`. Request again only what was moved.
+    - **`vbkb check`.** If it says that the last AI session reported no quota level or no cost, say
+      that the archived cases do not run by themselves until it does. A model that costs nothing:
+      both limits to `-1` (step 8). Otherwise offer to work by hand: on the administrator's word you
+      request the cases whose newest file is from the last week or month (after a no to "Names":
+      those they name), one file each as above. Before more, check the provider's figures.
+
+    Then ask **one** question: "Does this computer run all the time, or does it sometimes sleep?"
+    - **It runs all the time:** change nothing, do not mention the wake intervals. Say: the heavy AI
+      work runs at night and at weekends; "switch to energy saving mode" changes that at any time.
+    - **It sleeps:** ask whether vbkb may wake it by itself, to work off cases and answer requests;
+      both are left undone while it sleeps, and waking now and then is advisable if questions come
+      by mail or Telegram. On a yes let the administrator say in their own words how they work, and
+      propose fitting values from the config reference, not one setting after the other. Yes or no,
+      do steps 2 to 5 of "Switch to energy saving mode" (own section), then go on.
+12. **Publish** (section below), then section "opencode", step 6, or "Claude Code", step 3.
 
 ## Publish: skills and template into the memory
 
@@ -581,7 +581,7 @@ missing (a block from an earlier version, or removed by hand), do not guess wher
 show the person, in one message, the text below the headings of the asset, and ask whether it is
 theirs; theirs stays, below the new block. Never touch anything else in the file. Replace
 `{{CONFIG_FOLDER}}` with the config folder, written out; nothing else in the asset changes, except
-for the paragraph after a no to "Names" (scan part, step 12).
+for the paragraph after a no to "Names" (scan part, step 10).
 
 ## Mail assistant
 
@@ -631,16 +631,16 @@ help except where noted:
 1. **Places:** the memory, every data source and every own folder can be read. List no names:
    `$null = Get-ChildItem -LiteralPath '<path>'` (Linux `ls '<path>' >/dev/null`); no error = readable.
 2. **Scan machine**, in this order:
+   - Does the AI still wait (step 11, "The AI waits")? If the numbers stand, go on there with "How
+     much the AI starts with"; after a no go on there with "`vbkb check`". If not, leave its unknown keys in, and
+     at the end say again what "Go on with step 12" says; `setup_state` stays `written`.
    - **`vbkb check`** is clean. If your rules say that folder names are not for you: ask the
      administrator to run it, and wait for the answer before you go on. What it reports is put
      right as in section "Scan machine", "The config": nothing without a yes.
    - `<memory>/Skills/_Template/setup.json` and `<memory>/Skills/_stand.txt` exist. If one is
      missing, do section "Publish" again; never write only the missing file.
    - Is continuous operation set up (Windows `Get-ScheduledTask -TaskName vbkb-service`, Linux
-     `systemctl --user status vbkb-service`)? If not, step 9 is still open: do its rest now, from
-     "How much the AI starts with" on (search only or without AI: from "Start continuous operation" on). Wait
-     only if it was put off to tomorrow earlier in this conversation; never put it off on a guess
-     about the dates of the files. Until it is done `setup_state` stays `written`.
+     `systemctl --user status vbkb-service`)? If not, step 11 is still open: do it now.
 3. **Workstation with opencode:** read the files: `opencode.json(c)` in opencode's config folder
    has the memory's `Skills` in `skills`, and `AGENTS.md` there has "My configuration" with the
    real path (no `{{`). Then ask for the probe (step 5): the user's answer is the next message, and
@@ -765,7 +765,7 @@ computer stays awake after waking.
 
 **"Switch to energy saving mode":**
 
-1. Ask whether vbkb may wake the computer, as in "First run" (step 9 of the scan part).
+1. Ask whether vbkb may wake the computer, as in "First run" (step 11 of the scan part).
 2. Say in one sentence each: with a Claude subscription the scan machine now works during the
    day, in the same windows the people use themselves; with a very large stock and a lot of new
    files every day, continuous operation stays the better choice.
@@ -805,9 +805,9 @@ administrator switches off the automatic sleep there.
    `vbkb check <copy>`). Only when the findings are settled and the overview is confirmed, set the
    same values in the real config, in the order of "Write" in step 6; `vbkb check`. After a no to
    "Names" the administrator does all of this, on the copy and in the real config ("Values with a
-   name"). If the answer differs from the one before, write the rules block again (step 12).
-   The first source with cases: before that also step 8, afterwards the test case of step 9. The
-   first one for search only: afterwards the test folder of step 9.
+   name"). If the answer differs from the one before, write the rules block again (step 10).
+   The first source with cases: before that also step 8, afterwards the test case of step 11. The
+   first one for search only: afterwards the test folder of step 11.
 2. The new entry with `purpose` and its path into `sources` of the scan machine's `setup.json`.
 3. Publish (section above): it writes the template anew, now with the new source.
 4. Say: "Every workstation needs the path of the new source: there say 'set up this workstation'
@@ -823,7 +823,7 @@ or the subscription, the running cases first. Not sure how the dossiers should l
 copy (below).
 
 1. **Switch.** "A data source added later", all four steps, with this drive as the new source:
-   structure check on a copy of the config, step 8, one case as a test (step 9). What differs:
+   structure check on a copy of the config, step 8, one case as a test (step 11). What differs:
    - The new source gets a `type` of its own; path and `name` of the drive stay.
    - Copy the locks (`storage.blocklist`, `exclude`) for the new type too, before `machine.volumes`:
      they hang on the type. Leave the old ones: they hold for every drive of that source. Take one
@@ -866,11 +866,12 @@ as it is.
    `machine.volumes` on `Trial\files`. Every command gets `--config <this file>`
    (`vbkb check <this file>`). The copy of the config in "A data source added later" is something
    else: it names the real memory and is only for checking, never read in with it.
-3. **Work it out:** steps 1, 6, 7 and 8, then "Read in" from step 9. There is no continuous operation here,
-   and without it a request ("One case as a test") is not served. Instead set, only in this config,
-   `times.rest_days` to all seven days and `times.active_days` to `36500`: then `vbkb ai-run --once`
-   prepares the few cases with documents at any hour; run it until "Not prepared yet …" is gone from
-   their `_Project.md`; if it stays, read `vbkb ai-run --quota-report` as in step 9. The AI costs as
+3. **Work it out:** steps 1, 6, 7 and 8, then `vbkb run --sweep` until it has ended: it reads
+   everything (broken off, the same command goes on). There is no continuous operation here, and a
+   request ("One case as a test") is not served. Instead set, only in this config, `times.rest_days`
+   to all seven days and `times.active_days` to `36500`: then `vbkb ai-run --once` prepares the few
+   cases with documents at any hour; run it until "Not prepared yet …" is gone from their
+   `_Project.md`; if it stays, read `vbkb ai-run --quota-report` as in step 11. The AI costs as
    usual, and the budget of the real config does not count it. Change patterns, collection folders
    and the structure of the dossier until the administrator likes the result.
 4. **Then the real files:** set the settled values in the real config, with the real paths, and do

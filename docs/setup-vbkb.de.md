@@ -161,19 +161,30 @@ selbst in sein Skill-Verzeichnis. Er geht mit Ihnen durch:
 
 Die Einstellungen schreibt er dabei selbst. Danach macht er mit Ihnen den ersten Lauf:
 
-- **Einlesen:** Er liest den Bestand einmal ganz ein. Bei einem großen Dateiserver dauert das lange.
-- **Umfang der KI-Arbeit:** Er nennt Ihnen, wie viele laufende Vorgänge die KI zuerst aufbereitet
-  und wie viel Text das ist. Sie sagen, ob es mit so vielen losgehen soll oder erst mit weniger.
-- **Dauerbetrieb starten:** Das machen Sie selbst im Terminal (nächster Abschnitt).
+- **Ein Vorgang als Test:** Er listet alle Ordner auf und liest einen Vorgang ein. Das Ergebnis sehen
+  Sie sich zusammen an.
+- **Dauerbetrieb starten:** Das machen Sie gleich danach selbst im Terminal (nächster Abschnitt).
+  vbkb liest dann alles Übrige von selbst ein, das Neueste zuerst. Bei einem großen Dateiserver dauert
+  das Tage; warten müssen Sie darauf nicht. Sie können schon durchsuchen, was gelesen ist, einzelne
+  Vorgänge vorziehen lassen und weiter testen. Die Arbeitsplätze der Mitarbeiter richten Sie ein,
+  wenn Sie zufrieden sind.
+- **Skills für die Arbeitsplätze:** Er legt sie mit einer Vorlage für deren Einrichtung ins Gedächtnis
+  (Ordner `Skills`). Mit KI macht er das schon, während vbkb liest, sonst zum Schluss.
+- **Umfang der KI-Arbeit** (nur mit KI): Bis zu Ihrem Ja bleibt die KI aus, auch angeforderte Akten
+  warten so lange. Starten Sie bis dahin `vbkb ai-agent` nicht, das schaltet sie ein. Kommen Sie
+  wieder, sobald `vbkb ai-run --quota-report` im Abstand von etwa einer Stunde zweimal dieselbe Zahl
+  unter „Laufend, noch nicht aufbereitet“ zeigt und die Zahl der offenen „Archive“ dazwischen
+  gestiegen ist. Auch wenn sich einen halben Tag lang beides nicht ändert und die Startseite keine
+  Störung zeigt, ist es so weit. Sagen Sie dem KI-Agenten dann „mach mit der Einrichtung weiter“: Er
+  nennt Ihnen, wie viele laufende Vorgänge die KI zuerst aufbereitet und wie viel Text das ist. Sie
+  sagen, ob es mit so vielen losgehen soll, erst mit weniger oder gar nicht.
 - **Eine Testakte:** Sie suchen zusammen einen kleinen Vorgang aus, den die KI sofort aufbereitet.
   So sehen Sie, ob sie arbeitet, bevor der große Rest dran ist.
 - **Schläft der Rechner?** Läuft er immer durch, bleibt alles, wie es ist. Schläft er zeitweise,
   richtet der KI-Agent mit Ihnen den Energiesparmodus ein und fragt, ob vbkb den Rechner wecken darf
   (Teil 3, [Dauerbetrieb, Energiesparmodus](#dauerbetrieb-energiesparmodus)).
 
-Zum Schluss legt er die Skills für die Arbeitsplätze und eine Vorlage für deren Einrichtung ins
-Gedächtnis (Ordner `Skills`). Fragen Sie ihn zwischendurch ruhig, was eine Einstellung bedeutet oder
-was er Ihnen empfiehlt.
+Fragen Sie ihn zwischendurch ruhig, was eine Einstellung bedeutet oder was er Ihnen empfiehlt.
 
 **Netzwerkfreigaben bekommen einen Laufwerksbuchstaben (Windows).** Claude Code fragt vor jedem
 Lesen eines Pfads `\\server\freigabe` nach, und die KI-Sitzungen des Scan-Rechners können eine
@@ -186,8 +197,9 @@ Einrichtung an.
 ## Dauerbetrieb
 
 Beim ersten Lauf bittet Sie der KI-Agent, den Dauerbetrieb im Code-Ordner selbst zu starten. Das
-Skript zeigt KI-Agent und Budget nur an und fragt nichts. Ändern können Sie beides jederzeit mit
-`vbkb ai-agent` und `vbkb ai-quota`.
+Skript zeigt KI-Agent und Budget nur an und fragt nichts; solange die KI auf Ihr Ja wartet, zeigt es
+keinen eingestellten KI-Agenten. Danach können Sie beides jederzeit mit `vbkb ai-agent` und
+`vbkb ai-quota` ändern.
 
 ### Linux
 

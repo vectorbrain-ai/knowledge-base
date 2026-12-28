@@ -118,35 +118,37 @@ its folder: on a fresh install the skill creates `<parent>/_Config/pipeline` wit
 administrator's yes; `_Config` without `pipeline` is no fresh install, nothing is created. Every
 value is read from `config_reference*.json` before it is explained or proposed.
 
-Then the first run (step 9; without AI only the first and third point):
+Then `setup.json` (step 9) with `machine_type: scan`, `code_dir`, `distributor = <memory>/Skills`,
+and `ai_agent` (the administrator's own agent, the one running the setup; it can differ from the
+agent the program's AI runs use, which `vbkb ai-agent` sets; with opencode also `opencode_config`),
+and the rules block `rules-scan-machine.md` in the rules file of that agent (step 10; opencode as in
+section 5, steps 1 and 3, but no field `skills`; Claude Code `~/.claude/CLAUDE.md`). Both come
+before the service starts: a setup broken off later is found, goes on at the first run instead of
+asking for the AI agent again, and still knows a no to "Names".
 
-1. **Read in:** `vbkb run --sweep`, waited for to its end (the numbers below are wrong before).
-2. **How much the AI starts with:** `vbkb ai-run --quota-report`, line "Running, not yet prepared"
-   (cases and text). The administrator agrees or lowers `times.active_days`; what then falls out
-   counts as archived. All files dated today (just copied): the rest of step 9 waits for the next
-   day, step 10 goes on.
-3. **Continuous operation** by the administrator in a terminal (`vbkb_setup.ps1 -Setup` /
-   `vbkb_setup.sh --setup`): shows AI agent and quota (`--show`, asks nothing), sets up the tasks,
-   runs `vbkb docs`.
-4. **One case as a test:** a small case that is not prepared yet, requested as
-   `<inbox>/hub/<case>.json` ([requests.md](requests.md); requests run at any hour). Done only when
-   the file is in `hub/_done` **and** the line "Not prepared yet …" is gone from `_Project.md`;
-   else `vbkb ai-run --quota-report` ("Abandoned dossiers"; `--ai-reenable` after a repair) and
-   `vbkb check`.
-5. **`vbkb check`:** if the last AI session reported no quota level or no cost, the archived cases
-   do not run by themselves; a free model gets both limits `-1`, else the skill offers to request the
-   recently changed cases by hand, one file each.
+Then the first run (step 11): one case as a test, continuous operation, one folder as a test, the
+yes to the AI, one case for the AI. How it goes is in the skill; the reasons:
+
+- **Nobody waits for the whole stock.** `vbkb run --sweep --one` lists all folders and reads one
+  case; the service reads the rest and serves requests in between ([requests.md](requests.md)).
+- **The AI waits for a yes to its amount.** `ai.connector` is empty from before the service starts
+  until then; the value from before stands in the `--reason` and so in `config_changes.log`. The
+  setting is read anew per AI round, so no restart is needed.
+- **The number of running cases stands before the stock is read,** because the newest are read
+  first: once the open archived cases rise, the running ones are through. `setup_state` stays
+  `written` until then; "continue with the setup" takes it up (3.6).
+- **A test case is done** only when the file is in `hub/_done` **and** "Not prepared yet …" is gone
+  from `_Project.md`; failed and empty cases are moved too.
+- **`vbkb check` at the end:** if the last AI session reported no quota level or no cost, the
+  archived cases do not run by themselves; a free model gets both limits `-1`, else the skill offers
+  to request the recently changed cases by hand, one file each.
 
 Then **one question:** does the computer run all the time or sometimes sleep? It runs: nothing
 changes, the skill names "switch to energy saving mode" for later. It sleeps: may vbkb wake it?
 Then steps 2–5 of the switch (3.8), with all three wake intervals `0` on a no.
 
-After that `setup.json` with `machine_type: scan`, `code_dir`, `distributor = <memory>/Skills`,
-and `ai_agent` (the administrator's own agent, the one running the setup; it can differ from the
-agent the program's AI runs use, which `vbkb ai-agent` sets; with opencode also `opencode_config`),
-publish (section 4), rules block `rules-scan-machine.md` in the rules file of that agent (opencode
-as in section 5, steps 1 and 3, but no field `skills`; Claude Code `~/.claude/CLAUDE.md`), then the
-check: opencode straight on, Claude Code after its restart.
+After that, or already while the AI waits: publish (step 12, section 4), then the check: opencode
+straight on, Claude Code after its restart.
 
 ### 3.3 Workstation part
 
@@ -196,7 +198,8 @@ session have no "My configuration" → not fully closed, give its part of `asset
 Then: the memory, every source and every own folder can be read; scan machine: `vbkb
 check` clean, `_Template/setup.json` and `_stand.txt` exist, continuous operation set up (Windows
 `Get-ScheduledTask -TaskName vbkb-service`, Linux `systemctl --user status vbkb-service`; if not,
-step 9 of the scan part is still open and `setup_state` stays `written`); workstation with opencode:
+step 11 of the scan part is still open and `setup_state` stays `written`, also while the AI waits for
+its yes); workstation with opencode:
 `opencode.json(c)` has the distributor in `skills`, `AGENTS.md` has "My configuration" with the real
 path; then the probe question, and at the user's answer (the next message, where the new rules and
 skills are in the agent's context) `vbkb-navigation` is in the agent's own skill list with a path
@@ -227,7 +230,7 @@ Waking exists only in energy saving mode: `times.wake_every_h` (2),
 `times.wake_free_day_every_h` (2), `times.wake_night_every_h` (6), `0` = never; how waking, staying
 awake and `times.afterglow_min` work: [service.md](service.md).
 
-The scan part asks in step 9 (3.2). "Switch to energy saving mode" (`vbkb-setup`, section "Energy
+The scan part asks in step 11 (3.2). "Switch to energy saving mode" (`vbkb-setup`, section "Energy
 saving mode"):
 
 1. ask whether vbkb may wake the computer;
