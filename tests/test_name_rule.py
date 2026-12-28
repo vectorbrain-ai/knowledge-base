@@ -14,9 +14,10 @@ from pathlib import Path, PureWindowsPath
 import pytest
 
 from vbkb import domain
+from vbkb.base import rel_path_text
 from vbkb.config import locations, registry
 from vbkb.rules import name_rule
-from vbkb.storage import dossier_sheets, file_store
+from vbkb.storage import file_store
 
 PROJECT_PATTERN = r"^(?P<number>\d{4})[\s_]+(?P<name>.*)$"
 QUOTE_PATTERN = r"^(?P<number>\d{2}_\d{4})_(?P<name>.*)$"
@@ -367,7 +368,7 @@ def test_volume_label_replaces_exactly_what_no_folder_name_may_contain():
     """The memory refuses these characters. Slashes stay: they separate folders there."""
     for char in map(chr, range(0x180)):
         volume = locations.Volume(type="Allgemein", path=PureWindowsPath("P:\\"), name=f"a{char}b")
-        invalid = dossier_sheets._INVALID.search(char) and char not in "/\\"
+        invalid = rel_path_text.FORBIDDEN_IN_FILE_NAMES.search(char) and char not in "/\\"
         assert name_rule.volume_label(volume) == ("a_b" if invalid else f"a{char}b")
 
 

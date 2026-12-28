@@ -1,5 +1,5 @@
-"""Ingest a case: scaffold, key, reading, series, archives, duplicates, occurrences,
-document index, inventory, state, publishing — and the manifest last.
+"""Ingest a case: scaffold, key, reading, series, archives, full-text sheets, duplicates,
+occurrences, document index, inventory, state, publishing — and the manifest last.
 
 The run assigns the folder (`dossier_assignment`), lists it (`list_files`), decides about
 being due (`due`) and then hands it over here. `read` always works in an attempt of the
@@ -7,10 +7,15 @@ type `case` at its state (folder time and file list); if the case has failed twi
 state, it is not touched.
 
 Reading goes through the read pipeline: checksums (taken over if date and size are equal), then
-the samples of the series, then all remaining files and archives. A file that could not be
-read is missing individually and appears in the manifest under "without result"; one that
-was given up and one with a first error stands as a file without text and in the inventory
-under "not readable".
+all files whole, series and archives too; only series without a reader (photos) stay unread. A
+file that could not be read is missing individually and appears in the manifest under "without
+result"; one that was given up and one with a first error stands as a file without text and in
+the inventory under "not readable".
+
+Every file with a reader gets a sheet with its full text (`analyses`), or a placeholder with the
+reason; of the contents of archives and mails those that count as a document. A manifest means:
+read whole, the sheets are written, ready for the AI. If the volume is gone after reading, the
+case ends without a manifest and without a counted attempt.
 
 Extras (document index, list of logs and images, occurrences) never cost the case: if they
 fail, a warning goes to the log. Inventory, state and page go through the gate
@@ -24,15 +29,15 @@ import os
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from vbkb import domain
 from vbkb.base import checksum, clock, files, log
 from vbkb.config import locations, page_shape, settings
-from vbkb.render import document_index, side_sheets, wording
+from vbkb.render import side_sheets, wording
 from vbkb.rules import change, document_rule, name_rule, series_rule, tally_rule
 from vbkb.storage import (
     ai_cache,
+    analyses,
     dossier_key,
     dossier_parts,
     dossier_sheets,
@@ -40,6 +45,7 @@ from vbkb.storage import (
     human_task,
     ledger,
     manifest,
+    text_cache,
 )
 from vbkb.tasks import (
     archives,
@@ -51,9 +57,6 @@ from vbkb.tasks import (
     reader,
 )
 
-# Path of a series or of a rejected candidate directly in the case folder (in the manifest
-# a path is never empty).
-STEM_FOLDER = "."
 WITHOUT_EXTENSION = "ohne-endung"
 
 _log = log.logger(__name__)
@@ -295,19 +298,22 @@ def _dossier_id(assignment: dossier_assignment.Assignment) -> str:
 @_fixed
 class _ReadResult:
     """What reading produced: the file lines, "without result", the contents given up, the
-    texts that were read, the series and the checksums of all loose files (also without result)."""
+    results with the beginnings of the texts and the series."""
 
     files: tuple[domain.ManifestEntry, ...]
-    loose: frozenset[str]
     without_result: tuple[manifest.WithoutResult, ...]
     not_readable: Mapping[str, tally_rule.FailType]
-    texts: Mapping[str, str | None]
+    results: Mapping[str, read_pipeline.Result]
     series_list: series_rule.Result
+
+    @property
+    def loose(self) -> set[str]:
+        return manifest.loose_without_result(self.without_result)
 
 
 class _Read:
-    """One pass over a case, in this order: scaffold, read, extras,
-    publish, manifest."""
+    """One pass over a case, in this order: scaffold, read, full-text sheets, extras, publish,
+    manifest."""
 
     def __init__(
         self,
@@ -338,14 +344,22 @@ class _Read:
         if self.is_dossier:
             self.scaffold()
         else:
-            dossier_sheets.free_folder_create(self._free_folder_root(), self.folder.folder_name)
+            folder_name = self.folder.folder_name
+            root = self.dossier.parents[folder_name.count("/")]  # as `dossier_sheets.unit`
+            dossier_sheets.free_folder_create(root, folder_name)
         was_read = self.file_read(manifest.known_check_totals(old_ones) if old_ones else {})
-        occurrences = self.occurrences(was_read)
-        self.document_index(was_read)
+        # If the volume went away while reading, the rest would describe half a case. Nothing after
+        # this needs the volume.
+        file_store.folder(Path(self.folder.path))
+        without_sheet = self.sheets(was_read, old_ones)
+        was_read = dataclasses.replace(
+            was_read, without_result=(*was_read.without_result, *without_sheet)
+        )
+        new = self.manifest_build(was_read, self.occurrences(was_read))
+        self.document_index(new)
         if self.is_dossier:
             self.sidecar(was_read)
             self.publish(was_read)
-        new = self.manifest_build(was_read, occurrences)
         manifest.write(self.round.start.work_dir, new)
         return new
 
@@ -382,48 +396,39 @@ class _Read:
             self.dossier, self.items.folder, wording.text("human_task.placeholder")
         )
 
-    def _free_folder_root(self) -> Path:
-        root = self.dossier
-        for _ in name_rule.parts(self.folder.folder_name):
-            root = root.parent
-        return root
-
     # --- Read ---
 
     def file_read(self, known: read_pipeline.Known) -> _ReadResult:
-        """Checksums, samples of the series, then everything else including archives."""
+        """Checksums, then everything whole in one go, also series and archives; only the series
+        without a reader (photos) stay unread. Then what a series is."""
         case = Path(self.folder.path)
         totals = read_pipeline.check_totals(case, self.items.files, known=known, values=self.round)
         with_total = [d for d in self.items.files if isinstance(totals[d.rel_path], str)]
         rules = series_rule.SeriesRule.disabled(
             self.round.value,
-            text_extensions=reader.EXTENSION_BEGINNING,
+            text_extensions=reader.EXTENSIONS,
             archive_extensions=archives.EXTENSIONS,
         )
         proposal = series_rule.proposal(with_total, rules)
-        sample = self._read(case, totals, proposal.too_read)
+        unread = {rel_path for s in proposal.without_text for rel_path in s.members}
+        results = read_pipeline.read(
+            [
+                read_pipeline.Job(
+                    rel_path=d.rel_path, path=case / d.rel_path, checksum=totals[d.rel_path]
+                )
+                for d in with_total
+                if d.rel_path not in unread
+            ],
+            book=self.book,
+            dossier_id=self.dossier_id,
+            run=self.run,
+            values=self.round,
+        )
         decide = series_rule.decide(
-            proposal, {rel_path: _text(sample[rel_path]) for rel_path in proposal.too_read}
+            proposal, {rel_path: _beginning(results[rel_path]) for rel_path in proposal.too_read}
         )
         members = {rel_path: s for s in decide.series_list for rel_path in s.members}
-        remaining = [
-            d.rel_path for d in with_total if d.rel_path not in members and d.rel_path not in sample
-        ]
-        results = {**sample, **self._read(case, totals, remaining)}
         return self._classify(totals, results, decide, members)
-
-    def _read(
-        self, case: Path, totals: Mapping[str, object], rel_paths: Sequence[str]
-    ) -> dict[str, read_pipeline.Result]:
-        if not rel_paths:
-            return {}
-        jobs = [
-            read_pipeline.Job(rel_path=rel_path, path=case / rel_path, checksum=totals[rel_path])
-            for rel_path in rel_paths
-        ]
-        return read_pipeline.read(
-            jobs, book=self.book, dossier_id=self.dossier_id, run=self.run, values=self.round
-        )
 
     def _classify(
         self,
@@ -433,13 +438,12 @@ class _Read:
         members: Mapping[str, series_rule.Series],
     ) -> _ReadResult:
         """Per file of the case (and per archive member) a line of the manifest or "without
-        result"; series members without text that was read appear only with their name."""
+        result"; the members of a series without a reader appear only with their name."""
         phases = self.round.value("read.phases")
         outlier = set(decide.outlier)
         lines: list[domain.ManifestEntry] = []
         without: list[manifest.WithoutResult] = []
         not_readable: dict[str, tally_rule.FailType] = {}
-        texts: dict[str, str | None] = {}
         for file in self.items.files:
             total = totals[file.rel_path]
             if isinstance(total, read_pipeline.Without):
@@ -451,16 +455,15 @@ class _Read:
                 rel_path=file.rel_path, name=file.name, date=file.date, size=file.size
             )
             result = results.get(file.rel_path)
-            if result is None:  # Series member outside the sample
+            if result is None:  # Series without a reader
                 lines.append(_line(location, total, phases, series=_series_rel_path(series)))
                 continue
-            line = self._result_line(
-                result, location, phases, series, remark, without, not_readable
-            )
+            line = self._result_line(result, location, phases, series, remark, not_readable)
             if line is not None:
                 lines.append(line)
-                texts[line.rel_path] = _text(result)
         for result in results.values():
+            if result.failed is not None:
+                without.append(_without_result(result, result.failed, results))
             if result.archive is None or result.member is None:
                 continue
             member = result.member
@@ -470,16 +473,14 @@ class _Read:
                 date=member.date,
                 size=member.size,
             )
-            line = self._result_line(result, location, phases, None, None, without, not_readable)
+            line = self._result_line(result, location, phases, None, None, not_readable)
             if line is not None:
                 lines.append(dataclasses.replace(line, archive=result.archive))
-                texts[line.rel_path] = _text(result)
         return _ReadResult(
             files=tuple(lines),
-            loose=frozenset(total for total in totals.values() if isinstance(total, str)),
             without_result=tuple(without),
             not_readable=not_readable,
-            texts=texts,
+            results=results,
             series_list=decide,
         )
 
@@ -490,7 +491,6 @@ class _Read:
         phases: Sequence[Mapping[str, object]],
         series: series_rule.Series | None,
         remark: str | None,
-        without: list[manifest.WithoutResult],
         not_readable: dict[str, tally_rule.FailType],
     ) -> domain.ManifestEntry | None:
         """The line for a result of the read pipeline; `None` if the file is individually missing
@@ -507,46 +507,183 @@ class _Read:
                 kind=entry.kind,
                 phase_hint=document_rule.phase(location.rel_path, phases),
                 text_source=entry.text_source,
+                with_text=result.with_text,
                 truncated=entry.truncated,
                 warning=entry.warning,
                 remark=remark,
                 series=_series_rel_path(series),
-                ocr_pages=result.ocr_pages,
-                dimension_inch=result.dimension_inch,
                 subject=entry.subject,
                 sender=entry.sender,
                 date_mail=entry.date_mail,
                 attachments=entry.attachments,
             )
-        if result.abandon is not None:
-            not_readable[location.rel_path] = result.abandon
-            line = _line(location, result.checksum, phases, series=_series_rel_path(series))
-            return dataclasses.replace(line, warning=result.warning, remark=remark)
-        # Not read in this read (environment, first error, first timeout): the
-        # manifest names the file under "without result", the next sweep tries it anew. An
-        # archive member appears under the path of its archive, so that the manifest names only
-        # paths of the file store as "without result".
-        rel_path = (
-            result.archive.split(read_pipeline.ARCHIVE_SEPARATOR)[0]
-            if result.archive
-            else location.rel_path
-        )
-        reason = (
-            result.warning
-            if rel_path == location.rel_path
-            else f"{location.rel_path}: {result.warning}"
-        )
-        without.append(manifest.WithoutResult(rel_path=rel_path, reason=reason))
-        if result.checksum is None:
-            return None
         line = _line(location, result.checksum, phases, series=_series_rel_path(series))
-        if result.error_type is domain.Result.ERROR:
-            # An error at the file: the page already calls it "not readable" (index
-            # "without text", inventory, number of documents); it is given up only after the
-            # second.
-            not_readable[location.rel_path] = tally_rule.FailType.ERROR
+        if result.not_readable is not None:
+            not_readable[location.rel_path] = result.not_readable
             return dataclasses.replace(line, warning=result.warning, remark=remark)
         return line if series is not None else None
+
+    # --- Full-text sheets ---
+
+    def sheets(
+        self, was_read: _ReadResult, old_ones: manifest.Manifest | None
+    ) -> list[manifest.WithoutResult]:
+        """Deletes the orphaned sheets and writes those of the files that were read. A sheet that is
+        locked costs only itself: its file is returned as "without result", so that the next
+        sweep tries again."""
+        self._memory_reachable()  # reading can have taken hours
+        counted = {line.rel_path for line in document_rule.tally(was_read.files, was_read.loose)}
+        with_sheet = {
+            rel_path: result
+            for rel_path, result in was_read.results.items()
+            if reader.has_reader(_extension(rel_path.rpartition("/")[2]))
+            and (result.archive is None or rel_path in counted)
+        }
+        # First delete, then write: after `Plan.pdf` became `plan.pdf`, Windows takes the old sheet
+        # for the new one.
+        without = self._orphaned_delete(was_read, old_ones, with_sheet)
+        outdated = self._outdated(was_read, old_ones, with_sheet)
+        for rel_path in outdated:
+            result = with_sheet[rel_path]
+            subfolder = document_rule.outer(rel_path).rpartition("/")[0]
+            try:
+                if subfolder and not self.is_dossier:  # a dossier has them from the scaffold
+                    dossier_sheets.subfolder_create(
+                        self.dossier, [subfolder], wording.text("human_task.placeholder")
+                    )
+                self._sheet_write(result)
+            except OSError as error:
+                reason = self._sheet_failed(rel_path, error)
+                without.append(_without_result(result, reason, was_read.results))
+        return without
+
+    def _orphaned_delete(
+        self,
+        was_read: _ReadResult,
+        old_ones: manifest.Manifest | None,
+        with_sheet: Mapping[str, read_pipeline.Result],
+    ) -> list[manifest.WithoutResult]:
+        """Deletes the sheets of files that get none any more. What is "without result" now, or lies
+        in such a container, keeps its sheet."""
+        if old_ones is None or any(
+            read_pipeline.is_container(o.rel_path, self.round) for o in old_ones.without_result
+        ):
+            # The old manifest does not name the contents of a container that was locked then.
+            present = [a.rel_path for a in analyses.existing_one(self.dossier, skipped=[])]
+        else:  # Over the network it would take too long to open every sheet
+            present = [f.rel_path for f in old_ones.files if reader.has_reader(f.extension)]
+        kept = {o.rel_path for o in was_read.without_result}
+        without = []
+        for rel_path in present:
+            outer = document_rule.outer(rel_path)
+            if rel_path in with_sheet or not kept.isdisjoint((rel_path, outer)):
+                continue
+            try:
+                analyses.delete(self.dossier, rel_path)
+            except OSError as error:
+                reason = self._sheet_failed(rel_path, error)
+                container = was_read.results.get(outer)
+                if container is not None:  # Without the original, the sweep cleans up by itself
+                    without.append(_without_result(container, reason, was_read.results))
+        return without
+
+    def _outdated(
+        self,
+        was_read: _ReadResult,
+        old_ones: manifest.Manifest | None,
+        with_sheet: Mapping[str, read_pipeline.Result],
+    ) -> list[str]:
+        """The files whose sheet has to be compared or written: not if the text came from the text
+        cache, the line is the one of the last manifest and the sheet is there. The whole line,
+        because another case can have read the same content better in the meantime."""
+        if old_ones is None:
+            return list(with_sheet)
+        before = {line.rel_path: line for line in old_ones.files}
+        without = {o.rel_path for o in old_ones.without_result}
+        now = {line.rel_path: line for line in was_read.files}
+
+        def current(rel_path: str, result: read_pipeline.Result) -> bool:
+            return (
+                isinstance(result, read_pipeline.WasRead)
+                and result.from_cache
+                and now[rel_path] == before.get(rel_path)
+                and without.isdisjoint((rel_path, document_rule.outer(rel_path)))
+                and os.path.exists(files.long(analyses.path(self.dossier, rel_path)))
+            )
+
+        return [
+            rel_path for rel_path, result in with_sheet.items() if not current(rel_path, result)
+        ]
+
+    def _sheet_write(self, result: read_pipeline.Result) -> None:
+        """The sheet with the full text from the text cache, or the placeholder."""
+        rel_path = result.rel_path
+        name = (rel_path if result.member is None else result.member.path).rpartition("/")[2]
+        folder_name = self.folder.folder_name
+        common = {
+            "title": wording.text(
+                "deep_scan.title",
+                name=name,
+                dossier=self.assignment.dossier_name or folder_name.rpartition("/")[2],
+            ),
+            "source_label": wording.text("deep_scan.source", rel_path=rel_path),
+            "rel_path": rel_path,
+            "scanned_at": self.was_read_around,
+            "source_hash": result.checksum,
+            "case_page": self.is_dossier,
+        }
+        if isinstance(result, read_pipeline.Without):
+            analyses.placeholder_write(
+                self.dossier,
+                **common,
+                kind=text_cache.NONE_READ_RESULT_KIND,
+                reason=(result.abandon or result.error_type).value,
+                sentence=self._placeholder_text(result),
+            )
+            return
+        entry = text_cache.require(self.round.start.work_dir, result.checksum, name=result.checksum)
+        analyses.write(
+            self.dossier,
+            **common,
+            full_text_heading=wording.text("deep_scan.full_text"),
+            kind=entry.kind,
+            text_source=entry.text_source,
+            truncated=entry.truncated,
+            full_text=entry.text,
+            warning=entry.warning,
+        )
+
+    def _placeholder_text(self, result: read_pipeline.Without) -> str:
+        """Reason and hint as in the block "Not readable"; a first timeout and a problem of the
+        machine are provisional."""
+        kind = result.not_readable
+        if kind is None:
+            return wording.text("deep_scan.just_not_readable")
+        sentence = wording.text(
+            "deep_scan.not_readable_sentence", reason=side_sheets.not_readable_text(kind)
+        )
+        if kind is tally_rule.FailType.CRASHED:
+            hint = wording.text("side_sheets.new_save")
+        else:
+            number = self.name.number or self.folder.folder_name
+            hint = wording.text("deep_scan.once_more_hint", number=number)
+        return f"{sentence}\n\n{hint}"
+
+    def _sheet_failed(self, rel_path: str, error: OSError) -> str:
+        """Why the sheet stays as it is, also as a warning."""
+        self._memory_reachable()
+        reason = f"full-text sheet not up to date — {log.error_text(error)}"
+        _log.warning("%s: %s — %s", self.folder.folder_name, rel_path, reason)
+        return reason
+
+    def _memory_reachable(self) -> None:
+        """If the memory itself is gone, that is not up to the case: `Environment`."""
+        try:
+            os.stat(files.long(self.dossier))
+        except OSError as error:
+            raise domain.Environment(
+                f"{self.dossier} not reachable: {log.error_text(error)}"
+            ) from error
 
     # --- Extras ---
 
@@ -559,61 +696,30 @@ class _Read:
         what = wording.text("heartbeat.occurrences", name=name)
         with log.by_product(what, __name__, log_as=f"occurrences of {name}"):
             find = parties_occurrences.find(
-                [(line, was_read.texts.get(line.rel_path)) for line in was_read.files],
+                [
+                    (line, None if line.series else _beginning(was_read.results.get(line.rel_path)))
+                    for line in was_read.files
+                ],
                 values=values,
             )
         return find
 
-    def document_index(self, was_read: _ReadResult) -> None:
+    def document_index(self, case: manifest.Manifest) -> None:
+        """With the keywords from the store, and the facts if a section of the project page shows
+        them."""
         name = self.folder.folder_name
         what = wording.text("heartbeat.document_index", name=name)
         with log.by_product(what, __name__, log_as=f"document index of {name}"):
-            path = Path(self.folder.path)
-            loose = dossier_assignment.loose_volume(
-                self.folder.type, name, path, locations.compose(self.round)
+            with_facts = page_shape.shape(self.round).snippet("facts")
+            # Only the own case: the store of the whole company is large
+            own = {line.checksum for line in case.files}
+            dossier_publish.document_index_write(
+                self.round,
+                self.dossier,
+                case,
+                keywords=ai_cache.keywords_load(self.book, own),
+                facts=ai_cache.facts_load(self.book, own) if with_facts else {},
             )
-            text = document_index.create(
-                number=self.name.number,
-                folder_name=path.name if loose is None else name,
-                with_dossier=self.is_dossier,
-                state=self.was_read_around,
-                files=was_read.files,
-                series_list=was_read.series_list.series_list,
-                # An unreadable file stays "without text", even if the same content was read at
-                # another location (in the archive).
-                with_text={
-                    line.checksum
-                    for line in was_read.files
-                    if document_rule.has_text(was_read.texts.get(line.rel_path))
-                }
-                - {
-                    line.checksum
-                    for line in was_read.files
-                    if line.rel_path in was_read.not_readable
-                },
-                keywords=self.keywords(),
-                facts=self.facts(),
-                phases=self.round.value("read.phases"),
-                group_starting_at=self.round.value("read.index_group_starting_at"),
-                group_names=self.round.value("read.index_group_names"),
-                tag=self.round.value("company.tag"),
-                loose=was_read.loose,
-            )
-            dossier_sheets.write(self.dossier, dossier_sheets.DOCUMENT_INDEX, text)
-
-    def keywords(self) -> dict[str, list[str]]:
-        """The keywords from the store, as the documents run also writes them into the index;
-        switch off: none."""
-        if not self.round.enabled("deep_scan"):
-            return {}
-        return {s: list(z.keywords) for s, z in ai_cache.keywords_load(self.book).items()}
-
-    def facts(self) -> dict[str, dict[str, Any]]:
-        """The facts from the store, for the same number in the index as from the documents run;
-        without a section from facts on the project page they are switched off: none."""
-        if not page_shape.shape(self.round).snippet("facts"):
-            return {}
-        return {s: z.facts for s, z in ai_cache.facts_load(self.book).items()}
 
     def sidecar(self, was_read: _ReadResult) -> None:
         values = self.features.sidecar
@@ -684,22 +790,9 @@ class _Read:
         filled dossier; an unfilled one is filled completely by the initial fill anyway."""
         if not dossier_parts.is_filled(state_):
             return None
-        base = set(state_["base"])
-        cores = document_rule.core_documents(
-            [
-                document_rule.Document(
-                    rel_path=line.rel_path,
-                    date=line.date_mail or line.date,
-                    checksum=line.checksum,
-                    with_text=document_rule.has_text(was_read.texts.get(line.rel_path)),
-                    series=line.series,
-                )
-                for line in document_rule.tally(was_read.files)
-            ],
-            self.round.value("read.core_documents"),
+        return document_rule.newest_open(
+            was_read.files, self.round.value("read.core_documents"), state_["base"]
         )
-        open_ = [core.date for core in cores if core.checksum not in base]
-        return max(open_).date().isoformat() if open_ else None
 
     # --- Manifest ---
 
@@ -708,7 +801,7 @@ class _Read:
     ) -> manifest.Manifest:
         phases = self.round.value("read.phases")
         candidates = {_series_rel_path(s) for s in was_read.series_list.series_list} | {
-            a.rel_path or STEM_FOLDER for a in was_read.series_list.reject
+            a.rel_path or manifest.STEM_FOLDER for a in was_read.series_list.reject
         }
         return manifest.Manifest(
             header=manifest.Header(
@@ -735,7 +828,9 @@ class _Read:
             series_list=tuple(_manifest_series(s) for s in was_read.series_list.series_list),
             series_reject=tuple(
                 manifest.SeriesReject(
-                    rel_path=a.rel_path or STEM_FOLDER, pattern=a.pattern, similar=a.similar
+                    rel_path=a.rel_path or manifest.STEM_FOLDER,
+                    pattern=a.pattern,
+                    similar=a.similar,
                 )
                 for a in was_read.series_list.reject
             ),
@@ -798,13 +893,31 @@ def _manifest_series(series: series_rule.Series) -> manifest.Series:
 def _series_rel_path(series: series_rule.Series | None) -> str | None:
     if series is None:
         return None
-    return series.rel_path or STEM_FOLDER
+    return series.rel_path or manifest.STEM_FOLDER
 
 
-def _text(result: read_pipeline.Result | None) -> str | None:
-    if isinstance(result, read_pipeline.WasRead):
-        return result.entry.text
-    return None
+def _without_result(
+    result: read_pipeline.Result, reason: str, results: Mapping[str, read_pipeline.Result]
+) -> manifest.WithoutResult:
+    """The entry under "without result". An archive member appears under the path of its archive,
+    so that the manifest names only paths of the file store there."""
+    was_read = isinstance(result, read_pipeline.WasRead)
+    if result.archive is None:
+        return manifest.WithoutResult(
+            rel_path=result.rel_path, reason=reason, checksum=result.checksum, was_read=was_read
+        )
+    outer = document_rule.outer(result.archive)
+    container = results.get(outer)
+    return manifest.WithoutResult(
+        rel_path=outer,
+        reason=f"{result.rel_path}: {reason}",
+        checksum=container and container.checksum,
+        was_read=was_read,
+    )
+
+
+def _beginning(result: read_pipeline.Result | None) -> str | None:
+    return result.entry.text if isinstance(result, read_pipeline.WasRead) else None
 
 
 def _extension(name: str) -> str:

@@ -201,13 +201,22 @@ class World:
 
     # --- Cases and requests ---
 
-    def case(self, number: int, *, time_: datetime = CHANGE, ingest: bool = True) -> None:
+    def case(
+        self,
+        number: int,
+        *,
+        time_: datetime = CHANGE,
+        ingest: bool = True,
+        keywords: bool = True,
+    ) -> None:
+        """`keywords`: those of its document are already stored, so no documents step is due."""
+        text = f"Vertrag {number} über die Lieferung.\n"
         self.location.case_create(
-            "Projekt",
-            f"{number}_Halle",
-            {f"Vertrag {number}.txt": f"Vertrag {number} über die Lieferung.\n"},
-            time=time_,
+            "Projekt", f"{number}_Halle", {f"Vertrag {number}.txt": text}, time=time_
         )
+        if keywords:
+            total = checksum.from_bytes(text.encode())
+            ai_cache.keywords_save(self.book(), checksum=total, keywords=["Lieferung"], model="m")
         if ingest:
             result = run_module.case(self.location.config, str(number))
             assert result.outcome is run_module.Outcome.WAS_READ, result.notice
@@ -218,7 +227,7 @@ class World:
         folder.mkdir(parents=True, exist_ok=True)
         content = {"case": str(number), "computer": "PC-01", "type": "hub", "identifier": WORKPLACE}
         (folder / f"{number}.json").write_text(json.dumps(content), encoding="utf-8")
-        requests.dossier_serve(self.setting, service=True)
+        requests.serve(self.setting, DOSSIER)
 
     def located(self) -> list[str]:
         return [a.case for a in inbox.requests(self.inbox, DOSSIER)]
@@ -673,14 +682,30 @@ def _facts_answer(job: domain.AiJob) -> domain.AiAnswer | None:
 
 
 def _every_document(job: domain.AiJob, document_type: str) -> str:
-    """The answer in lines that gives every entry of the job this type."""
+    """The answer in lines that gives every entry of the job this type and a keyword."""
     numbers = [number for number, _, _ in playback.new_entries(job.text)]
-    return playback.in_lines({n: {"document_type": document_type} for n in numbers})
+    entry = {"keywords": ["Lieferung"], "document_type": document_type}
+    return playback.in_lines(dict.fromkeys(numbers, entry))
 
 
 def _document_jobs(world: World, number: int) -> list[str]:
     jobs = [a.text for a in world.ai.jobs if a.task_type == document_ai.TASK_TYPE]
     return [text for text in jobs if f" zu {number}." in text]
+
+
+def test_every_case_read_gets_its_keywords_once(world):
+    """Without a deep scan and without facts on the page."""
+    world.case(3301, keywords=False)
+    world.ai.behavior = lambda job: (
+        domain.AiAnswer(text="=== 1\nkeywords: Lieferung\n=== end")
+        if job.task_type == document_ai.TASK_TYPE
+        else None
+    )
+    [job] = _night(world, 0)
+    assert "## Keywords" in job.text and "## Facts" not in job.text
+    index = world.dossier(3301) / dossier_sheets.DOCUMENT_INDEX
+    assert "mit Stichwörtern: 1" in index.read_text(encoding="utf-8")
+    assert _night(world, 1) == []
 
 
 def test_after_the_quiet_window_no_further_bundle(tmp_path, monkeypatch):
@@ -847,9 +872,9 @@ def _quote_added(world: World, number: int) -> str:
     work_dir, text = world.start.work_dir, "Angebot neu"
     case = manifest.read(work_dir, world.dossier_id(number))
     total = checksum.from_bytes(text.encode())
-    entry = text_cache.read(work_dir, text_cache.BEGINNING, case.files[0].checksum)
+    entry = text_cache.read(work_dir, case.files[0].checksum)
     entry = dataclasses.replace(entry, text=text)
-    text_cache.store(work_dir, text_cache.BEGINNING, total, entry)
+    text_cache.store(work_dir, total, entry)
     quote = dataclasses.replace(
         case.files[0], rel_path="Angebot.txt", name="Angebot.txt", checksum=total
     )
@@ -1443,7 +1468,6 @@ def document_ai_done(world: World, walk: _Walk):
                 checksum=total,
                 facts={},
                 job=ai_jobs.version(switch.facts_value),
-                full=True,
                 total_look_up=False,
                 model="test",
             )
@@ -1550,7 +1574,7 @@ def test_given_up_key_facts_keep_their_cause_after_the_initial_fill(
 
 def test_ledger_deleted_no_duplicate_work(world):
     """If the ledger is lost, no dossier that was initially filled is filled again
-    — the state of the dossier governs."""
+    — the state of the dossier governs. The keywords stood in the ledger and are read again."""
     world.case(3301)
     world.round(NIGHT)
     assert world.filled(3301)
@@ -1560,8 +1584,9 @@ def test_ledger_deleted_no_duplicate_work(world):
 
     round_ = world.round(NIGHT + timedelta(minutes=5))
 
-    assert round_.end is END.FINISHED and round_.edit == ()
-    assert world.ai.jobs == []
+    assert round_.end is END.FINISHED
+    assert [done.step for done in round_.edit] == [STEP.DOCUMENTS]
+    assert STEP.INITIAL_FILL not in world.ai.types()
 
 
 # --- Parties right after the initial fill ------------------------------------------------------
@@ -1583,7 +1608,7 @@ def test_parties_asked_right_after_initial_fill(world, monkeypatch):
     assert call.args[4] is RESULT.OK
     switch = ai_round.features(world.setting).switch
     assert call.kwargs["switch"] == switch
-    assert switch.keywords and not switch.facts  # deep scan on by default, test page without facts
+    assert not switch.facts  # test page without facts
     assert call.kwargs["values"] == _parties_default_german()
 
 
@@ -1732,6 +1757,8 @@ def test_parties_run_in_the_run(tmp_path, monkeypatch):
     answer = "=== party\nrole: Auftraggeber\ncompany: Muster GmbH\n=== end"
 
     def parties(job: domain.AiJob) -> domain.AiAnswer | None:
+        if job.task_type == document_ai.TASK_TYPE:
+            return _facts_answer(job)
         if job.task_type != "parties":
             return None
         assert "| Rolle | Firma |" in job.text and "12345 Musterstadt" in job.text
@@ -1743,6 +1770,7 @@ def test_parties_run_in_the_run(tmp_path, monkeypatch):
     round_ = world.round(DAY)
 
     assert _short(round_) == [
+        (dossier_id, STEP.DOCUMENTS, RESULT.OK),
         (dossier_id, STEP.INITIAL_FILL, RESULT.OK),
         (dossier_id, STEP.PARTIES, RESULT.OK),
     ]
@@ -1978,8 +2006,8 @@ def test_documents_without_a_stored_answer_are_no_work(tmp_path, monkeypatch):
     round_.book = world.book()
 
     for result, idle in (
-        (document_ai.Result(documents=2, open=2), True),
-        (document_ai.Result(documents=2, open=1, facts=1), False),
+        (document_ai.Result(documents=2), True),
+        (document_ai.Result(documents=2, facts=1), False),
     ):
         monkeypatch.setattr(document_ai, "execute", lambda *a, _r=result, **m: _r)
         assert round_.agent.execute(item).idle is idle
@@ -2127,26 +2155,6 @@ def test_ai_process_wake_time_passed_in_the_pause(world, monkeypatch, caplog):
     assert holds.at_round == [1, 1]
     assert world.fake_clock.pauses == [60, 60]
     assert "Planned wake time 2026-11-23T12:00:00 passed" in caplog.text
-
-
-def test_ai_process_failed_hold_is_a_warning(world, monkeypatch, caplog):
-    """`SetThreadExecutionState` fails on taking the hold: a warning, the process goes on with
-    its rounds."""
-
-    @contextlib.contextmanager
-    def failing() -> Iterator[None]:
-        raise OSError(87, "the parameter is incorrect")
-        yield
-
-    monkeypatch.setattr(processes, "awake_held", failing)
-    with caplog.at_level(logging.INFO, logger="vbkb"):
-        try:
-            result = ai_round.launch(world.location.config, load=world.ai.load, rounds=2)
-        finally:
-            log.setup()
-
-    assert len(result.rounds) == 2
-    assert "Keeping the machine awake failed" in caplog.text
 
 
 # --- Command `vbkb ai-run` ----------------------------------------------------------------------
@@ -2453,8 +2461,9 @@ def test_documents_failed_twice_stand_in_the_dossier(tmp_path, monkeypatch):
     assert line == (
         "Nicht ausgewertet: 2 Dokumente oder Notizen. Die Auswertung dieser Akte ist zweimal "
         "gescheitert (25.11.2026, die KI-Sitzung ist mit einem Fehler abgebrochen) und ruht "
-        "deshalb. Stichwörter und Angaben daraus fehlen. Bitte einmal einen neuen Tiefenscan "
-        "anfordern. Kommt diese Zeile danach wieder, bitte den Administrator informieren.\n"
+        "deshalb. Stichwörter und Angaben daraus fehlen. Bitte einmal anfordern, dass "
+        "der Vorgang neu gelesen wird. Kommt diese Zeile danach "
+        "wieder, bitte den Administrator informieren.\n"
     )
     assert world.edit(3301) is None
     page, web = world.pages(3301)
@@ -2493,9 +2502,11 @@ def test_nothing_given_up_is_open_any_more(tmp_path, monkeypatch):
             checksum=file.checksum,
             facts={},
             job=version,
-            full=True,
             total_look_up=False,
             model="test",
+        )
+        ai_cache.keywords_save(
+            world.book(), checksum=file.checksum, keywords=["Lieferung"], model="test"
         )
 
     assert _night(world, 2) == []

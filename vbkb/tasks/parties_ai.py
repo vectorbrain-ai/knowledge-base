@@ -393,7 +393,7 @@ def _adopt(
         ITEMS: [*entries, *additionally],
         CONTRADICTIONS: [*old_ones_contradictions, *new_contradictions],
     }
-    page = _page_value(round_)
+    page = dossier_publish.values(round_)
     try:
         if old is None or additionally or new_contradictions:
             dossier_publish.change(
@@ -441,11 +441,6 @@ def _without_empty(value: Any) -> Any:
     if isinstance(value, list):
         return [content for content in map(_without_empty, value) if content not in empty]
     return value
-
-
-def _page_value(round_: settings.Settings) -> dossier_publish.Values:
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    return dossier_publish.values(round_, lists=lists)
 
 
 # --- Page `_Parties.md` -------------------------------------------------------------------

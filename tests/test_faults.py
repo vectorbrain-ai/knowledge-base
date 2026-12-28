@@ -60,11 +60,11 @@ def _swap(book):
     return [event for event, _, _ in _events(book)]
 
 
-def _failed(book, number, result="error", kind="read"):
+def _failed(book, number, result="error"):
     """A read attempt on the file `nummer` that ends with `ergebnis`."""
     attempt = ledger.attempt_begin(
         book,
-        kind=kind,
+        kind="read",
         dossier_id="A1",
         run="poll-20261005T095500-abcdef",
         unit=domain.AttemptFile(rel_path=f"Ordner/file{number}.pdf", checksum=f"total{number}"),
@@ -224,12 +224,12 @@ def test_round_since_and_fixed_survive_restart(tmp_path, fake_clock):
 # --- Suspicion of encryption -------------------------------------------------------------------
 
 
-def _was_read(book, ok=0, error=0, kind="read", starting_at=0):
+def _was_read(book, ok=0, error=0, starting_at=0):
     """`ok` successful, then `fehler` failed read attempts, each its own file from number `ab`."""
     for number in range(starting_at, starting_at + ok):
-        _failed(book, number, "ok", kind=kind)
+        _failed(book, number, "ok")
     for number in range(starting_at + ok, starting_at + ok + error):
-        _failed(book, number, kind=kind)
+        _failed(book, number)
 
 
 def _warning(share, count, last=10):
@@ -342,12 +342,6 @@ def test_environment_and_open_attempts_do_not_count(book):
     assert attempt.end is None
     assert _suspicion(book) == 0
     assert _events(book) == []
-
-
-def test_deep_scan_counts(book):
-    _was_read(book, ok=6, error=4, kind="depth")
-    assert _suspicion(book) == 4
-    assert set(_open(book)) == {TRIGGER.ENCRYPTION}
 
 
 def test_suspicion_leaves_other_faults_alone(book):

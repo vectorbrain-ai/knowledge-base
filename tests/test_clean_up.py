@@ -10,6 +10,8 @@ import contextlib
 import dataclasses
 import errno
 import itertools
+import os
+import re
 import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -19,9 +21,9 @@ import pytest
 from tests.environment import access
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
-from vbkb.base import clock, files
+from vbkb.base import clock, files, rel_path_text
 from vbkb.config import module_directory, settings
-from vbkb.flows import deep_scan_trace, reconcile, run
+from vbkb.flows import reconcile, run
 from vbkb.render import wording
 from vbkb.storage import (
     analyses,
@@ -144,10 +146,12 @@ def _dossier_id(dossier: Path) -> str:
     return key.dossier_id
 
 
-def _analysis(dossier: Path, rel_path: str) -> None:
+def _analysis(
+    dossier: Path, rel_path: str, text: str = "Volltext", source_hash: str | None = "0" * 64
+) -> None:
     analyses.write(
         dossier,
-        title=f"Tiefenscan – {rel_path} ({dossier.name})",
+        title=f"Dokument – {rel_path} ({dossier.name})",
         source_label=f"Quelle: `{rel_path}`",
         full_text_heading="Volltext",
         rel_path=rel_path,
@@ -155,8 +159,8 @@ def _analysis(dossier: Path, rel_path: str) -> None:
         text_source="text",
         truncated=False,
         scanned_at=TIME,
-        source_hash="0" * 64,
-        full_text="Volltext",
+        source_hash=source_hash,
+        full_text=text,
     )
 
 
@@ -192,14 +196,13 @@ def test_without_exclusion_the_sweep_removes_nothing(world):
     hall = _hall(world)
     world.case("1002_Kita", {"Brief.txt": "Brief\n"})
     daycare = _read(world, "Projekt", "1002_Kita")
-    _analysis(hall, "Privat/geheim.txt")
 
     assert _sweep(world) == clean_up.Result()
 
     assert len(_stock(world)) == 2
     assert (hall / "Privat").is_dir()
     assert (daycare / dossier_sheets.DOCUMENT_INDEX).is_file()
-    assert _rel_paths(hall) == ["Privat/geheim.txt"]
+    assert _rel_paths(hall) == ["Plan.txt", "Privat/geheim.txt"]
 
 
 # === Subfolder ===================================================================================
@@ -827,8 +830,8 @@ def test_write_protected_full_text_stops_neither_other_cases_nor_free_folders(wo
         result = _sweep(world)
         assert result.excluded == (_dossier_id(blocked),)
         assert result.analyses == 3
-        assert _rel_paths(hall) == ["Privat/a.txt"]
-        assert _rel_paths(unit) == []
+        assert _rel_paths(hall) == ["Plan.txt", "Privat/a.txt"]
+        assert _rel_paths(unit) == ["Muster.txt"]
         assert _named_in_warning(caplog, hall.name, "Analysis_a.txt.md")
         assert sorted(world.location.memory.iterdir()) == before
         assert list(world.location.memory.rglob("*.tmp")) == []
@@ -942,7 +945,7 @@ def test_excluded_unit_is_removed_completely(world):
 
 @pytest.mark.parametrize("by_lock", [True, False], ids=["blocklist", "exclusion"])
 def test_blocked_subfolder_of_a_unit_loses_its_full_texts(world, monkeypatch, by_lock):
-    """Without a deep scan and without asking the server; what a person wrote stays."""
+    """Without reading and without asking the server; what a person wrote stays."""
     folder = world.unit("Archiv/Vorlagen", {"Muster.txt": "Muster\n"})
     for name in ("Privat", "Leer"):
         (folder / name).mkdir()
@@ -983,6 +986,37 @@ def test_blocked_subfolder_of_a_unit_loses_its_full_texts(world, monkeypatch, by
     assert _sweep(world) == clean_up.Result()
 
 
+@pytest.mark.parametrize("kind", ["Projekt", "Allgemein"])
+def test_subfolder_with_a_forbidden_name_is_cleaned_only_when_blocked(world, monkeypatch, kind):
+    """Linux allows `:` on the server. Windows cannot create it, so `#` stands for it here."""
+    forbidden = re.compile(r'[\x00-\x1f<>:"/\\|?*#]')
+    monkeypatch.setattr(rel_path_text, "FORBIDDEN_IN_FILE_NAMES", forbidden)
+    if kind == "Projekt":
+        name = "1001_Halle"
+        folder = world.case(name, {"Plan.txt": "Plan\n"})
+    else:
+        name = "Vorlagen#1"
+        folder = world.unit(name, {"Plan.txt": "Plan\n"})
+    _put(folder, "Privat#/Tief/g.txt", "Offen#/o.txt")
+    memory = _read(world, kind, name)
+    texts = ["Offen#/o.txt", "Plan.txt", "Privat#/Tief/g.txt"]
+    assert _rel_paths(memory) == texts
+    subfolder = dossier_sheets.unit(memory, "Privat#")
+
+    assert _sweep(world) == clean_up.Result()
+    assert _rel_paths(memory) == texts
+
+    world.exclude(kind, "*/Privat#")
+    assert _sweep(world).analyses == 1
+    assert _rel_paths(memory) == texts[:2]
+    assert not subfolder.exists()
+    assert _sweep(world) == clean_up.Result()
+
+    world.exclude(kind, name)
+    _sweep(world)
+    assert _rel_paths(memory) == [] if kind == "Projekt" else not memory.exists()
+
+
 def test_blocked_subfolder_of_a_unit_counts_from_the_root_of_its_volume(world):
     """The entry is called "P – Hallen", the folder on the volume "Hallen"; a unit that waits under
     its former name is cleaned up too."""
@@ -1018,7 +1052,7 @@ def test_unit_on_a_case_volume_follows_the_blocks_of_that_volume(world):
     world.location.config_change({"storage": {"sources": _sources(disabled)}})
 
     assert _sweep(world).analyses == 1
-    assert _rel_paths(unit) == ["Lohn/b.txt"]
+    assert _rel_paths(unit) == ["A.txt", "Lohn/b.txt"]
 
 
 def test_unit_whose_folder_in_the_memory_is_gone_stops_nothing(world):
@@ -1089,15 +1123,36 @@ def test_excluded_unit_goes_with_what_a_person_put_into_it(world, gone):
     assert _units(world) == []
 
 
+@pytest.mark.parametrize("end", [".", " "], ids=["dot", "space"])
+def test_whole_nights_an_excluded_unit_leaves_the_one_whose_name_lacks_only_its_end(
+    world, fake_clock, end
+):
+    """A Linux server has both; Windows drops the end when it opens a folder."""
+    server = world.unit("Alt", {"Plan.txt": "Plan\n"})
+    os.mkdir(f"{files.long(server)}{end}")
+    for _ in range(2):
+        _next_night(world, fake_clock)
+    assert _units(world) == ["Alt", f"Alt{end}"]
+    memory = world.location.memory / "Allgemein" / "Alt"
+    _note(world, "Alt")
+    before = {file: file.read_bytes() for file in memory.rglob("*") if file.is_file()}
+    assert analyses.path(memory, "Plan.txt") in before
+
+    world.exclude("Allgemein", f"Alt{end}")
+    for _ in range(2):
+        _next_night(world, fake_clock)
+        assert _units(world) == ["Alt"]
+        assert {f: f.read_bytes() for f in memory.rglob("*") if f.is_file()} == before
+
+
 def test_whole_nights_keep_a_vanished_unit_with_a_note_until_it_is_back(world, fake_clock):
-    """The deep scan runs too; the reconcile reports the unit as long as it is gone."""
+    """The full texts stay too; the reconcile reports the unit as long as it is gone."""
     folder = world.unit("Vorlagen", {"Muster.txt": "Muster\n"})
     (folder / "Alt").mkdir()
     (folder / "Alt" / "A.txt").write_text("Alt\n", encoding="utf-8")
     world.unit("Rest", {"R.txt": "Rest\n"})
-    _with_full_text_on(world)
     names = ["Rest", "Vorlagen"]
-    assert _night_and_full_text(world, fake_clock) == names
+    assert _next_night(world, fake_clock) == names
     unit = world.location.memory / "Allgemein" / "Vorlagen"
     note = _note(world, "Vorlagen")
     texts = ["Alt/A.txt", "Muster.txt"]
@@ -1108,7 +1163,7 @@ def test_whole_nights_keep_a_vanished_unit_with_a_note_until_it_is_back(world, f
     away = world.location.file_store.parent / "away"
     shutil.move(folder, away)
     for _ in range(2):
-        assert _night_and_full_text(world, fake_clock) == names
+        assert _next_night(world, fake_clock) == names
         assert note.is_file()
         assert _rel_paths(unit) == texts
         assert _stock(world) == before
@@ -1116,7 +1171,7 @@ def test_whole_nights_keep_a_vanished_unit_with_a_note_until_it_is_back(world, f
 
     shutil.move(away, folder)
     (folder / "Neu.txt").write_text("Neu\n", encoding="utf-8")
-    assert _night_and_full_text(world, fake_clock) == names
+    assert _next_night(world, fake_clock) == names
     assert _rel_paths(unit) == [*texts, "Neu.txt"]
     assert note.is_file()
     assert _stock(world) == before
@@ -1255,22 +1310,21 @@ def test_whole_nights_keep_vanished_loose_files_with_a_note_until_one_is_back(
     world, fake_clock, caplog
 ):
     unit = _loose(world, "Preisliste.txt")
-    _with_full_text_on(world)
-    assert _night_and_full_text(world, fake_clock) == [LOOSE, "Rechnungen"]
+    assert _next_night(world, fake_clock) == [LOOSE, "Rechnungen"]
     assert _rel_paths(unit) == ["Preisliste.txt"]
     note = _note(world, LOOSE)
     shutil.move(world.general / "Preisliste.txt", world.location.file_store.parent / "gone.txt")
     before = _stock(world)
 
     for _ in range(2):
-        assert _night_and_full_text(world, fake_clock) == [LOOSE, "Rechnungen"]
+        assert _next_night(world, fake_clock) == [LOOSE, "Rechnungen"]
         assert note.is_file()
         assert _stock(world) == before
     assert _named_in_warning(caplog, LOOSE, "no longer on the server", "did not write")
     assert _without_folder(world)
 
     (world.general / "Neu.txt").write_text("Neu\n", encoding="utf-8")
-    assert _night_and_full_text(world, fake_clock) == [LOOSE, "Rechnungen"]
+    assert _next_night(world, fake_clock) == [LOOSE, "Rechnungen"]
     assert _rel_paths(unit) == ["Neu.txt"]
     assert note.is_file()
     assert _stock(world) == before
@@ -1450,13 +1504,8 @@ def _volume_in_volume(world: World, outer: Path, rel_path: str) -> dict[str, Pat
     volumes.append({"type": "Allgemein", "path": str(folder.parent), "name": "Q"})
     world.location.config_change({"machine": {"volumes": volumes}})
     prefix = "" if outer == world.general else "P – "
-    entries = {}
-    for name in (f"{prefix}{rel_path}/Fest", "Q – Fest"):
-        entries[name] = _read_folder(world, _entry(name, folder))
-        for subfolder in ("Privat", "Lohn", "Offen"):
-            (entries[name] / subfolder).mkdir()
-            _analysis(entries[name], f"{subfolder}/a.txt")
-    return entries
+    names = (f"{prefix}{rel_path}/Fest", "Q – Fest")
+    return {name: _read_folder(world, _entry(name, folder)) for name in names}
 
 
 def _entry(name: str, path: Path) -> dossier_assignment.Folder:
@@ -1532,8 +1581,6 @@ def test_whole_nights_with_a_slash_in_the_name_of_the_inner_volume_lose_nothing(
     assert _night(world) == names
     notes = [_note(world, name) for name in names]
     north = dossier_sheets.unit(world.location.memory / "Allgemein", f"{label} – Nord")
-    (north / "Tief").mkdir()
-    _analysis(north, "Tief/t.txt")
     before = _stock(world)
     world.exclude("Allgemein", "Hallen")
 
@@ -1553,9 +1600,7 @@ def test_whole_nights_follow_the_exclusions_of_a_volume_with_a_slash_in_its_name
     name = "Halle 1/2 – Nord"
     assert _night(world) == [name, "Vorlagen"]
     note = _note(world, name)
-    for rel_path in ("Offen/o.txt", "Privat/p.txt"):
-        (note.parent / rel_path).parent.mkdir()
-        _analysis(note.parent, rel_path)
+    assert _rel_paths(note.parent) == ["Offen/o.txt", "Privat/p.txt"]
     world.exclude("Allgemein", "*/Privat")
 
     assert _night(world) == [name, "Vorlagen"]
@@ -1568,7 +1613,7 @@ def test_whole_nights_follow_the_exclusions_of_a_volume_with_a_slash_in_its_name
 
 @pytest.mark.parametrize("outer", ["renamed", "no longer given"])
 def test_former_name_of_a_folder_that_is_a_case_volume_now_keeps_the_exclusions(world, outer):
-    """The deep scan still reads such an entry: never by the exclusions of the volume it is."""
+    """Such an entry is still read: never by the exclusions of the volume it is."""
     folder = _second_volume(world, "P") / "Hallen"
     for rel_path in ("Offen/o.txt", "Privat/p.txt"):
         (folder / rel_path).parent.mkdir(parents=True)
@@ -1662,10 +1707,8 @@ def test_whole_nights_two_sources_on_one_path_follow_their_own_exclusions(world,
     notes = [_note(world, "Verwaltung"), halle / "_Notes.md"]
     notes[1].write_text("von Hand\n", encoding="utf-8")
     _note(world, "Alt")
-    for folder in (halle, memory / "Verwaltung"):
-        for rel_path in ("Plan/g.txt", "Privat/p.txt"):
-            (folder / rel_path).parent.mkdir(exist_ok=True)
-            _analysis(folder, rel_path)
+    assert _rel_paths(halle) == ["Brief.txt", "Plan/g.txt", "Privat/p.txt"]
+    assert _rel_paths(memory / "Verwaltung") == ["Plan/g.txt", "Privat/p.txt", "V.txt"]
 
     _shared(
         world,
@@ -1679,8 +1722,8 @@ def test_whole_nights_two_sources_on_one_path_follow_their_own_exclusions(world,
             "1001_Halle": ["Brief.txt", "Plan/g.txt"],
             "Verwaltung": ["Privat/p.txt", "V.txt"],
         }
-        assert _rel_paths(halle) == ["Plan/g.txt"]
-        assert _rel_paths(memory / "Verwaltung") == ["Privat/p.txt"]
+        assert _rel_paths(halle) == ["Brief.txt", "Plan/g.txt"]
+        assert _rel_paths(memory / "Verwaltung") == ["Privat/p.txt", "V.txt"]
         assert all(note.is_file() for note in notes)
         assert not (memory / "Alt").exists()
     assert run.sweep(world.location.config).was_read == ()
@@ -1696,7 +1739,7 @@ def test_free_folder_read_through_both_sources_on_one_path_follows_each(world, c
     units = [world.location.memory / "Allgemein" / name for name in names]
     for unit in units:
         for rel_path in ("Lohn/l.txt", "Privat/p.txt"):
-            (unit / rel_path).parent.mkdir()
+            (unit / rel_path).parent.mkdir(exist_ok=True)
             _analysis(unit, rel_path)
 
     assert _night(world) == names
@@ -1813,19 +1856,10 @@ def _night(world: World) -> list[str]:
     return sorted(e.header.folder_name for e in stock if e.header.type == "Allgemein")
 
 
-def _with_full_text_on(world: World) -> None:
-    deep_scan = {"enabled": True, "extensions": ["txt"]}
-    world.location.config_change(
-        {"features": {"deep_scan": deep_scan, "full_text": {"enabled": True}}}
-    )
-
-
-def _night_and_full_text(world: World, fake_clock: FakeClock) -> list[str]:
-    """The night of the next day with the full texts; the free folders after it."""
+def _next_night(world: World, fake_clock: FakeClock) -> list[str]:
+    """The night of the next day; the free folders after it."""
     fake_clock.before_places(timedelta(days=1))
-    names = _night(world)
-    assert deep_scan_trace.full_text(world.round, service=True).failed == ()
-    return names
+    return _night(world)
 
 
 def _without_folder(world: World) -> int:
@@ -1853,46 +1887,24 @@ def test_unit_under_a_former_name_goes_once_it_is_read_under_the_one_of_today(wo
 
 
 def test_whole_nights_remove_the_former_name(world):
-    """A sweep also writes the web page into the folder of a free folder."""
+    """With everything a sweep writes into the folder of a free folder: the web page, the full
+    texts and the placeholders of the subfolders."""
     world.unit("Vorlagen", {"Muster.txt": "Muster\n"})
     folder = _second_volume(world, "Alt") / "Hallen"
-    folder.mkdir(parents=True)
-    (folder / "H1.txt").write_text("Halle\n", encoding="utf-8")
+    _put(folder, "H1.txt", "Alt/H2.txt")
     assert _night(world) == ["Alt – Hallen", "Vorlagen"]
     former = world.location.memory / "Allgemein" / "Alt – Hallen"
     assert (former / dossier_sheets.WEB_PAGE).is_file()
+    assert _rel_paths(former) == ["Alt/H2.txt", "H1.txt"]
 
     _second_volume(world, "P")
     assert _night(world) == ["Alt – Hallen", "P – Hallen", "Vorlagen"]
     assert _night(world) == ["P – Hallen", "Vorlagen"]
 
     assert not former.exists()
+    assert _rel_paths(former.with_name("P – Hallen")) == ["Alt/H2.txt", "H1.txt"]
     assert not _without_folder(world)
     assert _night(world) == ["P – Hallen", "Vorlagen"]
-
-
-def test_whole_nights_keep_the_former_name_until_the_deep_scan_of_the_new_one(world):
-    """With everything the deep scan writes into the folder, placeholders of subfolders too."""
-    world.unit("Vorlagen", {"Muster.txt": "Muster\n"})
-    folder = _second_volume(world, "Alt") / "Hallen"
-    (folder / "Alt").mkdir(parents=True)
-    for file in ("H1.txt", "Alt/H2.txt"):
-        (folder / file).write_text(f"{file}\n", encoding="utf-8")
-    _with_full_text_on(world)
-    root = world.location.memory / "Allgemein"
-    _night(world)
-    deep_scan_trace.full_text(world.round, service=True)
-    assert _rel_paths(root / "Alt – Hallen") == ["Alt/H2.txt", "H1.txt"]
-
-    _second_volume(world, "P")
-    for _ in range(3):
-        assert _night(world) == ["Alt – Hallen", "P – Hallen", "Vorlagen"]
-    assert _rel_paths(root / "Alt – Hallen") == ["Alt/H2.txt", "H1.txt"]
-
-    deep_scan_trace.full_text(world.round, service=True)
-    assert _night(world) == ["P – Hallen", "Vorlagen"]
-    assert not (root / "Alt – Hallen").exists()
-    assert _rel_paths(root / "P – Hallen") == ["Alt/H2.txt", "H1.txt"]
 
 
 @pytest.mark.parametrize("placeholder", [False, True])
@@ -1903,7 +1915,7 @@ def test_unit_under_a_former_name_stays_until_each_full_text_is_in_the_new_one(w
     if placeholder:
         analyses.placeholder_write(
             today,
-            title="Tiefenscan",
+            title="Dokument",
             source_label="Quelle",
             rel_path="H2.txt",
             kind="txt",
@@ -2008,11 +2020,10 @@ def _projects(world: World, *exclude: str, only_text: bool, **more) -> None:
 
 
 def _ready_for_nights(world: World, rel_path: str) -> None:
-    """The case to be excluded later, one more and a free folder, with the full texts on."""
+    """The case to be excluded later, one more and a free folder."""
     world.case(rel_path, {"Plan.txt": "Plan\n"})
     world.case("1002_Kita", {"Brief.txt": "Brief\n"})
     world.unit("Rest", {"R.txt": "Rest\n"})
-    _with_full_text_on(world)
 
 
 def _by_person(dossier: Path) -> dict[str, bytes]:
@@ -2052,18 +2063,46 @@ def test_whole_nights_an_excluded_dossier_keeps_its_notes_after_a_switch(
     _ready_for_nights(world, "1001_Halle Nord")
     for only_text in (text_first, not text_first):
         _projects(world, only_text=only_text)
-        _night_and_full_text(world, fake_clock)
+        _next_night(world, fake_clock)
     hall, kita = (world.location.memory / "Projekt" / n for n in ("1001_Halle Nord", "1002_Kita"))
     assert _rel_paths(hall) == ["Plan.txt"]
     kept = _by_person(hall)
 
     _projects(world, "1001_Halle Nord", only_text=not text_first)
     for _ in range(2):
-        _night_and_full_text(world, fake_clock)
+        _next_night(world, fake_clock)
         _only_kept(hall, kept)
         assert "1001_Halle Nord" not in _units(world)
     assert _rel_paths(kita) == ["Brief.txt"]
     assert "1002_Kita" in _units(world)
+
+
+@pytest.mark.parametrize("at_once", [False, True], ids=["later", "at once"])
+def test_whole_nights_an_excluded_dossier_with_a_name_to_clean_loses_its_full_texts(
+    world, fake_clock, monkeypatch, at_once
+):
+    """A dossier may end with a dot ("e.V."), other names are cleaned of it. Windows cannot create
+    such a folder, so `#` stands for the dot here."""
+    clean = rel_path_text.file_name
+    monkeypatch.setattr(rel_path_text, "file_name", lambda text: clean(text.replace("#", "_")))
+    _ready_for_nights(world, "1001_Halle#")
+    _projects(world, only_text=False)
+    _next_night(world, fake_clock)
+    root = world.location.memory / "Projekt"
+    hall = root / "1001_Halle#"
+    assert _rel_paths(hall) == ["Plan.txt"]
+    kept = _by_person(hall)
+    if not at_once:
+        _projects(world, only_text=True)
+        _next_night(world, fake_clock)
+        assert _rel_paths(hall) == ["Plan.txt"]
+        assert list(root.glob("1001*")) == [hall]
+
+    _projects(world, "1001_Halle#", only_text=True)
+    for _ in range(2):
+        _next_night(world, fake_clock)
+        _only_kept(hall, kept)
+        assert "1001_Halle#" not in _units(world)
 
 
 @pytest.mark.parametrize("at_once", [False, True], ids=["later", "at once"])
@@ -2074,17 +2113,17 @@ def test_whole_nights_an_excluded_dossier_of_a_collection_folder_is_cleaned_afte
     """For the search only, the collection folder is one free folder; the dossier is next to it."""
     _ready_for_nights(world, "Archiv/1001_Halle Nord")
     _projects(world, only_text=False, collection_folder=[{"pattern": "^Archiv$", "depth": 1}])
-    _night_and_full_text(world, fake_clock)
+    _next_night(world, fake_clock)
     hall = world.location.memory / "Projekt" / "1001_Halle Nord"
     assert _rel_paths(hall) == ["Plan.txt"]
     kept = _by_person(hall)
     if not at_once:
         _projects(world, only_text=True)
-        _night_and_full_text(world, fake_clock)
+        _next_night(world, fake_clock)
         assert _rel_paths(hall) == ["Plan.txt"]
 
     _projects(world, excluded, only_text=True)
-    _night_and_full_text(world, fake_clock)
+    _next_night(world, fake_clock)
 
     _only_kept(hall, kept)
     texts = (world.location.memory / "Projekt").rglob("Analysis_*")
@@ -2105,6 +2144,29 @@ def test_dossier_of_a_source_for_the_search_only_stays_until_it_is_excluded(worl
     assert _rel_paths(hall) == ["Plan.txt"]
     assert (hall / dossier_sheets.DOCUMENT_INDEX).is_file()
     assert _units(world) == ["1001_Halle Nord"]
+
+
+@pytest.mark.parametrize("pattern", ["1001_Halle Nord.", "*/Privat"])
+def test_dossier_whose_name_lacks_only_the_dot_keeps_its_full_texts(world, pattern):
+    """The entry of the other one is left; Windows drops the dot when it opens a folder."""
+    hall = _hall(world)
+    (dossier_id,) = _stock(world)
+    case = manifest.read(world.location.work_dir, dossier_id)
+    header = dataclasses.replace(
+        case.header,
+        dossier=f"{hall.name}.",
+        folder_name=f"{hall.name}.",
+        folder_path=case.header.folder_path.with_name(f"{hall.name}."),
+    )
+    manifest.write(world.location.work_dir, dataclasses.replace(case, header=header))
+    texts = _rel_paths(hall)
+    assert texts == ["Plan.txt", "Privat/geheim.txt"]
+    _projects(world, pattern, only_text=True)
+
+    assert _sweep(world).analyses == 0
+
+    assert _rel_paths(hall) == texts
+    assert (hall / dossier_sheets.DOCUMENT_INDEX).is_file()
 
 
 @pytest.mark.parametrize("key", ["missing", "broken", "locked"])
@@ -2198,7 +2260,7 @@ def test_whole_nights_an_excluded_dossier_missing_in_the_memory_stops_nothing(
     private.mkdir()
     (private / "Lohn.txt").write_text("Lohn\n", encoding="utf-8")
     _projects(world, only_text=False, collection_folder=COLLECTION)
-    _night_and_full_text(world, fake_clock)
+    _next_night(world, fake_clock)
     root = world.location.memory / "Projekt"
     rest = world.location.memory / "Allgemein" / "Rest"
     assert _rel_paths(rest) == ["Privat/Lohn.txt", "R.txt"]
@@ -2207,8 +2269,7 @@ def test_whole_nights_an_excluded_dossier_missing_in_the_memory_stops_nothing(
     sources = [source, *_sources({"Allgemein": ["*/Privat"]})[1:]]
     world.location.config_change({"storage": {"sources": sources}})
 
-    fake_clock.before_places(timedelta(days=1))
-    _night(world)
+    _next_night(world, fake_clock)
 
     assert _rel_paths(rest) == ["R.txt"]
     for name in (names[0], names[2]):
@@ -2218,9 +2279,8 @@ def test_whole_nights_an_excluded_dossier_missing_in_the_memory_stops_nothing(
     assert _named_in_warning(caplog, f"Archiv/{names[1]}", "not in the memory")
 
 
-@pytest.mark.parametrize("scanned", [True, False], ids=["own full texts", "former full texts"])
 def test_whole_nights_a_free_folder_in_the_place_of_an_excluded_dossier_keeps_its_own(
-    world, fake_clock, scanned
+    world, fake_clock
 ):
     """Both are called alike in the memory. The full texts of the free folder stay; what came from
     the blocked folder goes, also the text of a file of the same name. Index and web page are those
@@ -2228,24 +2288,20 @@ def test_whole_nights_a_free_folder_in_the_place_of_an_excluded_dossier_keeps_it
     _ready_for_nights(world, "Archiv/1001_Halle Nord")
     world.case("Archiv/1001_Halle Nord/Alt", {"Geheim.txt": "Geheim\n"})
     _projects(world, only_text=False, collection_folder=COLLECTION)
-    _night_and_full_text(world, fake_clock)
+    _next_night(world, fake_clock)
     hall = world.location.memory / "Projekt" / "1001_Halle Nord"
     kept = _by_person(hall)
     own = {"Plan.txt": "Neuer Plan\n", "Eigen.txt": "Eigenes\n"}
     world.case("1001_Halle Nord", own)
     _projects(world, only_text=True)
-    fake_clock.before_places(timedelta(days=1))
-    _night(world)
-    if scanned:
-        assert deep_scan_trace.full_text(world.round, service=True).failed == ()
+    _next_night(world, fake_clock)
     texts = ["Eigen.txt", "Plan.txt"]
-    assert _rel_paths(hall) == (texts if scanned else ["Alt/Geheim.txt", "Plan.txt"])
+    assert _rel_paths(hall) == texts
 
     _projects(world, "Archiv", only_text=True)
     for _ in range(2):
-        fake_clock.before_places(timedelta(days=1))
-        _night(world)
-        assert _rel_paths(hall) == (texts if scanned else [])
+        _next_night(world, fake_clock)
+        assert _rel_paths(hall) == texts
         for sheet in (dossier_sheets.DOCUMENT_INDEX, dossier_sheets.WEB_PAGE):
             text = (hall / sheet).read_text(encoding="utf-8")
             assert "Eigen.txt" in text
@@ -2255,8 +2311,6 @@ def test_whole_nights_a_free_folder_in_the_place_of_an_excluded_dossier_keeps_it
         assert "1001_Halle Nord" in _units(world)
         assert [name for name in _units(world) if name.startswith("Archiv")] == []
 
-    assert deep_scan_trace.full_text(world.round, service=True).failed == ()
-    assert _rel_paths(hall) == texts
     assert "Neuer Plan" in analyses.path(hall, "Plan.txt").read_text(encoding="utf-8")
 
 
@@ -2283,7 +2337,7 @@ def test_memory_gone_in_between_keeps_the_entries_of_excluded_folders(world, mon
     assert not templates.exists()
 
 
-# === Clearing analyses (deep scan, command) =====================================================
+# === Clearing analyses ==========================================================================
 
 
 def _folder_and_dossier(world: World, rel_path: str = "1001_Halle Nord"):
@@ -2305,7 +2359,6 @@ def test_analysis_without_original_is_deleted(world):
 
 
 def test_unreadable_analysis_keeps_no_other_from_being_deleted(world, caplog):
-    """In the deep scan of a case too."""
     folder, dossier = _folder_and_dossier(world)
     _analysis(dossier, "Plan.txt")
     _analysis(dossier, "Fort.txt")

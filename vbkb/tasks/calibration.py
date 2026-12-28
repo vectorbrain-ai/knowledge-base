@@ -41,7 +41,6 @@ PAIRS = (
 )
 SEVERAL = re.compile("[,;]")
 WITHOUT_LIST = "?"  # shown instead of the list for a line that names none
-STEM_FOLDER = "."
 EXAMPLE = "ai.calibration.example."
 SUPPLEMENT = "supplement.read."
 READ = "read."
@@ -272,7 +271,7 @@ def _series(rel_path: str, count: int, pattern: str, similar: float | None) -> a
 
 
 def _folder(rel_path: str) -> str:
-    return rel_path.rsplit("/", 1)[0] if "/" in rel_path else STEM_FOLDER
+    return rel_path.rsplit("/", 1)[0] if "/" in rel_path else manifest.STEM_FOLDER
 
 
 def _count(case: manifest.Manifest, reject: manifest.SeriesReject) -> int:

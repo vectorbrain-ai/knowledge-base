@@ -8,7 +8,7 @@ Checked in this order:
 3. Log folder: reachable; it is never created, because it must not be lost;
 4. Ledger: readable (only if the log folder is there);
 5. on request every volume of the file store, once per path, even if it serves several sources:
-   reachable and with content (see `_volumes`).
+   reachable and with content (see `volume_lines`).
 
 The result is error lines for humans (`<What>: nicht erreichbar (<path>) — <text of the system>`)
 in the configured language, empty means passed. The check writes neither to the ledger nor
@@ -83,7 +83,7 @@ def check(location: locations.Locations, *, volumes: bool = True) -> tuple[str, 
             condition = wording.text("start_check.ledger_unreadable")
             lines.append(f"{log_folder}: {condition} — {log.error_text(error)}")
     if volumes:
-        lines += _volumes(location)
+        lines += volume_lines(location)
     return tuple(lines)
 
 
@@ -161,7 +161,7 @@ def _write_test(folder: Path) -> str | None:
     return reason
 
 
-def _volumes(location: locations.Locations) -> list[str]:
+def volume_lines(location: locations.Locations) -> list[str]:
     """One line per volume path, named after the type of the first entry. A volume without
     content counts as not mounted: an open one may hold just loose files, one with cases needs
     subfolders, also if the same path is an open one too."""

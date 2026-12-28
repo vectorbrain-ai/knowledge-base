@@ -13,7 +13,6 @@ a dossier is found via its dossier ID.
 
 import dataclasses
 import enum
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Protocol
@@ -22,8 +21,6 @@ from vbkb.base import rel_path_text
 from vbkb.rules import name_rule
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
-# Forbidden in Windows folder names; dropped in the bracket.
-_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
 class Key(Protocol):
@@ -252,7 +249,9 @@ def names(folder_path: PurePath, dossier_id: str) -> tuple[str, ...]:
     path = PurePath(folder_path)
     name = rel_path_text.normal(path.name)
     parent = path.parent.name or (name_rule.parts(path.parent.drive) or ("",))[-1]
-    bracket = rel_path_text.normal(_FORBIDDEN.sub("", parent).strip(" ").rstrip(". "))
+    bracket = rel_path_text.normal(
+        rel_path_text.FORBIDDEN_IN_FILE_NAMES.sub("", parent).strip(" ").rstrip(". ")
+    )
     with_parent = (f"{name} ({bracket})",) if bracket else ()
     return (name, *with_parent, f"{name} ({dossier_id})")
 

@@ -104,6 +104,7 @@ def _full_manifest() -> manifest.Manifest:
                 "Angebot.txt",
                 phase_hint="AN",
                 text_source="text",
+                with_text=True,
                 truncated=True,
                 warning="nur 3 von 9 Seiten gelesen",
             ),
@@ -111,8 +112,6 @@ def _full_manifest() -> manifest.Manifest:
                 "Plaene/Grundriss.pdf",
                 kind="scan-plan",
                 text_source="ocr",
-                ocr_pages=(1, 2),
-                dimension_inch=(33.1, 46.8),
                 remark="liegt vermutlich falsch",
             ),
             _file(
@@ -135,6 +134,9 @@ def _full_manifest() -> manifest.Manifest:
         ),
         without_result=(
             manifest.WithoutResult(rel_path="Offen.docx", reason="environment: Datei ist gesperrt"),
+            manifest.WithoutResult(
+                rel_path="Lang.pdf", reason="sheet locked", checksum=_total("lang"), was_read=True
+            ),
         ),
         series_list=(
             manifest.Series(
@@ -260,7 +262,7 @@ def test_file_is_jsonl_header_first_end_last(tmp_path):
         "header",
         *["folder"] * 3,
         *["file"] * 15,
-        "without_result",
+        *["without_result"] * 2,
         "series",
         "series_reject",
         "duplicate",
@@ -314,6 +316,19 @@ def test_file_line_without_text_and_without_derived_values(tmp_path):
     assert "text" not in line
     assert line["date"] == "2030-03-04T10:20:30"
     assert line["size"] == len("Angebot.txt")
+
+
+@pytest.mark.parametrize(
+    ("kind", "field"),
+    [("file", "with_text"), ("without_result", "checksum"), ("without_result", "was_read")],
+)
+def test_manifest_of_the_old_format_counts_as_missing(tmp_path, kind, field):
+    work_dir = _work_dir(tmp_path)
+    manifest.write(work_dir, _full_manifest())
+
+    _rewrite(_file_of_manifest(work_dir), lambda lines: _first(lines, kind).pop(field))
+
+    assert manifest.read(work_dir, DOSSIER_ID) is None
 
 
 def test_umlauts_survive_writing_and_reading(tmp_path):

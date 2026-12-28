@@ -2,7 +2,7 @@
 
 Scope: the layer model of `vbkb`, the shared domain types and error classes (`vbkb/domain/__init__.py`), the ledger (`vbkb/storage/ledger.py`), the file store (`vbkb/storage/file_store.py`), the other storage modules in outline, the base layer (`vbkb/base/`: files, locks, logs, clock, checksum, long paths, catalog, OS switches) and the pure rules that decide what a case, a dossier, a document and a series are (`vbkb/rules/`).
 
-Flows that use all this are described elsewhere: [ingest.md](ingest.md), [ai-round.md](ai-round.md), [deep-scan.md](deep-scan.md), [requests.md](requests.md), [reconcile.md](reconcile.md), [service.md](service.md).
+Flows that use all this are described elsewhere: [ingest.md](ingest.md), [ai-round.md](ai-round.md), [requests.md](requests.md), [reconcile.md](reconcile.md), [service.md](service.md).
 
 ## 1. Layer model
 
@@ -60,7 +60,7 @@ Enumerations:
 | Enum | Values |
 |---|---|
 | `Result` | `ok`, `error`, `timeout`, `environment` |
-| `AttemptType` | `read`, `depth`, `case`, `depth_case`, `ai` |
+| `AttemptType` | `read`, `case`, `ai` |
 | `AiStep` | `initial_fill`, `update`, `refill`, `key_facts`, `documents`, `parties`, `calibration` |
 | `Process` | `service`, `ai`, `reconcile`, `hand` |
 | `Event` | `run_begin`, `run_finish`, `fault_detect`, `fault_change`, `fault_past`, `dossier_refill` (a refill order is through, see [ai-round.md](ai-round.md#refill-orders-vbkbtasksdossier_refillpy)) |
@@ -74,8 +74,8 @@ Enumerations:
 
 Data types, grouped:
 
-- Case and files: `Case(type, number, folder_name, folder_path)` — a file store folder read as a whole; `number` is `None` for a folder without number; `folder_name` is the path below the root of its type. `ManifestEntry` — one file in the manifest (rel_path, name, extension, date, size, checksum, kind, plus optional phase_hint, text_source, truncated, warning, remark, series, archive, ocr_pages, dimension_inch, subject, sender, date_mail, attachments). `Attachment(name, checksum)` — mail attachment, named only, never read.
-- Attempt units: `AttemptFile(rel_path, checksum)` for `read`/`depth`; `AttemptCase(folder_name, state)` for `case`/`depth_case`; `AttemptAi(step, inputs)` for `ai`; `AttemptAddon(values)` for add-on types.
+- Case and files: `Case(type, number, folder_name, folder_path)` — a file store folder read as a whole; `number` is `None` for a folder without number; `folder_name` is the path below the root of its type. `ManifestEntry` — one file in the manifest (rel_path, name, extension, date, size, checksum, kind, plus optional phase_hint, text_source, with_text, truncated, warning, remark, series, archive, subject, sender, date_mail, attachments). `Attachment(name, checksum)` — mail attachment as the mail names it; with `features.archives.enabled` its content is read as a file of its own (`read_pipeline.is_container`).
+- Attempt units: `AttemptFile(rel_path, checksum)` for `read`; `AttemptCase(folder_name, state)` for `case`; `AttemptAi(step, inputs)` for `ai`; `AttemptAddon(values)` for add-on types.
 - Ledger lines: `Attempt(id, type, dossier_id, run, beginning, unit, end, result, reason)`, `OnceMore(id, dossier_id, time, who, request)`, `SystemEvent(id, time, process, event, trigger, run, run_type, text)`, `Fault(trigger, since, text)` (computed, not stored), `Finding(identifier, weight, type, topic, extra, since)` (`NL-xx` messages of the night reconcile, see [reconcile.md](reconcile.md)).
 - Requests: `Request(file, type, case, computer, time, workplace, previous_receipt)`; see [requests.md](requests.md).
 - Extension point: `AddonType`, `AddonTable`, `AddonLine`, `AddonSettings` (also `also_allowed`, `by_system`, `language_defaults`, `hidden`, `private`), `Daemon`; see [config-and-addons.md](config-and-addons.md). `AdminPage`, `AdminSection`, `AdminField` — layout of a page of the admin interface; see [admin-interface.md](admin-interface.md).
@@ -91,13 +91,13 @@ Three locations come from the config at start (`config/settings.py`, `LOCATIONS 
 | `<log_folder>/ledger.sqlite` | ledger (SQLite) | `storage/ledger.py` |
 | `<log_folder>/_service.log`, `_ai.log`, `_<daemon>.log` | text logs | `base/log.py`, names in `flows/service.py`, `flows/ai_round.py`, `flows/tick.py` |
 | `<work_dir>/manifests/<dossier ID>.jsonl` | case manifest | `storage/manifest.py` |
-| `<work_dir>/texts/beginning/<checksum>.json`, `texts/full/<checksum>.json` | text cache (ingest beginning / deep scan full text) | `storage/text_cache.py` |
+| `<work_dir>/texts/<checksum>.json` | text cache: the whole text per content | `storage/text_cache.py` |
 | `<work_dir>/running/ai/<n>.lock` | running AI sessions | `storage/ai_ledger.py` |
-| `<work_dir>/running/session/<dossier ID>/` | AI working copy incl. `core_documents.md` | `storage/working_copy.py` |
+| `<work_dir>/running/session/<dossier ID>/` | AI working copy incl. `core_documents.md` and `core_texts/<rank>.txt` | `storage/working_copy.py` |
 | `<work_dir>/running/notices.lock` | short lock of the notice folder | `storage/notice_folder.py` |
 | `<memory>/<dossier folder>/<dossier>/_Parts/` | `key.json`, `state.json`, header, parties, text blocks (`inventory.md`, `edit.md`, `errors.md`), `.lock` | `storage/dossier_key.py`, `storage/dossier_parts.py` |
 | `<memory>/.../<dossier>/_Project.md`, `_Project.html`, `_Document_Index.md`, `_Parties.md` | generated sheets | `storage/dossier_sheets.py` (content: [rendering.md](rendering.md)) |
-| `<memory>/.../<dossier>/<sub>/Analysis_<file>.md` | deep-scan analyses | `storage/analyses.py` |
+| `<memory>/.../<dossier>/<sub>/Analysis_<file>.md` | full-text sheets of every case read | `storage/analyses.py` |
 | `<memory>/.../<dossier>/_Notes.md`, `_Parts/further.md`, `_Folder.md` | human-written; read only, templates created exclusively; a correction line is `- YYYY-MM-DD HH:MM <login>: <text>`, the time also with a dot as in 14.05 (Finnish Windows), read as a colon | `storage/human_task.py` |
 | inbox (`machine.exchange` or `<memory>/<INBOX>`) | requests `<case>.json`, `hub/<case>.json`, `_done/`, `_pulse.json` | `storage/inbox.py`, `storage/pulse.py` |
 | notice folder `<inbox>/_notices/<MACHINE>_<USER>/anf-<type>-<case>.json` (`notice_folder.default(inbox)`; type = `deep_scan`/`hub`) | notices per workstation; add-ons write only `<prefix>-<rest>.json` there (`addon_*` functions), foreign files are never touched | `storage/notice_folder.py` |
@@ -117,7 +117,7 @@ The three locations are named in the config file (`machine.memory`, `machine.wor
 |---|---|---|
 | memory | stays or moves along | the dossiers are gone, with the notes people wrote |
 | log folder | **move along** | see below |
-| work folder | worth moving along | created anew by the start check if only it is missing. Every case is read again (`manifest_missing`), full texts too. The dossiers are found by their keys, and what the AI read stays valid, because it lies in the ledger by checksum. The state of the quota calculator starts anew. Open refill orders wait for the first manifest ([ai-round.md](ai-round.md#refill-orders-vbkbtasksdossier_refillpy)) |
+| work folder | worth moving along | created anew by the start check if only it is missing. Every case is read again (`manifest_missing`). The dossiers are found by their keys, and what the AI read stays valid, because it lies in the ledger by checksum. The state of the quota calculator starts anew. Open refill orders wait for the first manifest ([ai-round.md](ai-round.md#refill-orders-vbkbtasksdossier_refillpy)) |
 
 - **Order.** Stop every process on the old machine first and do not start it again: the process locks lie in the local work folder (`running/`), so two machines do not see each other's. Then copy, enter the paths in the config on the new machine and run the setup there.
 - **No message for an empty ledger.** If the log folder is missing, the start check reports it and no round runs. But the setup creates a missing log folder (`New-LogFolder`, `create_log_folder`), and in an existing folder `open_ledger` creates a missing `ledger.sqlite`. Whoever takes only config and memory along therefore goes on with an empty ledger.
@@ -149,13 +149,13 @@ Whoever only looks takes `open_read_only(log_folder, *, tables=(), incomplete=Fa
 |---|---|---|
 | `sequence` | `id` | every insert |
 | `attempt` | `id, type, dossier_id, run, beginning, end, result, reason` | `attempt_begin`, `attempt_finish` |
-| `attempt_file` | `attempt_id, rel_path, checksum` | unit of `read`/`depth` |
-| `attempt_case` | `attempt_id, folder_name, state` | unit of `case`/`depth_case` |
+| `attempt_file` | `attempt_id, rel_path, checksum` | unit of `read` |
+| `attempt_case` | `attempt_id, folder_name, state` | unit of `case` |
 | `attempt_ai` | `attempt_id, step, inputs` | unit of `ai` |
 | `once_more` | `id, dossier_id, time, who, request` | `once_more_enter` (who = machine name or `by hand`) |
 | `system` | `id, time, process, event, trigger, run, run_type, text` | `event_enter` |
 | `keyword` | `id, checksum, keywords, without, model, date` | `keyword_enter` (owner `storage/ai_cache.py`) |
-| `fact` | `id, checksum, facts, job, full, total_look_up, model, date` | `fact_enter` (owner `storage/ai_cache.py`) |
+| `fact` | `id, checksum, facts, job, full, total_look_up, model, date` | `fact_enter` (owner `storage/ai_cache.py`); `full` is always yes and never read |
 | `mail` | `id, time, trigger, mail_type, result, error` | `mail_enter` (alert dispatches) |
 | `addon_<type>` | `attempt_id, <field> …` (TEXT NOT NULL) | add-on attempt types |
 | `addon_<name>` | `id, <column> …` (TEXT, nullable) | add-on tables without attempt |
@@ -168,7 +168,7 @@ Validation in `event_enter`: run events (`run_begin`, `run_finish`) need `run` a
 
 On every open, `_structure_establish` compares each existing table's `PRAGMA table_info` against the expected structure (built once in an in-memory DB, `_expected_value_structure`, cached) and creates missing tables. Mismatch, non-database file, or unopenable file → `NotReadable` (an `Environment`); nothing is changed. Add-on registrations are validated before opening (`_addon_type_check`, `_addon_table_check`: names `[a-z][a-z0-9_]*`, type name not a core type name, at least one field, no field `attempt_id` (table: no column `id`), no duplicates, a type and a table never share a name); a re-registration with a different description is `ValueError`, and a failed check restores the previous registrations (`_login_and_check`). Lines of unregistered (switched-off) add-ons stay in the file and are skipped on read.
 
-Read functions: `attempts(dossier_id=, types=, to=)`, `dossier_with_result_to`, `once_more_lines`, `keyword_lines`, `fact_lines`, `mails`, `events`, `fault_event`, `last_runs`, `last_reading(count)` (for suspicion of encryption, see [faults-and-alerts.md](faults-and-alerts.md)), `addon_lines`, `last_addon_line`.
+Read functions: `attempts(dossier_id=, types=, to=)`, `once_more_lines`, `keyword_lines`, `fact_lines`, `mails`, `events`, `fault_event`, `last_runs`, `last_reading(count)` (for suspicion of encryption, see [faults-and-alerts.md](faults-and-alerts.md)), `addon_lines`, `last_addon_line`.
 
 ```mermaid
 sequenceDiagram
@@ -270,7 +270,7 @@ flowchart TD
     G --> K["key_rule.distribute: KNOWN / REL_PATH / IDENTIFIER / NEW / OVERLOOKED"]
     K --> N["key_rule.dossier_name: bracket rule"]
     N --> Q["change.due: manifest missing, folder change, rating deviates, without result"]
-    Q --> S["series_rule.proposal, read sample, series_rule.decide"]
+    Q --> S["series_rule.proposal, read the files, series_rule.decide"]
     S --> T["document_rule: phase, core documents, own work, log, image, tally"]
 ```
 
@@ -289,21 +289,21 @@ Dossier name (bracket rule, `names`/`dossier_name`/`fits`): candidates `<name>`,
 
 ### `change.py` — is a case due
 
-`due(...)` → `Reason`: `manifest_missing`, `folder_change` (path, folder time, file set, date or size differ; contents of packed files do not count), `rating_deviates` (imprint from `rating(value)`: `read.core_documents`, `features.archives.enabled`, all `read.*` list settings, checksum of the page shape, plus overall checksum; the page shape is `dossier.page` together with `dossier.header_fields`, without header fields `dossier.page` alone), `without_result` (only in sweep: `only_in_sweep`). `compare` (new / gone / replaced by checksum), `duplicates` (same checksum at several places, attachments as `<mail> › <name>`).
+`due(...)` → `Reason`: `manifest_missing`, `folder_change` (path, folder time, file set, date or size differ; contents of packed files do not count), `rating_deviates` (imprint from `rating(value)`: `read.core_documents`, `features.archives.enabled`, all `read.*` list settings, checksum of the page shape, plus an overall checksum that also counts `read.series_enabled`, the version of the series rule and `read.ocr_pages`; the page shape is `dossier.page` together with `dossier.header_fields`, without header fields `dossier.page` alone), `without_result` (only in sweep: `only_in_sweep`). `compare` (new / gone / replaced by checksum), `duplicates` (same checksum at several places, attachments as `<mail> › <name>`).
 
-### `series_rule.py` — mass data read by sample
+### `series_rule.py` — mass data the AI leaves out
 
-Two steps around I/O: `proposal(files, SeriesRule)` groups files by `collection_folder(folder)` (date/number folders count to the folder above) and `pattern(name)` (digits → `#`, ≤2-letter prefix joins the number, casefold). Groups ≥ `read.threshold_series` (8), or ≥ `read.threshold_series_folder` (3) with a hint from `read.series_folder`/`read.series_file_word`, become `Candidate`s with a sample of `read.series_sample` (3); without a text reader they are a series without text at once. The caller reads the samples, then `decide(proposal, texts)`: 0 texts with words → series `REMARK_WITHOUT_TEXT`; 1 → `REMARK_PARTIAL`; else `similar` (Jaccard of 3-word groups, min over pairs) ≥ `read.series_similar` (0.6) → series; below but with hint → series `via_term`; else `Reject` (read singly). Outliers per `read.series_outlier_share`. Always single: mails (`read.mail_extensions`), archives, files under `read.always_ingest`, names with a `read.never_series_file_word`. `Result` sorts each file exactly once into series / single / mails / without_text / archives / outlier. `SeriesRule.disabled(value, text_extensions=, archive_extensions=)` builds the rule from settings.
+All files with a reader are read whole, also members of a series; a sample decides what is a series. Two steps around I/O: `proposal(files, SeriesRule)` groups files by `collection_folder(folder)` (date/number folders count to the folder above) and `pattern(name)` (digits → `#`, ≤2-letter prefix joins the number, casefold). Groups ≥ `read.threshold_series` (8), or ≥ `read.threshold_series_folder` (3) with a hint from `read.series_folder`/`read.series_file_word`, become `Candidate`s with a sample of `read.series_sample` (3); without a text reader they are a series without text at once. The caller reads the files, then `decide(proposal, texts)` with the beginnings of the sample: 0 texts with words → series `REMARK_WITHOUT_TEXT`; 1 → `REMARK_PARTIAL`; else `similar` (Jaccard of 3-word groups, min over pairs) ≥ `read.series_similar` (0.6) → series; below but with hint → series `via_term`; else `Reject` (single files). Outliers per `read.series_outlier_share`. Always single: mails (`read.mail_extensions`), archives, files under `read.always_ingest`, names with a `read.never_series_file_word`. `Result` sorts each file exactly once into series / single / mails / without_text / archives / outlier. `SeriesRule.disabled(value, text_extensions=, archive_extensions=)` builds the rule from settings.
 
 ### `document_rule.py` — what a file is
 
-`phase` (first `read.phases` entry whose word occurs anywhere in the path), `core_documents` (term from `read.core_documents` in file name or direct folder; needs text, never a series member; rank order, newest first, one per checksum), `own_tasks` (`read.own_tasks_folder`, `read.own_tasks_files`, `read.own_tasks_extensions`), `is_log` (`read.protocol_folder` word parts in any folder), `is_image` (`read.image_folder` exact segment), `tally`/`count_documents` (loose files plus one copy per content of a packed file, `ARCHIVE_SEPARATOR = " › "`).
+`phase` (first `read.phases` entry whose word occurs anywhere in the path), `core_documents` (term from `read.core_documents` in file name or direct folder; needs text, never a series member; rank order, newest first, one per checksum), `own_tasks` (`read.own_tasks_folder`, `read.own_tasks_files`, `read.own_tasks_extensions`), `is_log` (`read.protocol_folder` word parts in any folder), `is_image` (`read.image_folder` exact segment), `tally`/`count_documents` (loose files plus one copy per content of a packed file, `rel_path_text.ARCHIVE_SEPARATOR = " › "`).
 
 ### `time_rule.py` — when
 
 `Rest(start, end, rest_days, holiday)` from `times.quiet_window_start` (22), `times.quiet_window_end` (6), `times.rest_days` ([5, 6]), `times.holiday` (`quiet_rest`). `in_quiet_window` (whole day on rest days/holidays; start > end wraps midnight; equal = no window), `is_active(newest_file, now, times.active_days=7)`, `sweep_due` (in quiet window and last complete sweep ≥ `SWEEP_INTERVAL = 20 h` ago), `last_sweep` (last `run_finish` with `run_type == "sweep"` and empty text).
 
-- Window for archived cases: `legacy_rest` builds a second `Rest` from `times.legacy_window_start`/`_end` (0/0) and `times.legacy_rest_days` ([5, 6]); start equal to end = the quiet window itself. It says when archived (resting) cases may be prepared ([ai-round.md](ai-round.md)).
+- Window for archived cases: `legacy_from` builds a second `Rest` from `times.legacy_window_start`/`_end` (0/0) and `times.legacy_rest_days` ([5, 6]); start equal to end = the quiet window itself. It says when archived (resting) cases may be prepared ([ai-round.md](ai-round.md)).
 - Energy saving mode: all seven weekdays in `times.rest_days` (`energy_saving`). The wake plan (`wake_from`, `wake_times`, `next_wake`) uses `times.wake_every_h`, `wake_free_day_every_h`, `wake_night_every_h`, `wake_window_start`/`_end`; `stay_awake` decides whether the machine is held (flow: [service.md](service.md)). After a change of a key in `WAKE_KEYS` the setup has to run again (`vbkb set` and the admin interface say so; `vbkb wake-times` prints the plan).
 
 Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (unsuccessful counts, `LIMIT = 2`), `fault_state.py` (open faults from `system` events), `facts_list.py` (facts of a dossier merged from sources, parties, revokes), `reconcile_rule.py` (`NL-xx` catalog and checks, see [reconcile.md](reconcile.md)), `answer_lines.py` (the AI answers in plain lines: one field table gives both the answer section of the job and the reader, see [ai-round.md](ai-round.md)), `shape_change.py` (`judge`: what a change of `dossier.page`, `dossier.header_fields` or the value lists means for each part of the finished dossiers), `refill_order.py` (`of_change`: which orders in `dossier.refill` such a change needs; `entered`, `without`: the list with or without orders for parts; used by `vbkb set` and the admin interface, see [config-and-addons.md](config-and-addons.md)).
@@ -348,7 +348,6 @@ Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (un
 
 - [overview.md](overview.md) — overall flow
 - [ingest.md](ingest.md) — how the rules above are applied per run
-- [deep-scan.md](deep-scan.md) — text cache `full`, analyses
 - [ai-round.md](ai-round.md) — `attempt_ai`, AI cache, working copy
 - [faults-and-alerts.md](faults-and-alerts.md) — `system` fault events, `mail` table
 - [reconcile.md](reconcile.md) — `Finding`, `NL-xx`

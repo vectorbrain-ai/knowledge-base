@@ -175,10 +175,9 @@ def test_page_name_of_the_source():
 
 
 def test_tile_for_folder_without_case():
-    """ "0 von 5 Ordnern gelesen"."""
-    assert web_pages.was_read_text(0, 5) == "0 von 5 Ordnern gelesen"
-    tile = _tile("Allgemein", "Allgemein.html", web_pages.was_read_text(4, 5))
-    assert "4 von 5 Ordnern gelesen" in _start(tiles=[tile])
+    assert web_pages.folder_text(1) == "1 Ordner"
+    tile = _tile("Allgemein", "Allgemein.html", web_pages.folder_text(5))
+    assert "5 Ordner" in _start(tiles=[tile])
 
 
 # --- Lists ----------------------------------------------------------------------------------
@@ -308,31 +307,29 @@ def _ledger():
         _attempt(1, TYPE.CASE, "a1", day - timedelta(days=2)),
         _attempt(2, TYPE.CASE, "a1", day),  # supplemented
         _attempt(3, TYPE.CASE, "a2", day + timedelta(hours=1)),  # new
-        _attempt(4, TYPE.DEPTH_CASE, "a1", day + timedelta(hours=2)),
-        _attempt(5, TYPE.CASE, "a3", day, result=domain.Result.ERROR),
-        _attempt(6, TYPE.CASE, "a4", day - timedelta(days=40)),  # too old
-        _attempt(7, TYPE.READ, "a1", day),  # no case
+        _attempt(4, TYPE.CASE, "a3", day, result=domain.Result.ERROR),
+        _attempt(5, TYPE.CASE, "a4", day - timedelta(days=40)),  # too old
+        _attempt(6, TYPE.READ, "a1", day),  # no case
     ]
 
 
 def test_figures_count_types_from_the_events():
-    """b: new and supplemented cases and deep scans, from the ledger."""
+    """b: new and supplemented cases, from the ledger."""
     events = web_pages.activity(_ledger(), now=NOW, days=30)
     types = [e.type for e in events]
     assert types.count(web_pages.ActivityType.NEW) == 2
     assert types.count(web_pages.ActivityType.SUPPLEMENT) == 1
-    assert types.count(web_pages.ActivityType.DEEP_SCAN) == 1
     page = _activity(events=events, days=30)
     assert '<div class="z">2</div><div class="l">neue Vorgänge</div>' in page
     assert '<div class="z">1</div><div class="l">ergänzte Vorgänge</div>' in page
-    assert '<div class="z">1</div><div class="l">Tiefenscans</div>' in page
+    assert page.count('<div class="tile">') == 2
 
 
 def test_only_the_last_days():
     """b: only events of the last `times.overview_days` days."""
-    assert len(web_pages.activity(_ledger(), now=NOW, days=1)) == 3
-    assert len(web_pages.activity(_ledger(), now=NOW, days=3)) == 4
-    assert len(web_pages.activity(_ledger(), now=NOW, days=60)) == 5
+    assert len(web_pages.activity(_ledger(), now=NOW, days=1)) == 2
+    assert len(web_pages.activity(_ledger(), now=NOW, days=3)) == 3
+    assert len(web_pages.activity(_ledger(), now=NOW, days=60)) == 4
 
 
 def test_grouped_by_day_newest_day_and_newest_event_first():
@@ -340,9 +337,8 @@ def test_grouped_by_day_newest_day_and_newest_event_first():
     events = web_pages.activity(_ledger(), now=NOW, days=30)
     page = _activity(events=events, days=30)
     assert page.index("09.12.2026") < page.index("07.12.2026")
-    depth = page.index('10:00</span><span class="badge b-deep_scan_executed">')
     new = page.index('09:00</span><span class="badge b-case_new">')
-    assert depth < new < page.index('08:00</span><span class="badge b-case_supplement">')
+    assert new < page.index('08:00</span><span class="badge b-case_supplement">')
 
 
 def test_activity_without_work_and_with_link():
@@ -361,20 +357,18 @@ def test_general_lists_failed_reads_with_reason_and_note():
         web_pages.FreeFolder(
             "Vorlagen",
             3,
-            "enabled",
-            "ausstehend (1)",
+            "10.12.2026",
             not_readable=[("a/b.pdf", "ließ sich nicht lesen")],
         ),
-        web_pages.FreeFolder("Muster", 2, "enabled", "finished"),
+        web_pages.FreeFolder("Muster", 2, "11.12.2026"),
     ]
     page = web_pages.general_page(names=NAMES, units=units)
     assert page.count("Nicht lesbar (1)") == 1
     assert "a/b.pdf — ließ sich nicht lesen" in page
     assert "Sagen Sie Ihrer KI ‚versuch&#x27;s nochmal bei Projekt Vorlagen‘" in page
     assert page.count("nochmal") == 1
-    for header in ("Name", "Dokumente", "Volltext", "Stand"):
-        assert f"<th>{header}</th>" in page
-    assert "ausstehend (1)" in page
+    assert re.findall("<th>(.*?)</th>", page) == ["Name", "Dokumente", "Stand"]
+    assert "<td>10.12.2026</td>" in page
 
 
 # --- Web page of the dossier ----------------------------------------------------------------
@@ -785,8 +779,8 @@ def test_all_in_directory_no_note_empty_list_counts_as_done():
 def test_without_directory_note_twice_on_top_and_above_the_file_list():
     page = _keyword_dossier([_file("a.pdf", "1")], {}, {"1"})
     hint = (
-        "Für diesen Vorgang gibt es noch kein Stichwortverzeichnis. Es entsteht mit dem "
-        "Tiefenscan — beim Öffnen des Vorgangs in Ihrer KI anfordern."
+        "Für diesen Vorgang gibt es noch kein Stichwortverzeichnis. Es entsteht von selbst, "
+        "sobald die KI den Vorgang bearbeitet."
     )
     assert page.count(hint) == 2
     assert "noch ohne Stichwörter" not in page
@@ -797,15 +791,15 @@ def test_partial_note_counts_and_marks_the_latecomers():
     files = [_file(f"{n}.pdf", n) for n in "1234"]
     page = _keyword_dossier(files, {"1": ["x"], "2": ["y"]}, set("1234"))
     more = (
-        '<p class="hint">2 Dokumente sind noch nicht im Stichwortverzeichnis. Neuen Tiefenscan '
-        "beim Öffnen des Vorgangs in Ihrer KI anfordern.</p>"
+        '<p class="hint">2 Dokumente sind noch nicht im Stichwortverzeichnis. Die Stichwörter '
+        "kommen von selbst, sobald die KI den Vorgang bearbeitet.</p>"
     )
     assert page.count(more) == 2
     assert page.count("noch ohne Stichwörter") == 2
     page = _keyword_dossier(files, {"1": ["x"], "2": ["y"], "3": ["z"]}, set("1234"))
     one = (
-        '<p class="hint">1 Dokument ist noch nicht im Stichwortverzeichnis. Neuen Tiefenscan '
-        "beim Öffnen des Vorgangs in Ihrer KI anfordern.</p>"
+        '<p class="hint">1 Dokument ist noch nicht im Stichwortverzeichnis. Die Stichwörter '
+        "kommen von selbst, sobald die KI den Vorgang bearbeitet.</p>"
     )
     assert page.count(one) == 2
     assert page.count("noch ohne Stichwörter") == 1
@@ -840,7 +834,6 @@ def test_free_folder_promises_no_keyword_index():
 def test_no_documents_with_text_means_no_note():
     page = _keyword_dossier([_file("plan.dwg", "1")], {}, set())
     assert "Stichwortverzeichnis" not in page
-    assert "Tiefenscan" not in page
 
 
 def test_header_line_worked_in_until_and_open_documents():
@@ -1000,14 +993,10 @@ def test_activity_with_timeline_and_filter_by_type():
         "12:00</p>"
     ) in page
     assert '<h2 class="sec">Zeitleiste</h2>' in page
-    for value, title in (
-        ("case_new", "Neu angelegt"),
-        ("case_supplement", "Ergänzt"),
-        ("deep_scan_requested", "Tiefenscan angefordert"),
-        ("deep_scan_executed", "Tiefenscan ausgeführt"),
-    ):
+    for value, title in (("case_new", "Neu angelegt"), ("case_supplement", "Ergänzt")):
         assert f'class="f-type" value="{value}" checked> {title}</label>' in page
-    assert '<div class="day"><h3>09.12.2026</h3><div class="ev" data-type="deep_scan_exec' in page
+    assert page.count('class="f-type"') == 2
+    assert '<div class="day"><h3>09.12.2026</h3><div class="ev" data-type="case_new"' in page
     assert 'data-search="a1 ordner"' in page
 
 

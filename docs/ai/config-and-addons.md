@@ -101,7 +101,7 @@ Steps:
 3. `Settings.value(key)` returns a deep copy; an unknown key is `KeyError("not in the config register: …")`
    (programming error, not a config error). Helpers: `enabled(feature)` → `features.<feature>.enabled`,
    `with_tag(key)` replaces `{tag}` with `company.tag`, `value_lists()`, `sources()` (sorted by
-   `order`), `source(kind)`, `worker()` / `worker_depth()` (≤0 = all cores / same as `worker`).
+   `order`), `source(kind)`, `worker()` (≤0 = all cores).
 4. There is no registration state in the process: the directory is rebuilt every round, so
    switching an add-on on/off takes effect at the next round. How the service and AI process
    loop over rounds: [service.md](service.md), [ai-round.md](ai-round.md).
@@ -152,7 +152,7 @@ Sections of the core (prefixes): `language`, `company.*`, `machine.*`, `storage.
 `reconcile.*`, `suspicion.*`, `ai.*` (only provider-neutral keys: `ai.connector`, `ai.quota`,
 `ai.legacy_prepare`, `ai.deadline_s`, `ai.core_document_max_kb`, `ai.skill_initial_fill`,
 `ai.skill_refresh`, `ai.new_check_min`, `ai.calibration.example.<list>`), `read.*`, `dossier.*`,
-`features.<feature>.*` (archives, sidecar, deep_scan, full_text, folder_directory, parties, facts,
+`features.<feature>.*` (archives, sidecar, folder_directory, parties, facts,
 quote_search, notices, alert, addons), `supplement.read.<list>`.
 
 Helpers: `_text`, `_path`, `_figure(default, smallest=, largest=)`, `_comma` (decimal), `_figures`,
@@ -606,7 +606,7 @@ and with the same name in two folders the first of `features.addon_paths` wins.
 - [overview.md](overview.md) — overall flow
 - [admin-interface.md](admin-interface.md) — `vbkb admin`
 - [service.md](service.md) — rounds, tick, add-on daemons
-- [ingest.md](ingest.md), [deep-scan.md](deep-scan.md), [requests.md](requests.md)
+- [ingest.md](ingest.md), [requests.md](requests.md)
 - [ai-round.md](ai-round.md), [ai-connector-opencode.md](ai-connector-opencode.md),
   [ai-connector-claude.md](ai-connector-claude.md), [quota-budget.md](quota-budget.md)
 - [reconcile.md](reconcile.md) — overall check in the nightly run

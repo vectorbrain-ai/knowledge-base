@@ -166,8 +166,8 @@ def test_further_content_of_the_people_is_on_the_page(tmp_path):
     assert "## Weiteres\n\nSchlüssel beim Hausmeister." in _page(dossier)
 
 
-def test_deep_scan_state_exactly_once_incorporated_until_stays(tmp_path):
-    """The point in time is in the state and exactly once in the page."""
+def test_excluded_exactly_once_incorporated_until_stays(tmp_path):
+    """The day is in the state and exactly once in the header of the page."""
     round_ = _round(tmp_path)
     dossier = _dossier(round_)
     dossier_parts.change(
@@ -176,15 +176,14 @@ def test_deep_scan_state_exactly_once_incorporated_until_stays(tmp_path):
 
     parts = dp.change(
         dossier,
-        lambda _: dossier_parts.Change(state={"deep_scan_state": "2030-03-04T02:14:09"}),
+        lambda _: dossier_parts.Change(state={"excluded": "2030-03-04"}),
         dossier_id=DOSSIER_ID,
         values=dp.values(round_),
     )
 
-    assert parts.state["deep_scan_state"] == "2030-03-04T02:14:09"
+    assert parts.state["excluded"] == "2030-03-04"
     assert parts.state["incorporated_until"] == "2030-03-01"
-    assert _page(dossier).count("deep_scan_state") == 1
-    assert "deep_scan_state: 2030-03-04T02:14:09\n" in _page(dossier)
+    assert _page(dossier).count("excluded: 2030-03-04\n") == 1
     assert "incorporated_until: 2030-03-01\n" in _page(dossier)
 
 
@@ -496,6 +495,38 @@ def test_header_row_shows_the_list_columns_in_the_order_of_the_head(tmp_path):
         '<p class="meta">Projekt · Offen · Musterstadt · eingearbeitet bis 04.03.2030 · <a'
         in _web_page(dossier)
     )
+
+
+def _line_change(round_, *, without_result=(), **line) -> None:
+    case = manifest.read(round_.start.work_dir, DOSSIER_ID)
+    files_ = tuple(dataclasses.replace(file, **line) for file in case.files)
+    case = dataclasses.replace(case, files=files_, without_result=without_result)
+    manifest.write(round_.start.work_dir, case)
+
+
+def test_photo_is_not_missing_in_the_keyword_index(tmp_path):
+    """A photo was read but has no text, so it never gets keywords."""
+    round_ = _round(tmp_path)
+    dossier = _dossier(round_)
+    _maintain(dossier, round_)
+    _manifest_write(round_, "Foto.jpg")
+    _line_change(round_, text_source="ocr", with_text=False)
+    _html(dossier, round_)
+    html = _web_page(dossier)
+    assert "Foto.jpg" in html
+    assert "Stichwortverzeichnis" not in html
+
+
+def test_file_with_a_locked_sheet_has_text_all_the_same(tmp_path):
+    """Only `with_text` of the line decides, not whether its full-text sheet is pending."""
+    round_ = _round(tmp_path)
+    dossier = _dossier(round_)
+    _maintain(dossier, round_)
+    _manifest_write(round_, "Angebot.txt")
+    pending = manifest.WithoutResult(rel_path="Angebot.txt", reason="sheet", was_read=True)
+    _line_change(round_, without_result=(pending,), text_source="plain_text", with_text=True)
+    _html(dossier, round_)
+    assert "Stichwortverzeichnis" in _web_page(dossier)
 
 
 def test_without_keywords_only_the_note_no_error(tmp_path):

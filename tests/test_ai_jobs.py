@@ -83,6 +83,7 @@ def dossier(**more):
         "shape": SHAPE,
         "index_file": "_Document_Index.md",
         "core_document_file": "core_documents.md",
+        "core_text_folder": "core_texts",
         "company": COMPANY,
         "skill": "{tag}-erst",
     }
@@ -123,6 +124,21 @@ def test_jobs_demand_the_answer_in_one_piece_and_no_files():
         assert text.endswith(
             "\n\nRead everything you need first. Then write the whole answer in one piece as "
             "your last message; only this last message counts.\n"
+        )
+
+
+def test_jobs_read_the_beginnings_and_only_search_the_whole_texts():
+    for text in (
+        aj.initial_fill(dossier()),
+        aj.update(dossier(), parts={}, header=None),
+        aj.refill(dossier(), missing=["status"]),
+    ):
+        lines = text.split("## Files\n\n")[1].splitlines()
+        assert "`core_documents.md`" in lines[0]
+        assert lines[1] == (
+            "- Each extract holds only the beginning of its document. Read the extracts first. "
+            "For what is still missing, search the whole texts in `core_texts` for specific "
+            "words and read only around the hits; never read a long one in full."
         )
 
 

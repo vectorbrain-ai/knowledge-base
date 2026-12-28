@@ -1,4 +1,4 @@
-"""Quote search: for a new case of type `to`, find the predecessor of type `from`.
+"""Quote search: for a case of type `to`, find the predecessor of type `from`.
 
 Identical files are compared (checksums from the manifests), never names. A predecessor fits
 if at least `coverage` of its files are in the successor and among them at least `min_rarely`
@@ -7,20 +7,23 @@ The coverage of the predecessor is measured, growing successors cost nothing. Fi
 archives do not count, a predecessor without files is never a candidate. The type of a case
 counts from the header of its manifest.
 
-Result per successor that was read and whose dossier carries neither reference nor hint yet:
+Result per successor whose dossier carries neither reference nor hint yet:
 
 - exactly one candidate: reference in the successor and back reference in the predecessor;
-- several candidates and the dossier of the successor arose in this run: only a hint in the
-  successor;
+- several candidates: only a hint in the successor;
 - otherwise nothing.
 
+What is noted stays. Among only some of the cases a predecessor would be missing and every
+template would look rare, so the caller searches only once all cases are read.
+
 The remarks stand as a box in `remarks` of the state (without duplicates) and reach the page
-through the gate. First the predecessor is noted, last the successor: if writing is interrupted
-in between, the next run searches again, because the successor still carries nothing.
+through the gate. No AI step and no due-ness depends on them. First the predecessor is noted, last
+the successor: if writing is interrupted in between, the next run searches again, because the
+successor still carries nothing.
 """
 
 import dataclasses
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -49,14 +52,6 @@ class Values:
     coverage: float
     min_rarely: int
     rarely_limit: int
-
-
-@_fixed
-class WasRead:
-    """A case read in this run; `new` if its dossier arose in this run."""
-
-    dossier_id: str
-    new: bool = False
 
 
 @_fixed
@@ -153,9 +148,10 @@ def candidates(
 # --- Search and note ---------------------------------------------------------------------------
 
 
-def search(round_: settings.Settings, was_read: Iterable[WasRead]) -> tuple[Hit, ...]:
-    """For every case read of type `to` whose dossier carries no reference and no hint yet,
-    searches the predecessor and notes it. Without the building block nothing happens."""
+def search(round_: settings.Settings) -> tuple[Hit, ...]:
+    """For every case of type `to` whose dossier carries no reference and no hint yet, searches the
+    predecessor and notes it. Without the building block nothing happens. Only dossiers with a
+    fitting predecessor are opened; one that fails costs the others nothing."""
     search = values(round_)
     if search is None:
         return ()
@@ -164,37 +160,45 @@ def search(round_: settings.Settings, was_read: Iterable[WasRead]) -> tuple[Hit,
     if not index:
         return ()
     frequent = frequency(stock)
+    near = _by_file(index, frequent, search)
     hit = []
-    for case in {g.dossier_id: g for g in was_read}.values():
-        entry = stock.get(case.dossier_id)
-        if entry is None or entry.header.type != search.to or entry.header.dossier is None:
+    for dossier_id, entry in stock.items():
+        if entry.header.type != search.to or entry.header.dossier is None:
             continue
-        dossier = dossier_assignment.dossier_folder(round_, entry.header.type, entry.header.dossier)
-        state = None if dossier is None else dossier_parts.state_read(dossier)
-        if dossier is None or state is None or _linked(state):
-            continue
+        shared = {a for total in entry.check_totals for a in near.get(total, ())} - {dossier_id}
         fits = candidates(
             entry.check_totals,
-            {a: s for a, s in index.items() if a != case.dossier_id},
+            {a: index[a] for a in shared},
             frequency=frequent,
             values=search,
         )
-        if len(fits) == 1:
-            kind = "ref"
-        elif len(fits) > 1 and case.new:
-            kind = "hint"
-        else:
+        if not fits:
             continue
-        _remark(round_, stock, case.dossier_id, dossier, [k.dossier_id for k in fits], kind)
-        hit.append(
-            Hit(
-                successor=case.dossier_id,
-                predecessor=tuple(k.dossier_id for k in fits),
-                type=kind,
-            )
-        )
-        _log.info("Quote search: %s — %s (%d).", entry.header.folder_name, kind, len(fits))
+        what = wording.text("heartbeat.quote_search")
+        name = entry.header.folder_name
+        with log.by_product(what, __name__, log_as=f"quote search of {name}"):
+            dossier, state = _open(round_, entry.header)
+            if dossier is None or state is None or _linked(state):
+                continue
+            predecessor = [k.dossier_id for k in fits]
+            kind = "ref" if len(fits) == 1 else "hint"
+            _remark(round_, stock, dossier_id, (dossier, state), predecessor, kind)
+            hit.append(Hit(successor=dossier_id, predecessor=tuple(predecessor), type=kind))
+            _log.info("Quote search: %s — %s (%d).", name, kind, len(fits))
     return tuple(hit)
+
+
+def _by_file(
+    index: Mapping[str, Collection[str]], frequency: Mapping[str, int], values: Values
+) -> dict[str, list[str]]:
+    """Checksum → the predecessors with this file, so that not every pair is compared. Common files
+    are left out as long as a rare one is required: a template would name nearly all."""
+    near: dict[str, list[str]] = {}
+    for dossier_id, totals in index.items():
+        for total in totals:
+            if not values.min_rarely or frequency[total] <= values.rarely_limit:
+                near.setdefault(total, []).append(dossier_id)
+    return near
 
 
 def _linked(state: Mapping[str, Any]) -> bool:
@@ -215,60 +219,48 @@ def _beginnings() -> tuple[str, ...]:
     return tuple(sorted(b for b in beginnings if b))
 
 
+def _open(
+    round_: settings.Settings, header: manifest.Header
+) -> tuple[Path | None, Mapping[str, Any] | None]:
+    """The dossier of a case and its state; empty if there is none."""
+    dossier = dossier_assignment.dossier_folder(round_, header.type, header.dossier)
+    return dossier, None if dossier is None else dossier_parts.state_read(dossier)
+
+
 def _remark(
     round_: settings.Settings,
     stock: Mapping[str, manifest.StockEntry],
     successor: str,
-    dossier_successor: Path,
+    own: tuple[Path, Mapping[str, Any]],
     predecessor: list[str],
     kind: str,
 ) -> None:
-    """First the back references in the dossiers of the predecessors, last the remark in the
+    """First the back reference in the dossier of the predecessor, last the remark in the
     successor."""
-    naming = {a: _naming(round_, stock[a]) for a in [successor, *predecessor]}
+    opened = {successor: own, **{a: _open(round_, stock[a].header) for a in predecessor}}
+    naming = {a: _naming(stock[a].header, state) for a, (_, state) in opened.items()}
     if kind == "ref":
-        against = f"> [!info] {wording.text(BACK_REF, successor=_full(naming[successor]))}"
-        _write(round_, stock, predecessor[0], against)
-        text = f"> [!info] {wording.text(REF, predecessor=_full(naming[predecessor[0]]))}"
+        dossier, state = opened[predecessor[0]]
+        if dossier is not None and state is not None:
+            against = wording.text(BACK_REF, successor=_full(naming[successor]))
+            _write(round_, predecessor[0], dossier, against)
+        text = wording.text(REF, predecessor=_full(naming[predecessor[0]]))
     else:
-        entries = ", ".join(_short(naming[a]) for a in predecessor)
-        text = f"> [!info] {wording.text(HINT, entries=entries)}"
-    dossier_publish.change(
-        dossier_successor,
-        lambda _: dossier_parts.Change(remarks=(text,)),
-        dossier_id=successor,
-        values=_page_value(round_),
-    )
+        text = wording.text(HINT, entries=", ".join(_short(naming[a]) for a in predecessor))
+    _write(round_, successor, own[0], text)
 
 
-def _write(
-    round_: settings.Settings,
-    stock: Mapping[str, manifest.StockEntry],
-    dossier_id: str,
-    text: str,
-) -> None:
-    header = stock[dossier_id].header
-    dossier = dossier_assignment.dossier_folder(round_, header.type, header.dossier)
-    if dossier is None or dossier_parts.state_read(dossier) is None:
-        return
+def _write(round_: settings.Settings, dossier_id: str, dossier: Path, text: str) -> None:
     dossier_publish.change(
         dossier,
-        lambda _: dossier_parts.Change(remarks=(text,)),
+        lambda _: dossier_parts.Change(remarks=(f"> [!info] {text}",)),
         dossier_id=dossier_id,
-        values=_page_value(round_),
+        values=dossier_publish.values(round_),
     )
 
 
-def _page_value(round_: settings.Settings) -> dossier_publish.Values:
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    return dossier_publish.values(round_, lists=lists)
-
-
-def _naming(round_: settings.Settings, entry: manifest.StockEntry) -> tuple[str, str, str]:
+def _naming(header: manifest.Header, state: Mapping[str, Any] | None) -> tuple[str, str, str]:
     """Type, number and name of a case as its dossier shows them (otherwise from the manifest)."""
-    header = entry.header
-    dossier = dossier_assignment.dossier_folder(round_, header.type, header.dossier)
-    state = None if dossier is None else dossier_parts.state_read(dossier)
     number = (state or {}).get("num") or header.number or header.folder_name
     name = (state or {}).get("name") or ""
     return header.type, number, name

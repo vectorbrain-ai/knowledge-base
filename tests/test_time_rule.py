@@ -143,6 +143,25 @@ def test_legacy_rest_around_the_clock_with_seven_own_rest_days():
     assert all(time_rule.in_quiet_window(around(8, hour), legacy) for hour in range(24))
 
 
+def test_legacy_from_reads_the_settings():
+    """With hours of its own those and its free days, otherwise the quiet window."""
+    values = {
+        "times.quiet_window_start": 22,
+        "times.quiet_window_end": 4,
+        "times.rest_days": [5, 6],
+        "times.holiday": ["2026-12-25"],
+        "times.legacy_window_start": 20,
+        "times.legacy_window_end": 7,
+        "times.legacy_rest_days": [6],
+    }
+    holiday = frozenset({date(2026, 12, 25)})
+    assert time_rule.legacy_from(values.__getitem__) == time_rule.Rest(
+        start=20, end=7, rest_days=frozenset({6}), holiday=holiday
+    )
+    values["times.legacy_window_end"] = 20
+    assert time_rule.legacy_from(values.__getitem__) == time_rule.quiet_rest(values.__getitem__)
+
+
 # --- "active" ---------------------------------------------------------------------------------
 
 
@@ -208,9 +227,9 @@ def test_last_sweep_from_system_log():
         _event(2, around(7, 23, 0), domain.Event.RUN_FINISH, "sweep", "sweep-1"),
         _event(3, around(8, 10, 0), domain.Event.RUN_FINISH, "poll", "poll-1"),
         _event(4, around(8, 22, 0), domain.Event.RUN_BEGIN, "sweep", "sweep-2"),
-        _event(5, around(8, 22, 30), domain.Event.RUN_FINISH, "sweep", "sweep-2", "Fehler"),
+        _event(5, around(8, 22, 30), domain.Event.RUN_FINISH, "sweep", "sweep-2", "unterbrochen"),
     ]
-    # A sweep that ended with an error (reason in the text) or did not end at all does not count.
+    # A sweep that failed or was interrupted (reason in the text) or did not end does not count.
     assert time_rule.last_sweep(events) == around(7, 23, 0)
     assert time_rule.last_sweep(events[2:]) is None
     assert time_rule.last_sweep([]) is None

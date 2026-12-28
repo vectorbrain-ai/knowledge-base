@@ -18,14 +18,22 @@ service):
 5. Assign (once for all), list, due-ness from the manifest — a file without a result makes the
    case due only in the sweep. With `all` every one is read. For an unchanged case the sweep only
    brings the folder identifier in the key up to date.
-6. Read, the newest file first; before each case the run calls the passed checkmark
-   `meanwhile`. If a case fails, the next one goes on.
-7. Then quote search and web output, in the sweep the folder directory — byproducts, their
-   failure does not cost the run. Without work only the page of the customization follows
-   (`_Customization.md`, written only if it changed).
+6. In the sweep the folder directory: the reading after it can take days.
+7. Read: first the cases whose folder changed, then the rest, in both the youngest first (its
+   newest file or the folder itself, whichever is younger). If a case fails, the next one goes on.
+   Web output follows for the cases read, at the end and while reading at most every
+   `OVERVIEW_S`. A sweep that got through all cases does the quote search before the last one.
+   Without work only the page of the customization follows (`_Customization.md`, written only if
+   it changed). These and the folder directory are byproducts, their failure does not cost the
+   run.
 8. Run end into the system log: without text if the run went through; otherwise with the reason.
 
-A run writes no heartbeat and starts no daemons; the tick does that.
+Before every listing and every case the run asks the passed `stop`. If it says yes, the run ends
+there, never inside a case (`INTERRUPTED`): what was read gets its byproducts, the rest stays due,
+and the end carries a text, so a sweep does not count as complete.
+
+A run writes no heartbeat and starts no daemons; the tick does that, in the service beside the run
+in a thread of its own. Both write the overview, one at a time (`web_output.LOCK`).
 
 **Run by hand for exactly one case** (`vbkb run --case <no>`):
 
@@ -58,7 +66,7 @@ from vbkb import domain
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, module_directory, settings
 from vbkb.render import wording
-from vbkb.rules import name_rule, time_rule
+from vbkb.rules import change, name_rule, time_rule
 from vbkb.storage import dossier_key, file_store, ledger, manifest
 from vbkb.tasks import (
     case_read,
@@ -78,6 +86,8 @@ RUNNING = "running"
 INGEST_LOCK = "ingest.lock"
 # Name of the web output in the log line of a failed byproduct (fixed English).
 WEB_OUTPUT = "web output"
+# While reading, the web output runs at most this often (a first run takes days).
+OVERVIEW_S = 3600
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -88,6 +98,7 @@ class Outcome(enum.StrEnum):
 
     WAS_READ = "was_read"
     FINISHED = "finished"  # sweep or poll went through, even without work
+    INTERRUPTED = "interrupted"  # sweep or poll ended early for a request; no error
     OCCUPIED = "occupied"  # another ingest holds the lock; nothing done
     UNKNOWN = "unknown"  # no case for this input
     AMBIGUOUS = "ambiguous"  # several folders for this input
@@ -240,30 +251,23 @@ def _one(
             notice=wording.text("run.case.not_assigned", named=named, reason=assignment.reason),
             run=identifier,
         )
-    try:
-        items = case_read.list_files(folder, round_=round_)
-    except domain.Environment as error:
+    again = read_again(
+        assignment, round_=round_, book=book, run=identifier, who=FROM_HAND, features=features
+    )
+    if isinstance(again, Exception):
+        environment = isinstance(again, domain.Environment)
+        key = "run.case.read_error" if environment else "run.case.failed"
+        reason = log.error_text(again)
+        if environment:  # without `error`, the line at the end of the run has no reason
+            _log.error("Run %s: not read (%s)", identifier, reason)
         return Result(
             outcome=Outcome.FAILED,
-            notice=wording.text("run.case.read_error", named=named, reason=log.error_text(error)),
+            notice=wording.text(key, named=named, reason=reason),
             run=identifier,
             dossier=assignment.dossier,
+            error=None if environment else "".join(traceback.format_exception(again)),
         )
-    ledger.once_more_enter(book, dossier_id=assignment.dossier_id, who=FROM_HAND)
-    errors_clear(round_, assignment)
-    try:
-        was_read = case_read.read(
-            assignment, items, round_=round_, book=book, run=identifier, features=features
-        )
-    except Exception as error:
-        return Result(
-            outcome=Outcome.FAILED,
-            notice=wording.text("run.case.failed", named=named, reason=log.error_text(error)),
-            run=identifier,
-            dossier=assignment.dossier,
-            error="".join(traceback.format_exception(error)),
-        )
-    if not was_read.was_read:
+    if not again.was_read:
         return Result(
             outcome=Outcome.FAILED,
             notice=wording.text("run.case.twice_failed", named=named),
@@ -276,6 +280,38 @@ def _one(
         run=identifier,
         dossier=assignment.dossier,
     )
+
+
+def read_again(
+    assignment: dossier_assignment.Assignment,
+    *,
+    round_: settings.Settings,
+    book: ledger.Ledger,
+    run: str,
+    who: str,
+    request: str | None = None,
+    once_more: bool = True,
+    features: case_read.Features | None = None,
+) -> case_read.Result | Exception:
+    """Reads an assigned case now, even if unchanged: list, "once more" by `who` (with
+    `once_more`; for a request with its file name), read. If listing fails, nothing is entered.
+    An error that prevented the reading is returned, not raised. The caller holds the ingest
+    lock."""
+    try:
+        items = case_read.list_files(assignment.folder, round_=round_)
+    except Exception as error:
+        return error
+    if once_more:
+        ledger.once_more_enter(
+            book, dossier_id=str(assignment.dossier_id), who=who, request=request
+        )
+        errors_clear(round_, assignment)
+    try:
+        return case_read.read(
+            assignment, items, round_=round_, book=book, run=run, features=features
+        )
+    except Exception as error:
+        return error
 
 
 def errors_clear(round_: settings.Settings, assignment: dossier_assignment.Assignment) -> None:
@@ -377,11 +413,11 @@ def traverse(
     process: domain.Process,
     all_: bool = False,
     one: bool = False,
-    meanwhile: Callable[[], object] | None = None,
+    stop: Callable[[], bool] | None = None,
     features: case_read.Features | None = None,
 ) -> Iteration:
     """A sweep (`time_rule.RUN_TYPE_SWEEP`) or poll (`RUN_TYPE_POLL`) with a round whose start check
-    has already passed. `meanwhile` runs before each case (the checkmark of the tick);
+    has already passed. `stop` says whether the run is to end before the next listing or case;
     `process` goes into the system log."""
     if run_type not in (time_rule.RUN_TYPE_SWEEP, RUN_TYPE_POLL):
         raise ValueError(f"not a run type for sweep or poll: {run_type!r}")
@@ -398,12 +434,16 @@ def traverse(
             process=process,
             all=all_,
             one=one,
-            meanwhile=meanwhile,
+            stop=stop,
             features=features,
         )
         return walk.locked()
     finally:
         locks.release(lock)
+
+
+class _Interrupted(Exception):
+    """`stop` said yes: the run ends before the next listing or case."""
 
 
 @dataclasses.dataclass
@@ -415,11 +455,15 @@ class _Cycle:
     process: domain.Process
     all: bool
     one: bool
-    meanwhile: Callable[[], object] | None
+    stop: Callable[[], bool] | None
     features: case_read.Features | None
     was_read: list[dossier_assignment.Assignment] = dataclasses.field(default_factory=list)
+    # Dossier IDs still without web output: read, or linked by the quote search
+    unpublished: list[str] = dataclasses.field(default_factory=list)
     failed: list[str] = dataclasses.field(default_factory=list)
     overlooked: list[str] = dataclasses.field(default_factory=list)
+    # A volume was gone after listing, or a case failed and is not given up: the stock has gaps
+    unreadable: bool = False
     cleaned_up: bool = False
 
     @property
@@ -434,8 +478,8 @@ class _Cycle:
         _event(book, domain.Event.RUN_BEGIN, identifier, **kind)
         _log.info("Run %s: %s", identifier, self.run_type)
         try:
-            self.work(book, identifier)
-            result = self.result(Outcome.FINISHED, self.notice(), identifier)
+            outcome = self.work(book, identifier)
+            result = self.result(outcome, self.notice(outcome), identifier)
         except domain.RunImpossible as error:
             result = self.result(Outcome.IMPOSSIBLE, impossible_text(error), identifier)
         except Exception as error:
@@ -445,10 +489,9 @@ class _Cycle:
                 identifier,
                 "".join(traceback.format_exception(error)),
             )
-        finished = result.outcome is Outcome.FINISHED
-        text = None if finished else result.notice
+        text = None if result.outcome is Outcome.FINISHED else result.notice
         _event(book, domain.Event.RUN_FINISH, identifier, text, **kind)
-        if finished:
+        if result.outcome in (Outcome.FINISHED, Outcome.INTERRUPTED):
             _log.info("Run %s finished: %s", identifier, result.outcome.value)
         else:
             _log.error(
@@ -456,9 +499,9 @@ class _Cycle:
             )
         return result
 
-    def notice(self) -> str:
+    def notice(self, outcome: Outcome) -> str:
         return wording.text(
-            "run.finished",
+            f"run.{outcome}",
             what=wording.text(f"run.{self.run_type}"),
             was_read=len(self.was_read),
             failed=len(self.failed),
@@ -481,10 +524,11 @@ class _Cycle:
 
     # --- Flow ---
 
-    def work(self, book: ledger.Ledger, identifier: str) -> None:
-        """Clean up (sweep), select, assign, list, read, then the byproducts. The machine is kept
-        awake for the whole sweep; in the poll only once due cases are found (reading and the
-        byproducts), so that a poll without work does not hold it."""
+    def work(self, book: ledger.Ledger, identifier: str) -> Outcome:
+        """Clean up (sweep), select, assign, list, read, then the byproducts, also if `stop` ended
+        the run early. The machine is kept awake for the whole sweep; in the poll only once due
+        cases are found (reading and the byproducts), so that a poll without work does not hold
+        it."""
         round_ = self.round
         location = locations.compose(round_)
         with contextlib.ExitStack() as awake:
@@ -496,17 +540,44 @@ class _Cycle:
                     self.cleaned_up = cleaned_up != clean_up.Result()
             stock = manifest.stock(round_.start.work_dir)
             candidates, seen = self.selection(location, stock)
-            due_items = self.due_items(candidates, seen, book)
-            if due_items and not self.is_sweep:
-                awake.enter_context(processes.awake_held())
-            for assignment, items in due_items[:1] if self.one else due_items:
-                self.checkmark()
-                self.read(assignment, items, book, identifier)
+            outcome = Outcome.FINISHED
+            try:
+                due_items = self.due_items(candidates, seen, book)
+                if self.is_sweep and not self.one:
+                    self.unreadable = bool(start_check.volume_lines(location))
+                if self.is_sweep:
+                    what = wording.text("heartbeat.folder_directory")
+                    with log.by_product(what, __name__, log_as="folder directory"):
+                        folder_directory.maintain(round_)
+                elif due_items:
+                    awake.enter_context(processes.awake_held())
+                self.read_all(due_items[:1] if self.one else due_items, book, identifier)
+                if self.is_sweep and not self.one:
+                    self.link()
+            except _Interrupted:
+                outcome = Outcome.INTERRUPTED
             self.afterwards(book)
+        return outcome
 
-    def checkmark(self) -> None:
-        if self.meanwhile is not None:
-            self.meanwhile()
+    def read_all(
+        self,
+        due_items: Sequence[tuple[dossier_assignment.Assignment, file_store.FileList]],
+        book: ledger.Ledger,
+        identifier: str,
+    ) -> None:
+        """One case after the other; every `OVERVIEW_S` the byproducts of those read since."""
+        last = clock.monotonic()
+        for assignment, items in due_items:
+            if self.unpublished and clock.monotonic() - last >= OVERVIEW_S:
+                self.publish(book)
+                last = clock.monotonic()
+            self.ask_stop()
+            self.read(assignment, items, book, identifier)
+
+    def ask_stop(self) -> None:
+        """Before every listing and every case."""
+        if self.stop is not None and self.stop():
+            raise _Interrupted
 
     def selection(
         self, location: locations.Locations, stock: Mapping[str, manifest.StockEntry]
@@ -546,8 +617,8 @@ class _Cycle:
         seen: Sequence[dossier_assignment.Folder],
         book: ledger.Ledger,
     ) -> list[tuple[dossier_assignment.Assignment, file_store.FileList]]:
-        """Assign (once for all), list and decide by the manifest; the newest file
-        first."""
+        """Assign (once for all), list and decide by the manifest; changed folders first, then the
+        youngest."""
         if not candidates:
             return []
         assignments = dossier_assignment.assign(
@@ -560,7 +631,7 @@ class _Cycle:
                 reason = wording.text("run.not_assigned", reason=assignment.reason)
                 self.overlooked.append(f"{named}: {reason}")
                 continue
-            self.checkmark()
+            self.ask_stop()
             try:
                 items = case_read.list_files(assignment.folder, round_=self.round)
             except domain.Environment as error:
@@ -568,19 +639,18 @@ class _Cycle:
                 _log.warning("%s: read error (%s) — next run.", named, log.error_text(error))
                 self.overlooked.append(f"{named}: {reason}")
                 continue
+            why = None
             if not self.all:
                 why = case_read.due(assignment, items, round_=self.round)
                 if why is None and self.is_sweep:
                     dossier_assignment.identifier_catch_up(assignment, round_=self.round)
                 if why is None or (why.only_in_sweep and not self.is_sweep):
                     continue
-            due.append((assignment, items))
-        newest = [max((d.date for d in items.files), default=None) for _, items in due]
-        places = sorted(
-            range(len(due)),
-            key=lambda i: (*_newest_initially(newest[i]), i),
-        )
-        return [due[i] for i in places]
+            youngest = max([items.folder_time, *(file.date for file in items.files)])
+            due.append((why is change.Reason.FOLDER_CHANGE, youngest, (assignment, items)))
+        # Stable: at the same age the order of the candidates stays
+        due.sort(key=lambda entry: entry[:2], reverse=True)
+        return [case for _, _, case in due]
 
     def read(
         self,
@@ -603,56 +673,52 @@ class _Cycle:
         except domain.Environment as error:
             _log.warning("%s: not read (%s) — next run.", named, error)
             self.failed.append(f"{named}: {log.error_text(error)}")
+            self.unreadable = True
             return
         except Exception as error:
             _log.error("%s: not read (%s)", named, error, exc_info=error)
             self.failed.append(f"{named}: {log.error_text(error)}")
+            self.unreadable = True
             return
         if not was_read.was_read:
             self.failed.append(f"{named}: {wording.text('run.twice_failed')}")
             return
         self.was_read.append(assignment)
+        self.unpublished.append(str(assignment.dossier_id))
+
+    def link(self) -> None:
+        """Quote search over all cases. What it notes stays, so it needs the whole stock: not after
+        an interruption, nor if a volume was gone after listing or a case could not be read just
+        now. A single folder that cannot be listed does not count: it may stay so for good."""
+        if self.unreadable:
+            _log.info("Quote search: waits for the next sweep, not everything could be read.")
+            return
+        what = wording.text("heartbeat.quote_search")
+        with log.by_product(what, __name__, log_as="quote search"):
+            for hit in quote_search.search(self.round):
+                self.unpublished += [hit.successor, *hit.predecessor]
+
+    def publish(self, book: ledger.Ledger) -> None:
+        """Web output for the cases read (or linked) since the last time."""
+        cases, self.unpublished = self.unpublished, []
+        web = wording.text("heartbeat.web_output")
+        with log.by_product(web, __name__, log_as=WEB_OUTPUT), web_output.LOCK:
+            web_output.maintain(self.round, book=book, process=cases)
 
     def afterwards(self, book: ledger.Ledger) -> None:
-        """Quote search, web output (without work only the customization), in the sweep the
-        folder directory."""
-        round_ = self.round
-        dossier_ids = [z.dossier_id for z in self.was_read if z.dossier_id is not None]
-        if self.was_read:
-            what = wording.text("heartbeat.quote_search")
-            with log.by_product(what, __name__, log_as="quote search"):
-                quote_search.search(
-                    round_,
-                    [
-                        quote_search.WasRead(dossier_id=z.dossier_id, new=z.new)
-                        for z in self.was_read
-                    ],
-                )
-        web = wording.text("heartbeat.web_output")
-        if dossier_ids:
-            with log.by_product(web, __name__, log_as=WEB_OUTPUT):
-                web_output.maintain(round_, book=book, process=dossier_ids)
+        """The byproducts of the cases read last; without any the overview after a clean-up,
+        otherwise only the customization."""
+        if self.unpublished:
+            self.publish(book)
         elif self.cleaned_up:
-            with log.by_product(web, __name__, log_as=WEB_OUTPUT):
-                web_output.overview_write(round_, book=book)
+            web = wording.text("heartbeat.web_output")
+            with log.by_product(web, __name__, log_as=WEB_OUTPUT), web_output.LOCK:
+                web_output.overview_write(self.round, book=book)
         else:
             # Without work the overview stays as it is, the customization follows every run.
             what = wording.text("heartbeat.customization")
-            with log.by_product(what, __name__, log_as="customization"):
-                web_output.customization_write(round_)
-        if self.is_sweep:
-            what = wording.text("heartbeat.folder_directory")
-            with log.by_product(what, __name__, log_as="folder directory"):
-                folder_directory.maintain(round_)
-
-
-def _newest_initially(newest: datetime | None) -> tuple[bool, float]:
-    """Sort key: newest file first, a case without a file last. Computed with the time itself,
-    without conversion via local time — which fails under Windows east of UTC for times around
-    1970 (gh-81708)."""
-    if newest is None:
-        return (True, 0.0)
-    return (False, -(newest - datetime(1970, 1, 1)).total_seconds())
+            with log.by_product(what, __name__, log_as="customization"), web_output.LOCK:
+                web_output.customization_write(self.round)
 
 
 def _named(folder: dossier_assignment.Folder) -> str:
@@ -721,8 +787,9 @@ def find(
     round_: settings.Settings, location: locations.Locations, search: str
 ) -> tuple[_Candidate, ...]:
     """The folders for number, folder name or last member; otherwise for a dossier ID via the
-    keys of the dossiers (type and folder name). Locked and excluded folders do not exist,
-    `starting_at_year` and `only_known` do not apply; the requests search the same way."""
+    keys of the dossiers (type and folder name), then via the manifests, which alone know the ID
+    of a folder without a case. Locked and excluded folders do not exist, `starting_at_year` and
+    `only_known` do not apply; the requests search the same way."""
     candidates = list(_candidates(round_, location))
     to_case = {id(k.case): k for k in candidates}
     hit = name_rule.find([k.case for k in candidates], search)
@@ -731,14 +798,18 @@ def find(
     text = search.strip()
     if not dossier_key.DOSSIER_ID.fullmatch(text):
         return ()
+    named = []
     discovery = dossier_key.read_all(location).dossiers.get(text)
-    if discovery is None:
-        return ()
-    return tuple(
-        k
-        for k in candidates
-        if k.case.type == discovery.type and k.case.folder_name == discovery.key.folder_name
-    )
+    if discovery is not None:
+        named.append((discovery.type, discovery.key.folder_name))
+    entry = manifest.stock(round_.start.work_dir).get(text)
+    if entry is not None:
+        named.append((entry.header.type, entry.header.folder_name))
+    for name in named:
+        found = tuple(k for k in candidates if (k.case.type, k.case.folder_name) == name)
+        if found:
+            return found
+    return ()
 
 
 def _candidates(round_: settings.Settings, location: locations.Locations) -> Iterator[_Candidate]:

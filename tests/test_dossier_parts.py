@@ -39,7 +39,6 @@ def _state(**fields):
         "parties_base": None,
         "still_not_incorporated": None,
         "count_documents": 0,
-        "deep_scan_state": None,
         "tags": ["company", "case"],
     }
     state.update(fields)
@@ -79,7 +78,6 @@ def test_new_state_as_in_the_memory(tmp_path):
         "parties_base",
         "still_not_incorporated",
         "count_documents",
-        "deep_scan_state",
         "tags",
     ]
     assert state == _state(num="6411", name="Nordwiek", folder_path="C:\\p\\6411 Nordwiek")
@@ -155,8 +153,6 @@ def test_create_checks_the_state(tmp_path):
         json.dumps(_state(base="a" * 64)).encode(),
         json.dumps(_state(incorporated_until="01.12.2026")).encode(),
         json.dumps(_state(incorporated_until="2026-02-30")).encode(),
-        json.dumps(_state(deep_scan_state="2026-12-07T02:14:09+01:00")).encode(),
-        json.dumps(_state(deep_scan_state="2026-12-07")).encode(),
         json.dumps(_state(change_until="2026-12-05T14:30:00")).encode(),
         json.dumps(_state(tags="company")).encode(),
         json.dumps(_state(remarks=[1])).encode(),
@@ -177,7 +173,6 @@ def test_full_state_with_all_fields_is_valid(tmp_path):
         base=[CHECK_A, CHECK_B],
         parties_base=CHECK_A,
         still_not_incorporated="2026-12-06",
-        deep_scan_state="2026-12-07T02:14:09",
         change_until="2026-12-05T14:30",
         facts_fingerprint=CHECK_B,
         facts_missing=["missing: Auftraggeber"],
@@ -342,24 +337,19 @@ def test_new_fields_at_the_end_old_ones_keep_their_place(tmp_path):
     dossier = _create(tmp_path)
     parts = dossier_parts.change(
         dossier,
-        lambda _: dossier_parts.Change(
-            state={"deep_scan_state": "2026-12-07T02:14:09", "excluded": "2026-12-07"}
-        ),
+        lambda _: dossier_parts.Change(state={"count_documents": 3, "excluded": "2026-12-07"}),
     )
     assert list(parts.state) == [*_state(), "excluded"]
-    assert parts.state["deep_scan_state"] == "2026-12-07T02:14:09"
+    assert parts.state["count_documents"] == 3
 
 
-def test_scan_patches_dossier_state(tmp_path):
-    dossier = _create(tmp_path, incorporated_until="2026-12-01", base=[])
-    dossier_parts.change(
-        dossier, lambda _: dossier_parts.Change(state={"deep_scan_state": "2026-12-07T02:14:09"})
-    )
+@pytest.mark.parametrize("value", [None, "2026-12-07T02:14:09", "2026-12-07"])
+def test_state_with_the_former_deep_scan_field_stays_valid(tmp_path, value):
+    dossier = _create(tmp_path, incorporated_until="2026-12-01", base=[], deep_scan_state=value)
+    dossier_parts.change(dossier, lambda _: dossier_parts.Change(state={"count_documents": 3}))
     state = dossier_parts.state_read(dossier)
-    assert state["deep_scan_state"] == "2026-12-07T02:14:09"
-    assert state["incorporated_until"] == "2026-12-01"
-    text = (dossier / "_Parts" / "state.json").read_text(encoding="utf-8")
-    assert text.count("deep_scan_state") == 1
+    assert dossier_parts.is_filled(state)
+    assert (state["incorporated_until"], state["count_documents"]) == ("2026-12-01", 3)
 
 
 def test_change_state_with_function_computes_against_the_current_state(tmp_path):

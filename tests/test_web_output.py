@@ -6,23 +6,30 @@ test connector (core part) and with the Claude connector via the stand-in progra
 """
 
 import dataclasses
+import email.message
+import io
 import itertools
 import json
 import logging
+import math
 import os
+import re
+import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from tests import connector_example as example
+from tests.environment import access
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
-from vbkb.base import clock, log
+from vbkb.base import clock, log, rel_path_text
 from vbkb.config import locations, module_directory, settings
-from vbkb.rules import tally_rule
+from vbkb.rules import document_rule, tally_rule
 from vbkb.storage import (
+    analyses,
     dossier_key,
     dossier_parts,
     dossier_sheets,
@@ -33,8 +40,8 @@ from vbkb.storage import (
     web_folder,
 )
 from vbkb.tasks import (
+    archives,
     case_read,
-    deep_scan,
     dossier_assignment,
     dossier_publish,
     heartbeat,
@@ -103,9 +110,6 @@ class World:
         )
         return assignment
 
-    def full_text(self, assignment: dossier_assignment.Assignment) -> None:
-        deep_scan.scan(assignment, round_=self.round, book=self.book, run=_run("depth"))
-
     def write(self, **values) -> tuple[str, ...]:
         return web_output.overview_write(self.round, book=self.book, **values)
 
@@ -162,7 +166,6 @@ def world_with_free_folders(tmp_path: Path, fake_clock: FakeClock):
         tmp_path,
         fake_clock,
         _sources({"type": "Allgemein", "only_text": True}),
-        {"features": {"full_text": {"enabled": True}, "deep_scan": {"extensions": ["txt"]}}},
     )
     yield built
     ledger.close(built.book)
@@ -266,7 +269,7 @@ def test_overview_period_from_config(world):
 
 
 def test_without_lists_only_start_page_and_activity(world):
-    """After a deep scan the expensive lists are not rewritten."""
+    """The tick leaves out the expensive lists."""
     world.case("Projekt", "6436 Torfeldaue")
     world.ingest("Projekt", "6436 Torfeldaue")
     assert world.write(with_lists=False) == ("index.html", "Activity.html")
@@ -415,15 +418,6 @@ def test_update_writes_case_web_page_and_overview(world):
     assert 'href="../../Web/index.html"' in html
 
 
-def test_update_passes_lists_through(world):
-    world.case("Projekt", "6436 Torfeldaue")
-    assignment = world.ingest("Projekt", "6436 Torfeldaue")
-    result = web_output.maintain(
-        world.round, book=world.book, process=[assignment.dossier_id], with_lists=False
-    )
-    assert result.pages == ("index.html", "Activity.html")
-
-
 def test_dossier_pages_counts_the_written_ones(world):
     """The number of pages written is right; a second time nothing is written."""
     for rel_path in ("6436 Torfeldaue", "6437 Ostau"):
@@ -454,7 +448,7 @@ def _five_free_folders(world: World) -> list[dossier_assignment.Assignment]:
 
 
 def test_general_lists_the_free_folders_not_the_cases(world_with_free_folders):
-    """Columns Name, Dokumente, Volltext, Stand; "ausstehend (1)"; start page "0 von 5"."""
+    """Columns Name, Dokumente, Stand; the start page names the number of folders."""
     world = world_with_free_folders
     _five_free_folders(world)
     world.write()
@@ -463,32 +457,143 @@ def test_general_lists_the_free_folders_not_the_cases(world_with_free_folders):
     for number in range(1, 6):
         assert f"Ordner {number}" in page
     assert "101 Vorgang" not in page
-    for header in ("Name", "Dokumente", "Volltext", "Stand"):
+    for header in ("Name", "Dokumente", "Stand"):
         assert f"<th>{header}</th>" in page
-    assert page.count("ausstehend (1)") == 5
+    assert "Volltext" not in page
     start = world.page("index.html")
-    assert "0 von 5 Ordnern gelesen" in start
+    assert ">5 Ordner<" in start
     assert 'href="Allgemein.html"' in start
 
 
-def test_general_done_after_full_text_and_pending_again_on_change(
+def _zip(text: str, **more: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in {"innen.txt": text, **more}.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+def test_general_does_not_call_a_file_unreadable_when_only_its_sheet_is_locked(
     world_with_free_folders,
 ):
+    """Neither a loose file nor an archive because of one of its contents."""
     world = world_with_free_folders
-    assignments = _five_free_folders(world)
-    for assignment in assignments:
-        world.full_text(assignment)
-    world.write()
-    assert world.page("Allgemein.html").count("fertig") == 5
-    assert "5 von 5 Ordnern gelesen" in world.page("index.html")
+    world.location.config_change({"features": {"archives": {"enabled": True}}})
+    case = world.unit("Geräte", {"Notiz.txt": "eins\n", "Paket.zip": _zip("innen eins\n")})
+    folder = world.ingest("Allgemein", "Geräte").dossier
+    for name, content in (("Notiz.txt", b"zwei\n"), ("Paket.zip", _zip("innen zwei\n"))):
+        (case / name).write_bytes(content)
+        os.utime(case / name, (TIME.timestamp() + 60, TIME.timestamp() + 60))
+    with (
+        access.locked(analyses.path(folder, "Notiz.txt")),
+        access.locked(analyses.path(folder, "Paket.zip › innen.txt")),
+    ):
+        assignment = world.ingest("Allgemein", "Geräte")
+    was_read = manifest.read(world.location.work_dir, assignment.dossier_id)
+    assert {o.rel_path for o in was_read.without_result} == {"Notiz.txt", "Paket.zip"}
 
-    file = world.general / "Ordner 1" / "Notiz.txt"
-    file.write_bytes("geändert\n".encode())
-    os.utime(file, (TIME.timestamp() + 60, TIME.timestamp() + 60))
-    world.ingest("Allgemein", "Ordner 1")
     world.write()
-    assert world.page("Allgemein.html").count("ausstehend (1)") == 1
-    assert "4 von 5 Ordnern gelesen" in world.page("index.html")
+
+    assert "Nicht lesbar" not in world.page("Allgemein.html")
+
+
+def test_general_names_a_packed_file_with_one_missing_content(world_with_free_folders, monkeypatch):
+    """The text of the other content does not hide it, however often it is read; nor does the
+    locked sheet of the other content."""
+    real = archives.fetch
+
+    def fetch(path, members, target, **more):
+        found = real(path, members, target, **more)
+        return {name: place for name, place in found.items() if name != "weg.txt"}
+
+    monkeypatch.setattr(archives, "fetch", fetch)
+    world = world_with_free_folders
+    world.location.config_change({"features": {"archives": {"enabled": True}}})
+    case = world.unit("Geräte", {"Paket.zip": _zip("eins\n", **{"weg.txt": "fehlt\n"})})
+    for _ in range(4):
+        folder = world.ingest("Allgemein", "Geräte").dossier
+        world.write()
+        page = world.page("Allgemein.html")
+        assert "Nicht lesbar (1)" in page
+        assert "Paket.zip — ließ sich nicht lesen" in page
+
+    (case / "Paket.zip").write_bytes(_zip("zwei\n", **{"weg.txt": "fehlt\n"}))
+    os.utime(case / "Paket.zip", (TIME.timestamp() + 60, TIME.timestamp() + 60))
+    with access.locked(analyses.path(folder, "Paket.zip › innen.txt")):
+        world.ingest("Allgemein", "Geräte")
+    world.write()
+    assert "Nicht lesbar (1)" in world.page("Allgemein.html")
+
+
+def test_general_names_a_mail_with_a_failed_attachment(world_with_free_folders, monkeypatch):
+    """The text of the mail itself does not hide it."""
+    message = email.message.EmailMessage()
+    message["Subject"] = "Unterlagen"
+    message.set_content("Anbei die Unterlagen.\n")
+    message.add_attachment("Anhang\n", filename="weg.txt")
+    real = reader.read
+
+    def read(path, **arguments):
+        if Path(path).name == "weg.txt":
+            raise domain.Environment("geht nicht")
+        return real(path, **arguments)
+
+    monkeypatch.setattr(reader, "read", read)
+    world = world_with_free_folders
+    world.location.config_change({"features": {"archives": {"enabled": True}}})
+    world.unit("Geräte", {"Post.eml": message.as_bytes()})
+    for _ in range(2):
+        assignment = world.ingest("Allgemein", "Geräte")
+    case = manifest.read(world.location.work_dir, assignment.dossier_id)
+    assert {f.rel_path: f.with_text for f in case.files} == {"Post.eml": True}
+
+    world.write()
+
+    page = world.page("Allgemein.html")
+    assert "Nicht lesbar (1)" in page
+    assert "Post.eml — ließ sich nicht lesen" in page
+
+
+def test_general_does_not_call_a_file_unreadable_when_reading_more_of_it_failed(
+    world_with_free_folders, monkeypatch
+):
+    """The text up to the page limit is there."""
+    real = reader.read
+
+    def cut(path, **arguments):
+        return dataclasses.replace(real(path, **arguments), truncated=True, ocr_limit=30)
+
+    def fails(path, **arguments):
+        raise domain.Environment("geht nicht")
+
+    world = world_with_free_folders
+    world.location.config_change({"features": {"archives": {"enabled": True}}})
+    world.unit("Geräte", {"Notiz.txt": "eins\n", "Paket.zip": _zip("innen\n")})
+    monkeypatch.setattr(reader, "read", cut)
+    world.ingest("Allgemein", "Geräte")
+    world.location.config_change({"read": {"ocr_pages": 300}})
+    monkeypatch.setattr(reader, "read", fails)
+    assignment = world.ingest("Allgemein", "Geräte")
+    case = manifest.read(world.location.work_dir, assignment.dossier_id)
+    assert {o.rel_path for o in case.without_result} == {"Notiz.txt", "Paket.zip"}
+
+    world.write()
+
+    assert "Nicht lesbar" not in world.page("Allgemein.html")
+
+
+def test_general_links_to_the_cleaned_name_of_a_free_folder(world_with_free_folders, monkeypatch):
+    """Linux allows `:` on the server. Windows cannot create it, so `#` stands for it here."""
+    forbidden = re.compile(r'[\x00-\x1f<>:"/\\|?*#]')
+    monkeypatch.setattr(rel_path_text, "FORBIDDEN_IN_FILE_NAMES", forbidden)
+    world = world_with_free_folders
+    world.unit("Geräte#1", {"Anleitung.txt": "Anleitung\n"})
+    folder = world.ingest("Allgemein", "Geräte#1").dossier
+    world.write()
+    page = world.page("Allgemein.html")
+    assert "#" not in folder.name
+    assert f'href="../Allgemein/{folder.name}/{dossier_sheets.WEB_PAGE}"' in page
+    assert ">Geräte#1</a>" in page
 
 
 def test_free_folder_has_web_page_linking_to_general(world_with_free_folders):
@@ -566,22 +671,6 @@ def test_general_keeps_listing_a_file_after_it_was_given_up(world_with_free_fold
     page = world.page("Allgemein.html")
     assert "Nicht lesbar (1)" in page
     assert page.count("lang.txt — hat zweimal zu lange gebraucht") == 1
-
-
-def test_without_full_text_it_is_pending(tmp_path, fake_clock):
-    built = _world(
-        tmp_path,
-        fake_clock,
-        _sources({"type": "Allgemein", "only_text": True}),
-        {"features": {"full_text": {"enabled": False}}},
-    )
-    try:
-        built.unit("Geräte", {"Anleitung.txt": "Anleitung\n"})
-        built.ingest("Allgemein", "Geräte")
-        built.write()
-        assert "<td>aus</td>" in built.page("Allgemein.html")
-    finally:
-        ledger.close(built.book)
 
 
 # --- Dossier structure ------------------------------------------------------------------------
@@ -1102,3 +1191,11 @@ def test_ai_page_without_connector_says_switched_off(world):
     page = _ai_page(world, _ai(world, connector=None))
     assert "KI abgeschaltet: kein KI-Anschluss eingestellt" in page
     assert "KI-Anschluss:" not in page
+
+
+def test_core_document_kb_counts_the_beginning_only(world):
+    world.location.config_change({"read": {"core_documents": ["vertrag"]}})
+    world.case("Projekt", "6224 Neuau", {"Vertrag.txt": "a" * 50_000})
+    assignment = world.ingest("Projekt", "6224 Neuau")
+    kb = web_output.core_document_kb(world.round, assignment.dossier_id)
+    assert kb == math.ceil(document_rule.BEGINNING_CHAR / 1024)

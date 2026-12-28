@@ -369,7 +369,7 @@ flowchart TD
 
 Details:
 
-- Window for archived cases (`brake.rest(settings)` → `time_rule.legacy_rest`, checked with
+- Window for archived cases (`brake.rest(settings)` → `time_rule.legacy_from`, checked with
   `time_rule.in_quiet_window`): if `times.legacy_window_start` differs from
   `times.legacy_window_end` (both default 0), these hours, all day on `times.legacy_rest_days`
   and on holidays (`times.holiday`); `times.rest_days` then do not count. Otherwise the quiet

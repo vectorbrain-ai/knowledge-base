@@ -7,6 +7,7 @@ only `test_start_command_loads_daemon_in_fresh_process` really starts one. The c
 Loading enabled addons from the config is tested with `module_directory`.
 """
 
+import contextlib
 import errno
 import json
 import logging
@@ -14,6 +15,7 @@ import os
 import re
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -279,24 +281,58 @@ def test_tick_reads_interval_on_every_use(environment, starts, fake_clock):
 
 def test_one_tick_for_all_rounds(environment, starts):
     """The tick belongs to the process, not to the round — two rounds shortly after
-    each other (one hook each) start the daemon once."""
+    each other start the daemon once."""
     counter = tick.Tick(daemons=[environment.daemon()])
-    first = counter.checkmark(environment.round)
-    first()
-    first()
+    counter.daemons(environment.round)
     environment.new_read()
-    counter.checkmark(environment.round)()
+    counter.daemons(environment.round)
     assert len(starts.calls) == 1
 
 
-def test_hook_needs_no_arguments(environment, starts):
-    """The run gets only a hook without arguments; it
-    writes the heartbeat and starts the daemons."""
-    checkmark = tick.Tick(daemons=[environment.daemon()]).checkmark(environment.round)
-    assert checkmark() is None
+# --- Beside a block -----------------------------------------------------------------------------
+
+
+def test_thread_does_both_at_the_shorter_interval(environment, starts, monkeypatch):
+    """Beside the block a thread writes the heartbeat and starts the daemons; it wakes at the
+    shorter of the two intervals."""
+    environment.locations.config_change({"times": {"tick_s": 7, "daemon_s": 1}})
+    environment.new_read()
+    launched = threading.Event()
+    launch = processes.detached
+
+    def detached(*arguments, **more):
+        launched.set()
+        return launch(*arguments, **more)
+
+    monkeypatch.setattr(processes, "detached", detached)
+    with tick.Tick(daemons=[environment.daemon()]).running(environment.round):
+        assert not (environment.web / "_state.js").exists()
+        assert launched.wait(5)
     assert len(starts.calls) == 1
     assert (environment.web / "_state.js").exists()
     assert (environment.inbox / "_pulse.json").exists()
+
+
+@pytest.mark.parametrize("error", [None, ValueError("broken"), KeyboardInterrupt()])
+def test_thread_ends_with_the_block(environment, monkeypatch, error):
+    """The end of the block, also by an exception, waits for a tick under way; after it the
+    thread is gone and writes nothing any more."""
+    monkeypatch.setattr(tick, "_interval_s", lambda round_: 0.01)
+    begun, finished = threading.Event(), threading.Event()
+
+    def slow(*_) -> None:
+        begun.set()
+        time.sleep(0.2)
+        finished.set()
+
+    monkeypatch.setattr(tick, "_heartbeat_write", slow)
+    with contextlib.suppress(ValueError, KeyboardInterrupt):
+        with tick.Tick().running(environment.round):
+            assert begun.wait(10)
+            if error is not None:
+                raise error
+    assert finished.is_set()
+    assert not any(thread.name == tick.THREAD for thread in threading.enumerate())
 
 
 def test_daemon_log_is_rotated_when_full(environment, starts):
@@ -315,14 +351,14 @@ def test_daemon_log_is_rotated_when_full(environment, starts):
 
 def test_heartbeat_at_most_once_per_tick_with_actual_time(environment, fake_clock):
     """In between at most once per tick, with the time of writing."""
-    checkmark = tick.Tick().checkmark(environment.round)
-    checkmark()
+    counter = tick.Tick()
+    counter.heartbeat(environment.round)
     assert environment.state()["time"] == "2026-10-05T10:00:00"
     fake_clock.before_places(timedelta(seconds=120))
-    checkmark()
+    counter.heartbeat(environment.round)
     assert environment.state()["time"] == "2026-10-05T10:00:00"
     fake_clock.before_places(timedelta(seconds=TICK_S - 120))
-    checkmark()
+    counter.heartbeat(environment.round)
     assert environment.state()["time"] == "2026-10-05T10:05:00"
     assert json.loads((environment.inbox / "_pulse.json").read_text(encoding="utf-8"))
 
@@ -330,7 +366,7 @@ def test_heartbeat_at_most_once_per_tick_with_actual_time(environment, fake_cloc
 def test_heartbeat_always_at_end_of_round(environment, fake_clock):
     """At the end of the round once more, even within the tick."""
     counter = tick.Tick()
-    counter.checkmark(environment.round)()
+    counter.heartbeat(environment.round)
     fake_clock.before_places(timedelta(seconds=30))
     assert counter.heartbeat(environment.round, immediately=True) is True
     assert environment.state()["time"] == "2026-10-05T10:00:30"
@@ -341,10 +377,10 @@ def test_heartbeat_does_not_shift_daemon_tick(environment, starts, fake_clock):
     counter = tick.Tick(daemons=[environment.daemon()])
     counter.daemons(environment.round)
     fake_clock.before_places(timedelta(seconds=40))
-    counter.checkmark(environment.round)()  # writes the first heartbeat, does not start
+    counter._beat(environment.round)  # writes the first heartbeat, does not start
     assert len(starts.calls) == 1
     fake_clock.before_places(timedelta(seconds=DAEMON_S - 40))
-    counter.checkmark(environment.round)()  # daemons due, heartbeat not yet
+    counter._beat(environment.round)  # daemons due, heartbeat not yet
     assert len(starts.calls) == 2
     assert environment.state()["time"] == "2026-10-05T10:00:40"
 
@@ -374,7 +410,7 @@ def test_no_memory_means_no_heartbeat(environment):
 
 def test_write_failure_in_between_holds_nothing_up(environment, starts, monkeypatch, caplog):
     """If the heartbeat fails in between (volume full), the log warns, the daemons start
-    anyway, the hook returns; the next state names it."""
+    anyway; the next state names it."""
     real = web_folder.state_write
     full = [True]
 
@@ -386,7 +422,7 @@ def test_write_failure_in_between_holds_nothing_up(environment, starts, monkeypa
     monkeypatch.setattr(web_folder, "state_write", write)
     counter = tick.Tick(daemons=[environment.daemon()])
     with caplog.at_level(logging.INFO, logger="vbkb"):
-        counter.checkmark(environment.round)()
+        counter._beat(environment.round)
     assert len(starts.calls) == 1
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert "overview heartbeat skipped (Laufwerk voll)" in warnings
@@ -416,8 +452,7 @@ def test_failed_pulse_shows_in_same_state(environment, monkeypatch):
 
 
 def test_parallel_threads_write_once_per_tick(environment, monkeypatch):
-    """Several threads call the hook, within the same
-    tick only one writes."""
+    """Several threads ask, within the same tick only one writes."""
     real = heartbeat.state_write
     written: list[datetime] = []
 
@@ -426,12 +461,12 @@ def test_parallel_threads_write_once_per_tick(environment, monkeypatch):
         real(round_, now=now, by_products=by_products)
 
     monkeypatch.setattr(heartbeat, "state_write", tally)
-    checkmark = tick.Tick().checkmark(environment.round)
+    counter = tick.Tick()
     barrier = threading.Barrier(8)
 
     def thread():
         barrier.wait()
-        checkmark()
+        counter.heartbeat(environment.round)
 
     threads = [threading.Thread(target=thread) for _ in range(8)]
     for f in threads:
@@ -564,6 +599,23 @@ def test_next_tick_restores_overview_written_without_ai_part(environment, fake_c
 
     assert (environment.web / AI_PAGE).exists()
     assert f'href="{AI_PAGE}"' in (environment.web / "index.html").read_text(encoding="utf-8")
+
+
+def test_page_waits_for_the_next_tick_while_the_run_writes(environment, fake_clock):
+    """While the run writes its web output, the tick leaves the page alone but writes the
+    heartbeat at once; the next tick brings the page."""
+    counter = tick.Tick(load=_load())
+    with web_output.LOCK:
+        assert counter.heartbeat(environment.round) is True
+    assert not (environment.web / AI_PAGE).exists()
+    assert environment.state()["incident"] == []
+    assert "ai_condition" in _pulse(environment)
+
+    fake_clock.before_places(timedelta(seconds=TICK_S))
+    counter.heartbeat(environment.round)
+
+    assert (environment.web / AI_PAGE).exists()
+    assert not web_output.LOCK.locked()
 
 
 def test_failed_ai_page_shows_in_state_and_is_gone_next_time(environment, fake_clock, monkeypatch):

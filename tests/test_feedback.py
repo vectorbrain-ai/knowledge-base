@@ -41,7 +41,7 @@ def round_(tmp_path: Path) -> settings.Settings:
 
 @pytest.fixture
 def target(round_) -> fb.Target:
-    formed = fb.target(round_, service=True)
+    formed = fb.target(round_)
     assert formed is not None
     return formed
 
@@ -78,14 +78,8 @@ def _location(moment: str) -> datetime:
     return time.astimezone().replace(tzinfo=None)
 
 
-def _tick(target, round_, now=NOW, active=None, retain=SEVEN_DAYS) -> fb.Tick:
-    return fb.tick(
-        target,
-        inbox_location=locations.compose(round_).inbox,
-        now=now,
-        active=active or {},
-        retain=retain,
-    )
+def _tick(target, round_, now=NOW, retain=SEVEN_DAYS) -> fb.Tick:
+    return fb.tick(target, inbox_location=locations.compose(round_).inbox, now=now, retain=retain)
 
 
 # --- Target ------------------------------------------------------------------------------------
@@ -97,7 +91,7 @@ def test_without_feature_there_is_no_target_and_nothing_arises(tmp_path):
     round_ = settings.for_round(settings.start(location.config))
     request = _request(round_)
 
-    assert fb.target(round_, service=True) is None
+    assert fb.target(round_) is None
     assert fb.notify(None, request, fb.State.WAIT, now=NOW) == 0
     assert _tick(None, round_) == fb.Tick()
     assert not (locations.compose(round_).inbox / "_notices").exists()
@@ -107,8 +101,6 @@ def test_target_by_the_config(round_, target):
     assert target.folder == locations.compose(round_).inbox / "_notices"
     assert target.sender == "Scan-Rechner"
     assert target.valid == timedelta(minutes=15)  # three ticks
-    assert target.wait is True
-    assert fb.target(round_, service=False).wait is False
 
 
 _SAVING = {"rest_days": [0, 1, 2, 3, 4, 5, 6], "tick_s": 300, "wake_every_h": 2}
@@ -138,7 +130,7 @@ def test_validity_reaches_over_the_planned_sleep(
 ):
     monkeypatch.setattr(processes, "wake_set_up", lambda: wake_set_up)
     round_ = _round_with_times(tmp_path, times)
-    target = fb.target(round_, service=True, now=datetime(2030, 6, 3, 8, 30))
+    target = fb.target(round_, now=datetime(2030, 6, 3, 8, 30))
     assert target.valid == timedelta(minutes=minutes)
 
 
@@ -149,7 +141,7 @@ def test_last_tick_before_the_sleep_is_valid_at_the_next_wake(tmp_path, monkeypa
     round_ = _round_with_times(tmp_path, _SAVING)
     _request(round_)
     asleep = datetime(2030, 6, 3, 12, 3)
-    target = fb.target(round_, service=True, now=asleep)
+    target = fb.target(round_, now=asleep)
     assert _tick(target, round_, asleep).backfill == 1
     assert _location(_entry(target)["gueltig_bis"]) == datetime(2030, 6, 3, 14, 15)
 
@@ -169,7 +161,7 @@ def test_validity_over_the_change_of_summer_time(tmp_path, monkeypatch, asleep, 
     monkeypatch.setattr(processes, "wake_set_up", lambda: True)
     round_ = _round_with_times(tmp_path, _SAVING)
     request = _request(round_)
-    target = fb.target(round_, service=True, now=asleep)
+    target = fb.target(round_, now=asleep)
     fb.notify(target, request, fb.State.WAIT, now=asleep)
     assert _location(_entry(target)["gueltig_bis"]) == wake + timedelta(minutes=15)
 
@@ -183,12 +175,12 @@ def test_sender_from_catalog(tmp_path):
             example=False,
         )
         round_ = settings.for_round(settings.start(location.config))
-        assert fb.target(round_, service=True).sender == sender
+        assert fb.target(round_).sender == sender
 
 
 def test_target_with_own_folder_and_sender(tmp_path):
     round_ = _round(tmp_path, folder="Fenster", sender="Halle 2")
-    target = fb.target(round_, service=True)
+    target = fb.target(round_)
     assert target.folder == locations.compose(round_).inbox / "Fenster"
     assert target.sender == "Halle 2"
 
@@ -201,7 +193,7 @@ def test_waiting_carries_expiry_time_and_is_a_notice(round_, target):
     assert fb.notify(target, request, fb.State.WAIT, now=NOW) == 1
     entry = _entry(target)
     assert entry["art"] == "meldung"
-    assert entry["titel"] == "Tiefenscan 4779 angefordert · wartet"
+    assert entry["titel"] == "Vorgang 4779: Lesen angefordert · wartet"
     assert entry["absender"] == "Scan-Rechner"
     assert _location(entry["zeit"]) == NOW
     assert _location(entry["gueltig_bis"]) == NOW + timedelta(minutes=15)
@@ -212,20 +204,20 @@ def test_running_names_the_start_done_has_no_expiry(round_, target):
     request = _request(round_)
     begin = datetime(2030, 6, 3, 10, 2)
     fb.notify(target, request, fb.State.RUNNING, now=begin)
-    assert _entry(target)["titel"] == "Tiefenscan 4779 läuft · seit 10:02"
+    assert _entry(target)["titel"] == "Vorgang 4779 wird gelesen · seit 10:02"
     assert "gueltig_bis" in _entry(target)
 
     fb.notify(target, request, fb.State.FINISHED, now=NOW, count=213)
     finished = _entry(target)
     assert finished["art"] == "hinweis"
-    assert finished["titel"] == "Tiefenscan 4779 fertig"
+    assert finished["titel"] == "Vorgang 4779 ist gelesen"
     assert "213 Dokumente" in finished["text"]
     assert "gueltig_bis" not in finished
 
 
-def test_done_without_new_documents_says_already_complete(round_, target):
+def test_done_without_documents_names_the_number(round_, target):
     fb.notify(target, _request(round_), fb.State.FINISHED, now=NOW, count=0)
-    assert "vollständig eingelesen" in _entry(target)["text"]
+    assert _entry(target)["text"] == "0 Dokumente eingelesen."
 
 
 def test_not_found_and_error(round_, target):
@@ -233,7 +225,7 @@ def test_not_found_and_error(round_, target):
     request = _request(round_, case="9999")
     fb.notify(target, request, fb.State.NOT_FIND, now=NOW)
     entry = _entry(target, case="9999")
-    assert entry["titel"] == "Tiefenscan 9999 nicht möglich"
+    assert entry["titel"] == "Vorgang 9999: Lesen nicht möglich"
     assert "gibt es nicht" in entry["text"]
     assert "gueltig_bis" not in entry
 
@@ -268,14 +260,6 @@ def test_several_folders_names_them_by_name(round_, target):
         )
         assert entry["art"] == "hinweis"
         assert "{" not in entry["text"]
-
-
-def test_switched_off_names_the_word(round_, target):
-    for kind, title in ((DEEP_SCAN, "Tiefenscan 4779"), (HUB, "Akte 4779")):
-        fb.notify(target, _request(round_, kind=kind), fb.State.DISABLED, now=NOW)
-        entry = _entry(target, kind=kind)
-        assert entry["titel"] == f"{title} nicht möglich"
-        assert "abgeschaltet" in entry["text"]
 
 
 def test_dossier_levels(round_, target):
@@ -365,15 +349,12 @@ def test_signed_off_is_fault_with_instructions_and_account(round_, target):
     assert "Bestätigung" not in _entry(target, kind=HUB)["text"]
 
 
-def test_ai_waiting_ones_stay_on_the_tick_and_without_service_there_are_none(round_, target):
-    """Fault entries too are waiting: the tick renews them; without service none."""
+def test_ai_waiting_ones_stay_on_the_tick(round_, target):
+    """Fault entries too are waiting: the tick renews them."""
     request = _request(round_, kind=HUB)
     fb.notify(target, request, fb.State.AI_FROM, now=NOW)
     assert _tick(target, round_, NOW + timedelta(minutes=5)).renew == 1
     assert _entry(target, kind=HUB)["art"] == "stoerung"
-    without = fb.target(round_, service=False)
-    for state in (fb.State.QUOTA, fb.State.NOT_REACHABLE, fb.State.LOGOUT):
-        assert fb.notify(without, request, state, now=NOW) == 0
 
 
 def test_ai_waiting_reasons_exist_only_for_the_dossier(round_, target):
@@ -428,7 +409,7 @@ def test_two_waiting_ones_both_get_the_result(round_, target):
 
     assert count == 2
     for slot in (SLOT_A, SLOT_B):
-        assert _entry(target, slot=slot)["titel"] == "Tiefenscan 4779 fertig"
+        assert _entry(target, slot=slot)["titel"] == "Vorgang 4779 ist gelesen"
 
 
 def test_an_old_result_of_an_uninvolved_one_stays(round_, target):
@@ -439,18 +420,18 @@ def test_an_old_result_of_an_uninvolved_one_stays(round_, target):
 
     waiting = _request(round_, slot=SLOT_A)
     fb.notify(target, waiting, fb.State.WAIT, now=NOW)
-    fb.notify(target, waiting, fb.State.FINISHED, now=NOW, count=0)
+    fb.notify(target, waiting, fb.State.FINISHED, now=NOW, count=8)
 
     assert _entry(target, slot="PC-09_alt") == old
-    assert "vollständig eingelesen" in _entry(target)["text"]
+    assert "8 Dokumente" in _entry(target)["text"]
 
 
 def test_missing_entry_is_created_from_the_task(round_, target):
-    """The skill created nothing; "läuft" creates "Tiefenscan 4779 läuft · seit 09:00"."""
+    """The skill created nothing; "läuft" creates "Vorgang 4779 wird gelesen · seit 09:00"."""
     request = _request(round_)
     assert not _gives_it(target)
     fb.notify(target, request, fb.State.RUNNING, now=datetime(2030, 6, 3, 9, 0))
-    assert _entry(target)["titel"] == "Tiefenscan 4779 läuft · seit 09:00"
+    assert _entry(target)["titel"] == "Vorgang 4779 wird gelesen · seit 09:00"
 
 
 def test_without_workstation_in_the_task_there_is_no_entry(round_, target):
@@ -459,24 +440,13 @@ def test_without_workstation_in_the_task_there_is_no_entry(round_, target):
     assert not target.folder.exists()
 
 
-def test_without_service_only_results(round_):
-    """Without a running service no waiting entries arise, only results."""
-    target = fb.target(round_, service=False)
-    request = _request(round_)
-    assert fb.notify(target, request, fb.State.WAIT, now=NOW) == 0
-    assert fb.notify(target, request, fb.State.RUNNING, now=NOW) == 0
-    assert not _gives_it(target)
-    assert fb.notify(target, request, fb.State.FINISHED, now=NOW, count=3) == 1
-    assert _gives_it(target)
-
-
 def test_result_is_there_and_the_request_stays(round_, target):
     """The result is written without acknowledging; only afterwards the caller acknowledges."""
     request = _request(round_)
     fb.notify(target, request, fb.State.FINISHED, now=NOW, count=2)
     box = locations.compose(round_).inbox
     assert inbox.requests(box, DEEP_SCAN) == [request]
-    assert _entry(target)["titel"] == "Tiefenscan 4779 fertig"
+    assert _entry(target)["titel"] == "Vorgang 4779 ist gelesen"
 
 
 def test_a_case_that_cannot_be_a_file_name_gets_no_entry(round_, target):
@@ -532,7 +502,7 @@ def test_tick_adds_a_missing_entry(round_, target):
     result = _tick(target, round_)
     assert result.backfill == 1
     entry = _entry(target)
-    assert entry["titel"] == "Tiefenscan 4779 angefordert · wartet"
+    assert entry["titel"] == "Vorgang 4779: Lesen angefordert · wartet"
     assert _location(entry["gueltig_bis"]) == NOW + timedelta(minutes=15)
     assert _tick(target, round_).backfill == 0  # only once
 
@@ -541,13 +511,6 @@ def test_tick_adds_for_the_dossier(round_, target):
     _request(round_, kind=HUB)
     _tick(target, round_)
     assert _entry(target, kind=HUB)["titel"] == "Akte 4779 wird aufbereitet · wartet"
-
-
-def test_tick_without_service_adds_nothing(round_):
-    target = fb.target(round_, service=False)
-    _request(round_)
-    assert _tick(target, round_) == fb.Tick()
-    assert not _gives_it(target)
 
 
 def test_orphaned_entry_is_removed(round_, target):
@@ -577,27 +540,6 @@ def test_results_stay_seven_days(round_, target):
     result = _tick(target, round_, NOW + timedelta(days=7, minutes=1))
     assert result.remove == 1
     assert not _gives_it(target)
-
-
-def test_switched_off_feature_becomes_a_hint(round_, target):
-    """One request with and one without an entry both stand as "nicht möglich"."""
-    with_ = _request(round_, case="4779")
-    fb.notify(target, with_, fb.State.WAIT, now=NOW)
-    _request(round_, case="4780", slot=SLOT_B)
-
-    result = _tick(target, round_, active={DEEP_SCAN: False})
-
-    assert result.disabled == 2
-    for slot, case in ((SLOT_A, "4779"), (SLOT_B, "4780")):
-        entry = _entry(target, slot=slot, case=case)
-        assert entry["titel"] == f"Tiefenscan {case} nicht möglich"
-        assert "abgeschaltet" in entry["text"]
-        assert "gueltig_bis" not in entry
-    state = _entry(target)
-    assert (
-        _tick(target, round_, NOW + timedelta(minutes=5), active={DEEP_SCAN: False}).disabled == 0
-    )
-    assert _entry(target) == state  # a second tick rewrites nothing
 
 
 def test_tick_does_not_touch_foreign_entries(round_, target):

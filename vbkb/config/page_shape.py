@@ -39,7 +39,6 @@ PROGRAM_FIELDS = (
     "change_incorporated_until",
     "still_not_incorporated",
     "count_documents",
-    "deep_scan_state",
     "excluded",
     "tags",
     "base",

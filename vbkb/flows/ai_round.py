@@ -97,7 +97,7 @@ from typing import Any
 from vbkb import domain
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, module_directory, page_shape, settings
-from vbkb.flows import ai_agents, deep_scan_trace, requests, run
+from vbkb.flows import ai_agents, requests, run
 from vbkb.render import ai_jobs, side_sheets, wording
 from vbkb.rules import document_rule, facts_list, fault_state, tally_rule, time_rule
 from vbkb.storage import ai_ledger, dossier_parts, inbox, ledger, manifest
@@ -231,10 +231,8 @@ LockTime = dict[domain.AiCategory, datetime]
 def features(round_: settings.Settings) -> Features:
     """The features of the AI work according to the config of the round.
 
-    The switches `features.keywords`, `features.facts` and `features.ai_round` are not yet in the
-    registry; until then: keywords with the deep scan (without it there are none), facts if the
-    page has a section with source "facts" (only for that are they read), parties with their
-    feature; the AI round runs if its process is started.
+    Keywords are always read, facts if the page has a section with source "facts" (only for that
+    are they read), parties with their feature; the AI round runs if its process is started.
 
     The parties get template, word for the case and fields from the config. The rules of the
     facts list are built once and go to the task list and to the key facts, so that due date
@@ -264,7 +262,6 @@ def features(round_: settings.Settings) -> Features:
     )
     return Features(
         switch=task_list.Switch(
-            keywords=round_.enabled("deep_scan"),
             facts=bool(shape.snippet("facts")),
             parties=round_.enabled("parties"),
             rules=rules,
@@ -460,10 +457,8 @@ class Awake:
     in the process (never on disk) the next planned wake time (`time_rule.next_wake`). Has it
     passed when deciding, that counts as waking: the machine may have slept in a part of the
     round that was not held, and the wake timer woke it there, where no gap of the pause shows.
-    A failed take or release of the hold (`OSError`) is a warning, never the end of the
-    process; `held` follows the real state, and the next decision tries again. On Linux a hold
-    that could not be taken raises nothing (`processes.awake_held` warns); there the next try
-    comes with the next change from no to yes."""
+    A hold that could not be taken raises nothing (`processes.awake_held` warns); the next try comes
+    with the next change from no to yes."""
 
     addon_end: Callable[[settings.Settings], datetime | None] | None = None
     held: bool = dataclasses.field(init=False, default=False)
@@ -482,7 +477,7 @@ class Awake:
     def decide(self, round_: settings.Settings, *, woke: bool) -> bool:
         """Takes or releases the hold according to the rule; returns the decision. A planned wake
         time passed since the last decision counts as `woke`."""
-        saving = time_rule.energy_saving(deep_scan_trace.rest(round_))
+        saving = time_rule.energy_saving(time_rule.quiet_rest(round_.value))
         woke = self.wake_passed(round_, saving=saving) or woke
         may_sleep = saving or not processes.held_in_continuous_operation()
         end = self.addon_end(round_) if may_sleep and self.addon_end is not None else None
@@ -494,21 +489,11 @@ class Awake:
             woke=woke,
         )
         if awake and not self.held:
-            try:
-                self._stack.enter_context(processes.awake_held())
-            except OSError as error:
-                _log.warning(
-                    "Keeping the machine awake failed (%s); next try at the next step.",
-                    log.error_text(error),
-                )
-            else:
-                self.held = True
+            self._stack.enter_context(processes.awake_held())
+            self.held = True
         elif not awake and self.held:
-            self.held = False  # also if the release fails: the depth is already back to 0
-            try:
-                self._stack.close()
-            except OSError as error:
-                _log.warning("Releasing the awake hold failed (%s).", log.error_text(error))
+            self._stack.close()
+            self.held = False
         return awake
 
     def wake_passed(self, round_: settings.Settings, *, saving: bool | None = None) -> bool:
@@ -516,7 +501,7 @@ class Awake:
         next one is remembered with the config `round_` (none outside energy saving mode or where
         waking is not set up)."""
         if saving is None:
-            saving = time_rule.energy_saving(deep_scan_trace.rest(round_))
+            saving = time_rule.energy_saving(time_rule.quiet_rest(round_.value))
         now = clock.now()
         planned = self.wake_at
         passed = planned is not None and now >= planned
@@ -951,7 +936,7 @@ class _Round:
             if request.file in self.running:
                 return
         with self.post:
-            requests.dossier_running(self.round, request, since=clock.now())
+            requests.dossier_running(self.round, request)
         with self.guard:
             self.running[request.file] = request
 

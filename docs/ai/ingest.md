@@ -5,11 +5,11 @@
 Ingest turns folders on the file store ("volumes" of each source type) into machine text in memory:
 
 - one **manifest** per case (`<work_dir>/manifests/<dossier ID>.jsonl`),
-- text-cache entries per content (`<work_dir>/texts/beginning/<checksum>.json`),
-- per case a **dossier** in memory: `_Parts/` (`key.json`, state, inventory), `_Notes.md`, `_Document_Index.md`, `_Project.md` (page), later `_Project.html` (web page),
-- for **free folders** (folders with no case, see below), a mirrored folder with a document index. There is no dossier, no key and no page.
+- text-cache entries per content (`<work_dir>/texts/<checksum>.json`),
+- per case a **dossier** in memory: `_Parts/` (`key.json`, state, inventory), `_Notes.md`, a sheet with the full text per document (`Analysis_<file>.md`), `_Document_Index.md`, `_Project.md` (page), later `_Project.html` (web page),
+- for **free folders** (folders with no case, see below), a mirrored folder with a document index and the full-text sheets. There is no dossier, no key and no page.
 
-The AI does not run during ingest. Ingest only reads files (beginning of the text, limited OCR) and keeps the non-AI parts of the dossier up to date. AI parts are written later by the AI round (see [ai-round.md](ai-round.md)). Full text belongs to [deep-scan.md](deep-scan.md).
+The AI does not run during ingest. Ingest only reads files (whole, only text recognition is limited per file) and keeps the non-AI parts of the dossier up to date. AI parts are written later by the AI round (see [ai-round.md](ai-round.md)). A manifest therefore means: the case was read whole, its sheets are written, the AI may start.
 
 Three run kinds share one code path in `vbkb/flows/run.py`:
 
@@ -19,7 +19,7 @@ Three run kinds share one code path in `vbkb/flows/run.py`:
 | poll | `"poll"` (`run.RUN_TYPE_POLL`) | service in every other round, or `vbkb run --poll` | only new, changed and active cases |
 | single case | `"case"` (`run.RUN_TYPE_CASE`) | `vbkb run --case <no>` | exactly one case, always, with "once more" |
 
-Inbox requests also ingest a case under the same lock (`vbkb/flows/requests.py`, method `ingest`, uses `run.lock_file` and `run.find`). See [requests.md](requests.md).
+Inbox requests also ingest a case under the same lock (`vbkb/flows/requests.py`, method `read`, uses `run.lock_file`, `run.find` and `run.read_again`). See [requests.md](requests.md).
 
 ## Entry points
 
@@ -28,17 +28,18 @@ Inbox requests also ingest a case under the same lock (`vbkb/flows/requests.py`,
 | `vbkb run --case NO` | `cli.run_from_hand` → `run.case(config, search)` | `domain.Process.HAND` |
 | `vbkb run --sweep [--all] [--one]` | `cli._sweep_or_poll` → `run.sweep` → `run._from_hand` → `run.traverse` | `HAND` |
 | `vbkb run --poll [--one]` | `run.poll` → `_from_hand` → `traverse` | `HAND` |
-| service round | `vbkb/flows/service.py` `read()` → `run.traverse(round_, run_type=…, process=domain.Process.SERVICE, meanwhile=checkmark)` | `SERVICE` |
+| service round | `vbkb/flows/service.py` `read()` → `run.traverse(round_, run_type=…, process=domain.Process.SERVICE, stop=…)` | `SERVICE` |
 
 CLI rules (`vbkb/cli/__init__.py`, `run_from_hand`): `--case`, `--sweep`, `--poll` are mutually exclusive, and one of them is required. `--all` is allowed only with `--sweep`. `--one` is allowed only with `--sweep`/`--poll`. Any other combination is an argument error (exit 2). Exit codes:
 - `--case`: 0 only for `Outcome.WAS_READ`.
 - sweep/poll: 0 only for `Outcome.FINISHED`. The `failed` and `overlooked` lines are printed indented.
 - everything else: 1.
 
-Service choice (`service.py` `read`): if `time_rule.sweep_due(now, quiet window, last_sweep)`, the round runs a sweep. A sweep is due when the time is in the quiet window and the last *complete* sweep is older than `SWEEP_INTERVAL` = 20 h. Complete means a `RUN_FINISH` with run type `sweep` and empty text. Otherwise the round first reads a piece of full text and then runs a poll. A `FAILED`/`IMPOSSIBLE` iteration raises a fault with trigger `ROUND`, and `FINISHED` closes that fault (see [faults-and-alerts.md](faults-and-alerts.md), [service.md](service.md)).
+Service choice (`service.py` `read`): if `time_rule.sweep_due(now, quiet window, last_sweep)`, the round runs a sweep. A sweep is due when the time is in the quiet window and the last *complete* sweep is older than `SWEEP_INTERVAL` = 20 h. Complete means a `RUN_FINISH` with run type `sweep` and empty text. Otherwise the round runs a poll. A new request in the inbox ends either after the case it is at (`INTERRUPTED`); an interrupted sweep is not complete and goes on in the next round. A `FAILED`/`IMPOSSIBLE` iteration raises a fault with trigger `ROUND`, and `FINISHED` closes that fault (see [faults-and-alerts.md](faults-and-alerts.md), [service.md](service.md)).
 
 Result types: `run.Result` (single case) and `run.Iteration` (sweep/poll). `run.Outcome` has these values:
 - `was_read`, `finished`
+- `interrupted`: sweep or poll ended early for a request; no error
 - `occupied`: lock held
 - `unknown`, `ambiguous`: search input
 - `overlooked`: not assignable
@@ -66,10 +67,11 @@ flowchart TD
     J --> K["case_read.list_files per case"]
     K --> L{"case_read.due? (skipped with --all / --case)"}
     L -- "not due" --> M["skip"]
-    L -- due --> N["sort: newest file first"]
-    N --> O["case_read.read per case (attempt type case)"]
-    O --> P["afterwards: quote_search, web_output, folder_directory (sweep)"]
-    P --> Q["ledger RUN_FINISH (text = reason if not ok)"]
+    L -- due --> N["sort: changed folders first, then newest file first; sweep: folder_directory"]
+    N --> O["case_read.read per case (attempt type case); web_output every hour"]
+    O --> P["link: quote_search (sweep)"]
+    P --> P2["afterwards: web_output"]
+    P2 --> Q["ledger RUN_FINISH (text = reason if not ok)"]
     Q --> R["release lock"]
 ```
 
@@ -92,19 +94,20 @@ flowchart TD
 7. `_Cycle.due_items`:
    1. `dossier_assignment.assign` runs once for all candidates.
    2. An assignment with no dossier is added to `overlooked` as `"<type> <folder name>: <reason>"`.
-   3. `meanwhile` is called before each case is listed.
+   3. `ask_stop` before each case is listed: if `stop` says so, the run goes on with step 9 and ends as `INTERRUPTED`.
    4. `case_read.list_files` runs. A `domain.Environment` here sends the case to `overlooked` (`run.read_error`).
    5. Without `--all`, `case_read.due()` must return a reason. If the reason is `WITHOUT_RESULT`, it counts only in the sweep (`Reason.only_in_sweep`).
-   6. Cases are sorted by newest file date, descending. Cases with no files go last (`_newest_initially` avoids local-time conversion).
-8. Loop over the due cases (only the first one with `--one`): call `meanwhile`, then `_Cycle.read`, then `case_read.read`.
+   6. Cases with a changed folder (`Reason.FOLDER_CHANGE`) come first, then all others, each by the newest file or folder time, descending.
+   7. Sweep only, without `--one`: `start_check.volume_lines` asks each volume once more, by the rule of the start check: one that cannot be listed or has no content (a mount point without its share) is gone. Then the quote search waits (step 9).
+   8. Sweep only, still before reading: `folder_directory.maintain(round_)` as a by-product.
+8. `read_all`, the loop over the due cases (only the first one with `--one`): `ask_stop`, then `_Cycle.read`, then `case_read.read`. Every `OVERVIEW_S` (one hour) `web_output.maintain` runs for the cases read since.
    - `Environment`: the case goes to `failed` and a warning is logged.
    - Any other `Exception`: the case goes to `failed` and an error with traceback is logged.
    - `was_read=False` (case given up at this state): the case goes to `failed` with `run.twice_failed`.
    - Otherwise the case goes to `was_read`.
-9. `_Cycle.afterwards` (by-products, each in `log.by_product`):
-   - If anything was read: `quote_search.search(round_, [WasRead(dossier_id, new)])`.
-   - Web output: `web_output.maintain(round_, book=…, process=dossier_ids)` if any dossier was read. If nothing was read but the clean-up changed something, `web_output.overview_write` runs instead; without any work only `web_output.customization_write` runs (`_Customization.md`, written if it changed). See [rendering.md](rendering.md).
-   - Sweep only: `folder_directory.maintain(round_)`.
+9. By-products, each in `log.by_product`:
+   - `_Cycle.link`, only at the end of a sweep that was not interrupted, without `--one`, and if no volume was gone after listing (`start_check.volume_lines`) and no case failed while reading: `quote_search.search(round_)` over all cases. Otherwise it waits for the next sweep. A case given up and a single folder that cannot be listed do not hold it up.
+   - `_Cycle.afterwards`, also after an interruption: `web_output.maintain(round_, book=…, process=dossier_ids)` for the cases read (or linked) since the last time. If nothing was read but the clean-up changed something, `web_output.overview_write` runs instead; without any work only `web_output.customization_write` runs (`_Customization.md`, written if it changed). See [rendering.md](rendering.md).
 10. Write `RUN_FINISH`. The text is `None` when the outcome is `FINISHED`. Otherwise it is the notice. Inside the lock, `RunImpossible` becomes `IMPOSSIBLE` and any other exception becomes `FAILED` (`run.failed`, traceback in `error`).
 11. The lock is released in `finally`. A run writes no heartbeat and starts no daemons (that is the tick's job, see [service.md](service.md)).
 
@@ -138,19 +141,18 @@ sequenceDiagram
     participant C as "case_read"
     participant P as "read_pipeline"
     participant M as "manifests/ + texts/"
-    S->>R: traverse(run_type, meanwhile)
+    S->>R: traverse(run_type, stop)
     R->>R: locks.take(running/ingest.lock)
     R->>L: RUN_BEGIN
     R->>A: assign(all candidate folders)
     A-->>R: Assignment (dossier ID, path, marker)
-    loop each due case, newest first
-        R->>S: meanwhile() (checkmark)
+    loop each due case, until stop() says so
         R->>C: read(assignment, items)
         C->>L: attempt type "case" (tally, open/close)
         C->>P: check_totals + read(jobs)
         P->>M: text_cache.read / store
         P->>L: attempt type "read" per content
-        C->>C: document index, inventory, page (dossier_publish)
+        C->>C: full-text sheets, document index, inventory, page (dossier_publish)
         C->>M: manifest.write (last, atomic)
     end
     R->>L: RUN_FINISH (text or null)
@@ -189,7 +191,7 @@ Example from the demo data: `demo/projects/P-2026-014 …` is a case of the proj
 
 - `list_files(folder, round_)` calls `file_store.file_list`. It uses the blocks/excludes of the volume the folder actually lies on, falling back to the folder type. It ignores `read.ignore_file_names` (default `thumbs.db`, case-insensitive) plus `_Notes.md`. Office lock files `~$…` and symlinks are always missing (symlinks are never followed). Blocked/excluded subfolders are not entered and are missing with everything below. An unreadable folder raises `domain.Environment`.
 - `state(items)` is SHA-256 over folder time plus `(rel_path, date, size)` per file. It is the attempt unit `domain.AttemptCase(folder_name, state)`.
-- `due(assignment, items, round_)` calls `change.due`, which returns `Reason.MANIFEST_MISSING`, `FOLDER_CHANGE` (other path/folder time/file set/date/size), `RATING_DEVIATES` or `WITHOUT_RESULT`. The rating is computed by `change.rating(round_.value)` over `read.core_documents`, `features.archives.enabled`, the `read.*` lists and the checksum of the page shape: `dossier.page` together with `dossier.header_fields`, without header fields `dossier.page` alone. Its keys are `manifest.RATING_FIELDS`.
+- `due(assignment, items, round_)` calls `change.due`, which returns `Reason.MANIFEST_MISSING`, `FOLDER_CHANGE` (other path/folder time/file set/date/size), `RATING_DEVIATES` or `WITHOUT_RESULT`. The rating is computed by `change.rating(round_.value)` over `read.core_documents`, `features.archives.enabled`, the `read.*` lists, `read.series_enabled` with the version of the series rule, `read.ocr_pages` and the checksum of the page shape: `dossier.page` together with `dossier.header_fields`, without header fields `dossier.page` alone. Its keys are `manifest.RATING_FIELDS`.
 - `read(...)`:
   - `attempt.tally(kind=CASE, …)`. If `abandon` is set (`tally_rule.LIMIT` = 2 unsuccessful attempts at the same state since the last "once more"), the case is not touched and `was_read=False`.
   - Otherwise the work runs inside `attempt.attempt(...)`: `_Read(...).execute()`.
@@ -202,15 +204,17 @@ Example from the demo data: `demo/projects/P-2026-014 …` is a case of the proj
 3. `file_read`:
    1. `read_pipeline.check_totals`.
    2. Series proposal (`series_rule.proposal`, with thresholds `read.threshold_series*`).
-   3. Read the samples, then `series_rule.decide`.
-   4. Read all remaining files and packed files. Series members outside the sample are not read and appear in the manifest with their name only.
-   5. `_classify` builds the manifest lines, `without_result`, `not_readable` and texts.
-4. Extras, each in `log.by_product`, so they never cost the case:
-   - `occurrences` (parties, `parties_occurrences.find`, stored in the manifest; see [data-and-storage.md](data-and-storage.md))
-   - `document_index`, which writes `_Document_Index.md`. Keywords come from the AI cache only if `deep_scan` is enabled; facts come from the AI cache only if the page shape has a facts section.
+   3. Read everything whole in one go, series and packed files too. Only series without a reader (photos) stay unread and appear in the manifest with their name only.
+   4. `series_rule.decide` from the beginnings of the texts; it decides only what the AI leaves out.
+   5. `_classify` builds the manifest lines, `without_result` and `not_readable`.
+   Then the case folder is asked for once more: if the volume went away meanwhile, that is `Environment`, without a manifest.
+4. `sheets`: delete the full-text sheets of files that get none any more, then write the new and changed ones (`analyses.write`, for a file without a result `analyses.placeholder_write` with `reason`). Every file with a reader gets one, contents of packed files and mails only if they count as documents (`document_rule.tally`). A locked sheet costs only itself: its file goes under `without_result`.
+5. Extras, each in `log.by_product`, so they never cost the case:
+   - `occurrences` (parties, `parties_occurrences.find`, stored in the manifest; see [data-and-storage.md](data-and-storage.md)); after it `manifest_build`
+   - `document_index`, which writes `_Document_Index.md`. Keywords come from the AI cache; facts come from it only if the page shape has a facts section.
    - for dossiers, `sidecar` (list of logs and images, file `features.sidecar.file_name`).
-5. Dossiers only: `publish`, through the gate `dossier_publish.change` (below). It sets state `type`, `num`, `name`, `folder_path`, `count_documents`, `still_not_incorporated` and the text block `inventory`. A failure here fails the case.
-6. `manifest_build`, then `manifest.write(work_dir, new)`. This is **last and atomic**. If the run aborts before it, there is no new manifest and the next run reads the case again.
+6. Dossiers only: `publish`, through the gate `dossier_publish.change` (below). It sets state `type`, `num`, `name`, `folder_path`, `count_documents`, `still_not_incorporated` and the text block `inventory`. A failure here fails the case.
+7. `manifest.write(work_dir, new)`. This is **last and atomic**. If the run aborts before it, there is no new manifest and the next run reads the case again.
 
 `still_not_incorporated` is the day of the newest core document (`read.core_documents`) whose checksum is not in state `base`. It is set only for a dossier that is already filled.
 
@@ -224,7 +228,7 @@ flowchart TD
     D -- Environment --> W["Without (not in ledger)"]
     C --> E["read(jobs): dedupe by checksum"]
     D --> E
-    E --> F{"text_cache.read(beginning, checksum)?"}
+    E --> F{"text_cache.read(checksum), not cut below today's page limit?"}
     F -- hit --> G["WasRead from_cache=True, no ledger line"]
     F -- miss --> H["attempt.tallies"]
     H -- abandon --> I["Without(abandon=type)"]
@@ -239,7 +243,8 @@ flowchart TD
 ```
 
 - `Job(rel_path, path, checksum)`. Identical contents are read once, and duplicates get a copy of the result under their own path.
-- Workers: `values.worker()` from `machine.worker` (in the deep scan `machine.worker_depth`). `_parallel` keeps the input order. A base exception (crash) stops new work and propagates.
+- A text cut off at `read.ocr_pages` counts as missing once the setting allows more pages; if reading it again fails, the text so far stays (`_Engine.keep_cut`).
+- Workers: `values.worker()` from `machine.worker`. `_parallel` keeps the input order. A base exception (crash) stops new work and propagates.
 - Every read is wrapped in `attempt.attempt(kind=READ, unit=AttemptFile(rel_path, checksum))`. The tally counts by content across paths and cases.
 - `_classify(error, path)`:
   - `Environment`/`Timeout` pass through.
@@ -256,7 +261,7 @@ flowchart TD
 
 ### Containers (packed files and mails)
 
-- `_Engine.is_archive`: only at depth `beginning`. Extension in `archives.EXTENSIONS` = `zip, rar, 7z, tar, tgz, gz`, or, if `archives` is enabled, an extension in `read.mail_extensions` (default `msg`, `eml`). With `archives` off, a mail is a plain file.
+- `is_container`: extension in `archives.EXTENSIONS` = `zip, rar, 7z, tar, tgz, gz`, or, if `archives` is enabled, an extension in `read.mail_extensions` (default `msg`, `eml`). With `archives` off, a mail is a plain file.
 - Packed files with `features.archives.enabled` off get an entry with warning `"feature archive off — content not read"` and text source `"baustein-aus"`. It is never cached.
 - Nesting beyond `features.archives.depth` (default 3) gets `"nested too deeply, content not captured"`, text source `"zu-tief"`.
 - `archives.content` returns the table of contents (path, size, date, checksum; kind `archive`).
@@ -268,7 +273,7 @@ flowchart TD
 
 ### Readers (`vbkb/tasks/reader.py`)
 
-- `read(path, depth, values)` dispatches by extension, after these checks in order: Office lock file, no reader, empty file. Beginning extensions: `EXTENSION_BEGINNING` = pdf, docx, xlsx, xlsm, xls, doc, txt, csv, md, msg, eml. Full depth (`EXTENSION_FULL`) excludes mails. Kind = extension (`text-pdf` for PDF, `xlsm` becomes `xlsx`).
+- `read(path, values)` reads the whole text; it dispatches by extension, after these checks in order: Office lock file, no reader, empty file. `EXTENSIONS` = pdf, docx, xlsx, xlsm, xls, doc, txt, csv, md, msg, eml. Kind = extension (`text-pdf` for PDF, `xlsm` becomes `xlsx`).
 - Mails (`.eml` via `email`, `.msg` via olefile) yield subject, sender, mail date and attachment list (name, checksum) into the manifest entry, plus the attachments as container content.
   - `.eml` text (`_eml_shown`): all visible `text/plain` and `text/html` parts in order, joined by a blank line, not into attached mails. Of a `multipart/alternative` one version: plain before HTML, unless it is empty. A named inline text part gets `[name]` in front and stays an attachment; one part alone stays exactly as it is. If the mail text itself has an unknown character set, the read fails.
   - `.eml` attachments (`_eml_files`, for the attachment list and the container content): what `iter_attachments` names, without text parts that stand in the text and are unnamed or the first text of a version of a `multipart/alternative` (also with a name); then files inside any version of a `multipart/alternative`, each once. Embedded images there do not count, nor do style sheets, RTF versions (`text/rtf`) and calendar parts unless marked as an attachment. A further text part with an unknown character set stays an attachment.
@@ -281,18 +286,18 @@ flowchart TD
   - kind `"ohne-endung"` for a file without an extension
 - PDF:
   - Text comes from `pdftotext` (`machine.pdftotext`).
-  - If the whole text is below `read.scan_threshold_char` (default 20 real characters), the file is a scan: OCR of the first `read.ocr_pages` pages (default 2; pypdfium2 renders a gray PGM at 300 dpi, Tesseract with `--dpi 300` `machine.tesseract` and optional `machine.tessdata`, language `read.ocr_language`, default `eng`), kind `scan-pdf`, source `ocr`. Each OCR page starts with `===== Page N =====`. Only pages with an image or vector drawing are recognized. Each Tesseract call runs with `OMP_THREAD_LIMIT=1`: pages are already recognized in parallel.
-  - A single page larger than `read.ocr_max_edge_inch` (default 17) is skipped with a warning.
-  - In a text PDF, pages below the threshold that contain an image or drawing are OCR'd, at most `read.ocr_pages` of them at beginning depth (`truncated` if more).
-- Word `.docx` uses python-docx. `.doc` uses LibreOffice (`machine.soffice`, deadline `read.deadline_soffice_s`, never two at once, profile under `<work_dir>/running/reader/_soffice_profile`). Excel uses openpyxl/xlrd (`read.xlsx_max_lines`). Excel values are the last saved ones (no formulas). Plain text (txt, csv, md; text source `klartext-<charset>`) is capped by `read.plain_text_max_bytes`; at beginning depth only as many bytes as the truncation needs are read.
-- Truncation: `read.text_truncate` (beginning, default 4000) or `read.depth_truncate` (full). External tools use deadline `read.deadline_text_s`.
+  - If the whole text is below `read.scan_threshold_char` (default 20 real characters), the file is a scan: OCR of the first `read.ocr_pages` pages (default 30, 0 = all; `truncated` and a warning if more; pypdfium2 renders a gray PGM at 300 dpi, Tesseract with `--dpi 300` `machine.tesseract` and optional `machine.tessdata`, language `read.ocr_language`, default `eng`), kind `scan-pdf`, source `ocr`. Each OCR page starts with `===== Page N =====`. Only pages with an image or vector drawing are recognized. Each Tesseract call runs with `OMP_THREAD_LIMIT=1`: pages are already recognized in parallel.
+  - A single page larger than `read.ocr_max_edge_inch` (default 17) is skipped with a warning and does not count towards the limit.
+  - In a text PDF, pages below the threshold that contain an image or drawing are OCR'd, with the same limit.
+- Word `.docx` uses python-docx. `.doc` uses LibreOffice (`machine.soffice`, deadline `read.deadline_soffice_s`, never two at once, profile under `<work_dir>/running/reader/_soffice_profile`). Excel uses openpyxl/xlrd (`read.xlsx_max_lines`). Excel values are the last saved ones (no formulas). Plain text (txt, csv, md; text source `klartext-<charset>`) is capped by `read.plain_text_max_bytes`.
+- Truncation: `read.text_max_char` (default 10,000,000). External tools use deadline `read.deadline_text_s`.
 
 ## Clean-up (sweep only, `vbkb/tasks/clean_up.py`)
 
 `in_sweep(round_)` reads every dossier key and applies blocklist/excludes. There is no "list changed" flag, and the poll never cleans up.
 
 - **Dossier fully locked/excluded** (`_exclude`):
-  - Deleted: `_Document_Index.md`, `_Project.html`, the sidecar list, all deep-scan analyses, and empty subfolders.
+  - Deleted: `_Document_Index.md`, `_Project.html`, the sidecar list, all full-text sheets of the program, and empty subfolders.
   - The state gets `excluded = <today>` through `dossier_publish.change`, which rebuilds the page.
   - Kept: page, `_Parts`, notes and parties.
   - The manifest is deleted **last**, so an aborted clean-up resumes in the next sweep.
@@ -336,7 +341,7 @@ flowchart TD
 | Ingest lock | `<work_dir>/running/ingest.lock` | `locks.take`, no waiting (also refused if the same process holds it). OS file lock, released by the OS on crash. Content `<pid> <time>` is for diagnosis (`locks.holder`). Also taken by inbox requests. |
 | Dossier lock | `<dossier>/_Parts/.lock` | short lock, 10 s deadline (`locks.SHORT_DEADLINE_S`) |
 | Manifest | `<work_dir>/manifests/<dossier ID>.jsonl` | JSONL lines: `header`, `folder`, `file`, `without_result`, `series`, `series_reject`, `duplicate`, optional `occurrences`, `end` with the line count. An invalid manifest counts as missing; an unreadable one raises `OSError`. Holds no file text and no folder identifier. |
-| Text cache | `<work_dir>/texts/beginning/<sha256>.json` (`full/` for the deep scan) | text only, never errors. Atomic write. A failed store only logs a warning. No reader version: improving a reader means deleting entries by hand. |
+| Text cache | `<work_dir>/texts/<sha256>.json` | whole text only, never errors. Atomic write. A failed store only logs a warning. No reader version: improving a reader means deleting entries and the manifests of the cases by hand. |
 | Scratch | `<work_dir>/running/reader/`, `<work_dir>/running/archives/` | removed after use; everything under `running/` may go when no process runs |
 | Ledger | `<machine.log_folder>/ledger.sqlite` | events `RUN_BEGIN`/`RUN_FINISH` (process, run, run_type, text), attempts `case` and `read`, `once_more` lines. See [data-and-storage.md](data-and-storage.md). |
 | Dossier files | `_Parts/` (`key.json`, `state.json`, `inventory.md`, `edit.md`, `errors.md`), `_Notes.md`, `_Document_Index.md`, `_Project.md` | `edit.md` and `errors.md` come from the AI round and exist only when there is something to say; a "once more" removes `errors.md` |
@@ -353,13 +358,13 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
   - `storage.blocklist[]` (`type`, `rel_path`, `identifier`)
   - volumes via locations (see [config-and-addons.md](config-and-addons.md))
 - `times.active_days` (default 7): the poll's active window. Quiet window `times.quiet_window_start`/`_end` (22/6), `rest_days` (5, 6 = Sat, Sun) and `holiday` decide when the sweep runs.
-- Machine: `machine.worker` (0 = all cores; `machine.worker_depth` 0 = same as worker), `machine.tessdata`, `machine.pdftotext`, `machine.tesseract`, `machine.soffice`, `machine.tar`, `machine.work_dir`, `machine.memory`, `machine.log_folder`.
+- Machine: `machine.worker` (0 = all cores), `machine.tessdata`, `machine.pdftotext`, `machine.tesseract`, `machine.soffice`, `machine.tar`, `machine.work_dir`, `machine.memory`, `machine.log_folder`.
 - `read.*` lists:
   - `ignore_file_names` (default `thumbs.db`), `mail_extensions` (default `msg`, `eml`)
   - `own_tasks_extensions` (not used by ingest, but part of the rating), `core_documents`, `series_folder`, `series_file_word`, `never_series_file_word`, `always_ingest`
   - `protocol_folder`, `image_folder`, `phases`
 - `read.*` limits:
-  - `text_truncate` (4000), `ocr_pages` (2), `ocr_language` (`eng`), `ocr_max_edge_inch` (17), `scan_threshold_char` (20)
+  - `text_max_char` (10,000,000), `ocr_pages` (30, 0 = no limit), `ocr_language` (`eng`), `ocr_max_edge_inch` (17), `scan_threshold_char` (20)
   - `xlsx_max_lines` (5000), `plain_text_max_bytes` (20 MB), `deadline_text_s` (600), `deadline_soffice_s` (180)
   - `threshold_series`, `threshold_series_folder`, `series_sample`, `series_similar`, `series_outlier_share`
   - `index_group_starting_at`, `index_group_names`
@@ -368,7 +373,7 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
   - `features.sidecar.*`
   - `features.parties.*`
   - `features.folder_directory.enabled`/`depth`
-- Rating: a change of `read.core_documents`, `features.archives.enabled`, the `read.*` lists, `dossier.page` or `dossier.header_fields` makes **every** case due (`RATING_DEVIATES`).
+- Rating: a change of `read.core_documents`, `features.archives.enabled`, the `read.*` lists, `read.series_enabled`, `read.ocr_pages`, `dossier.page` or `dossier.header_fields` makes **every** case due (`RATING_DEVIATES`). Texts in the text cache are not read again, except those that were cut off at a lower `read.ocr_pages`.
 
 ## Failure behavior
 
@@ -396,11 +401,11 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
 | `vbkb/rules/name_rule.py` | number patterns, classify, collection folders, checker (blocklist/exclude), find, sort |
 | `vbkb/rules/change.py` | due reasons, rating imprint, duplicates |
 | `vbkb/tasks/dossier_assignment.py`, `vbkb/rules/key_rule.py` | folder → dossier ID, bracket naming, renames, free-folder IDs |
-| `vbkb/tasks/case_read.py` | per-case pass: scaffold, read, extras, publish, manifest |
+| `vbkb/tasks/case_read.py` | per-case pass: scaffold, read, full-text sheets, extras, publish, manifest |
 | `vbkb/tasks/read_pipeline.py` | checksums, cache, tally, parallelism, error classification, containers |
 | `vbkb/tasks/reader.py` | per-format text extraction, OCR, LibreOffice, mails |
 | `vbkb/tasks/archives.py` | packed files: table of contents and extraction |
-| `vbkb/rules/series_rule.py` | series detection and sampling |
+| `vbkb/rules/series_rule.py` | series detection |
 | `vbkb/tasks/clean_up.py` | sweep clean-up |
 | `vbkb/tasks/folder_directory.py` | folder directory |
 | `vbkb/tasks/dossier_publish.py` | gate for parts → page, web page |
@@ -412,7 +417,6 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
 - [overview.md](overview.md): the whole system
 - [service.md](service.md): service round, tick, daemons
 - [requests.md](requests.md): inbox requests that ingest one case
-- [deep-scan.md](deep-scan.md): full text (`texts/full`)
 - [ai-round.md](ai-round.md): AI fill of dossiers (`dossier_session`, `working_copy`)
 - [rendering.md](rendering.md): page, document index, web pages
 - [data-and-storage.md](data-and-storage.md): manifest, ledger, dossier layout

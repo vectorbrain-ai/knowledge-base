@@ -5,12 +5,11 @@ folder is created). It is written into every workstation that waits for the same
 workstation of the request. Entries have the schema of the notice window (`art`, `titel`,
 `text`, `absender`, `zeit`, `gueltig_bis`, see `KIND` and following). Waiting entries (kind
 `meldung`) carry a validity of three ticks (in energy saving mode after the next planned wake time,
-the computer sleeps until then) and arise only in the service; results (kind `hinweis`) carry none
-and always arise. A dossier request also waits for the AI: for the quota
-(optionally until a time of day), because the AI is currently not reachable (kind `meldung`), or
-because it is logged out or switched off (kind `stoerung`); these too carry a validity. The tick
-renews the validity, fills in missing entries, replaces entries of switched-off building blocks,
-removes orphaned waiting entries and clears away old results.
+the computer sleeps until then); results (kind `hinweis`) carry none. A dossier request also waits
+for the AI: for the quota (optionally until a time of day), because the AI is currently not
+reachable (kind `meldung`), or because it is logged out or switched off (kind `stoerung`); these
+too carry a validity. The tick renews the validity, fills in missing entries, removes orphaned
+waiting entries and clears away old results.
 
 The result is there before the request is acknowledged: this module never acknowledges, the
 caller does that afterwards. Nothing is stored except the entries themselves.
@@ -53,7 +52,6 @@ class State(enum.StrEnum):
     EMPTY = "empty"
     NOT_FIND = "not_find"
     ERROR = "error"
-    DISABLED = "disabled"
     SEVERAL = "several"
     # Only for a dossier request: what it waits for at the AI (fault sheet 5.2).
     QUOTA = "quota"
@@ -72,15 +70,14 @@ _CAUSE_SEPARATOR = " — "
 
 @_FIXED
 class Target:
-    """Where and how it is written. `wait`: whether waiting entries may arise (only in the
-    service). `valid`: validity of a waiting entry, from the moment for which the target was
-    formed; in energy saving mode it depends on that moment, so do not keep a target."""
+    """Where and how it is written. `valid`: validity of a waiting entry, from the moment for which
+    the target was formed; in energy saving mode it depends on that moment, so do not keep a
+    target."""
 
     folder: Path
     lock: Path
     sender: str
     valid: timedelta
-    wait: bool
 
 
 @_FIXED
@@ -89,16 +86,13 @@ class Tick:
 
     backfill: int = 0
     renew: int = 0
-    disabled: int = 0
     remove: int = 0
 
 
 # --- Target -----------------------------------------------------------------------------------
 
 
-def target(
-    round_: settings.Settings, *, service: bool, now: datetime | None = None
-) -> Target | None:
+def target(round_: settings.Settings, *, now: datetime | None = None) -> Target | None:
     """The target after the config, for entries written at `now` (default: `clock.now()`); without
     the building block `notices` none. A waiting entry is valid for three ticks, plus the time to
     the next planned wake time (`time_rule.until_wake`)."""
@@ -114,7 +108,6 @@ def target(
         lock=notice_folder.lock_file(round_.start.work_dir),
         sender=round_.value("features.notices.sender") or wording.text("feedback.sender"),
         valid=timedelta(seconds=3 * round_.value("times.tick_s")) + asleep,
-        wait=service,
     )
 
 
@@ -137,7 +130,6 @@ def target_from_heartbeat(block: Any, *, inbox_location: Path, work_dir: Path) -
         lock=notice_folder.lock_file(work_dir),
         sender=sender,
         valid=timedelta(minutes=valid_min),
-        wait=True,
     )
 
 
@@ -153,33 +145,24 @@ def notify(
     count: int = 0,
     folder: Sequence[str] = (),
     reason: str = "",
-    since: datetime | None = None,
     until: datetime | None = None,
     account: str = "",
 ) -> int:
     """Writes the entry for the state of the request into every workstation that waits for this
     case, and into that of the request; result: number of entries written.
 
-    `count`: documents at "fertig" of a deep scan (0 = was already complete). `folder`: the
+    `count`: documents at "fertig" of a deep scan request. `folder`: the
     names at "mehrere". `reason`: the technical reason at "Fehler"; for a dossier the line
-    "Nicht möglich: …" of the abandoned dossier. `since`: start at "läuft" (otherwise `now`).
-    `until`: until when the quota is missing (empty: without time of day). `account`: where the
-    confirmation of a new registration goes (empty: no sentence for it). Without a target, and for
-    waiting states without service, nothing is written. The waiting reasons of the AI exist only
+    "Nicht möglich: …" of the abandoned dossier. `until`: until when the quota is missing (empty:
+    without time of day). `account`: where the confirmation of a new registration goes (empty: no
+    sentence for it). Without a target nothing is written. The waiting reasons of the AI exist only
     for a dossier.
     """
     if state in _AI_WAIT and request.type is domain.RequestType.DEEP_SCAN:
         raise ValueError(f"'{state}' only exists for a dossier request")
-    if target is None or (state in _WAIT and not target.wait):
+    if target is None:
         return 0
-    words = _Words(
-        count=count,
-        folder=tuple(folder),
-        reason=reason,
-        since=since or now,
-        until=until,
-        account=account,
-    )
+    words = _Words(count=count, folder=tuple(folder), reason=reason, until=until, account=account)
     content = _content(target, request, state, now, words)
     identifiers = _identifiers(target, request)
     return sum(
@@ -223,7 +206,6 @@ class _Words:
     count: int = 0
     folder: tuple[str, ...] = ()
     reason: str = ""
-    since: datetime | None = None
     until: datetime | None = None
     account: str = ""
 
@@ -258,7 +240,7 @@ def _word_according_to(
     deep_scan = request.type is domain.RequestType.DEEP_SCAN
     prefix = "deep_scan" if deep_scan else "dossier"
     count, folder, reason = words.count, words.folder, words.reason
-    time = f"{words.since or now:%H:%M}"
+    time = f"{now:%H:%M}"
     if state in _AI_WAIT:
         return _ai_wait(number, state, words, now)
     if state is State.WAIT:
@@ -278,11 +260,9 @@ def _word_according_to(
         )
     if state is State.FINISHED:
         title = wording.text(f"{prefix}.title_finished", number=number)
-        if not deep_scan:
-            return title, wording.text("dossier.text_finished")
-        if count > 0:
+        if deep_scan:
             return title, wording.text("deep_scan.finished_count", count=count)
-        return title, wording.text("deep_scan.finished_already_complete")
+        return title, wording.text("dossier.text_finished")
     if state is State.EMPTY:
         if deep_scan:
             raise ValueError("'empty' only exists for a dossier request")
@@ -297,11 +277,9 @@ def _word_according_to(
     title = wording.text(f"{prefix}.title_not_possible", number=number)
     if state is State.NOT_FIND:
         return title, wording.text("request.gives_it_not", number=number)
-    if state is State.ERROR and not deep_scan:
-        return title, _dossier_not_possible(reason)
-    if state is State.ERROR:
+    if deep_scan:
         return title, wording.text("request.error", technology=wording.shortened(reason))
-    return title, wording.text(f"{prefix}.disabled")
+    return title, _dossier_not_possible(reason)
 
 
 def _ai_wait(number: str, state: State, words: _Words, now: datetime) -> tuple[str, str]:
@@ -374,27 +352,22 @@ def tick(
     *,
     inbox_location: Path,
     now: datetime,
-    active: Mapping[domain.RequestType, bool],
     retain: timedelta,
 ) -> Tick:
     """A tick of the service on the entries.
 
-    `active`: whether the building block of the type is on (a missing type counts as on). Per
-    request in the inbox: with the building block switched off the hint "nicht möglich —
-    abgeschaltet", otherwise a missing entry of the workstation "wartet". Per waiting entry:
+    Per request in the inbox: a missing entry of the workstation "wartet". Per waiting entry:
     without a request gone, otherwise the validity renewed (title and text stay). Results older
     than `retain` go away. Without a target (building block off) nothing happens.
     """
     if target is None:
         return Tick()
-    backfill = disabled = 0
-    jobs: dict[tuple[domain.RequestType, str], domain.Request] = {}
+    backfill = 0
+    jobs: set[tuple[domain.RequestType, str]] = set()
     for kind in domain.RequestType:
         for request in inbox.requests(inbox_location, kind):
-            jobs.setdefault((kind, request.case), request)
-            if not active.get(kind, True):
-                disabled += _disabled(target, request, now)
-            elif target.wait and request.workplace:
+            jobs.add((kind, request.case))
+            if request.workplace:
                 backfill += _backfill(target, request, now)
     renew = remove = 0
     for entry in notice_folder.own(target.folder):
@@ -407,11 +380,11 @@ def tick(
                         target.folder, target.lock, entry.identifier, entry.type, entry.case
                     )
                 )
-            elif active.get(entry.type, True):
+            else:
                 renew += _renew(target, entry, now)
         else:
             remove += _old_ones_results(target, entry, now, retain)
-    return Tick(backfill=backfill, renew=renew, disabled=disabled, remove=remove)
+    return Tick(backfill=backfill, renew=renew, remove=remove)
 
 
 def _backfill(target: Target, request: domain.Request, now: datetime) -> int:
@@ -421,26 +394,6 @@ def _backfill(target: Target, request: domain.Request, now: datetime) -> int:
         return 0
     content = _content(target, request, State.WAIT, now, _Words())
     return _write(target, str(request.workplace), request.type, request.case, content)
-
-
-def _disabled(target: Target, request: domain.Request, now: datetime) -> int:
-    """The hint "nicht möglich — abgeschaltet" for the workstation of the request and every waiting
-    one; an entry already standing so stays as it is."""
-    content = _content(target, request, State.DISABLED, now, _Words())
-    existing = {
-        e.identifier: e.content
-        for e in notice_folder.own(target.folder)
-        if e.type is request.type and e.case == request.case
-    }
-    written = 0
-    for identifier in _identifiers(target, request):
-        old = existing.get(identifier)
-        if old is not None and all(
-            old.get(field) == content[field] for field in (KIND, TITLE, TEXT)
-        ):
-            continue
-        written += _write(target, identifier, request.type, request.case, content)
-    return written
 
 
 def _renew(target: Target, entry: notice_folder.Entry, now: datetime) -> int:

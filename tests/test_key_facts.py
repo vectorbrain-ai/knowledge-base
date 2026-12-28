@@ -21,7 +21,7 @@ from vbkb import domain
 from vbkb.base import checksum, clock
 from vbkb.config import settings
 from vbkb.render import ai_jobs
-from vbkb.rules import change, facts_list
+from vbkb.rules import change, document_rule, facts_list
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -165,7 +165,6 @@ class World:
         total = _total(rel_path)
         text_cache.store(
             self.work_dir,
-            text_cache.BEGINNING,
             total,
             text_cache.Entry(kind="txt", text_source="plain_text", text=rel_path, truncated=False),
         )
@@ -181,7 +180,6 @@ class World:
             checksum=total,
             facts=facts,
             job=ai_jobs.version(ai_jobs.FactsValue(location="location")),
-            full=False,
             total_look_up=False,
             model="m",
         )
@@ -196,6 +194,8 @@ class World:
                 size=10,
                 checksum=total,
                 kind="txt",
+                text_source="plain_text",
+                with_text=True,
             )
             for rel_path, total in self.files.items()
         )
@@ -246,6 +246,7 @@ class World:
         *answers: str,
         item: task_list.Item | None = None,
         run: str = RUN,
+        values: key_facts.Values = key_facts.DEFAULT,
         **more: Any,
     ) -> key_facts.SessionEnd:
         return key_facts.execute(
@@ -255,6 +256,7 @@ class World:
             item or self.item(),
             run=run,
             names=lambda _: NAME,
+            values=values,
         )
 
     def state(self) -> dict[str, Any]:
@@ -274,11 +276,11 @@ class World:
         }
 
     def list_of_facts(self) -> facts_list.FactsList:
-        return key_facts.facts_list_of_dossier(
-            manifest.read(self.work_dir, DOSSIER_ID),
+        return task_list.facts_list_of(
+            document_rule.documents(manifest.read(self.work_dir, DOSSIER_ID).files),
             human_task.note_read(self.folder, task_list.notes_blocks()),
             ai_cache.facts_load(self.book),
-            self.round,
+            key_facts.DEFAULT.rules,
         )
 
 
@@ -329,6 +331,24 @@ def test_same_fingerprint_not_due(world):
     new = {**DELIVERY, "type": "Abnahme", "from": "2026-08-01"}
     world.document("Abnahme/a.txt", {"appointments": [new]})
     assert STEP.KEY_FACTS in world.steps()
+
+
+def test_deviating_rules_apply_to_the_key_facts_like_to_the_due_check(world):
+    """With rules of its own a dossier is not due again after every session: the key facts write
+    the fingerprint by the same rules by which the task list compares it."""
+    world.dossier()
+    parties = [{"role": "Lieferant", "name": "Muster GmbH"}]
+    world.document("Vertrag/v.txt", {"appointments": [DELIVERY], "parties": parties})
+    item = world.item()
+    rules = facts_list.Rules(own_roles=("Lieferant",))
+    end = world.session(item=item, values=key_facts.Values(rules=rules))
+    assert end.result is RESULT.OK
+
+    own = task_list.Switch(facts=True, rules=rules)
+    due = task_list.build(world.round, world.book, now=NIGHT, switch=own).item
+    assert STEP.KEY_FACTS not in [i.step for i in due]
+    assert task_list.still_open(world.round, world.book, item, switch=own) is None
+    assert STEP.KEY_FACTS in world.steps()  # by the default rules it differs
 
 
 def test_inputs_are_those_of_the_time_before_the_answer_in_lines(world):
@@ -803,7 +823,7 @@ def test_no_other_step(world):
 # --- Task list with documents and key facts ----------------------------------------------------
 
 
-def test_old_dossier_without_deep_scan_gets_documents_and_key_facts(world):
+def test_unread_document_gives_documents_and_key_facts(world):
     world.dossier()
     world.document("Vertrag/v.txt", None)
 

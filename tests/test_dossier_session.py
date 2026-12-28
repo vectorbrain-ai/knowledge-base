@@ -7,6 +7,7 @@ dossier); the items come from the task list, just as the AI round gets them.
 import dataclasses
 import json
 import logging
+import math
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from vbkb.config import page_shape, settings
 from vbkb.render import case_page
 from vbkb.rules import change, document_rule
 from vbkb.storage import (
+    ai_cache,
     dossier_parts,
     dossier_sheets,
     human_task,
@@ -31,7 +33,13 @@ from vbkb.storage import (
     text_cache,
     working_copy,
 )
-from vbkb.tasks import dossier_assignment, dossier_publish, dossier_session, task_list
+from vbkb.tasks import (
+    ai_session,
+    dossier_assignment,
+    dossier_publish,
+    dossier_session,
+    task_list,
+)
 
 TYPE = "Projekt"
 NUMBER = 4711
@@ -243,7 +251,6 @@ class World:
         if text is not None:
             text_cache.store(
                 self.work_dir,
-                text_cache.BEGINNING,
                 total,
                 text_cache.Entry(
                     kind="txt",
@@ -253,6 +260,8 @@ class World:
                     **(entry or {}),
                 ),
             )
+            # Its keywords are there, so that no documents step is due
+            ai_cache.keywords_save(self.book, checksum=total, keywords=["stored"], model="m")
         if write:
             self.manifest_write()
         return total
@@ -277,9 +286,11 @@ class World:
                 size=10,
                 checksum=total,
                 kind="txt",
+                text_source=None if text is None else "plain_text",
+                with_text=document_rule.has_text(text),
                 **more,
             )
-            for rel_path, (total, _, date, more) in self.files.items()
+            for rel_path, (total, text, date, more) in self.files.items()
         )
         header = manifest.Header(
             dossier_id=DOSSIER_ID,
@@ -364,7 +375,13 @@ class World:
 
         def launch(_state, job: domain.AiJob) -> domain.AiAnswer:
             self.jobs.append(job)
-            self.copies.append({p.name: p.read_bytes() for p in sorted(self.copy.iterdir())})
+            self.copies.append(
+                {
+                    p.relative_to(self.copy).as_posix(): p.read_bytes()
+                    for p in sorted(self.copy.rglob("*"))
+                    if p.is_file()
+                }
+            )
             text = remainder.pop(0)(self.folder) if remainder else END
             if error_type is not None:
                 return domain.AiAnswer(error_type=error_type, reason="preset")
@@ -1520,7 +1537,6 @@ def test_mail_with_text_counts_and_brings_the_head(world):
     total = world.total("Auftrag/Auftrag per Mail.eml")
     text_cache.store(
         world.work_dir,
-        text_cache.BEGINNING,
         total,
         text_cache.Entry(
             kind="eml",
@@ -1537,6 +1553,57 @@ def test_mail_with_text_counts_and_brings_the_head(world):
     assert "Bitte liefern Sie bis Freitag." in extract
     assert "Auftrag leer.eml" not in extract
     assert world.was_read_parts().state["base"] == [total]
+
+
+def test_missing_text_starts_no_session(world):
+    """Left out, the document would not get into the base and be due again after every session."""
+    world.dossier()
+    item = world.item(STEP.INITIAL_FILL)
+    entry = f"{world.total(CONTRACT)}{text_cache.EXTENSION}"
+    (world.work_dir / text_cache.FOLDER / entry).write_bytes(b"")  # invalid counts as missing
+    with pytest.raises(FileNotFoundError):
+        world.session(item, _writes(**ALL))
+    assert world.jobs == [] and world.attempts() == []
+    assert not dossier_parts.is_filled(world.was_read_parts().state)
+
+
+def test_core_documents_bring_their_beginning(world):
+    text = "a" * document_rule.BEGINNING_CHAR + "Ende"
+    world.dossier({"Auftrag/Auftrag.txt": text})
+    world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
+    extract = _extract(world)
+    assert text.removesuffix("Ende") in extract and "aEnde" not in extract
+
+
+def test_whole_text_from_archive_and_mail_lies_in_the_copy_until_the_end(world, monkeypatch):
+    sizes = []
+    execute = ai_session.execute
+
+    def measured(*args, size_kb, **more):
+        sizes.append(size_kb)
+        return execute(*args, size_kb=size_kb, **more)
+
+    monkeypatch.setattr(ai_session, "execute", measured)
+    whole = "a" * 100_000 + "Ende"
+    world.dossier({PHOTO: None})
+    world.file("Paket.zip › Unterlagen/Vertrag 4711.txt", whole, archive="Paket.zip")
+    mail = {"sender": "kunde@example.org"}
+    world.file("Auftrag/Auftrag.eml", whole + " Mail", entry=mail)
+    end = world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
+    assert end.result is RESULT.OK
+    [copy] = world.copies
+    texts = {name: data.decode("utf-8") for name, data in copy.items() if "/" in name}
+    assert sorted(texts) == ["core_texts/01.txt", "core_texts/02.txt"]
+    assert sorted(texts.values()) == sorted([whole, f"Von: kunde@example.org\n\n{whole} Mail"])
+    extract = _extract(world)
+    assert "Ende" not in extract
+    for name, text in texts.items():
+        assert f"Whole text: `{name}` ({len(text)} characters)" in extract
+    assert "`core_texts`" in world.jobs[0].text
+    # Only the job and the extract count, not the whole texts.
+    sent = len(world.jobs[0].text.encode("utf-8")) + len(copy[working_copy.CORE_DOCUMENTS])
+    assert sizes == [math.ceil(sent / 1024)] and sizes[0] < 20
+    assert not world.copy.exists()
 
 
 def test_empty_term_list_no_core_documents(tmp_path, fake_clock):

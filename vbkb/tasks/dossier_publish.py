@@ -11,26 +11,29 @@ belongs to another folder and nothing is written (error on the case). If the pag
 round is faulty, no page is built; the old one stays, the parts are written.
 
 References stand only on sheets that exist: notes, document index, parties, then the lists
-named by the caller (logs and images), then the `refs` of the state.
+of the values (logs and images), then the `refs` of the state.
 
 Next to `_Project.md` stands `_Project.html`, built from the manifest, the page and the parties as
 they lie on disk, and the keywords of the files from the AI cache. `web_page` writes it, separate
 from the change of the parts: the manifest comes last in the run, a web page in the same go would
 be at the old state. Without a manifest no web page is created. Dossiers and free folders
 without a dossier get one the same way.
+
+`document_index_write` is the only place that puts together `_Document_Index.md`, for reading in
+and for the documents run.
 """
 
 import dataclasses
 import os
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from vbkb import domain
 from vbkb.base import files, log
-from vbkb.config import page_shape, settings
-from vbkb.render import case_page, web_pages
-from vbkb.rules import name_rule
+from vbkb.config import locations, page_shape, settings
+from vbkb.render import case_page, document_index, web_pages
+from vbkb.rules import document_rule, name_rule
 from vbkb.storage import (
     ai_cache,
     dossier_key,
@@ -41,6 +44,7 @@ from vbkb.storage import (
     manifest,
     web_folder,
 )
+from vbkb.tasks import dossier_assignment
 
 FURTHER = "further"
 # The names of the pages that a web page of the dossier refers to; the overview pages are written
@@ -74,9 +78,11 @@ class Values:
     header_fields: tuple[str, ...] = ()
 
 
-def values(round_: settings.Settings, *, lists: Iterable[str] = ()) -> Values:
-    """The values of the round; `lists` are the sheets of the building blocks (such as the list of
-    logs and images) whose names the caller knows."""
+def values(round_: settings.Settings, *, lists: Iterable[str] | None = None) -> Values:
+    """The values of the round; `lists` are the sheets of the building blocks. Without them: the
+    list of logs and images if it is switched on."""
+    if lists is None:
+        lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
     return Values(
         shape=page_shape.shape(round_),
         field_type=round_.value("dossier.field_type"),
@@ -149,6 +155,44 @@ def web_page(
     )
 
 
+def document_index_write(
+    round_: settings.Settings,
+    dossier: Path,
+    case: manifest.Manifest,
+    *,
+    keywords: Mapping[str, ai_cache.Keywords],
+    facts: Mapping[str, ai_cache.Facts],
+) -> None:
+    """Writes `_Document_Index.md` of the dossier or free folder from the manifest and the AI
+    cache; `keywords` and `facts` are empty if they are switched off."""
+    header = case.header
+    loose_files = dossier_assignment.loose_volume(
+        header.type, header.folder_name, header.folder_path, locations.compose(round_)
+    )
+    text = document_index.create(
+        number=header.number,
+        folder_name=header.folder_path.name if loose_files is None else header.folder_name,
+        with_dossier=header.dossier is not None,
+        state=header.was_read,
+        files=case.files,
+        series_list=[
+            dataclasses.replace(series, rel_path="")
+            if series.rel_path == manifest.STEM_FOLDER
+            else series
+            for series in case.series_list
+        ],
+        with_text=document_rule.texts(case.files),
+        keywords={total: entry.keywords for total, entry in keywords.items()},
+        facts={total: entry.facts for total, entry in facts.items()},
+        phases=round_.value("read.phases"),
+        group_starting_at=round_.value("read.index_group_starting_at"),
+        group_names=round_.value("read.index_group_names"),
+        tag=round_.value("company.tag"),
+        loose=manifest.loose_without_result(case.without_result),
+    )
+    dossier_sheets.write(dossier, dossier_sheets.DOCUMENT_INDEX, text)
+
+
 def entry_render(field: page_shape.Field, entry: Any) -> str:
     """An entry of a list field of an AI part as the page shows it, as one line without label
     and bullet (for the reason of an update that removed entries); empty if the page does not
@@ -198,13 +242,6 @@ def _web_page_write(
     case = manifest.read(values.work_dir, dossier_id)
     if case is None:
         return False
-    without_result = {entry.rel_path for entry in case.without_result}
-    loose = {file.checksum for file in case.files if file.archive is None}
-    with_text = {
-        file.checksum
-        for file in case.files
-        if file.text_source is not None and file.rel_path not in without_result
-    }
     header = case.header
     state = state or {}
     try:
@@ -219,8 +256,8 @@ def _web_page_write(
         folder_path=os.fspath(state.get("folder_path") or header.folder_path),
         files=case.files,
         series_list=case.series_list,
-        loose=loose,
-        with_text=with_text,
+        loose=manifest.loose_without_result(case.without_result),
+        with_text=document_rule.texts(case.files),
         keywords=_keywords(values, case.files),
         case_page=None if foreign else files.read_text(dossier_sheets.page(dossier)),
         parties=None if foreign else files.read_text(Path(dossier) / dossier_sheets.PARTIES),

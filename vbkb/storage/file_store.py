@@ -136,23 +136,6 @@ def folder(path: Path) -> Folder:
         raise _environment(path, error) from error
 
 
-def folder_if_present(path: Path) -> Folder | None:
-    """The folder on `path` as `subfolder` lists it, without asking the folders next to it; none if
-    there is none. If the folder above is not readable or `path` does not answer: `Environment`."""
-    path = Path(path)
-    name = os.path.normcase(path.name)
-    # The names of the folder above decide: Windows also reports a lost server as "not found".
-    try:
-        with os.scandir(long_rel_path.long_if_necessary(path.parent)) as entries:
-            present = any(
-                os.path.normcase(e.name) == name and e.is_dir(follow_symlinks=False)
-                for e in entries
-            )
-    except OSError as error:
-        raise _environment(path.parent, error) from error
-    return folder(path) if present else None
-
-
 def loose_files(path: Path, *, ignore: Iterable[str] = ()) -> tuple[File, ...]:
     """Only the files directly in `path`, sorted by name, from a single listing; `ignore`, Office
     lock files and symlinks as in `file_list`. If `path` is not readable: `Environment`."""

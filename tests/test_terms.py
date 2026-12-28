@@ -241,13 +241,7 @@ def test_attempt_of_an_addon_kind_without_dossier():
 
 def test_core_knows_only_file_case_and_ai():
     """No add-on in the core: no attempt kind, no unit, no process of an add-on."""
-    assert {kind.value for kind in domain.AttemptType} == {
-        "read",
-        "depth",
-        "case",
-        "depth_case",
-        "ai",
-    }
+    assert {kind.value for kind in domain.AttemptType} == {"read", "case", "ai"}
 
 
 def test_core_names_no_addon():
@@ -437,10 +431,10 @@ def test_ai_terms_without_provider_specifics():
 
 
 def test_manifest_entry_empty_fields():
-    """What only some files have (mail, series, archive, OCR) is empty until it is set."""
+    """What only some files have (mail, series, archive) is empty until it is set."""
     entry = EXAMPLE[domain.ManifestEntry]
     assert entry.truncated is False
-    assert entry.ocr_pages == ()
+    assert entry.with_text is False
     assert entry.attachments == ()
     for field in (
         "phase_hint",
@@ -449,7 +443,6 @@ def test_manifest_entry_empty_fields():
         "remark",
         "series",
         "archive",
-        "dimension_inch",
         "subject",
         "sender",
         "date_mail",
@@ -479,10 +472,7 @@ def test_broken_request_without_machine_and_time():
     ("items", "values"),
     [
         (domain.Result, {"ok", "error", "timeout", "environment"}),
-        (
-            domain.AttemptType,
-            {"read", "depth", "case", "depth_case", "ai"},
-        ),
+        (domain.AttemptType, {"read", "case", "ai"}),
         (
             domain.AiStep,
             {

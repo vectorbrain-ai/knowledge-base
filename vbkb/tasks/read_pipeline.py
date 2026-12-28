@@ -7,14 +7,15 @@ Two steps, so that the caller can decide in between what is read (series):
 2. `read`: the text per content. If it is in the text cache, the file is not opened and
    nothing is written to the ledger. Otherwise the tally rule decides: abandoned contents stay
    where they are, suspects (a crash on them) are read first one by one, the rest in parallel
-   (`machine.worker`, in the deep scan `machine.worker_depth`). Every read attempt stands in
-   `attempt`; the text that was read goes into the text cache. Containers — archives and mails
-   with their attachments, both only when reading in and with building block `archives` — and
-   their members are read afterwards one after the other, members like loose files under the
-   path `<container> › <path in container>`, nested ones down to `features.archives.depth`.
+   (`machine.worker`). Every read attempt stands in `attempt`; the text that was read goes into
+   the text cache. Containers — archives and mails with their attachments, both only with building
+   block `archives` — and their members are read afterwards one after the other, members like
+   loose files under the path `<container> › <path in container>`, nested ones down to
+   `features.archives.depth`.
    Without the building block a mail is a loose file.
 
-A file that cannot be read is missing individually (`Without`); the rest is read. How it
+A file that cannot be read is missing individually (`Without`); the rest is read. Only a text
+that was cut off at a page limit stays when reading more of it fails (`WasRead.failed`). How it
 failed is decided by the read pipeline: on the machine (locked, missing, network gone, program
 or library missing, tool ended from outside, file just not reachable) it is `Environment` and
 never counts; the deadline of a tool is a `Timeout`; any other error with a readable file is an
@@ -30,13 +31,12 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from vbkb import domain
-from vbkb.base import log
+from vbkb.base import log, rel_path_text
 from vbkb.config import settings
-from vbkb.rules import tally_rule
+from vbkb.rules import document_rule, tally_rule
 from vbkb.storage import file_store, ledger, text_cache
 from vbkb.tasks import archives, attempt, reader
 
-ARCHIVE_SEPARATOR = " › "
 FEATURES_FROM = "feature archive off — content not read"
 TOO_DEPTH = "nested too deeply, content not captured"
 NOT_REMEMBER = "not remembered, stays open for the next run"
@@ -44,10 +44,6 @@ FROM_ARCHIVE = "not readable from the archive"
 # Return values of a tool that was ended from outside (Ctrl+C, abort of the debugger).
 FROM_OUTSIDE_FINISH = frozenset({0xC000013A, 0x40010004})
 
-_TYPE = {
-    text_cache.BEGINNING: domain.AttemptType.READ,
-    text_cache.FULL: domain.AttemptType.DEPTH,
-}
 # Access errors are environment, whether or not the file is reachable again afterwards.
 _ACCESS = (PermissionError, FileNotFoundError, TimeoutError, ConnectionError)
 
@@ -74,17 +70,21 @@ class WasRead:
 
     `from_cache`: from the text cache, the file was not opened. `archive` is the path of the
     archive the member comes from, `member` its entry in the table of contents (path in the
-    archive, size, date). `ocr_pages` and `dimension_inch` exist only when freshly read.
+    archive, size, date). `entry.text` is only the beginning (`BEGINNING_CHAR`): the texts of a
+    large case together do not fit into memory, the whole one is in the text cache. `with_text`:
+    whether the whole one contains anything. `failed`: the text was cut off at a page limit,
+    reading more of it failed for this reason and is still to be tried again; empty once it was
+    given up.
     """
 
     rel_path: str
     checksum: str
     entry: text_cache.Entry
+    with_text: bool
     from_cache: bool
     archive: str | None = None
     member: text_cache.ArchiveContent | None = None
-    ocr_pages: tuple[int, ...] = ()
-    dimension_inch: tuple[float, float] | None = None
+    failed: str | None = None
 
 
 @_fixed
@@ -105,23 +105,23 @@ class Without:
     archive: str | None = None
     member: text_cache.ArchiveContent | None = None
 
+    @property
+    def not_readable(self) -> tally_rule.FailType | None:
+        """The type under which the page calls the file "not readable" (index, inventory, number of
+        documents): given up, or already the first error at the file itself. Empty after a first
+        timeout and a problem of the machine."""
+        if self.error_type is domain.Result.ERROR:
+            return tally_rule.FailType.ERROR
+        return self.abandon
+
+    @property
+    def failed(self) -> str | None:
+        """Why the next sweep must read the file anew; empty once it was given up."""
+        return self.warning if self.abandon is None else None
+
 
 Result = WasRead | Without
 Known = Mapping[tuple[str, datetime, int], str]
-
-
-def depth_readable(
-    files: Iterable[file_store.File], extensions: Iterable[str]
-) -> list[file_store.File]:
-    """The files whose extension is in `extensions` (dot and case do not matter) and for which
-    there is a reader of depth `text_cache.FULL`; the order stays."""
-    desired = {extension.lower().lstrip(".") for extension in extensions}
-    return [
-        file
-        for file in files
-        if _extension(file.name) in desired
-        and reader.has_reader(_extension(file.name), text_cache.FULL)
-    ]
 
 
 # --- Checksums --------------------------------------------------------------------------------
@@ -133,7 +133,6 @@ def check_totals(
     *,
     known: Known,
     values: settings.Settings,
-    depth: str = text_cache.BEGINNING,
 ) -> dict[str, str | Without]:
     """The checksum per path, in parallel; `known` is `manifest.known_check_totals` of the last
     manifest. If a file is not readable, a `Without` stands there (environment, not in the
@@ -150,7 +149,7 @@ def check_totals(
         except domain.Environment as error:
             return _without(file.rel_path, None, error)
 
-    totals = _parallel(a, files, _worker(values, depth))
+    totals = _parallel(a, files, values.worker())
     return {file.rel_path: total for file, total in zip(files, totals, strict=True)}
 
 
@@ -164,26 +163,25 @@ def read(
     dossier_id: str,
     run: str,
     values: settings.Settings,
-    depth: str = text_cache.BEGINNING,
 ) -> dict[str, Result]:
     """Reads the jobs; one result per path in the order of the jobs, archive members
     right behind their archive. Identical contents are read once."""
-    engine = _Engine(book=book, dossier_id=dossier_id, run=run, values=values, depth=depth)
+    engine = _Engine(book=book, dossier_id=dossier_id, run=run, values=values)
     jobs = list(jobs)
     first: dict[str, Job] = {}
     for job in jobs:
         first.setdefault(job.checksum, job)
-    loose = [a for a in first.values() if not engine.is_archive(a.rel_path)]
-    archives_ = [a for a in first.values() if engine.is_archive(a.rel_path)]
+    loose = [a for a in first.values() if not is_container(a.rel_path, values)]
+    archives_ = [a for a in first.values() if is_container(a.rel_path, values)]
 
     results: dict[str, list[Result]] = {}
     open_ = []
     for job in loose:
-        entry = engine.look_up(job.checksum)
-        if entry is None:
+        cached = engine.look_up(job.rel_path, job.checksum)
+        if cached is None:
             open_.append(job)
         else:
-            results[job.rel_path] = [engine.remember(job.rel_path, job.checksum, entry)]
+            results[job.rel_path] = [cached]
     tallies = engine.tallies([(a.rel_path, a.checksum) for a in open_])
     single, parallel = [], []
     for job in open_:
@@ -197,7 +195,7 @@ def read(
     for job in single:
         results[job.rel_path] = [engine.file(job)]
     for job, result in zip(
-        parallel, _parallel(engine.file, parallel, _worker(values, depth)), strict=True
+        parallel, _parallel(engine.file, parallel, values.worker()), strict=True
     ):
         results[job.rel_path] = [result]
     for job in archives_:
@@ -208,13 +206,20 @@ def read(
         first_one = first[job.checksum]
         if first_one is job:
             items = results[job.rel_path]
-        elif engine.is_archive(job.rel_path):
+        elif is_container(job.rel_path, values):
             items = engine.archive(job)
         else:
             items = [dataclasses.replace(results[first_one.rel_path][0], rel_path=job.rel_path)]
         for result in items:
-            output[result.rel_path] = result
+            output[result.rel_path] = engine.keep_cut(result)
     return output
+
+
+def is_container(rel_path: str, values: settings.Settings) -> bool:
+    """Whether a file can have members: an archive or, with building block `archives`, a mail."""
+    return archives.is_archive(_extension(rel_path)) or (
+        values.enabled("archives") and _is_mail(rel_path, values)
+    )
 
 
 # --- The work of one call ---------------------------------------------------------------------
@@ -226,40 +231,46 @@ class _Engine:
     dossier_id: str
     run: str
     values: settings.Settings
-    depth: str
-
-    @property
-    def type(self) -> domain.AttemptType:
-        return _TYPE[self.depth]
-
-    def is_archive(self, rel_path: str) -> bool:
-        """Whether the file is a container: an archive or, with building block `archives`, a mail.
-        Containers are opened only when reading in; the deep scan never reads them."""
-        if self.depth != text_cache.BEGINNING:
-            return False
-        return archives.is_archive(_extension(rel_path)) or (
-            self.values.enabled("archives") and _is_mail(rel_path, self.values)
-        )
+    # Texts from the text cache that are to be read again because more pages are allowed now.
+    cut: dict[str, WasRead] = dataclasses.field(default_factory=dict)
 
     def container_content(self, rel_path: str, path: Path) -> text_cache.Entry:
         """The table of contents of a container; a mail has its reader read it."""
         if _is_mail(rel_path, self.values):
-            return _entry(reader.read(path, depth=self.depth, values=self.values), self.depth)
+            return _entry(reader.read(path, values=self.values))
         return archives.content(path, values=self.values)
 
-    def look_up(self, total: str) -> text_cache.Entry | None:
-        """The text read, in the text cache; a locked entry is an `OSError`."""
-        return text_cache.read(self.values.start.work_dir, self.depth, total)
+    def look_up(self, rel_path: str, total: str, **more) -> WasRead | None:
+        """The text read, in the text cache; a locked entry is an `OSError`. A text that was cut
+        off at a page limit counts as missing once `read.ocr_pages` allows more pages."""
+        entry = text_cache.read(self.values.start.work_dir, total)
+        if entry is None:
+            return None
+        cached = _was_read(rel_path, total, entry, from_cache=True, **more)
+        limit = entry.ocr_limit
+        if limit is None or 0 < self.values.value("read.ocr_pages") <= limit:
+            return cached
+        self.cut[total] = cached
+        return None
 
-    def remember(self, rel_path: str, total: str, entry: text_cache.Entry, **more) -> WasRead:
-        return WasRead(rel_path=rel_path, checksum=total, entry=entry, from_cache=True, **more)
+    def keep_cut(self, result: Result) -> Result:
+        """If reading more of a cut-off text failed or was given up, the text there was so far."""
+        if isinstance(result, WasRead) or result.checksum not in self.cut:
+            return result
+        return dataclasses.replace(
+            self.cut[result.checksum],
+            rel_path=result.rel_path,
+            archive=result.archive,
+            member=result.member,
+            failed=result.failed,
+        )
 
     def tallies(self, units: Sequence[tuple[str, str]]) -> dict[tuple[str, str], tally_rule.Tally]:
         if not units:
             return {}
         tally = attempt.tallies(
             self.book,
-            kind=self.type,
+            kind=domain.AttemptType.READ,
             dossier_id=self.dossier_id,
             units=[_unit(rel_path, total) for rel_path, total in units],
             run=self.run,
@@ -287,24 +298,15 @@ class _Engine:
             rel_path,
             total,
             test,
-            lambda: reader.read(file(), depth=self.depth, values=self.values),
+            lambda: reader.read(file(), values=self.values),
             archive=archive,
             member=member,
         )
         if isinstance(result, Without):
             return result
-        entry = _entry(result, self.depth)
-        text_cache.store(self.values.start.work_dir, self.depth, total, entry)
-        return WasRead(
-            rel_path=rel_path,
-            checksum=total,
-            entry=entry,
-            from_cache=False,
-            archive=archive,
-            member=member,
-            ocr_pages=result.ocr_pages,
-            dimension_inch=result.dimension_inch,
-        )
+        entry = _entry(result)
+        text_cache.store(self.values.start.work_dir, total, entry)
+        return _was_read(rel_path, total, entry, archive=archive, member=member)
 
     def attempt(
         self,
@@ -321,7 +323,7 @@ class _Engine:
         try:
             with attempt.attempt(
                 self.book,
-                kind=self.type,
+                kind=domain.AttemptType.READ,
                 dossier_id=self.dossier_id,
                 run=self.run,
                 unit=_unit(rel_path, total),
@@ -341,14 +343,7 @@ class _Engine:
     def archive(self, job: Job) -> list[Result]:
         if not self.values.enabled("archives"):
             entry = _without_content(FEATURES_FROM, "baustein-aus")
-            return [
-                WasRead(
-                    rel_path=job.rel_path,
-                    checksum=job.checksum,
-                    entry=entry,
-                    from_cache=False,
-                )
-            ]
+            return [_was_read(job.rel_path, job.checksum, entry)]
         with contextlib.ExitStack() as stack:
             slot = _Slot(lambda: stack.enter_context(archives.workplace(self.values)))
             return self.archive_read(
@@ -377,31 +372,25 @@ class _Engine:
         more = {"archive": archive, "member": member}
         if level > self.values.value("features.archives.depth"):
             entry = _without_content(TOO_DEPTH, "zu-tief")
-            return [
-                WasRead(rel_path=rel_path, checksum=total, entry=entry, from_cache=False, **more)
-            ]
-        entry = self.look_up(total)
-        if entry is not None:
-            results: list[Result] = [self.remember(rel_path, total, entry, **more)]
-        else:
+            return [_was_read(rel_path, total, entry, **more)]
+        container = self.look_up(rel_path, total, **more)
+        if container is None:
             tally = self.tallies([(rel_path, total)])[(rel_path, total)]
             if tally.abandon:
                 return [_abandon(rel_path, total, tally, **more)]
-            was_read = self.attempt(
+            entry = self.attempt(
                 rel_path,
                 total,
                 test,
                 lambda: self.container_content(rel_path, file()),
                 **more,
             )
-            if isinstance(was_read, Without):
-                return [was_read]
-            entry = was_read
-            text_cache.store(self.values.start.work_dir, self.depth, total, entry)
-            results = [
-                WasRead(rel_path=rel_path, checksum=total, entry=entry, from_cache=False, **more)
-            ]
-        return results + self.members(rel_path, entry.content, test, file, slot, level)
+            if isinstance(entry, Without):
+                return [entry]
+            text_cache.store(self.values.start.work_dir, total, entry)
+            container = _was_read(rel_path, total, entry, **more)
+        members = self.members(rel_path, container.entry.content, test, file, slot, level)
+        return [container, *members]
 
     def members(
         self,
@@ -414,21 +403,18 @@ class _Engine:
     ) -> list[Result]:
         """The members of an archive one after the other; only what is missing in the text cache
         and has a reader is fetched out, all in one go."""
-        rel_paths = {m.path: f"{archive_rel_path}{ARCHIVE_SEPARATOR}{m.path}" for m in content}
+        front = f"{archive_rel_path}{rel_path_text.ARCHIVE_SEPARATOR}"
+        rel_paths = {m.path: f"{front}{m.path}" for m in content}
         results: dict[str, list[Result]] = {}
         missing = []
         for m in content:
             if archives.is_archive(_extension(m.path)):
                 continue
-            entry = self.look_up(m.checksum)
-            if entry is None:
+            cached = self.look_up(rel_paths[m.path], m.checksum, archive=archive_rel_path, member=m)
+            if cached is None:
                 missing.append(m)
             else:
-                results[m.path] = [
-                    self.remember(
-                        rel_paths[m.path], m.checksum, entry, archive=archive_rel_path, member=m
-                    )
-                ]
+                results[m.path] = [cached]
         tallies = self.tallies([(rel_paths[m.path], m.checksum) for m in missing])
         too_read = []
         for m in missing:
@@ -445,10 +431,10 @@ class _Engine:
             archive_file,
             slot,
             self.values,
-            [m.path for m in too_read if reader.has_reader(_extension(m.path), self.depth)],
+            [m.path for m in too_read if reader.has_reader(_extension(m.path))],
         )
         for m in too_read:
-            need_file = reader.has_reader(_extension(m.path), self.depth)
+            need_file = reader.has_reader(_extension(m.path))
             results[m.path] = [
                 self.read_with_reader(
                     rel_paths[m.path],
@@ -579,10 +565,6 @@ def _reachable(path: Path) -> bool:
 # --- Helpers ----------------------------------------------------------------------------------
 
 
-def _worker(values: settings.Settings, depth: str) -> int:
-    return values.worker_depth() if depth == text_cache.FULL else values.worker()
-
-
 def _parallel(function: Callable[[Any], _T], inputs: list, worker: int) -> list[_T]:
     """Results in the order of the inputs; if one ends with a base exception (crash),
     nothing new begins any more, and it goes out."""
@@ -610,7 +592,7 @@ def _is_mail(rel_path: str, values: settings.Settings) -> bool:
     return _extension(rel_path) in extensions
 
 
-def _entry(was_read: reader.WasRead, depth: str) -> text_cache.Entry:
+def _entry(was_read: reader.WasRead) -> text_cache.Entry:
     return text_cache.Entry(
         kind=was_read.kind,
         text_source=was_read.text_source,
@@ -622,7 +604,20 @@ def _entry(was_read: reader.WasRead, depth: str) -> text_cache.Entry:
         date_mail=was_read.date_mail,
         attachments=tuple(was_read.attachments),
         content=tuple(was_read.content),
-        ocr_mode=was_read.ocr_mode if depth == text_cache.FULL else None,
+        ocr_limit=was_read.ocr_limit,
+    )
+
+
+def _was_read(
+    rel_path: str, total: str, entry: text_cache.Entry, *, from_cache: bool = False, **more
+) -> WasRead:
+    return WasRead(
+        rel_path=rel_path,
+        checksum=total,
+        entry=dataclasses.replace(entry, text=entry.text[: document_rule.BEGINNING_CHAR]),
+        with_text=document_rule.has_text(entry.text),
+        from_cache=from_cache,
+        **more,
     )
 
 

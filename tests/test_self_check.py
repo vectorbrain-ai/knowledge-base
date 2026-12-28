@@ -12,7 +12,6 @@ import pytest
 from vbkb import domain
 from vbkb.config import load, self_check
 from vbkb.render import wording
-from vbkb.tasks import reader
 
 PATTERN = r"^(?P<number>\d+)[ _-]+(?P<name>.+)$"
 
@@ -33,10 +32,10 @@ def _good(tmp_path: Path) -> dict:
     }
 
 
-def _check(tmp_path: Path, raw: dict, *, extensions=reader.EXTENSION_FULL) -> list[str]:
+def _check(tmp_path: Path, raw: dict) -> list[str]:
     file = tmp_path / "config.json"
     file.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
-    findings = self_check.check(load.load(file), depth_extensions=extensions)
+    findings = self_check.check(load.load(file))
     assert all(isinstance(b, domain.CheckFinding) for b in findings)
     return [b.text for b in findings]
 
@@ -55,7 +54,7 @@ def test_check_messages_are_warnings_and_change_nothing(tmp_path):
     file = tmp_path / "config.json"
     text = json.dumps(raw)
     file.write_text(text, encoding="utf-8")
-    findings = self_check.check(load.load(file), depth_extensions=reader.EXTENSION_FULL)
+    findings = self_check.check(load.load(file))
     assert findings
     assert {b.severity for b in findings} == {domain.Severity.WARNING}
     assert file.read_text(encoding="utf-8") == text
@@ -323,33 +322,6 @@ def test_check_second_volume_needs_a_name(tmp_path):
 
 
 # --- Features --------------------------------------------------------------------------------
-
-
-def test_check_reports_deep_scan_extensions_without_reader(tmp_path):
-    """Docx has a reader, msg and pptx do not; the default reports nothing."""
-    raw = _good(tmp_path)
-    raw["features"] = {"deep_scan": {"extensions": ["pdf", ".MSG", "pptx", "docx"]}}
-    assert _check(tmp_path, raw) == [
-        "features.deep_scan.extensions: no reader for msg, pptx — these files are "
-        "skipped in the deep scan"
-    ]
-
-
-@pytest.mark.parametrize(
-    ("full_text", "deep_scan", "count"),
-    [(True, False, 1), (True, True, 0), (False, True, 0), (False, False, 0)],
-)
-def test_check_reports_full_text_without_deep_scan(tmp_path, full_text, deep_scan, count):
-    """Warm-up and full text of the free folders are one switch."""
-    raw = _good(tmp_path)
-    raw["features"] = {"full_text": {"enabled": full_text}, "deep_scan": {"enabled": deep_scan}}
-    texts = _check(tmp_path, raw)
-    assert len(texts) == count
-    if count:
-        assert texts == [
-            "features.full_text.enabled is on, but features.deep_scan.enabled is off — the "
-            "full text never runs"
-        ]
 
 
 def test_keyword_missing_only_when_needed(tmp_path):

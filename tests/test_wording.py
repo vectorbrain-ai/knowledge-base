@@ -276,7 +276,7 @@ def test_start_page_heartbeat():
 
 def test_unknown_case_and_error_with_technical_detail():
     assert wording.text("deep_scan.title_not_possible", number="9999") == (
-        "Tiefenscan 9999 nicht möglich"
+        "Vorgang 9999: Lesen nicht möglich"
     )
     assert wording.text("request.gives_it_not", number="9999") == (
         "Den Vorgang 9999 gibt es nicht."
@@ -308,9 +308,7 @@ def test_not_possible_with_and_without_reason():
     assert "{" not in without
 
 
-def test_shutdown_refers_to_the_administrator_on_site():
-    assert "Bitte den Administrator vor Ort fragen." in wording.text("deep_scan.disabled")
-    assert "Bitte den Administrator vor Ort fragen." in wording.text("dossier.disabled")
+def test_switched_off_ai_refers_to_the_administrator():
     assert "Bitte den Administrator informieren." in wording.text("dossier.ai_disabled")
 
 

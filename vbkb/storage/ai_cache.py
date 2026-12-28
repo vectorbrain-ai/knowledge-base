@@ -37,13 +37,12 @@ class Keywords:
 
 @_fixed
 class Facts:
-    """The facts of a content (JSON object), plus the job version it was asked with,
-    whether the full text was the basis and whether the total was looked up again."""
+    """The facts of a content (JSON object), plus the job version it was asked with and
+    whether the total was looked up again."""
 
     checksum: str
     facts: dict[str, Any]
     job: str
-    full: bool
     total_look_up: bool
     model: str
     date: datetime
@@ -122,7 +121,6 @@ def facts_load(book: ledger.Ledger, checksums: Iterable[str] | None = None) -> d
             checksum=line.checksum,
             facts=_object(line),
             job=line.job,
-            full=line.full,
             total_look_up=line.total_look_up,
             model=line.model,
             date=line.date,
@@ -137,7 +135,6 @@ def facts_save(
     checksum: str,
     facts: Mapping[str, Any],
     job: str,
-    full: bool,
     total_look_up: bool,
     model: str,
 ) -> Facts:
@@ -158,7 +155,6 @@ def facts_save(
         checksum=checksum,
         facts=text,
         job=job,
-        full=full,
         total_look_up=total_look_up,
         model=model,
     )
@@ -166,7 +162,6 @@ def facts_save(
         checksum=checksum,
         facts=json.loads(text),
         job=job,
-        full=full,
         total_look_up=total_look_up,
         model=model,
         date=line.date,

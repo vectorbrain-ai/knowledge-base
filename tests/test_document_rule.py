@@ -1,7 +1,7 @@
 """Tests of `rules.document_rule`: phase, core documents, own work, logs and images, number of
 documents.
 
-The rule reads nothing; paths, data and "with text" come as values.
+The rule reads nothing; paths, data and "with text" come with the lines of the manifest.
 """
 
 import unicodedata
@@ -24,11 +24,15 @@ PHASES = [
 
 
 def document(rel_path: str, *, day: int = 1, checksum: str | None = None, **further):
-    return document_rule.Document(
-        rel_path=rel_path,
-        date=datetime(2026, 3, day, 9, 0, 0),
+    return entry(
+        rel_path,
         checksum=checksum or f"p-{rel_path}",
-        **{"with_text": True, **further},
+        **{
+            "date": datetime(2026, 3, day, 9, 0, 0),
+            "text_source": "text",
+            "with_text": True,
+            **further,
+        },
     )
 
 
@@ -38,10 +42,9 @@ def entry(rel_path: str, **further) -> domain.ManifestEntry:
         rel_path=rel_path,
         name=name,
         extension=name.rpartition(".")[2],
-        date=DAY,
         size=10,
         kind="text-pdf",
-        **{"checksum": "0" * 64, **further},
+        **{"date": DAY, "checksum": "0" * 64, **further},
     )
 
 
@@ -140,6 +143,64 @@ def test_same_checksum_only_once():
     ]
     cores = document_rule.core_documents(documents, ["vertrag"])
     assert [core.rel_path for core in cores] == ["Neu/Vertrag Kopie.pdf", "Vertrag anders.pdf"]
+
+
+def test_core_documents_mail_counts_by_its_send_date():
+    sent = datetime(2026, 3, 9, 8, 0, 0)
+    documents = [
+        document("Vertrag.pdf", day=5),
+        document("Vertrag.msg", day=1, date_mail=sent),
+    ]
+    terms = ["vertrag"]
+    cores = document_rule.core_documents(documents, terms)
+    assert [(core.rel_path, core.date.day) for core in cores] == [
+        ("Vertrag.msg", 9),
+        ("Vertrag.pdf", 5),
+    ]
+    assert document_rule.newest_open(documents, terms, []) == "2026-03-09"
+    assert document_rule.newest_open(documents, terms, ["p-Vertrag.msg"]) == "2026-03-05"
+    assert document_rule.newest_open(documents, terms, ["p-Vertrag.msg", "p-Vertrag.pdf"]) is None
+
+
+def test_core_documents_only_counted_files():
+    """The term stands only in the path of a copy in the archive, which does not count beside the
+    loose file; a content that lies only in the archive does."""
+    documents = [
+        document("Brief.pdf", checksum="equal"),
+        document("Paket.zip › Vertrag.pdf", checksum="equal", archive="Paket.zip"),
+        document("Paket.zip › Vertrag 2.pdf", archive="Paket.zip"),
+    ]
+    cores = document_rule.core_documents(documents, ["vertrag"])
+    assert [core.rel_path for core in cores] == ["Paket.zip › Vertrag 2.pdf"]
+
+
+def test_unreadable_loose_file_has_no_text_even_if_a_copy_was_read():
+    unread = {"with_text": False, "text_source": None}
+    copy = document("Paket.zip › Vertrag.pdf", checksum="equal", archive="Paket.zip")
+    documents = [
+        document("Vertrag.pdf", checksum="equal", **unread),
+        copy,
+        document("Vertrag leer.pdf", with_text=False),
+        document("Vertrag/Bild.jpg", with_text=False),
+        document("Vertrag/Brief.pdf"),
+    ]
+    assert document_rule.texts(documents) == {"p-Vertrag/Brief.pdf"}
+    assert [d.rel_path for d in document_rule.documents(documents)] == ["Vertrag/Brief.pdf"]
+    cores = document_rule.core_documents(documents, ["vertrag"])
+    assert [core.rel_path for core in cores] == ["Vertrag/Brief.pdf"]
+    # An unread copy in a series or in another archive takes nothing away
+    series = document("Vertrag/V_01.pdf", checksum="equal", series="Vertrag", **unread)
+    other = document("A.zip › Vertrag.pdf", checksum="equal", archive="A.zip", **unread)
+    assert document_rule.texts([series, other, copy]) == {"equal"}
+
+
+def test_documents_once_per_content_without_series():
+    documents = [
+        document("Alt/Brief.pdf", checksum="equal"),
+        document("Neu/Brief.pdf", checksum="equal"),
+        document("Serie/S_01.pdf", series="Serie"),
+    ]
+    assert document_rule.documents(documents) == (documents[0],)
 
 
 def test_empty_term_list_no_core_documents():
@@ -262,3 +323,8 @@ def test_number_of_documents_single_series_members_and_archive_contents_of_the_i
         "Plaene.zip › Plan 1.pdf",
     ]
     assert document_rule.count_documents(entries, loose={"5" * 64}) == 5
+
+
+def test_outer_is_the_part_on_the_server():
+    assert document_rule.outer("x/a.zip › b.msg › c.pdf") == "x/a.zip"
+    assert document_rule.outer("x/a.pdf") == "x/a.pdf"

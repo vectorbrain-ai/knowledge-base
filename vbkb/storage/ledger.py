@@ -88,9 +88,7 @@ ADDON_PREFIX = "addon_"
 
 _UNIT = {
     domain.AttemptType.READ: domain.AttemptFile,
-    domain.AttemptType.DEPTH: domain.AttemptFile,
     domain.AttemptType.CASE: domain.AttemptCase,
-    domain.AttemptType.DEPTH_CASE: domain.AttemptCase,
     domain.AttemptType.AI: domain.AttemptAi,
 }
 _RUN_EVENT = frozenset({domain.Event.RUN_BEGIN, domain.Event.RUN_FINISH})
@@ -712,27 +710,6 @@ def _core_unit(
     return domain.AttemptAi(step=domain.AiStep(step), inputs=inputs)
 
 
-def dossier_with_result_to(
-    book: Ledger,
-    *,
-    kind: domain.AttemptType | str,
-    result: domain.Result | str,
-    to: int,
-) -> list[str]:
-    """Dossiers with an attempt of this type and this result with `id` after `to`, each dossier
-    once, ordered by their last such attempt; open ones do not count. `type` is a
-    core type or a registered attempt type."""
-    name = _type_name(attempt_type(book, kind))
-    result = domain.Result(result)
-    lines = _read(
-        book,
-        "SELECT dossier_id FROM attempt WHERE type = ? AND result = ? AND id > ? "
-        "GROUP BY dossier_id ORDER BY max(id)",
-        (name, result.value, to),
-    )
-    return [dossier_id for (dossier_id,) in lines]
-
-
 # --- Tables without an attempt --------------------------------------------------------------
 
 
@@ -894,7 +871,6 @@ class FactLine:
     checksum: str
     facts: str
     job: str
-    full: bool
     total_look_up: bool
     model: str
     date: datetime
@@ -977,18 +953,17 @@ def fact_enter(
     checksum: str,
     facts: str,
     job: str,
-    full: bool,
     total_look_up: bool,
     model: str,
 ) -> FactLine:
     """Appends a line to `fact`; `date` is the time of the entry. For a checksum only the last
-    line counts later. An empty text or a value that is neither a text nor a
+    line counts later. The column `full` is always yes and never read: there is only one, whole
+    text per file. An empty text or a value that is neither a text nor a
     yes/no is a `ValueError`; nothing is written then."""
     _text_required("checksum", checksum)
     _text_required("facts", facts)
     _text_required("job", job)
     _text_required("model", model)
-    full_text = _yes_no(full)
     look_up_text = _yes_no(total_look_up)
     text, now = _now()
     with _write(book) as connection:
@@ -1001,7 +976,7 @@ def fact_enter(
                 checksum,
                 facts,
                 job,
-                full_text,
+                _YES,
                 look_up_text,
                 model,
                 text,
@@ -1012,7 +987,6 @@ def fact_enter(
         checksum=checksum,
         facts=facts,
         job=job,
-        full=full,
         total_look_up=total_look_up,
         model=model,
         date=now,
@@ -1025,7 +999,7 @@ def fact_lines(book: Ledger, checksums: Iterable[str] | None = None) -> list[Fac
     named, values = _named(checksums)
     lines = _read(
         book,
-        "SELECT id, checksum, facts, job, full, total_look_up, model, date FROM fact "
+        "SELECT id, checksum, facts, job, total_look_up, model, date FROM fact "
         f"WHERE id IN (SELECT max(id) FROM fact {named}GROUP BY checksum) ORDER BY id",
         values,
     )
@@ -1035,7 +1009,6 @@ def fact_lines(book: Ledger, checksums: Iterable[str] | None = None) -> list[Fac
             checksum=checksum,
             facts=facts,
             job=job,
-            full=full == _YES,
             total_look_up=look_up == _YES,
             model=model,
             date=clock.time_fact_read(date),
@@ -1045,7 +1018,6 @@ def fact_lines(book: Ledger, checksums: Iterable[str] | None = None) -> list[Fac
             checksum,
             facts,
             job,
-            full,
             look_up,
             model,
             date,
@@ -1280,10 +1252,9 @@ def last_runs(book: Ledger) -> dict[str, LastRun]:
 
 
 def last_reading(book: Ledger, count: int) -> tuple[int, int]:
-    """The last `count` finished read attempts (`read`, `depth`; result `ok`, `error` or
+    """The last `count` finished attempts of type `read` (result `ok`, `error` or
     `timeout`) as (read, failed); failed means `error` or `timeout`.
     Open ones and `environment` do not count; if there are fewer, all count."""
-    types = (domain.AttemptType.READ, domain.AttemptType.DEPTH)
     results = (
         domain.Result.OK,
         domain.Result.ERROR,
@@ -1292,11 +1263,11 @@ def last_reading(book: Ledger, count: int) -> tuple[int, int]:
     lines = _read(
         book,
         "SELECT count(*), coalesce(sum(result != ?), 0) FROM ("
-        "SELECT result FROM attempt WHERE type IN (?, ?) AND result IN (?, ?, ?) "
+        "SELECT result FROM attempt WHERE type = ? AND result IN (?, ?, ?) "
         "ORDER BY id DESC LIMIT ?)",
         [
             domain.Result.OK.value,
-            *(kind.value for kind in types),
+            domain.AttemptType.READ.value,
             *(e.value for e in results),
             count,
         ],

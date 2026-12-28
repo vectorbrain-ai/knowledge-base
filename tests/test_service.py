@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import queue
 import shutil
 import sys
 import threading
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from tests import connector_example, quota_example
+from tests import addon_example, connector_example, quota_example
 from tests.environment import locations as test_locations
 from tests.environment import places
 from tests.environment.fake_clock import FakeClock
@@ -26,10 +27,10 @@ from tests.environment.smtp_replace import SmtpReplace
 from vbkb import domain
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
-from vbkb.flows import ai_round, deep_scan_trace, run, service
+from vbkb.flows import ai_round, run, service, tick
 from vbkb.render import wording
 from vbkb.rules import fault_state
-from vbkb.storage import dossier_key, inbox, ledger, manifest, notice_folder, pulse
+from vbkb.storage import dossier_key, inbox, ledger, manifest, notice_folder, pulse, web_folder
 from vbkb.tasks import faults, feedback, web_output
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
@@ -40,7 +41,6 @@ TICK_S = 300
 DAEMON_S = 60  # default of `times.daemon_s`: the step of the pause
 STEPS = TICK_S // DAEMON_S
 TRIGGER = domain.FaultTrigger
-DEPTH_CASE = domain.AttemptType.DEPTH_CASE
 
 
 def _source(kind: str, order: int) -> dict:
@@ -124,9 +124,6 @@ class World:
     def reading(self) -> list[domain.Attempt]:
         return ledger.attempts(self.book(), types=[domain.AttemptType.CASE])
 
-    def depth(self) -> list[str]:
-        return [v.unit.folder_name for v in ledger.attempts(self.book(), types=[DEPTH_CASE])]
-
 
 @pytest.fixture
 def fake_clock(monkeypatch) -> FakeClock:
@@ -150,10 +147,6 @@ def world(tmp_path, fake_clock, monkeypatch):
             "machine": {"worker": 1},
             "ai": {"connector": "claude", "quota": "brake"},
             "times": {"tick_s": TICK_S},
-            "features": {
-                "deep_scan": {"enabled": False, "extensions": ["txt"]},
-                "full_text": {"enabled": False},
-            },
         },
         example=False,
     )
@@ -163,12 +156,6 @@ def world(tmp_path, fake_clock, monkeypatch):
     log.setup()
     if (location.log_folder / ledger.FILE_NAME).exists():
         ledger.close(ledger.open_ledger(location.log_folder))
-
-
-def _full_text_enabled(world: World, enabled: bool = True, deep_scan: bool = True) -> None:
-    world.location.config_change(
-        {"features": {"deep_scan": {"enabled": deep_scan}, "full_text": {"enabled": enabled}}}
-    )
 
 
 # --- Start, lock, wakefulness -------------------------------------------------------------------
@@ -429,21 +416,20 @@ def test_start_check_log_without_catalog_lines(world, caplog):
     assert "nicht erreichbar" not in caplog.text
 
 
-# --- Reading: sweep, poll, full text ------------------------------------------------------------
+# --- Reading: sweep, poll -----------------------------------------------------------------------
 
 
 def test_poll_by_day_sweep_once_at_night(world):
     """By day only poll; in the quiet window one sweep
-    per night, then in the night rounds full text and poll; the next evening a sweep again."""
+    per night, then the poll again; the next evening a sweep again."""
     world.case("1001_Halle")
-    _full_text_enabled(world)
 
     world.launch(rounds=2)
     assert world.runs() == ["poll", "poll"]
 
     world.fake_clock.places(TUESDAY_23)
     world.launch(rounds=3)
-    assert world.runs()[2:] == ["sweep", "full_text", "poll", "full_text", "poll"]
+    assert world.runs()[2:] == ["sweep", "poll", "poll"]
 
     world.fake_clock.places(TUESDAY_23 + timedelta(days=1))
     world.launch()
@@ -463,79 +449,6 @@ def test_one_sweep_per_day_at_the_weekend(world):
     world.launch()
 
     assert world.runs() == ["sweep", "poll", "poll", "poll", "sweep"]
-
-
-def test_night_sequence_without_pause_after_remaining_work(world, monkeypatch):
-    """Sweep, full text
-    with budget, poll, rest of the full text, poll; after a round with remaining work no pause,
-    otherwise the tick."""
-    world.case("1001_Halle")
-    world.fake_clock.places(TUESDAY_23)
-    steps: list[str] = []
-    answers = [deep_scan_trace.BUDGET, None]
-
-    def full_text(round_, **more):
-        steps.append("full_text")
-        return deep_scan_trace.FullText(reason=answers.pop(0))
-
-    traverse = run.traverse
-
-    def with_write(round_, *, run_type, **more):
-        steps.append(run_type)
-        return traverse(round_, run_type=run_type, **more)
-
-    monkeypatch.setattr(deep_scan_trace, "full_text", full_text)
-    monkeypatch.setattr(run, "traverse", with_write)
-
-    result = world.launch(rounds=3)
-
-    assert steps == ["sweep", "full_text", "poll", "full_text", "poll"]
-    assert world.fake_clock.pauses == [DAEMON_S] * STEPS
-    assert [r.pause for r in result.rounds] == [True, False, True]
-
-
-def test_service_warm_up_not_by_day(world):
-    """Active cases, two rounds by day → none reads a full text."""
-    world.case("1001_Halle", time=TUESDAY_10 - timedelta(days=1))
-    _full_text_enabled(world)
-
-    world.launch(rounds=2)
-
-    assert world.depth() == []
-    assert "full_text" not in world.runs()
-
-
-@pytest.mark.parametrize("full_text, deep_scan", [(False, True), (True, False)])
-def test_full_text_off_without_feature_or_deep_scan(world, full_text, deep_scan):
-    """Full text or deep scan off → at night in two rounds no free folder
-    is read deep."""
-    world.unit("Vorlagen", "Vorlage\n")
-    _full_text_enabled(world, full_text, deep_scan)
-    world.fake_clock.places(TUESDAY_23)
-
-    world.launch(rounds=2)
-
-    assert world.depth() == []
-    assert "full_text" not in world.runs()
-
-
-def test_service_full_text_at_night_not_by_day(world):
-    """Full text on; by day two rounds → nothing read deep; at night the
-    second round (after the sweep of the first) reads all free folders."""
-    world.unit("Vorlagen", "Vorlage\n")
-    world.unit("Muster", "Muster\n")
-    _full_text_enabled(world)
-
-    world.launch(rounds=2)
-    assert world.depth() == []
-
-    world.fake_clock.places(TUESDAY_23)
-    world.launch()
-    assert world.depth() == []
-    world.fake_clock.before_places(timedelta(minutes=5))
-    world.launch()
-
-    assert sorted(world.depth()) == ["Muster", "Vorlagen"]
 
 
 def test_new_case_comes_with_the_sweep(world, caplog):
@@ -571,25 +484,275 @@ def test_service_without_manifests_rereads_and_the_dossier_stays(world):
     assert len(world.reading()) == 2
 
 
-def test_long_steps_get_the_checkmark_of_the_tick(world, monkeypatch):
-    """Requests, full text
-    and reading get the checkmark `meanwhile` of the tick."""
-    world.fake_clock.places(TUESDAY_23 + timedelta(minutes=30))
-    world.launch()  # sweep of this night
-    names = (
-        "vbkb.flows.deep_scan_trace.request_serve",
-        "vbkb.flows.requests.dossier_serve",
-        "vbkb.flows.deep_scan_trace.full_text",
-        "vbkb.flows.run.traverse",
-    )
-    seen = [places.with_write(monkeypatch, name) for name in names]
+# --- The tick beside requests and reading -------------------------------------------------------
+
+
+def _threads_of_the_tick() -> list[threading.Thread]:
+    return [thread for thread in threading.enumerate() if thread.name == tick.THREAD]
+
+
+def test_tick_runs_beside_requests_and_reading_only(world, monkeypatch):
+    """Requests of both kinds and reading have the thread of the tick beside them; the heartbeat at
+    the end of the round comes after its end."""
+    beside: list[tuple[str, int]] = []
+    for name in ("requests.serve", "run.traverse", "tick._heartbeat_write"):
+        places.feed(
+            monkeypatch,
+            f"vbkb.flows.{name}",
+            error=None,
+            action=lambda name=name: beside.append((name, len(_threads_of_the_tick()))),
+            permanent=True,
+        )
 
     world.launch()
 
-    for place in seen:
-        assert len(place.calls) == 1, place.name
-        assert callable(place.calls[0].kwargs["meanwhile"]), place.name
-        assert place.calls[0].kwargs.get("service", True) is True
+    assert beside == [
+        ("requests.serve", 1),
+        ("requests.serve", 1),
+        ("run.traverse", 1),
+        ("tick._heartbeat_write", 0),
+    ]
+
+
+def test_heartbeat_goes_on_during_a_long_case(world, monkeypatch):
+    """One case lasts longer than two ticks: meanwhile two heartbeats are written, and they say
+    that a run is going on."""
+    monkeypatch.setattr(tick, "_interval_s", lambda round_: 0.01)
+    world.case("1001_Halle")
+    _web(world).mkdir()  # as after the first run
+    written: queue.Queue[dict] = queue.Queue()
+    write = web_folder.state_write
+
+    def record(web, content):
+        write(web, content)
+        written.put(content)
+
+    monkeypatch.setattr(web_folder, "state_write", record)
+    during: list[dict] = []
+
+    def long_case() -> None:
+        for _ in range(2):
+            during.append(written.get(timeout=30))
+            world.fake_clock.before_places(timedelta(seconds=TICK_S))
+
+    _during(monkeypatch, "vbkb.tasks.case_read.read", long_case)
+
+    result = world.launch()
+
+    times = [datetime.fromisoformat(content["time"]) for content in during]
+    assert times[1] - times[0] >= timedelta(seconds=TICK_S)
+    assert during[1]["running"]["run_type"] == "poll"
+    assert result.rounds[0].iteration.outcome is run.Outcome.FINISHED
+
+
+@pytest.mark.parametrize("error", [RuntimeError("broken"), domain.RunImpossible("share gone")])
+def test_error_in_the_tick_does_not_cost_the_run(world, monkeypatch, caplog, error):
+    """The error costs only its tick: the next one tries again, the case is read."""
+    monkeypatch.setattr(tick, "_interval_s", lambda round_: 0.01)
+    world.case("1001_Halle")
+    twice = threading.Event()
+    heartbeat = tick.Tick.heartbeat
+    tries: list[int] = []
+
+    def fails_beside(self, round_, *, immediately=False):
+        if immediately:
+            return heartbeat(self, round_, immediately=True)
+        tries.append(1)
+        if len(tries) == 2:
+            twice.set()
+        raise error
+
+    monkeypatch.setattr(tick.Tick, "heartbeat", fails_beside)
+    waited: list[bool] = []
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: waited.append(twice.wait(30)))
+
+    result = world.launch()
+
+    assert waited == [True]
+    assert result.rounds[0].failed is None
+    assert result.rounds[0].iteration.outcome is run.Outcome.FINISHED
+    assert len(world.reading()) == 1
+    assert f"Tick skipped ({error})" in caplog.text
+
+
+def test_reading_and_tick_at_the_same_time(world, monkeypatch, caplog):
+    """Many cases with web output after each, beside them ticks without a pause: ledger,
+    overview, page "KI-Kontingent", daemons and the settings read anew get along. Nothing fails, and
+    the page and its card are there together at the end."""
+    names = [f"{number}_Halle" for number in range(1001, 1013)]
+    for name in names:
+        world.case(name)
+    world.request("1001")
+    monkeypatch.setattr(tick, "_interval_s", lambda round_: 0)
+    monkeypatch.setattr(tick._Counter, "due", lambda counter, interval_s: True)
+    monkeypatch.setattr(run, "OVERVIEW_S", 0)
+    started: list[object] = []
+    monkeypatch.setattr(
+        processes, "detached", lambda *arguments, **more: started.append(arguments) or 4711
+    )
+    during: list[int] = []
+    ticks = places.with_write(monkeypatch, "vbkb.tasks.heartbeat.state_write")
+    _during(
+        monkeypatch,
+        "vbkb.tasks.case_read.read",
+        *[lambda: during.append(len(ticks.calls))] * (len(names) + 1),
+    )
+    daemon = addon_example.daemon(world.location.work_dir)
+
+    result = world.launch(rounds=2, load=_ai_load(), daemons=[daemon])
+
+    assert [r.failed for r in result.rounds] == [None, None]
+    assert sorted(set(_names_read(world))) == names
+    assert all(attempt.result is domain.Result.OK for attempt in world.reading())
+    assert during[-1] > during[0] and started
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
+    web = _web(world)
+    assert (web / AI_PAGE).is_file()
+    assert f'href="{AI_PAGE}"' in (web / "index.html").read_text(encoding="utf-8")
+    assert web_folder.state_read(web)["incident"] == []
+
+
+# --- A request during reading -------------------------------------------------------------------
+
+
+def _during(monkeypatch, name: str, *actions) -> places.Place:
+    """Runs one of `actions` at each of the first calls of the place."""
+    steps = iter(actions)
+    return places.feed(
+        monkeypatch,
+        name,
+        error=None,
+        action=lambda: next(steps, lambda: None)(),
+        permanent=True,
+    )
+
+
+def _names_read(world: World) -> list[str]:
+    return [attempt.unit.folder_name for attempt in world.reading()]
+
+
+def test_run_ends_after_the_case_when_a_request_arrives(world, monkeypatch):
+    """The case being read is finished, the next round follows without a pause, serves the
+    request and then goes on with the rest."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case(name)
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.request("1001"))
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED
+    assert len(first.iteration.was_read) == 1
+    assert first.pause is False and first.failed is None
+    assert world.fake_clock.pauses == []
+    assert second.iteration.outcome is run.Outcome.FINISHED and second.pause is True
+    assert _names_read(world) == ["1003_Turm", "1001_Halle", "1002_Lager"]
+    assert world.runs() == ["poll", "deep_scan", "poll"]
+    assert world.located(domain.RequestType.DEEP_SCAN) == []
+    assert TRIGGER.ROUND not in world.open()
+
+
+def test_run_ends_while_listing_when_a_request_arrives(world, monkeypatch):
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case(name)
+    _during(monkeypatch, "vbkb.tasks.case_read.list_files", lambda: world.request("1001", "hub"))
+
+    first, _ = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED
+    assert first.iteration.was_read == () and first.pause is False
+    assert _names_read(world) == ["1001_Halle", "1003_Turm", "1002_Lager"]
+
+
+def test_request_that_stays_does_not_end_the_next_run(world, monkeypatch):
+    """A dossier request waits for the AI and stays; it ends one run, not every later one."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm", "1004_Tor"):
+        world.case(name)
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.request("1001", "hub"))
+
+    result = world.launch(rounds=2)
+
+    assert [r.iteration.outcome for r in result.rounds] == [
+        run.Outcome.INTERRUPTED,
+        run.Outcome.FINISHED,
+    ]
+    assert len(result.rounds[1].iteration.was_read) == 2
+    assert world.located(domain.RequestType.HUB) == ["1001.json"]
+
+
+def test_request_during_the_serving_ends_the_run_after_it(world, monkeypatch):
+    """What arrives while another request is served was not there before: it is next."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case(name)
+    world.request("1001")
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.request("1002"))
+
+    result = world.launch(rounds=2)
+
+    assert result.rounds[0].iteration.outcome is run.Outcome.INTERRUPTED
+    assert _names_read(world) == ["1001_Halle", "1002_Lager", "1003_Turm"]
+
+
+def test_same_request_asked_again_ends_the_run(world, monkeypatch):
+    """The same file with a new time is a new request."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case(name)
+    world.request("1001", "hub")
+    file = locations.compose(world.round).inbox / inbox.DOSSIER_FOLDER / "1001.json"
+    test_locations.time_set(file, TUESDAY_10)
+    _during(
+        monkeypatch,
+        "vbkb.tasks.case_read.read",
+        lambda: None,  # the request itself
+        lambda: test_locations.time_set(file, TUESDAY_10 + timedelta(minutes=1)),
+    )
+
+    result = world.launch(rounds=2)
+
+    assert [r.iteration.outcome for r in result.rounds] == [
+        run.Outcome.INTERRUPTED,
+        run.Outcome.FINISHED,
+    ]
+
+
+def test_interrupted_sweep_is_due_again_in_the_window(world, monkeypatch):
+    """An interrupted sweep does not count as complete: the next round goes on with a sweep."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case(name)
+    world.fake_clock.places(TUESDAY_23)
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.request("1001"))
+
+    world.launch(rounds=3)
+
+    assert world.runs() == ["sweep", "deep_scan", "sweep", "poll"]
+
+
+def test_unreadable_inbox_does_not_stop_the_run(world, monkeypatch, caplog):
+    """One warning per round, the reading goes through."""
+    world.case("1001_Halle")
+    world.case("1002_Lager")
+    places.feed(
+        monkeypatch, "vbkb.storage.inbox.pending", error=OSError("share gone"), permanent=True
+    )
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED and only.pause is True
+    assert len(only.iteration.was_read) == 2
+    assert caplog.text.count("share gone") == 1
+
+
+def test_interrupted_run_leaves_the_round_fault_in_place(world, monkeypatch):
+    """Neither failed nor gone through: an open "round" fault stays open until a run ends."""
+    world.case("1001_Halle")
+    world.case("1002_Lager")
+    places.feed(monkeypatch, "vbkb.storage.manifest.stock", error=RuntimeError("broken"))
+    world.launch()
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.request("1001"))
+
+    world.launch()
+    assert TRIGGER.ROUND in world.open()
+    world.launch()
+    assert TRIGGER.ROUND not in world.open()
 
 
 # --- Requests -----------------------------------------------------------------------------------
@@ -628,18 +791,19 @@ def test_ambiguous_dossier_request_is_receipted_by_the_service(world, monkeypatc
 
 
 def test_error_in_the_requests_costs_only_that_step(world, monkeypatch, caplog):
-    """An error when serving the requests costs only that step (line in the
-    log); the poll still comes, no "round" fault."""
+    """An error when serving the requests of one kind costs only that step (line in the
+    log); the other kind and the poll still come, no "round" fault."""
     world.case("1001_Halle")
+    world.request("1001", "hub")
     places.feed(
         monkeypatch,
-        "vbkb.flows.requests.dossier_serve",
+        "vbkb.flows.requests.serve",
         error=RuntimeError("Briefkasten kaputt"),
     )
 
     result = world.launch()
 
-    assert world.runs() == ["poll"]
+    assert world.runs() == ["case", "poll"]
     assert TRIGGER.ROUND not in world.open()
     assert result.rounds[0].failed is None
     assert "Briefkasten kaputt" in caplog.text
@@ -756,10 +920,11 @@ def test_one_tick_for_all_rounds(world, monkeypatch):
     """Two rounds shortly after each other start the
     service once, not per round."""
     world.case("1001_Halle")
+    run_round = service.run_round
     monkeypatch.setattr(
-        deep_scan_trace,
-        "full_text",
-        lambda round_, **more: deep_scan_trace.FullText(reason=deep_scan_trace.BUDGET),
+        service,
+        "run_round",
+        lambda *arguments: dataclasses.replace(run_round(*arguments), pause=False),
     )
     started: list[int] = []
     monkeypatch.setattr(processes, "detached", lambda command, **more: started.append(1) or 1)
@@ -910,7 +1075,7 @@ def test_quota_waits_in_the_window_ai_round_and_tick_of_the_notices(world, monke
 
 
 def _notice(world: World, case: str) -> dict:
-    target = feedback.target(world.round, service=True)
+    target = feedback.target(world.round)
     [entry] = [
         e
         for e in notice_folder.own(target.folder)
@@ -1315,7 +1480,7 @@ def test_switching_to_energy_saving_releases_from_the_next_step(world, holds, mo
 
 
 def test_round_without_pause_decides_with_the_config_read_anew(world, holds, monkeypatch):
-    """A round without a pause (full text budget used up) is followed at once by the next; the
+    """A round without a pause is followed at once by the next; the
     mode switched to continuous operation during the first round counts for the second."""
     _energy_saving(world)
     run_round = service.run_round
@@ -1332,6 +1497,19 @@ def test_round_without_pause_decides_with_the_config_read_anew(world, holds, mon
     world.launch(rounds=2)
 
     assert holds.at_round == [1, 1]
+
+
+def test_round_without_pause_keeps_the_hold_after_waking(world, holds, monkeypatch):
+    """Energy saving mode: the round that follows an interrupted one at once is its continuation
+    and held like it; only after a pause the machine may sleep."""
+    _energy_saving(world)
+    world.case("1001_Halle")
+    world.case("1002_Lager")
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.request("1001"))
+
+    world.launch(rounds=3)
+
+    assert holds.at_round == [1, 1, 0]
 
 
 def test_wake_time_passed_in_the_pause_ends_it_next_round_held(world, holds, monkeypatch, caplog):
@@ -1498,39 +1676,25 @@ def test_no_wake_time_where_waking_is_not_set_up(world, holds, monkeypatch, capl
     assert "Planned wake time" not in caplog.text
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="SetThreadExecutionState is Windows only")
 def test_failed_hold_is_a_warning_the_loop_goes_on(world, monkeypatch, caplog):
-    """`SetThreadExecutionState` fails on taking the hold: a warning, the service runs on; on
-    releasing it as well."""
+    """`SetThreadExecutionState` fails on taking the hold and on releasing it: warnings, the
+    service runs on."""
 
-    @contextlib.contextmanager
-    def failing() -> Iterator[None]:
-        raise OSError(87, "the parameter is incorrect")
-        yield
-
-    monkeypatch.setattr(processes, "awake_held", failing)
-    with caplog.at_level(logging.INFO, logger="vbkb"):
-        result = world.launch(rounds=2)
-    assert len(result.rounds) == 2
-    assert "Keeping the machine awake failed" in caplog.text
-
-    @contextlib.contextmanager
-    def release_fails() -> Iterator[None]:
-        yield
+    def refused(flags: int) -> None:
         raise OSError(87, "the parameter is incorrect")
 
-    monkeypatch.setattr(processes, "awake_held", release_fails)
-    monkeypatch.setattr(processes, "held_in_continuous_operation", lambda: True)
+    monkeypatch.setattr(processes, "_awake_warned", False)
+    monkeypatch.setattr(processes, "_execution_condition", refused)
+    world.case("1001_Halle")
 
-    def switch(number: int) -> None:
-        if number == 2:
-            _energy_saving(world)
+    result = world.launch(rounds=2)
 
-    holds = Holds()
-    _sleep_hook(world, monkeypatch, holds, switch)
-    with caplog.at_level(logging.INFO, logger="vbkb"):
-        result = world.launch(rounds=2)
-    assert len(result.rounds) == 2
-    assert "Releasing the awake hold failed" in caplog.text
+    assert [r.failed for r in result.rounds] == [None, None]
+    assert len(world.reading()) == 1
+    assert caplog.text.count("The machine is not kept awake") == 1
+    assert "The awake hold is not released" in caplog.text
+    assert processes.awake_depth() == 0
 
 
 def test_pause_step_is_at_most_a_minute(world, monkeypatch):

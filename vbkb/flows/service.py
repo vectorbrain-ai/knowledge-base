@@ -15,9 +15,10 @@ task scheduler: it is started and ends.
    (`alert`), also after a failed check as long as the config is readable; it loads the AI
    connector for its check via `load`.
 2. The daemons of the add-ons, if their tick is due — also after a failed check.
-3. Requests: deep scan requests (feature `deep_scan`) and dossier requests.
-4. Reading: the sweep if it is due according to the system log — then only it; otherwise the full
-   text (only in the quiet window, with its budget) and after it the poll.
+3. Requests: deep scan requests, then dossier requests.
+4. Reading: the sweep if it is due according to the system log, otherwise the poll. It ends
+   early (`run.Outcome.INTERRUPTED`) as soon as a request lies there that did not before step 3;
+   one that stays pending does not end it again.
 5. The suspicion of encryption (`suspicion.last`, `suspicion.share_percent`).
 6. The heartbeat, at the end of every round, also after a failed check or round; with the
    way to the AI connector (`load`, from the caller) including `ai_condition` and the page
@@ -26,17 +27,18 @@ task scheduler: it is started and ends.
 After every round, before an awake hold ends, the notice board entries are renewed once (feature
 `notices`, `_NotifyTick`), so that they outlast the next planned sleep.
 
-The long steps get the checkmark of the tick (`meanwhile`). An error in the requests or in the
-full text costs only this step (line in the log). If the sweep or the poll fails or a program
-error goes through the round, the fault "round" is open ("<error type>: <text>"); it is over
-with the first round whose sweep or poll goes through. If ingest is occupied (run by hand),
-reading is skipped in this round, without a fault.
+During the steps 3 and 4 the tick goes on in a thread of its own (`Tick.running`), so that a case
+that takes hours does not silence the heartbeat. An error in the requests of one kind
+costs only this step (line in the log). If the sweep or the poll fails or a program error goes
+through the round, the fault "round" is open ("<error type>: <text>"); it is over with the first
+round whose sweep or poll goes through; an interrupted one changes nothing. If ingest is occupied
+(run by hand), reading is skipped in this round, without a fault.
 
-**Pause:** one tick (`times.tick_s`) after the end of the round, by the wall clock in steps of
+**Pause:** none after an interrupted reading, the next round serves the request at once.
+Otherwise one tick (`times.tick_s`) after the end of the round, by the wall clock in steps of
 `times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S` (so that waking by the wake timer is noticed
 before Windows sends the machine back to sleep); at every step the daemons start that are due by
-their own interval (`times.daemon_s`). If the full text has used up its budget
-(something is still open), the next round follows at once. `RunImpossible` is caught only here
+their own interval (`times.daemon_s`). `RunImpossible` is caught only here
 (and in the run): the round reports it as a fault, the service never ends on a round. An abort
 (Ctrl+C, crash) goes through; lock, awake hold and notices tick are released.
 
@@ -44,9 +46,10 @@ their own interval (`times.daemon_s`). If the full text has used up its budget
 `time_rule.stay_awake` decides with the config read last. In continuous operation the machine
 stays awake throughout, without a gap, where the system is held then
 (`processes.held_in_continuous_operation`: Windows). In energy saving mode (all seven days rest
-days), and on Linux always, only the first round after the start or after waking is held (waking:
-a gap far longer than a step; the pause ends, the next round follows at once), and the pause while
-the afterglow (`times.afterglow_min`) after the end of the last addon attempt in the ledger runs.
+days), and on Linux always, only the first round after the start or after waking is held, with
+those that follow it without a pause (waking: a gap far longer than a step; the pause ends, the
+next round follows at once), and the pause while the afterglow (`times.afterglow_min`) after the
+end of the last addon attempt in the ledger runs.
 The places that work hold the machine awake themselves while they work.
 """
 
@@ -60,10 +63,10 @@ from pathlib import Path
 from vbkb import domain
 from vbkb.base import clock, locks, log
 from vbkb.config import locations, module_directory, settings
-from vbkb.flows import ai_round, deep_scan_trace, requests, run, tick
+from vbkb.flows import ai_round, requests, run, tick
 from vbkb.render import wording
 from vbkb.rules import time_rule
-from vbkb.storage import ledger
+from vbkb.storage import inbox, ledger
 from vbkb.tasks import alert, faults, feedback, start_check
 
 SERVICE_LOCK = "service.lock"
@@ -89,14 +92,13 @@ class Outcome(enum.StrEnum):
 @_fixed
 class Round:
     """What a round did. `start_check`: its error lines, empty means passed; `was_read`:
-    the run type of the reading (`sweep`, `poll`) or empty; `iteration`, `full_text`: their results;
+    the run type of the reading (`sweep`, `poll`) or empty; `iteration`: its result;
     `failed`: the text of the fault "round" if the round failed; `pause`: whether a tick of pause
     follows."""
 
     start_check: tuple[str, ...] = ()
     was_read: str | None = None
     iteration: run.Iteration | None = None
-    full_text: deep_scan_trace.FullText | None = None
     failed: str | None = None
     pause: bool = True
 
@@ -190,12 +192,13 @@ class _Loop:
     def running(self, rounds: int | None) -> list[Round]:
         running: list[Round] = []
         number = 0
-        woke = True  # the first round after the start is held as a whole
+        # The first round after the start is held as a whole, up to the next pause
+        woke = True
         addon_end = None if self.afterglow is None else self.afterglow.end
         with ai_round.Awake(addon_end=addon_end) as awake:
             while True:
-                # Read anew: a round without a pause (full text with its budget used up) follows
-                # at once, and the mode of operation may have changed in the meantime
+                # Read anew: a round without a pause follows at once, and the mode of operation may
+                # have changed in the meantime
                 awake.decide(self.read(), woke=woke)
                 result = run_round(self.start, self.tick)
                 if self.notify_tick is not None:
@@ -206,7 +209,6 @@ class _Loop:
                     running.append(result)
                     if number >= rounds:
                         return running
-                woke = False
                 if result.pause:
                     if self.afterglow is not None:
                         self.afterglow.warned = False
@@ -290,8 +292,8 @@ class _Round:
     lines: tuple[str, ...] = ()
     was_read: str | None = None
     iteration: run.Iteration | None = None
-    full_text: deep_scan_trace.FullText | None = None
     failed: str | None = None
+    inbox_warned: bool = False
 
     def expire(self) -> Round:
         try:
@@ -301,14 +303,13 @@ class _Round:
             _log.error("Round failed: %s", self.failed, exc_info=error)
             _fault(self.round.start, domain.FaultTrigger.ROUND, self.failed)
         self.tick.heartbeat(self.round, immediately=True)
-        budget = self.full_text is not None and self.full_text.reason == deep_scan_trace.BUDGET
+        iteration = self.iteration
         return Round(
             start_check=self.lines,
             was_read=self.was_read,
-            iteration=self.iteration,
-            full_text=self.full_text,
+            iteration=iteration,
             failed=self.failed,
-            pause=not budget,
+            pause=iteration is None or iteration.outcome is not run.Outcome.INTERRUPTED,
         )
 
     def steps(self) -> None:
@@ -325,9 +326,11 @@ class _Round:
         book = ledger.open_ledger(round_.start.log_folder)
         faults.close(book, process=domain.Process.SERVICE, trigger=domain.FaultTrigger.PRECHECK)
         self.alert()
-        checkmark = self.tick.checkmark(round_)
-        self.requests(checkmark)
-        self.read(book, checkmark)
+        with self.tick.running(round_):
+            # Before serving: what arrives while a request is served must end the reading after it
+            before = self.pending()
+            self.requests()
+            self.read(book, stop=lambda: bool(self.pending() - before))
         faults.suspicion_check(
             book,
             process=domain.Process.SERVICE,
@@ -358,30 +361,39 @@ class _Round:
         except OSError as error:
             _log.warning("Inbox not created (%s)", log.error_text(error))
 
-    def requests(self, checkmark: Callable[[], None]) -> None:
-        """Deep scan and dossier requests; an error costs only this step."""
+    def pending(self) -> frozenset[tuple[str, str, int]]:
+        """What lies in the inbox; nothing if it is not readable (one warning per round)."""
         try:
-            deep_scan_trace.request_serve(self.round, service=True, meanwhile=checkmark)
-        except (Exception, domain.RunImpossible) as error:
-            _log.error("Deep-scan requests skipped: %s", _error_type(error))
-        try:
-            requests.dossier_serve(self.round, service=True, meanwhile=checkmark)
-        except (Exception, domain.RunImpossible) as error:
-            _log.error("Dossier requests skipped: %s", _error_type(error))
+            return inbox.pending(self.location.inbox)
+        except OSError as error:
+            if not self.inbox_warned:
+                _log.warning("Inbox not readable (%s)", log.error_text(error))
+                self.inbox_warned = True
+            return frozenset()
 
-    def read(self, book: ledger.Ledger, checkmark: Callable[[], None]) -> None:
-        """The sweep if it is due; otherwise full text and poll."""
+    def requests(self) -> None:
+        """Deep scan requests, then dossier requests; an error costs only those of its kind."""
+        for kind in (domain.RequestType.DEEP_SCAN, domain.RequestType.HUB):
+            try:
+                requests.serve(self.round, kind)
+            except (Exception, domain.RunImpossible) as error:
+                _log.error("Requests (%s) skipped: %s", kind, _error_type(error))
+
+    def read(self, book: ledger.Ledger, stop: Callable[[], bool]) -> None:
+        """The sweep if it is due; otherwise the poll. `stop`: whether a new request waits."""
         round_ = self.round
         last = time_rule.last_sweep(ledger.events(book, event=domain.Event.RUN_FINISH))
-        if time_rule.sweep_due(clock.now(), deep_scan_trace.rest(round_), last):
+        if time_rule.sweep_due(clock.now(), time_rule.quiet_rest(round_.value), last):
             _log.info("Round: sweep (tonight's sweep is due).")
             run_type = time_rule.RUN_TYPE_SWEEP
         else:
-            self.full_text_read(checkmark)
             run_type = run.RUN_TYPE_POLL
         self.was_read = run_type
         self.iteration = run.traverse(
-            round_, run_type=run_type, process=domain.Process.SERVICE, meanwhile=checkmark
+            round_,
+            run_type=run_type,
+            process=domain.Process.SERVICE,
+            stop=stop,
         )
         outcome = self.iteration.outcome
         if outcome is run.Outcome.FINISHED:
@@ -394,16 +406,6 @@ class _Round:
                 trigger=domain.FaultTrigger.ROUND,
                 text=self.failed,
             )
-
-    def full_text_read(self, checkmark: Callable[[], None]) -> None:
-        """A piece of full text (it checks switch, budget and quiet window itself); an error
-        costs only this step."""
-        try:
-            self.full_text = deep_scan_trace.full_text(
-                self.round, service=True, meanwhile=checkmark
-            )
-        except (Exception, domain.RunImpossible) as error:
-            _log.error("Full text skipped: %s", _error_type(error))
 
 
 def _error_type(error: BaseException) -> str:
@@ -430,7 +432,7 @@ def _fault(start: settings.Start, trigger: domain.FaultTrigger, text: str) -> No
 
 class _NotifyTick:
     """Renews the entries in the notice board per tick, beside the rounds in a thread of its own,
-    also during a long deep scan; once at once at start, and once at the end of every round
+    also while a long case is read; once at once at start, and once at the end of every round
     (`after_round`): after waking the machine may fall asleep again before the thread gets its
     turn. It reads the config anew per tick; without memory or without the feature it does
     nothing in this tick."""
@@ -480,10 +482,9 @@ class _NotifyTick:
             retain = timedelta(days=round_.value("features.notices.retain_days"))
             now = clock.now()
             feedback.tick(
-                feedback.target(round_, service=True, now=now),
+                feedback.target(round_, now=now),
                 inbox_location=location.inbox,
                 now=now,
-                active={domain.RequestType.DEEP_SCAN: round_.enabled("deep_scan")},
                 retain=retain,
             )
         except (Exception, domain.RunImpossible) as error:

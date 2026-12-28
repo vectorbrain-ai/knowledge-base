@@ -157,8 +157,6 @@ def test_registry_is_immutable():
 _STARTING_AT_ENGINE_ENABLED = frozenset(
     {
         "features.archives.enabled",
-        "features.deep_scan.enabled",
-        "features.full_text.enabled",
         "features.folder_directory.enabled",  # fallback of the workstation navigation
     }
 )
@@ -168,9 +166,7 @@ def test_defaults_are_neutral_nothing_armed():
     """No sources, no volume, no location, every feature off, term lists and head empty.
 
     Exception `features.archives.enabled`: the user switched it on, because attachments of mails
-    would otherwise stay unread at the customer until somebody switches it on. Likewise
-    `features.deep_scan.enabled` and `features.full_text.enabled`: with a mobile upload from free
-    folders the text reaches the memory only through the full text."""
+    would otherwise stay unread at the customer until somebody switches it on."""
     default = {name: e.default for name, e in registry.ENTRIES.items()}
     assert default["storage.sources"] == ()
     assert default["storage.blocklist"] == ()
@@ -194,7 +190,7 @@ def test_defaults_from_the_configurability_spec():
     assert default["machine.log_max_mb"] == 20
     assert default["machine.admin_idle_min"] == 30
     assert registry.ENTRIES["machine.admin_idle_min"].smallest == 1
-    assert default["machine.worker"] == 0 and default["machine.worker_depth"] == 0
+    assert default["machine.worker"] == 0
     assert default["machine.tesseract"] == "tesseract"
     assert default["machine.pdftotext"] == "pdftotext"
     assert default["machine.soffice"] == ("" if sys.platform == "win32" else "soffice")
@@ -203,11 +199,11 @@ def test_defaults_from_the_configurability_spec():
     assert default["read.series_sample"] == 3
     assert default["read.series_similar"] == 0.6
     assert default["read.ocr_language"] == "eng"
-    assert default["read.ocr_pages"] == 2
+    assert default["read.ocr_pages"] == 30
+    assert registry.ENTRIES["read.ocr_pages"].smallest == 0
     assert default["read.xlsx_max_lines"] == 5000
     assert default["read.deadline_text_s"] == 600
-    assert default["read.text_truncate"] == 4000
-    assert default["read.depth_truncate"] == 10_000_000
+    assert default["read.text_max_char"] == 10_000_000
     assert default["read.mail_extensions"] == ("msg", "eml")
     assert default["read.ignore_file_names"] == ("thumbs.db",)
     assert default["dossier.tags"] == ("case",)
@@ -392,7 +388,7 @@ def test_suspicion_last_attempts_and_share():
     assert "suspicion.period_h" not in registry.ENTRIES
 
 
-def test_one_tick_and_one_switch_for_the_full_text():
+def test_one_tick():
     """These keys do not exist (any more)."""
     names = set(registry.ENTRIES)
     omitted = {
@@ -403,12 +399,17 @@ def test_one_tick_and_one_switch_for_the_full_text():
         "features.archives.budget_min",
     }
     assert not names & omitted
-    assert not any(n.startswith(("features.vorwaermen.", "features.general.")) for n in names)
-    default = _defaults()
-    assert default["features.full_text.enabled"] is True
-    assert default["features.full_text.budget_min"] == 60
-    assert default["features.full_text.precedence"] == ()
-    assert registry.ENTRIES["features.full_text.precedence"].type is registry.Type.ITEMS
+    assert not any(
+        n.startswith(
+            (
+                "features.vorwaermen.",
+                "features.general.",
+                "features.full_text.",
+                "features.deep_scan.",
+            )
+        )
+        for n in names
+    )
 
 
 def test_no_mail_ai_and_addon_keys_in_this_series():
@@ -490,10 +491,8 @@ def test_nonsensical_alert_value_is_an_error(name, value):
 
 
 def test_features_of_the_series_with_defaults():
-    """Sidecar, base scan and deep scan, as far as this series reads."""
+    """Sidecar and base scan, as far as this series reads."""
     default = _defaults()
-    assert default["features.deep_scan.enabled"] is True
-    assert default["features.deep_scan.extensions"] == ("pdf", "docx", "xlsx", "xlsm", "txt", "md")
     assert default["features.folder_directory.enabled"] is True  # fallback of the navigation
     assert default["features.folder_directory.depth"] == 4
     assert default["features.parties.enabled"] is False
@@ -646,7 +645,6 @@ def test_lists_of_numbers_and_dates_have_their_own_types():
         ("suspicion.last", 0),
         ("suspicion.share_percent", -0.5),
         ("suspicion.share_percent", 101),
-        ("features.full_text.budget_min", -1),
         ("features.folder_directory.depth", 0),
         ("features.quote_search.coverage", 1.5),
         ("features.quote_search.coverage", -0.1),
@@ -654,7 +652,7 @@ def test_lists_of_numbers_and_dates_have_their_own_types():
         ("features.parties.context_char", -1),
         ("features.notices.retain_days", -1),
         ("features.parties.postal_code_pattern", "(offen"),
-        ("features.deep_scan.enabled", "yes"),
+        ("features.archives.enabled", "yes"),
     ],
 )
 def test_nonsensical_value_is_an_error_with_the_name(name, value):
@@ -690,7 +688,6 @@ def test_nonsensical_value_is_an_error_with_the_name(name, value):
         ("suspicion.last", 1),
         ("suspicion.share_percent", 0),
         ("suspicion.share_percent", 100),
-        ("features.full_text.budget_min", 0),
         ("features.quote_search.coverage", 0),
         ("features.quote_search.coverage", 1),
         ("features.quote_search.rarely_limit", 0),

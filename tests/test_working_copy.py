@@ -9,6 +9,7 @@ from vbkb.storage import working_copy
 
 DOSSIER = "0123456789ab"
 OTHER = "ba9876543210"
+BEGINNING = 4000
 
 
 @pytest.fixture
@@ -41,7 +42,9 @@ def test_without_dossier_id_no_copy_and_no_file(work_dir, dossier_id):
     with pytest.raises(ValueError):
         working_copy.create(work_dir, dossier_id)
     with pytest.raises(ValueError):
-        working_copy.extract_write(work_dir, dossier_id, [_document("a.pdf")], upper_limit_kb=150)
+        working_copy.extract_write(
+            work_dir, dossier_id, [_document("a.pdf")], beginning_char=BEGINNING, upper_limit_kb=150
+        )
     with pytest.raises(ValueError):
         working_copy.discard(work_dir, dossier_id)
     assert list(work_dir.rglob("*")) == []
@@ -120,6 +123,7 @@ def test_extract_lies_as_file_in_the_copy_with_text_and_source(work_dir):
             _document("Vertrag.pdf", "Der Vertrag über Äpfel.", "Vertraege/Vertrag.pdf"),
             _document("Plan.pdf", "Lageplan", "Plaene/Plan.pdf"),
         ],
+        beginning_char=BEGINNING,
         upper_limit_kb=150,
     )
     assert extract.path == _copy(work_dir) / "core_documents.md"
@@ -134,7 +138,9 @@ def test_extract_lies_as_file_in_the_copy_with_text_and_source(work_dir):
 
 def test_extract_without_hits_still_creates_a_file(work_dir):
     """The session always finds a file; without a core document it says so inside."""
-    extract = working_copy.extract_write(work_dir, DOSSIER, [], upper_limit_kb=150)
+    extract = working_copy.extract_write(
+        work_dir, DOSSIER, [], beginning_char=BEGINNING, upper_limit_kb=150
+    )
     text = extract.path.read_text(encoding="utf-8")
     assert working_copy.NONE_DOCUMENT in text and text.startswith("# Core documents")
     assert not re.search(r"[äöüÄÖÜß]", working_copy.NONE_DOCUMENT)
@@ -151,6 +157,7 @@ def test_upper_limit_cuts_and_lists_the_rest_by_name(work_dir):
         work_dir,
         DOSSIER,
         [_document("one.md", one), _document("large.md", large), _document("small.md", small)],
+        beginning_char=BEGINNING,
         upper_limit_kb=1,
     )
     assert extract.include == ("one.md", "small.md")
@@ -165,11 +172,19 @@ def test_upper_limit_cuts_and_lists_the_rest_by_name(work_dir):
 def test_upper_limit_applies_exactly_in_bytes_not_chars(work_dir):
     """1 KB is 1024 bytes of UTF-8: 512 umlauts (1024 bytes) fit, one character more does not."""
     fits = working_copy.extract_write(
-        work_dir, DOSSIER, [_document("a.md", "ä" * 512)], upper_limit_kb=1
+        work_dir,
+        DOSSIER,
+        [_document("a.md", "ä" * 512)],
+        beginning_char=BEGINNING,
+        upper_limit_kb=1,
     )
     assert fits.include == ("a.md",)
     too_much = working_copy.extract_write(
-        work_dir, DOSSIER, [_document("a.md", "ä" * 513)], upper_limit_kb=1
+        work_dir,
+        DOSSIER,
+        [_document("a.md", "ä" * 513)],
+        beginning_char=BEGINNING,
+        upper_limit_kb=1,
     )
     assert too_much.include == () and too_much.not_include == ("a.md",)
     assert "No document" not in too_much.path.read_text(encoding="utf-8")
@@ -177,7 +192,9 @@ def test_upper_limit_applies_exactly_in_bytes_not_chars(work_dir):
 
 def test_extract_in_existing_copy_leaves_its_content(work_dir):
     working_copy.create(work_dir, DOSSIER, {"header.json": "{}"})
-    working_copy.extract_write(work_dir, DOSSIER, [_document("a.md")], upper_limit_kb=10)
+    working_copy.extract_write(
+        work_dir, DOSSIER, [_document("a.md")], beginning_char=BEGINNING, upper_limit_kb=10
+    )
     assert sorted(p.name for p in _copy(work_dir).iterdir()) == [
         "core_documents.md",
         "header.json",
@@ -185,9 +202,11 @@ def test_extract_in_existing_copy_leaves_its_content(work_dir):
 
 
 def test_extract_is_replaced_not_appended(work_dir):
-    working_copy.extract_write(work_dir, DOSSIER, [_document("old.md")], upper_limit_kb=10)
+    working_copy.extract_write(
+        work_dir, DOSSIER, [_document("old.md")], beginning_char=BEGINNING, upper_limit_kb=10
+    )
     extract = working_copy.extract_write(
-        work_dir, DOSSIER, [_document("new.md")], upper_limit_kb=10
+        work_dir, DOSSIER, [_document("new.md")], beginning_char=BEGINNING, upper_limit_kb=10
     )
     text = extract.path.read_text(encoding="utf-8")
     assert "new.md" in text and "old.md" not in text
@@ -196,5 +215,62 @@ def test_extract_is_replaced_not_appended(work_dir):
 @pytest.mark.parametrize("limit", [0, -1, 1.5, True, None])
 def test_wrong_upper_limit_is_an_error(work_dir, limit):
     with pytest.raises(ValueError):
-        working_copy.extract_write(work_dir, DOSSIER, [], upper_limit_kb=limit)
+        working_copy.extract_write(
+            work_dir, DOSSIER, [], beginning_char=BEGINNING, upper_limit_kb=limit
+        )
     assert not _copy(work_dir).exists()
+
+
+# --- Whole texts -----------------------------------------------------------------------------
+
+
+def _texts(work_dir: Path) -> dict[str, str]:
+    folder = _copy(work_dir) / "core_texts"
+    if not folder.exists():
+        return {}
+    return {p.name: p.read_text(encoding="utf-8") for p in folder.iterdir()}
+
+
+def test_long_text_gives_its_beginning_and_lies_whole_beside_it(work_dir):
+    whole = "ä" * BEGINNING + "The end"
+    extract = working_copy.extract_write(
+        work_dir,
+        DOSSIER,
+        [_document("short.md", "k" * BEGINNING), _document("../long: 1.md", whole)],
+        beginning_char=BEGINNING,
+        upper_limit_kb=150,
+    )
+    text = extract.path.read_text(encoding="utf-8")
+    assert "Source: Unterlagen/short.md\nComplete below.\n\nkkk" in text
+    assert (
+        "Source: Unterlagen/../long: 1.md\n"
+        f"Whole text: `core_texts/02.txt` ({len(whole)} characters)\n\nää" in text
+    )
+    assert "ä" * BEGINNING in text and "The end" not in text
+    assert _texts(work_dir) == {"02.txt": whole}
+
+
+def test_short_text_gives_no_file(work_dir):
+    working_copy.extract_write(
+        work_dir, DOSSIER, [_document("a.md")], beginning_char=BEGINNING, upper_limit_kb=150
+    )
+    assert not (_copy(work_dir) / "core_texts").exists()
+
+
+def test_document_over_the_upper_limit_lies_whole_beside_the_extract(work_dir):
+    """The upper limit counts only the beginnings, never the whole texts."""
+    extract = working_copy.extract_write(
+        work_dir,
+        DOSSIER,
+        [
+            _document("one.md", "a" * 5000),
+            _document("two.md", "b" * 600),
+            _document("three.md", "c" * 24),
+        ],
+        beginning_char=1000,
+        upper_limit_kb=1,
+    )
+    assert extract.include == ("one.md", "three.md") and extract.not_include == ("two.md",)
+    text = extract.path.read_text(encoding="utf-8")
+    assert "## Not included\n\n- two.md: `core_texts/02.txt` (600 characters)\n" in text
+    assert _texts(work_dir) == {"01.txt": "a" * 5000, "02.txt": "b" * 600}

@@ -5,7 +5,7 @@ changed", the poll never cleans up. Per dossier (read from the keys of the dossi
 with path and identifier of the folder) the following applies:
 
 - **Fully blocked or excluded:** document index, web page, list of logs and images, the
-  analyses of the deep scan (also in subfolders) and empty subfolders are dropped;
+  full-text sheets of the program (also in subfolders) and empty subfolders are dropped;
   the state carries `excluded`, the page is rebuilt. Page, `_Parts`, notes and
   parties stay. The manifest is deleted last: if cleaning up aborts before, the next sweep
   carries on.
@@ -45,7 +45,7 @@ import dataclasses
 import errno
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath
 
 from vbkb import domain
 from vbkb.base import clock, files, log
@@ -141,12 +141,17 @@ def _blocked_subfolders(memory: Path, folder: str, checker: name_rule.Checker) -
         return checker.match(f"{folder}/{rel_path}")
 
     figure = 0
+    # A cleaned name in the memory does not tell the one on the server; its analyses do.
+    cleaned = set()
     for analysis in _readable(memory):
         # Only the folder counts: reading in never puts a file to the exclusions.
-        subfolder = _original(analysis).rpartition("/")[0]
+        subfolder = document_rule.outer(analysis.rel_path).rpartition("/")[0]
         if subfolder and blocked(subfolder):
             figure += bool(_analysis_delete(memory, analysis))
-    _empty_subfolders(memory, blocked)
+            for above in (subfolder, *map(str, PurePosixPath(subfolder).parents[:-1])):
+                if blocked(above):
+                    cleaned.add(dossier_sheets.unit(memory, above).relative_to(memory).as_posix())
+    _empty_subfolders(memory, lambda name: name in cleaned or blocked(name))
     return figure
 
 
@@ -215,11 +220,6 @@ def _placeholders() -> set[str]:
     return {texts["human_task.placeholder"] for texts in wording.CORE.per_language.values()}
 
 
-def _original(analysis: analyses.Analysis) -> str:
-    """The file on the server; for the content of an archive the archive."""
-    return analysis.rel_path.partition(document_rule.ARCHIVE_SEPARATOR)[0]
-
-
 def _with_other_folder(
     keys: Sequence[dossier_key.Key],
     directory: dossier_key.Directory,
@@ -249,7 +249,7 @@ def _with_other_folder(
 def analysis_clean_up(
     round_: settings.Settings, *, folder: dossier_assignment.Folder, dossier: Path
 ) -> tuple[str, ...]:
-    """Deletes the analyses of the deep scan whose original is missing on the server or lies in
+    """Deletes the analyses of the program whose original is missing on the server or lies in
     an excluded subfolder; returns their paths.
 
     Analyses created by hand stay. If the folder of the case is not reachable, nothing is
@@ -266,7 +266,8 @@ def analysis_clean_up(
     rel_paths = {file.rel_path for file in items.files}
     delete = []
     for analysis in present:
-        if _original(analysis) not in rel_paths and _analysis_delete(dossier, analysis):
+        gone = document_rule.outer(analysis.rel_path) not in rel_paths
+        if gone and _analysis_delete(dossier, analysis):
             delete.append(analysis.rel_path)
     return tuple(delete)
 
@@ -404,7 +405,7 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
                 place = _place(header)
                 sharing = [i for i, h in free.items() if i not in remove and _place(h) == place]
                 gone = _excluded_remove(round_, root, header, sharing)
-            elif _by_hand(name, dossier_sheets.unit(root, name)):
+            elif _by_hand(name, _memory(root, header)):
                 by_hand.add(dossier_id)
                 continue
             else:
@@ -417,7 +418,7 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
     figure = sum(
         _blocked_subfolders(memory, folder, lock)
         for i, (memory, folder, lock) in subfolders.items()
-        if (i not in remove or i in by_hand) and os.path.isdir(files.long(memory))
+        if (i not in remove or i in by_hand) and dossier_sheets.is_there(memory)
     )
     return tuple(removed), figure
 
@@ -440,7 +441,9 @@ def _reading(
 
 def _memory(root: Path, header: manifest.Header) -> Path:
     """The folder of this entry in the memory; that of a dossier is not named like its path."""
-    return dossier_sheets.unit(root, header.dossier or header.folder_name)
+    if header.dossier is not None:
+        return dossier_sheets.dossier(root, header.dossier)
+    return dossier_sheets.free_folder(root, header.folder_name)
 
 
 def _free_folder_remove(root: Path, name: str) -> bool:
@@ -460,7 +463,7 @@ def _excluded_remove(
     texts = None
     try:
         os.stat(files.long(round_.start.memory))  # gone: an error, never "nothing left"
-        if not os.path.isdir(files.long(memory)):
+        if not dossier_sheets.is_there(memory):
             if header.dossier is not None:
                 _log.warning(
                     "Dossier %s of the excluded folder %s is not in the memory. If a person "
@@ -583,15 +586,12 @@ def _renamed(
         return False
     if any(_place(other) == _place(header) for other in successors):
         return True  # only the entry goes, the folder stays
-    memory = dossier_sheets.unit(root, header.folder_name)
+    memory = _memory(root, header)
     try:
         if _by_hand(header.folder_name, memory):
             return False
         texts = _full_texts(memory)
-        if any(
-            texts <= _full_texts(dossier_sheets.unit(root, other.folder_name))
-            for other in successors
-        ):
+        if any(texts <= _full_texts(_memory(root, other)) for other in successors):
             return True
     except OSError as error:
         _log.warning(

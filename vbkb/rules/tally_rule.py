@@ -5,8 +5,8 @@ Counting is redone each time from the lines of the ledger; there is no remembere
 counter. The
 unit of a line is:
 
-- `read`, `depth`: the content, i.e. the checksum — across paths and cases;
-- `case`, `depth_case`: dossier, folder name and state;
+- `read`: the content, i.e. the checksum — across paths and cases;
+- `case`: dossier, folder name and state;
 - `ai`: dossier, step and inputs;
 - an add-on type (`domain.AddonType`, passed in instead of a core type): all its fields,
   plus the dossier if the type has `with_dossier`.
@@ -38,14 +38,10 @@ LIMIT = 2
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
-_FILE_TYPES = frozenset({domain.AttemptType.READ, domain.AttemptType.DEPTH})
-_CASE_TYPES = frozenset({domain.AttemptType.CASE, domain.AttemptType.DEPTH_CASE})
 Unit = domain.AttemptFile | domain.AttemptCase | domain.AttemptAi | domain.AttemptAddon
 _UNIT = {
     domain.AttemptType.READ: domain.AttemptFile,
-    domain.AttemptType.DEPTH: domain.AttemptFile,
     domain.AttemptType.CASE: domain.AttemptCase,
-    domain.AttemptType.DEPTH_CASE: domain.AttemptCase,
     domain.AttemptType.AI: domain.AttemptAi,
 }
 
@@ -222,26 +218,22 @@ def first_one_fail(
 
 
 def failures(
-    *,
-    kind: domain.AttemptType | str = domain.AttemptType.CASE,
-    attempts: Iterable[domain.Attempt],
-    once_more: Iterable[domain.OnceMore] = (),
+    *, attempts: Iterable[domain.Attempt], once_more: Iterable[domain.OnceMore] = ()
 ) -> list[Failed]:
     """The cases that have now failed, the most recent first."""
-    open_, _ = _history(kind, attempts, once_more)
+    open_, _ = _history(attempts, once_more)
     return sorted(open_, key=lambda g: (g.since, g.dossier_id), reverse=True)
 
 
 def fix(
     *,
-    kind: domain.AttemptType | str = domain.AttemptType.CASE,
     attempts: Iterable[domain.Attempt],
     once_more: Iterable[domain.OnceMore] = (),
     since: datetime,
 ) -> list[Fix]:
     """The cases that had failed and were read with end from `since` on, the most recent
     end first."""
-    _, fix = _history(kind, attempts, once_more)
+    _, fix = _history(attempts, once_more)
     return sorted(
         (b for b in fix if b.end >= since),
         key=lambda b: (b.end, b.dossier_id),
@@ -250,16 +242,13 @@ def fix(
 
 
 def _history(
-    kind: domain.AttemptType | str,
-    attempts: Iterable[domain.Attempt],
-    once_more: Iterable[domain.OnceMore],
+    attempts: Iterable[domain.Attempt], once_more: Iterable[domain.OnceMore]
 ) -> tuple[list[Failed], list[Fix]]:
     """Goes through the lines in the order of the sequence: `LIMIT` unsuccessful runs at one
     state make a case failed, "once more" counts anew, only an `ok` fixes it."""
-    kind = domain.AttemptType(kind)
-    if kind not in _CASE_TYPES:
-        raise ValueError(f'"failed" exists only for cases, not for {kind}')
-    lines: list[domain.Attempt | domain.OnceMore] = [v for v in attempts if v.type is kind]
+    lines: list[domain.Attempt | domain.OnceMore] = [
+        v for v in attempts if v.type is domain.AttemptType.CASE
+    ]
     lines += list(once_more)
     runs: dict[str, dict[domain.AttemptCase, set[str]]] = {}
     open_: dict[str, Failed] = {}
@@ -333,9 +322,9 @@ def _key(kind: domain.AttemptType | str, dossier_id: str | None, unit) -> tuple:
     """By what two attempts are recognized as attempts of the same unit."""
     if isinstance(unit, domain.AttemptAddon):
         return (str(kind), dossier_id, frozenset(unit.values))
-    if kind in _FILE_TYPES:
+    if kind == domain.AttemptType.READ:
         return (kind, unit.checksum)
-    if kind in _CASE_TYPES:
+    if kind == domain.AttemptType.CASE:
         return (kind, dossier_id, unit.folder_name, unit.state)
     return (kind, dossier_id, domain.AiStep(unit.step), unit.inputs)
 
@@ -385,7 +374,7 @@ def _crashed(
 ) -> bool:
     """An open attempt of another run, without a recognized fault between it and the
     next attempt at the unit in another run."""
-    if attempt.run == run or attempt.type in _CASE_TYPES:
+    if attempt.run == run or attempt.type == domain.AttemptType.CASE:
         return False
     next_one = next((v.id for v in own if v.id > attempt.id and v.run != attempt.run), None)
     return not any(

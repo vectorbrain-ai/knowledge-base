@@ -153,21 +153,16 @@ def test_without_attempts_nothing_was_read(book):
     assert ledger.last_reading(book, 10) == (0, 0)
 
 
-def test_read_and_deep_scan_count_failed_are_error_and_timeout(
-    book,
-):
+def test_failed_are_error_and_timeout(book):
     _attempt(book, "read", "ok")
-    _attempt(book, "depth", "ok")
     _attempt(book, "read", "error")
     _attempt(book, "read", "timeout")
-    _attempt(book, "depth", "error")
-    _attempt(book, "depth", "timeout")
-    assert ledger.last_reading(book, 10) == (6, 4)
+    assert ledger.last_reading(book, 10) == (3, 2)
 
 
 def test_environment_and_open_attempts_do_not_count(book):
     _attempt(book, "read", "environment")
-    _attempt(book, "depth", None)
+    _attempt(book, "read", None)
     _attempt(book, "read", "ok")
     assert ledger.last_reading(book, 10) == (1, 0)
 

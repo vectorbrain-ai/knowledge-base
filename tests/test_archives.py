@@ -378,6 +378,17 @@ def test_fetch_writes_only_the_wanted_ones(tmp_path):
     assert _empty(values)
 
 
+@pytest.mark.parametrize("build", [_zip, _tar])
+def test_member_with_an_impossible_name_does_not_cost_the_archive(tmp_path, build):
+    values = _values(tmp_path)
+    members = {"a?.txt": b"A", "ä" * 300 + ".txt": b"L", "b.txt": b"B"}
+    path = build(tmp_path / "server" / f"p.{build.__name__.strip('_')}", members)
+    with archives.workplace(values) as folder:
+        fetched = archives.fetch(path, list(members), folder, values=values)
+        assert {name: file.read_bytes() for name, file in fetched.items()} == members
+        assert fetched["a?.txt"].name == "a_.txt"
+
+
 def test_fetch_from_tar(tmp_path):
     values = _values(tmp_path)
     path = _tar(tmp_path / "server" / "a.tgz", {"x/eins.txt": b"one", "zwei.txt": b"2"}, "w:gz")

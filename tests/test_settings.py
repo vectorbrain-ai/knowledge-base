@@ -84,7 +84,7 @@ def test_start_with_a_nonsensical_value_allows_no_run(tmp_path):
         ("times", "rest_days", [8]),
         ("times", "holiday", ["tomorrow"]),
         ("suspicion", "share_percent", "many"),
-        ("features", {"full_text": {"budget_min": -5}}, None),
+        ("features", {"folder_directory": {"depth": 0}}, None),
     ],
 )
 def test_nonsensical_value_of_the_batch_is_a_failed_start_check(tmp_path, section, key, value):
@@ -111,21 +111,21 @@ def test_nonsensical_tick_names_the_name(tmp_path):
 
 
 def test_values_of_the_batch_per_round(tmp_path):
-    """Tick, quiet times, suspicion and full text come from the round, with default or config."""
+    """Tick, quiet times, suspicion and archives come from the round, with default or config."""
     _, _, default = _start_and_round(tmp_path)
     assert default.value("times.tick_s") == 300
     assert default.value("times.rest_days") == [5, 6]
     assert default.value("suspicion.last") == 1000
-    assert default.enabled("full_text") is True
+    assert default.enabled("archives") is True
     values = {
         "times": {"tick_s": 60, "holiday": ["2026-12-25"]},
-        "features": {"full_text": {"enabled": True, "precedence": ["A"]}},
+        "features": {"archives": {"enabled": False, "depth": 5}},
     }
     _, _, own = _start_and_round(tmp_path / "two", values)
     assert own.value("times.tick_s") == 60
     assert own.value("times.holiday") == ["2026-12-25"]
-    assert own.enabled("full_text") is True
-    assert own.value("features.full_text.precedence") == ["A"]
+    assert own.enabled("archives") is False
+    assert own.value("features.archives.depth") == 5
     own.value("times.rest_days").append(0)
     assert own.value("times.rest_days") == [5, 6]
 
@@ -308,13 +308,3 @@ def test_worker_count_auto_and_override(tmp_path, value, expected):
 def test_worker_count_without_entry_is_automatic(tmp_path):
     _, _, round_ = _start_and_round(tmp_path)
     assert round_.worker() == max(1, os.cpu_count() or 1)
-
-
-@pytest.mark.parametrize(
-    ("ingest", "depth", "expected"), [(3, 5, 5), (3, 0, 3), (0, 0, None), (2, -1, 2)]
-)
-def test_worker_count_deep_cap_and_fallback(tmp_path, ingest, depth, expected):
-    """Own value wins, otherwise that of reading, otherwise all cores."""
-    values = {"machine": {"worker": ingest, "worker_depth": depth}}
-    _, _, round_ = _start_and_round(tmp_path, values)
-    assert round_.worker_depth() == (expected or max(1, os.cpu_count() or 1))

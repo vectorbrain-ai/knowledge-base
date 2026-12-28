@@ -168,7 +168,7 @@ def _lines(caplog) -> list[str]:
 
 def test_new_folder_gets_a_new_dossier_under_its_name(world):
     (z,) = _run(world, _case(world, "Projekt", "6405_Musterdorf"))
-    assert z.marker is MARKER.NEW and z.new
+    assert z.marker is MARKER.NEW
     assert dossier_key.DOSSIER_ID.fullmatch(z.dossier_id)
     assert z.dossier_name == "6405_Musterdorf"
     assert z.dossier == world.dossier("Projekt", "6405_Musterdorf")
@@ -184,7 +184,7 @@ def test_renamed_folder_is_the_same_dossier_under_a_new_name(world):
 
     (z,) = _run(world, new)
 
-    assert z.marker is MARKER.CATCH_UP and not z.new
+    assert z.marker is MARKER.CATCH_UP
     assert z.dossier_id == only_then.dossier_id
     assert world.dossiers("Projekt") == ["6405_Musterdorf_Nord"]
     dossier = world.dossier("Projekt", "6405_Musterdorf_Nord")
@@ -241,7 +241,7 @@ def test_without_work_folder_all_dossiers_keep_their_id(world):
 
     assert [z.dossier_id for z in afterwards] == [z.dossier_id for z in only_then]
     assert len({z.dossier_id for z in afterwards}) == 4
-    assert all(z.marker is MARKER.FITS and not z.new for z in afterwards)
+    assert all(z.marker is MARKER.FITS for z in afterwards)
     assert world.dossiers("Projekt") == ["3301_Halle", "3301_Halle_Anbau", "3302_Lager"]
     assert world.dossiers("Angebot") == ["3301_Halle"]
 
@@ -334,7 +334,8 @@ def test_new_folder_under_an_old_name_does_not_take_over_the_dossier(world, capl
     assert (
         new_rel_path.dossier_id == only_then.dossier_id and new_rel_path.marker is MARKER.CATCH_UP
     )
-    assert old_rel_path.new and old_rel_path.dossier_id != only_then.dossier_id
+    assert old_rel_path.marker is MARKER.NEW
+    assert old_rel_path.dossier_id != only_then.dossier_id
     assert world.dossiers("Projekt") == ["3918_Halmdtedt", "3918_Halmstedt"]
     note_rename = (new_rel_path.dossier / "_Notes.md").read_text(encoding="utf-8")
     assert "Notiz des alten Ordners" in note_rename
@@ -393,7 +394,7 @@ def test_folder_moved_up_gets_its_own_dossier(world):
 
     (z,) = _run(world, folder)
 
-    assert z.new and z.dossier_id not in (anna.dossier_id, max_.dossier_id)
+    assert z.marker is MARKER.NEW and z.dossier_id not in (anna.dossier_id, max_.dossier_id)
     assert "Notiz zu" not in (z.dossier / "_Notes.md").read_text(encoding="utf-8")
     assert [_content(z.dossier) for z in (anna, max_)] == beforehand
 
@@ -409,7 +410,7 @@ def test_folder_moved_up_keeps_its_dossier_in_the_second_run(world, day, without
 
     (z,) = _run(world, _at(folder, day))
 
-    assert z.dossier_id == only_then.dossier_id and not z.new
+    assert z.dossier_id == only_then.dossier_id
     assert len(world.dossiers("Projekt")) == 3
 
 
@@ -430,7 +431,7 @@ def test_backup_restored_after_moving_up_the_folder_keeps_its_dossier(world):
 
     (z,) = _run(world, dataclasses.replace(_at(folder, 9), identifier="987654321"))
 
-    assert z.dossier_id == only_then.dossier_id and not z.new
+    assert z.dossier_id == only_then.dossier_id
 
 
 def test_backup_restored_all_identifiers_new_every_folder_keeps_its_dossier(world):
@@ -446,7 +447,7 @@ def test_backup_restored_all_identifiers_new_every_folder_keeps_its_dossier(worl
     )
 
     assert [z.dossier_id for z in result] == [z.dossier_id for z in only_then]
-    assert not any(z.new for z in result)
+    assert all(z.marker is not MARKER.NEW for z in result)
 
 
 def test_folder_moved_up_with_the_same_folder_time_gets_its_own_dossier(world):
@@ -460,7 +461,7 @@ def test_folder_moved_up_with_the_same_folder_time_gets_its_own_dossier(world):
 
     (z,) = _run(world, _at(_rename(world, "Projekt", "0002_Beratung", "0001_Beratung"), 1))
 
-    assert z.new and z.dossier_id not in (anna.dossier_id, max_.dossier_id)
+    assert z.marker is MARKER.NEW and z.dossier_id not in (anna.dossier_id, max_.dossier_id)
 
 
 def test_same_folder_time_reads_no_key(world, monkeypatch):
@@ -510,7 +511,7 @@ def test_known_dossier_with_unreadable_or_missing_key_stays(world, missing):
 
     (z,) = dossier_assignment.assign([_at(folder, 2)], round_=world.round, book=world.book)
 
-    assert z.dossier_id == only_then.dossier_id and not z.new
+    assert z.dossier_id == only_then.dossier_id
 
 
 # --- Identifier of an unchanged case --------------------------------------------------------
@@ -646,7 +647,6 @@ def test_foreign_key_is_never_renamed(world):
             dossier_id=only_then.dossier_id,
             dossier=only_then.dossier,
             dossier_name=only_then.dossier_name,
-            new=False,
             reason=None,
         ),
     )
@@ -685,7 +685,7 @@ def test_same_number_one_dossier_per_folder(world):
         _case(world, "Projekt", "1000_Muster"),
     )
     assert len({z.dossier_id for z in result}) == 3
-    assert all(z.new for z in result)
+    assert all(z.marker is MARKER.NEW for z in result)
 
 
 def test_dossier_belongs_to_exactly_one_folder(world, caplog):
@@ -759,7 +759,7 @@ def test_dossier_without_key_belongs_to_the_folder_that_claims_it(world):
 
     (z,) = _run(world, _case(world, "Projekt", "4711_Halle"))
 
-    assert z.new and z.dossier == dossier
+    assert z.marker is MARKER.NEW and z.dossier == dossier
     assert dossier_key.read(dossier).dossier_id == z.dossier_id
     assert "aus der Zeit vor dem Schlüssel" in (dossier / "_Notes.md").read_text(encoding="utf-8")
 
@@ -811,7 +811,7 @@ def test_units_lie_mirrored_under_their_full_path(world):
         root / "Archiv 2022" / "Vorlagen",
         root / "Archiv 2023" / "Vorlagen",
     ]
-    assert all(z.marker is MARKER.FREE_FOLDER and z.dossier_name is None and z.new for z in result)
+    assert all(z.marker is MARKER.FREE_FOLDER and z.dossier_name is None for z in result)
     assert len({z.dossier_id for z in result}) == 3
 
 
@@ -822,7 +822,7 @@ def test_unit_keeps_its_id_from_the_manifest(world):
     _manifest(world, only_then)
 
     (z,) = dossier_assignment.assign([folder], round_=world.round, book=world.book)
-    assert z.dossier_id == only_then.dossier_id and not z.new
+    assert z.dossier_id == only_then.dossier_id
 
 
 def test_failed_unit_without_manifest_keeps_its_id_from_the_ledger(world):
@@ -841,12 +841,12 @@ def test_failed_unit_without_manifest_keeps_its_id_from_the_ledger(world):
     ledger.attempt_finish(world.book, attempt.id, domain.Result.ERROR, "broken")
 
     (z,) = dossier_assignment.assign([folder], round_=world.round, book=world.book)
-    assert z.dossier_id == only_then.dossier_id and not z.new
+    assert z.dossier_id == only_then.dossier_id
 
     (other,) = dossier_assignment.assign(
         [dataclasses.replace(folder, folder_name="Andere")], round_=world.round, book=world.book
     )
-    assert other.new and other.dossier_id != only_then.dossier_id
+    assert other.dossier_id != only_then.dossier_id
 
 
 # --- Loose files of a volume --------------------------------------------------------------------
@@ -936,72 +936,3 @@ def test_former_loose_files_of_a_drive_or_share_without_a_folder(world, name, pa
     assert not dossier_assignment.former_loose_files(
         "Allgemein", "Rechnungen", inside, round_=round_
     )
-
-
-def test_folder_now_of_loose_files_never_asks_the_folder_above(world, monkeypatch):
-    round_, (data,) = _open_volumes(world, "Daten")
-    expected = file_store.folder(data)
-    for name in ("subfolder", "folder_if_present"):
-        monkeypatch.setattr(file_store, name, lambda path: pytest.fail(f"listed: {path}"))
-
-    now = dossier_assignment.folder_now("Allgemein", "Daten (lose Dateien)", data, round_=round_)
-
-    assert (now.path, now.identifier, now.time) == (data, expected.identifier, expected.time)
-
-
-def test_folder_now_of_other_folders_as_before(world):
-    round_, (data, scans) = _open_volumes(world, "Daten", "Daten/Scans")
-    now = dossier_assignment.folder_now("Allgemein", "Scans", scans, round_=round_)
-    assert now.identifier == file_store.folder(scans).identifier
-    gone = dossier_assignment.folder_now("Allgemein", "Weg", data / "Weg", round_=round_)
-    assert gone.identifier is None and gone.time is None
-
-
-def _stat_refused(monkeypatch, *refused: Path) -> list[Path]:
-    """The server refuses the state of `refused`; returned: every path that was asked."""
-    asked = []
-    real = os.stat
-
-    def stat(path, *args, **kwargs):
-        if not isinstance(path, int):
-            asked.append(Path(path))
-            if Path(path) in refused:
-                raise PermissionError(13, "Zugriff verweigert", str(path))
-        return real(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "stat", stat)
-    return asked
-
-
-def test_folder_now_asks_only_its_own_folder(world, monkeypatch):
-    cases = [_case(world, "Projekt", f"{number}_Halle") for number in range(1001, 1006)]
-    asked = _stat_refused(monkeypatch)
-
-    now = dossier_assignment.folder_now("Projekt", "1003_Halle", cases[2].path, round_=world.round)
-
-    assert now.identifier == cases[2].identifier
-    assert set(asked) & {case.path for case in cases} == {cases[2].path}
-
-
-def test_folder_now_despite_a_neighbour_that_cannot_be_asked(world, monkeypatch):
-    own, neighbour = (_case(world, "Projekt", name) for name in ("1001_Halle", "1002_Lager"))
-    _stat_refused(monkeypatch, neighbour.path)
-
-    now = dossier_assignment.folder_now("Projekt", "1001_Halle", own.path, round_=world.round)
-    assert now.identifier == own.identifier
-    with pytest.raises(domain.Environment):
-        dossier_assignment.folder_now("Projekt", "1002_Lager", neighbour.path, round_=world.round)
-
-
-def test_folder_now_tells_missing_from_not_reachable(world):
-    path = _case(world, "Projekt", "1001_Halle").path
-    gone = path.parent / "9_Weg"
-    now = dossier_assignment.folder_now("Projekt", gone.name, gone, round_=world.round)
-    assert now.identifier is None and now.time is None
-    for beyond in (path, gone):
-        with access.not_listable(path.parent), pytest.raises(domain.Environment):
-            dossier_assignment.folder_now("Projekt", beyond.name, beyond, round_=world.round)
-    with pytest.raises(domain.Environment):
-        dossier_assignment.folder_now(
-            "Projekt", "Weg/1001", path.parent / "Weg" / "1001", round_=world.round
-        )

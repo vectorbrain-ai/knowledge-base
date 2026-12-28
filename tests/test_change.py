@@ -301,9 +301,18 @@ def test_switch_and_series_version_change_only_the_checksum(monkeypatch):
         assert {**new, "checksum": ""} == {**old, "checksum": ""}
 
 
+def test_page_limit_makes_every_case_due():
+    old, new = rating(**{"read.ocr_pages": 30}), rating(**{"read.ocr_pages": 300})
+    assert tuple(new) == manifest.RATING_FIELDS
+    assert new["checksum"] != old["checksum"]
+    assert {**new, "checksum": ""} == {**old, "checksum": ""}
+    known = state(entry("a.pdf"), imprint=old)
+    assert due(known, file("a.pdf"), imprint=new) is REASON.RATING_DEVIATES
+
+
 def test_other_settings_do_not_change_the_imprint():
     old = rating()
-    assert rating(**{"read.text_truncate": 10}) == old
+    assert rating(**{"read.text_max_char": 10}) == old
     assert rating(**{"read.phases": [{"abbreviation": "A", "words": ["x"]}]}) == old
 
 

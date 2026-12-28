@@ -194,6 +194,12 @@ def test_suspected_encryption_is_not_hidden():
     assert not any(field.advanced for field in section.fields)
 
 
+def test_packed_files_keep_their_sections():
+    (page,) = [p for p in pages.PAGES if p.name == "packed_files"]
+    assert page.group == "reading"
+    assert [s.name for s in page.sections] == ["packed_files", "folder_directory", "sidecar"]
+
+
 def test_conditions():
     found = {
         (page.name, section.name): section.condition
@@ -204,5 +210,4 @@ def test_conditions():
     assert found == {
         ("faults", "reported"): ("features.alert.enabled", True),
         ("faults", "mail_server"): ("features.alert.enabled", True),
-        ("deep_scan", "full_text"): ("features.deep_scan.enabled", True),
     }

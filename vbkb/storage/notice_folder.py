@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import files, locks, log
+from vbkb.base import files, locks, log, rel_path_text
 
 IDENTIFIER = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
 PREFIX = "anf-"
@@ -35,7 +35,6 @@ SUBFOLDER_DEFAULT = "_notices"
 LOCK = "notices.lock"
 _TYPES = "|".join(kind.value for kind in domain.RequestType)
 _NAME = re.compile(rf"^anf-(?P<type>{_TYPES})-(?P<case>.+)\.json$")
-_FORBIDDEN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 _ADDON_PREFIX = re.compile(r"^[a-z0-9]+-$")
 _ADDON_REMAINDER = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -229,7 +228,7 @@ def _check_identifier(identifier: str) -> None:
 
 
 def _file_name(kind: domain.RequestType, case: str) -> str:
-    if not isinstance(case, str) or not case or _FORBIDDEN.search(case):
+    if not isinstance(case, str) or not case or rel_path_text.FORBIDDEN_IN_FILE_NAMES.search(case):
         raise ValueError(f"not a case usable in a file name: {case!r}")
     return f"{PREFIX}{domain.RequestType(kind).value}-{case}{EXTENSION}"
 

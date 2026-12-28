@@ -92,7 +92,7 @@ Consumers of the fault state:
 
 `faults.suspicion_check(book, process, last, share_percent)` runs in each service round whose start check passed, after requests and reading (`_Round.steps`; not after a failed start check). It works like this:
 
-- `ledger.last_reading(book, last)` counts the last `last` finished `read`/`depth` attempts with result `ok`/`error`/`timeout`, returned as `(read, failed)`. Open attempts and `environment` attempts are excluded.
+- `ledger.last_reading(book, last)` counts the last `last` finished `read` attempts with result `ok`/`error`/`timeout`, returned as `(read, failed)`. Open attempts and `environment` attempts are excluded.
 - If fewer than `last` attempts exist, it closes `encryption` and returns `None`.
 - If `100*failed/read > share_percent` (strictly greater), it notifies with `wording.text("suspicion.warning", share=..., last=..., count=...)`. The share is formatted by `_percent`: one decimal, comma separator, no `,0` (for example `"41,7"`, `"30"`). If share or count changes, that produces a `fault_change`.
 - Otherwise it closes the fault.
@@ -191,23 +191,20 @@ Subject and body come from `wording.mail_subject`, `wording.mail_title` and `wor
 
 Feedback works only if the building block `notices` is enabled (`features.notices.enabled`). Otherwise `target()` returns `None` and nothing is written, not even a folder.
 
-- `Target(folder, lock, sender, valid, wait)`:
+- `Target(folder, lock, sender, valid)`:
   - `sender` = `features.notices.sender`, or else `wording.text("feedback.sender")`.
   - `valid` = 3 × `times.tick_s`, in energy saving mode plus the time to the next planned wake time (`rules/time_rule.py` `until_wake`, also used by `heartbeat.alarm_min`), if waking is set up. It counts from the `now` passed to `target()`, so a target is formed anew for each write.
-  - `wait` = `service`: waiting entries are written only from long-running processes.
 - The entry schema is fixed German, because a notice window reads it (none ships with vbkb; the skill `vbkb-deep-scan` reads deep-scan entries on request): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. Kinds are `meldung` (waiting), `hinweis` (result) and `stoerung` (waiting on AI `logout`/`ai_from`). Waiting entries carry `gueltig_bis`; results do not.
 - `State`:
   - waiting states: `wait`, `running`, plus the dossier-only AI waits `quota`, `not_reachable`, `logout`, `ai_from`;
-  - result states: `finished`, `empty` (dossier only), `not_find`, `error`, `disabled`, `several`.
+  - result states: `finished`, `empty` (dossier only), `not_find`, `error`, `several`.
   - Requesting an AI wait state for a `deep_scan` request raises `ValueError`.
-- `notify(target, request, state, now=, count=, folder=, reason=, since=, until=, account=)` writes to `request.workplace` and to every workstation that has a *waiting* entry for the same type and case. It returns the number written. For a dossier, `error` with a reason starting with `side_sheets.not_possible()` is rewritten to `dossier.twice_failed` + `dossier.line_of_dossier`.
-- `tick(target, inbox_location, now, active, retain)` runs from the service's notices thread every `times.tick_s` and once after every round of the service:
-  1. Per request in the inbox:
-     - building block off (`active[type]` false): write `disabled` (skipped if an identical `art/titel/text` entry already stands);
-     - otherwise, if `wait` and a workplace is set: backfill a missing `wait` entry.
+- `notify(target, request, state, now=, count=, folder=, reason=, until=, account=)` writes to `request.workplace` and to every workstation that has a *waiting* entry for the same type and case. It returns the number written. For a dossier, `error` with a reason starting with `side_sheets.not_possible()` is rewritten to `dossier.twice_failed` + `dossier.line_of_dossier`.
+- `tick(target, inbox_location, now, retain)` runs from the service's notices thread every `times.tick_s` and once after every round of the service:
+  1. Per request in the inbox: if a workplace is set, backfill a missing `wait` entry.
   2. Per own entry:
      - a waiting entry without a matching request is deleted;
-     - a waiting entry with an active type gets `gueltig_bis` renewed;
+     - any other waiting entry gets `gueltig_bis` renewed;
      - a result older than `retain` (`features.notices.retain_days`) is deleted.
 - The result entry is written **before** the request is acknowledged (`requests.dossier_finish`). Feedback never acknowledges.
 - `target_from_heartbeat(block, inbox_location, work_dir)` builds a target from the `notices` block of `_pulse.json` (`enabled`, `sender`, `valid_min`, `folder`) for a process other than the service. The open core has no caller for it.
@@ -256,8 +253,8 @@ flowchart TD
 
 Unit identity (`_key`):
 
-- `read`/`depth`: `(type, checksum)`, across all paths and dossiers, because one content is one unit. `attempt.tallies` therefore loads file attempts with `dossier_id=None`.
-- `case`/`depth_case`: `(type, dossier_id, folder_name, state)`.
+- `read`: `(type, checksum)`, across all paths and dossiers, because one content is one unit. `attempt.tallies` therefore loads file attempts with `dossier_id=None`.
+- `case`: `(type, dossier_id, folder_name, state)`.
 - `ai`: `(type, dossier_id, step, inputs)`.
 - add-on type: `(name, dossier_id, frozenset(values))`.
 
@@ -265,7 +262,7 @@ Counting rules:
 
 - Only `error`, `timeout` and crashes count. `environment` never counts.
 - A crash is an open attempt from a different run. It does not count if a `fault_detect` was written between it and the next attempt of another run, because then the abort is blamed on the environment.
-- Open attempts of case types never count as crashes: the crash is carried by the file attempt.
+- Open attempts of type `case` never count as crashes: the crash is carried by the file attempt.
 - Failures are counted at most once per run, and only after the dossier's last `once_more` line.
 - `suspicion` is set by any crash, including one before `once_more`. Suspect contents are read singly, before the parallel batch, so that another crash does not take other files down with it (`read_pipeline`).
 
@@ -273,7 +270,7 @@ Further pure functions:
 
 - `environment_retry(...)`: true if the unit already ended `environment` after the last `once_more` and the latest fault event since then is a `fault_past`. In that case a renewed environment problem is blamed on the unit itself. Used by `tasks/ai_session._retry` with `HELLO_TRIGGERS` events, and only if no other AI session ran beside the attempt (`ai_session._beside`).
 - `first_one_fail(...)`: start of the first non-`ok` attempt since the last `ok`, counting `environment` and crashes of other runs. This is for deadline-based logic instead of counting; used by `addons/questions/state.py`.
-- `failures(...)` / `fix(...)`: case types only, otherwise `ValueError`.
+- `failures(...)` / `fix(...)`: type `case` only, otherwise `ValueError`.
   - `failures` lists cases that reached `LIMIT` unsuccessful runs at one state (`Failed(dossier_id, folder_name, since, reason)`).
   - `fix` lists cases that were failed and later got an `ok` (`Fix`).
   - They feed the `_pulse.json` key `"failed"`, the `_state.js` incidents (`tasks/heartbeat.py`) and reconciliation (`flows/reconcile.py`).
@@ -282,7 +279,6 @@ Where tallies decide:
 
 - `tasks/read_pipeline.py`: if the content is given up, the file becomes a `Without` with `"unreadable — given up after N unsuccessful attempts (<type>)"` and no attempt is made. Suspects are read singly, the rest in parallel.
 - `tasks/case_read.py`: a case given up at its state is logged `"given up at this state — not touched."` and is not read.
-- `tasks/deep_scan.py`: same rule for `depth`/`depth_case`.
 - `tasks/ai_session.py`: a tally that excludes failures `circuit_breakers.excused` marks. The failures of the sequence that tripped circuit breaker 2 do not count against their dossiers.
 - `tasks/task_list.py` `documents_given_up`: whether the documents step of a dossier is given up. `tasks/document_errors.py` then writes the line `_Parts/errors.md` in the dossier and removes it once that no longer holds; a `once_more` by hand or by request removes it at once (`run.errors_clear`).
 

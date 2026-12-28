@@ -29,7 +29,7 @@ inside the files follow the language file. Paths below are relative to the memor
 | `_Requests/_notices/` | scan machine, add-ons | workstations | [Notice board](#notice-board) |
 | `<dossier folder>/<case>/` | scan machine and people | everyone | [Case folders](#case-folders) |
 | `_Dossier_Structure.json` | scan machine | the AI at the workstation | [Dossier structure](#dossier-structure) |
-| `_Folder_Directory.txt` | scan machine, after each sweep | search and mail assistant at the workstation | [Folder directory](#folder-directory) |
+| `_Folder_Directory.txt` | scan machine, in each complete sweep | search and mail assistant at the workstation | [Folder directory](#folder-directory) |
 | `_Customization.md` | scan machine | people and the AI at the workstation | [Customization](#customization) |
 | `Web/` | scan machine | browsers | [Web folder](#web-folder) |
 | `Knowledge-Base-Docs/` | `vbkb docs` | people and AIs | copy of `docs/` from the code; the docs of an add-on module under `addons/<module>/` |
@@ -54,7 +54,7 @@ There are no fault files. Faults show up in `_pulse.json` (`faults`, `failed`), 
 
 | File | Request |
 |---|---|
-| `_Requests/<case>.json` | deep scan: full text of the case |
+| `_Requests/<case>.json` | deep scan: read this case or free folder now, before all others |
 | `_Requests/hub/<case>.json` | dossier: build or refresh the case page now |
 
 ```json
@@ -72,6 +72,9 @@ There are no fault files. Faults show up in `_pulse.json` (`faults`, `failed`), 
   `time` go before all others.
 - `identifier` names the requester's subfolder on the notice board and must match
   `^[A-Za-z0-9_.-]{1,80}$`. Without it, the requester gets no notice.
+- Other keys are ignored and stay in the file. The skill `vbkb-deep-scan` puts `before` there, the
+  "As of" time of `_Document_Index.md` before the request: if it is still the same once the request
+  lies in `_done/`, the reading failed.
 
 The scan machine reads only `*.json` files whose names do not start with `_`, using
 `utf-8-sig`, so a BOM is accepted. A file that is not valid JSON counts as a request for the case
@@ -82,12 +85,12 @@ notice-board entry.
 
 ## Pulse
 
-`_Requests/_pulse.json` is rewritten on every tick (`times.tick_s`). If it is older than
-`alarm_min` minutes, the scan machine is down.
+`_Requests/_pulse.json` is rewritten on every tick (`times.tick_s`), also while a long case is being
+read. If it is older than `alarm_min` minutes, the scan machine is down.
 
 | Key | Content |
 |---|---|
-| `base_scan`, `deep_scan` | `{time, process}`: end of the last error-free run of that kind and the number of cases it processed. Absent if there was none |
+| `base_scan` | `{time, process}`: end of the last reading run that ended without an error or an interruption, and the number of cases it processed, 0 if nothing was due. Absent if there was none |
 | `window` | `{start: "HH:00", end: "HH:00", rest_days: ["saturday", …]}`: quiet window and rest days. The weekday names are English |
 | `alarm_min` | minutes after which a missing pulse means an outage: six ticks. In energy saving mode (all seven weekdays are rest days) with waking set up, the scan machine may sleep, and it is the time to the next planned wake time plus six ticks |
 | `notices` | `{enabled: false}` or `{enabled: true, sender, valid_min, folder}`, where `folder` is relative to the inbox |
@@ -133,20 +136,42 @@ The entry keys are fixed. They are German, and they do not follow the language:
 
 ## Case folders
 
-One flat folder per case under its dossier folder. Free folders, which have no case number, are
-mirrored with their full server path under the first dossier folder.
+One flat folder per case under its dossier folder. Free folders, which have no case number, lie
+under the folder of the data source that is for search only (`only_text`): its `dossier_folder`, else
+its `type`. Below it follows the path from the root of the volume. For every volume except the first
+one of this source, also for a volume with cases, the name of the volume stands in front:
+`<volume> – <path>`.
 
 | File | Written by | Content |
 |---|---|---|
 | `_Project.md` | scan machine | the case page: a `---` header (`key: value`, lists as `[a, b]`), then the sections of `dossier.page`. Rebuilt whole from `_Parts/` on every change, **never edit it** |
 | `_Project.html` | scan machine | the same page for the browser |
-| `_Document_Index.md` | scan machine | every document of the case with keywords and phase |
+| `_Document_Index.md` | scan machine | every document of the case with keywords and phase. The line "As of: `YYYY-MM-DDTHH:MM:SS`" at the top (the words follow the language) is when the last successful reading began, on the clock of the scan machine |
 | `_Parties.md` | scan machine | only with `features.parties.enabled` |
 | `_Logs_and_Images.md` | scan machine | only with `features.sidecar.enabled`; the name is `features.sidecar.file_name` |
 | `_Notes.md` | **people** | notes and corrections, see below. The scan machine creates an empty one once and then only reads it |
 | `<sub>/_Folder.md` | scan machine once, then people | placeholder per subfolder for your own analyses. Removed with the folder only while unchanged |
-| `<sub>/Analysis_<file>.md` | scan machine | full text of one document from the deep scan. The header has `type: deep_scan`, the source and its checksum |
+| `<sub>/Analysis_<file>.md` | scan machine | full text of one document, see below |
 | `_Parts/` | scan machine, AI at the workstation | the building blocks of the page, see below |
+
+### `Analysis_<file>.md`
+
+Every case and every free folder that has been read has one per document the scan machine can read,
+mails included. File kinds it cannot read, such as photos, have none.
+
+- **Contents of archives and mails** lie next to their container:
+  `<sub>/Analysis_<container> › <path in it>.md`, with ` › ` in place of each `/` as well, e.g.
+  `Analysis_plans.zip › floor1 › north.pdf.md`.
+- **The header** has `type: deep_scan`, `source` (the path of the original in the case), `kind`,
+  `text_source`, `truncated`, `scanned_at`, `source_hash` (checksum of the original) and `tags`.
+- **The same content more than once:** if a file from an archive or mail also lies loose in the case,
+  or in another archive, it gets no second sheet. Every loose file has its own.
+- **No text:** if the file could not be read, the header has `reason` instead of `text_source` and
+  `truncated`, and a short explanation stands in place of the text.
+- **Names:** a name that is too long or not allowed on Windows is cut or cleaned and ends in
+  ` ~<8 characters>.md`. Take the original from `source`, not from the name.
+- **Your own files:** the scan machine replaces and removes only files with `type: deep_scan`. A file
+  of yours under such a name stays, and the full text is then missing.
 
 ### `_Notes.md`
 
@@ -273,7 +298,15 @@ use the same folder.
 
 ## Stability
 
-**Interface version 1.**
+**Interface version 2.** Changed from version 1:
+
+- **Gone:** the key `deep_scan` in `_pulse.json`, because there is only one kind of reading now
+  (`base_scan`), and the line `deep_scan_state` in the header of `_Project.md`.
+- **Full-text sheets** (`Analysis_<file>.md`): every case that has been read has them, not only one
+  with a deep scan, and contents of archives and attachments of mails have their own. Names that are
+  too long are cut and end in ` ~<8 characters>.md`.
+
+What holds from version to version:
 
 - **Additions:** new files, new keys and new values may come with any release. Your tools should
   ignore what they do not know.

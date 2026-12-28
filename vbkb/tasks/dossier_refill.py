@@ -98,8 +98,7 @@ def work(
     reachable (no event)."""
     open_ = tuple(open_)
     names = tuple(dict.fromkeys(part for part, _ in open_))
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    values = dossier_publish.values(round_, lists=lists)
+    values = dossier_publish.values(round_)
     dossiers = []
     for dossier_id, entry in manifest.stock(round_.start.work_dir).items():
         dossier = dossier_assignment.dossier_folder(round_, entry.header.type, entry.header.dossier)

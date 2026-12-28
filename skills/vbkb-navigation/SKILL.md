@@ -29,10 +29,10 @@ for in detail, the company tells you itself (its own notes or skills).
 |---|---|
 | `<dossier folder>/<case>/_Project.md` | the case page: header with `num:` (case number) and `name:`, then the sections. Never edit it |
 | `<dossier folder>/<case>/_Document_Index.md` | every document of the case: one `##` per subfolder, one line per file with keywords |
-| `<dossier folder>/<case>/<sub>/Analysis_<file>.md` | full text of one document, from the deep scan |
+| `<dossier folder>/<case>/<sub>/Analysis_<file>.md` | full text of one document, also of a mail. Attachments and the contents of ZIP files have their own next to it: `Analysis_<container> › <file>.md` |
 | `<dossier folder>/<case>/_Notes.md` | notes and corrections by people |
 | `<free folder>/_Document_Index.md` | every document of a free folder, one `##` per subfolder, without keywords |
-| `<free folder>/<sub>/Analysis_<file>.md` | full text of one document in it |
+| `<free folder>/<sub>/Analysis_<file>.md` | the same for the documents in it |
 | `_Folder_Directory.txt` | the folders of the file store: down to the case, free folders to a set depth |
 
 There is one folder per data source (e.g. `Projects/`, `Offers/`, `General/`); which ones exist, the
@@ -86,7 +86,7 @@ that you cannot translate it here and name `folder_path` as the path on the scan
   alone does not prove a case: free folders stand there too, also under the type of a case volume
   and with a number in the name. Only if the memory has neither: the folder exists on the file store
   but is not (yet) in the memory. Name the original folder, and read the original if needed.
-- **The file is missing:** the scan machine writes it at the end of its first run after setup, and
+- **The file is missing:** the scan machine writes it early in its first complete sweep after setup, and
   only with `features.folder_directory.enabled` (default on). Say so in one sentence and search
   only the memory.
 - **Still no hit:** go on with the next two sections.
@@ -103,7 +103,7 @@ For every question without a case, and before you say that a name was not found.
    whose name fits.** Several data sources: first the one that fits by `purpose`; no hit or unclear:
    the others too. Grep for word, name or date in **all** free folders of the source at once (path
    `<source folder>/`, never the whole memory), in the `Analysis_*.md` **and** in the
-   `_Document_Index.md`. The index also lists documents that have no full text yet: if such a line
+   `_Document_Index.md`. The index also lists documents that have no full text: if such a line
    could belong to the subject, read the original.
 3. **Then a second Grep, before any answer: other versions.** The valid one often lies elsewhere,
    under a name that says nothing, and may lack the word of the question. Unless the user means one
@@ -120,8 +120,8 @@ For every question without a case, and before you say that a name was not found.
    **A cut-off list is not complete** (opencode: "Results are truncated", after 100 lines): raise the
    limit, or run the same Grep once per free folder, through all of them.
 4. For the rest see "Find a document". Free folders never have keywords: that is no reason for a deep
-   scan. If there is no `Analysis_*.md` yet, the full text has not been read (it comes overnight):
-   read the original.
+   scan. A document without an `Analysis_*.md` has not been read yet, or the scan machine cannot read
+   its kind (photos, for example): read the original.
 
 **The original folder:** `<path of the source in setup.json>/<folder>`. With a name in front: the
 source with this `name`; if none has it, the type whose path in a head line of
@@ -180,8 +180,11 @@ back: administrator.
 3. **Not in the memory** (excluded or not read yet — you need not find out which): read the
    original in its data source: the original folder as in "Find a case" or "Find something in free
    folders", then subfolder and file, without further comment.
-4. **No hit, but documents without full text, or in a case without keywords:** say so and offer a
-   deep scan (skill `vbkb-deep-scan`), only on the user's yes.
+4. **No hit, but documents without full text:** they have not been read yet or are of a kind the scan
+   machine cannot read. Say so and look into the originals. It reads new cases by itself; only if the
+   whole case has no `Analysis_*.md` and cannot wait, offer a deep scan (skill `vbkb-deep-scan`), only
+   on the user's yes. Missing keywords are no reason for one: the AI adds them later by itself, if the
+   company uses the AI part of vbkb; otherwise there are none.
 
 Answer with folder and file name. Content only as far as the page, the index or a full text
 gives it; invent nothing.

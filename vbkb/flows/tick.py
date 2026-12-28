@@ -1,11 +1,12 @@
 """Tick of the service: write the heartbeat at most once per tick (`times.tick_s`) and start the
-add-on daemons at most once per their own interval (`times.daemon_s`), also in the middle of long
-runs.
+add-on daemons at most once per their own interval (`times.daemon_s`), also in the middle of a long
+case.
 
 A `Tick` belongs to the process, not to the round: it only remembers when heartbeat and daemons
 were last due, each with its own counter. The round gives it its settings at
-every use; it reads the interval anew each time. The round gives the runs only the checkmark
-(`meanwhile`), which does both when it is due.
+every use; it reads the interval anew each time. While the round serves requests and reads, a
+thread of its own (`Tick.running`) does both when they are due; both wake at the shorter of the two
+intervals. An error there costs only this tick.
 
 **Heartbeat** (only writer): `_pulse.json` and `_state.js` entirely anew, with the actual
 time. If one of the files fails, that costs only it (warning in the log); the state names
@@ -19,7 +20,7 @@ that `ai.connector` names, reads the config with its keys and gives `heartbeat.A
 time and writes only if the content changed; if the page is missing, it writes the overview
 without lists anew with the AI part (page and card of the home page). No connector means "AI
 switched off"; without `load` (AI round off) there is neither `ai_condition` nor page. The page is
-a byproduct of its own.
+a byproduct of its own; while the run writes its web output it waits for the next tick.
 
 **Daemons** of the add-ons: they come via the extension point as `domain.Daemon`, passed
 explicitly, without a registration list as state; without daemons nothing starts. At each due
@@ -41,11 +42,12 @@ Both only if memory is reachable; otherwise the tick stays due and comes at the 
 Volumes of the file store play no role.
 """
 
+import contextlib
 import dataclasses
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable, Iterator
 from datetime import timedelta
 from pathlib import Path
 
@@ -58,6 +60,8 @@ from vbkb.storage import ledger
 from vbkb.tasks import faults, heartbeat, web_output
 
 MB = 1024 * 1024
+# Name of the thread (appears in tracebacks, fixed English).
+THREAD = "tick"
 
 _NAME = re.compile(r"[a-z0-9_]+")
 _log = log.logger(__name__)
@@ -89,14 +93,31 @@ class Tick:
         self._lock = threading.Lock()
         self._write = threading.Lock()
 
-    def checkmark(self, round_: settings.Settings) -> Callable[[], None]:
-        """The checkmark `meanwhile` for the runs of this round."""
+    @contextlib.contextmanager
+    def running(self, round_: settings.Settings) -> Iterator[None]:
+        """Heartbeat and daemons go on in a thread of their own as long as the block runs; its end
+        waits for the thread, so afterwards nothing of the tick still writes."""
+        halt = threading.Event()
 
-        def meanwhile() -> None:
+        def beat() -> None:
+            while not halt.wait(_interval_s(round_)):
+                self._beat(round_)
+
+        thread = threading.Thread(target=beat, name=THREAD, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            halt.set()
+            thread.join()
+
+    def _beat(self, round_: settings.Settings) -> None:
+        """What is due; an error costs only this tick (line in the log)."""
+        try:
             self.heartbeat(round_)
             self.daemons(round_)
-
-        return meanwhile
+        except (Exception, domain.RunImpossible) as error:
+            _log.error("Tick skipped (%s)", log.error_text(error))
 
     # --- Heartbeat ---
 
@@ -134,6 +155,10 @@ class Tick:
             return []
 
 
+def _interval_s(round_: settings.Settings) -> int:
+    return min(round_.value("times.tick_s"), round_.value("times.daemon_s"))
+
+
 def _memory_present(round_: settings.Settings) -> bool:
     return locations.compose(round_).memory.is_dir()
 
@@ -167,7 +192,7 @@ def _heartbeat_write(round_: settings.Settings, load: ai_round.Load | None) -> N
     by_products = log.failure_by_products()
     with log.by_product(wording.text("heartbeat.overview"), __name__, log_as="overview heartbeat"):
         heartbeat.state_write(round_, now=clock.now(), by_products=by_products)
-        log.forget_by_products()
+        log.forget_by_products(by_products)
 
 
 def _ai_part(round_: settings.Settings, load: ai_round.Load | None) -> _AiPart | None:
@@ -187,15 +212,21 @@ def _ai_part(round_: settings.Settings, load: ai_round.Load | None) -> _AiPart |
 def _ai_page_write(part: _AiPart) -> None:
     """The page "KI-Kontingent", only if the content changed. If it is missing (never written, or
     an overview without AI part removed it with its card), the tick writes home page
-    and activity anew with the AI part, so that the card is there again too."""
-    round_, ai = part.round, part.ai
-    tables = ai.connector.tables if ai.connector is not None else ()
-    book = ledger.open_ledger(round_.start.log_folder, tables=tables)
-    web = locations.compose(round_).memory / round_.value("dossier.web_folder")
-    if (web / web_output.AI_PAGE).is_file():
-        web_output.ai_page_write(round_, book=book, ai=ai)
-    else:
-        web_output.overview_write(round_, book=book, with_lists=False, ai=ai)
+    and activity anew with the AI part, so that the card is there again too. If the run is just
+    writing its web output, the page waits for the next tick instead of holding up the state."""
+    if not web_output.LOCK.acquire(blocking=False):
+        return
+    try:
+        round_, ai = part.round, part.ai
+        tables = ai.connector.tables if ai.connector is not None else ()
+        book = ledger.open_ledger(round_.start.log_folder, tables=tables)
+        web = locations.compose(round_).memory / round_.value("dossier.web_folder")
+        if (web / web_output.AI_PAGE).is_file():
+            web_output.ai_page_write(round_, book=book, ai=ai)
+        else:
+            web_output.overview_write(round_, book=book, with_lists=False, ai=ai)
+    finally:
+        web_output.LOCK.release()
 
 
 def _addon_paths(round_: settings.Settings) -> str:

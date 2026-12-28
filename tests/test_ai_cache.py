@@ -35,7 +35,6 @@ def _facts(book, total=TOTAL_A, **values):
         "checksum": total,
         "facts": {"amount": 100},
         "job": "v1",
-        "full": False,
         "total_look_up": False,
         "model": "m1",
     }
@@ -134,14 +133,13 @@ def test_keywords_and_facts_are_separate_caches(book):
 
 
 def test_facts_last_row_wins_with_job_and_remarks(book):
-    """The job version, full text and "sum read again" belong to the row."""
+    """The job version and "sum read again" belong to the row."""
     _facts(book)
     _facts(book, TOTAL_B)
     new = _facts(
         book,
         facts={"amount": 250, "appointments": ["2026-12-24"]},
         job="v2",
-        full=True,
         total_look_up=True,
         model="m2",
     )
@@ -149,10 +147,9 @@ def test_facts_last_row_wins_with_job_and_remarks(book):
     assert list(loaded) == [TOTAL_B, TOTAL_A]
     assert loaded[TOTAL_A] == new
     assert new.job == "v2"
-    assert new.full is True and new.total_look_up is True
+    assert new.total_look_up is True
     assert loaded[TOTAL_A].facts == {"amount": 250, "appointments": ["2026-12-24"]}
     assert loaded[TOTAL_B].job == "v1"
-    assert loaded[TOTAL_B].full is False
 
 
 def test_empty_facts_are_an_answer(book):
@@ -208,7 +205,6 @@ def test_damaged_row_is_not_skipped(book):
         checksum=TOTAL_B,
         facts="[1]",
         job="v1",
-        full=False,
         total_look_up=False,
         model="m",
     )

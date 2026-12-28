@@ -165,9 +165,7 @@ def test_unit_does_not_fit_then_no_work(book):
 def test_every_attempt_kind_runs_through_the_bracket(book):
     units = {
         "read": (DOSSIER, FILE),
-        "depth": (DOSSIER, FILE),
         "case": (DOSSIER, CASE),
-        "depth_case": (DOSSIER, CASE),
         "ai": (DOSSIER, AI),
     }
     for kind, (dossier_id, unit) in units.items():
@@ -282,14 +280,6 @@ def test_new_state_gets_two_new_attempts(book):
     new = domain.AttemptCase(folder_name=CASE.folder_name, state="6" * 64)
     assert _tally(book, kind="case", unit=CASE).abandon
     assert _tally(book, kind="case", unit=new).unsuccessful == 0
-
-
-def test_deep_scan_of_a_case_is_counted(book):
-    """A failed deep scan of a case has its own count: given up after two, the case untouched."""
-    for run in (RUN_1, RUN_2):
-        _fail(book, domain.UnitError("Scan"), run, kind="depth_case", unit=CASE)
-    assert _tally(book, kind="depth_case", unit=CASE).abandon
-    assert _tally(book, kind="case", unit=CASE).unsuccessful == 0
 
 
 def test_counts_for_many_units(book):

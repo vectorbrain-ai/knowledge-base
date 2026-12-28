@@ -1,7 +1,7 @@
 """The web folder and the files at the top of the memory that the scan machine maintains for
 workstations.
 
-The web folder holds the pages (`index.html`, the lists, `Allgemein.html`, `Activity.html`,
+The web folder holds the pages (`index.html`, the lists, `General.html`, `Activity.html`,
 `AI-Quota.html`), the heartbeat of the start page `_state.js` and, from the nightly
 reconcile, the start page file `_reconcile.js` together with the reports
 `Reconcile\\Reconcile_<YYYY-MM-DD>.md`; at the top of the memory `_Dossier_Structure.json`,

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.environment import locations as test_locations
+from vbkb.base import rel_path_text
 from vbkb.config import locations, settings
 from vbkb.flows import run
 from vbkb.rules import key_rule, series_rule
@@ -93,7 +94,8 @@ def _sweep_before(location, monkeypatch) -> None:
     """A sweep of the version that named dossiers as on the server, before the last change of the
     series rule: the next sweep reads every case again."""
     with monkeypatch.context() as before:
-        before.setattr(key_rule, "rel_path_text", types.SimpleNamespace(normal=lambda text: text))
+        as_on_server = {**vars(rel_path_text), "normal": lambda text: text}
+        before.setattr(key_rule, "rel_path_text", types.SimpleNamespace(**as_on_server))
         before.setattr(series_rule, "VERSION", series_rule.VERSION - 1)
         _sweep(location)
 

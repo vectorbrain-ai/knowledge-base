@@ -1,11 +1,13 @@
 """Tests for `storage.dossier_sheets`: dossier and unit folders, sheets, head of the page."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
 
 from tests.environment import access
+from vbkb.base import files, rel_path_text
 from vbkb.storage import dossier_key, dossier_parts, dossier_sheets, human_task
 
 PLACEHOLDER = "%%Placeholder text.%%"
@@ -69,7 +71,7 @@ def test_dossier_paths_flat(tmp_path):
 def test_subfolder_with_placeholder(tmp_path):
     dossier = dossier_sheets.dossier_create(_memory(tmp_path) / "Projekte", "4711 Musterhalle")
     dossier_sheets.subfolder_create(
-        dossier, ["Plaene", "Plaene/Schnitte", "Vertrag\\Nachträge"], PLACEHOLDER
+        dossier, ["Plaene", "Plaene/Schnitte", "Vertrag/Nachträge"], PLACEHOLDER
     )
     placeholder = (dossier / "Plaene" / "_Folder.md").read_bytes()
     assert _content(dossier) == {
@@ -86,12 +88,34 @@ def test_subfolder_with_placeholder(tmp_path):
     assert (dossier / "Plaene" / "_Folder.md").read_text(encoding="utf-8") == "von Hand\n"
 
 
-@pytest.mark.parametrize("rel_path", ["", ".", "..", "a/../b", "a//b", "/a", "a?b"])
+@pytest.mark.parametrize("rel_path", ["", ".", "..", "a/../b", "a//b", "/a", "C:\\a", "C:/a", "C:"])
 def test_subfolder_paths_are_checked(tmp_path, rel_path):
     dossier = dossier_sheets.dossier_create(_memory(tmp_path) / "Projekte", "4711 Musterhalle")
     with pytest.raises(ValueError):
         dossier_sheets.subfolder_create(dossier, [rel_path], PLACEHOLDER)
     assert list(dossier.iterdir()) == []
+
+
+def test_subfolder_names_forbidden_on_windows_are_cleaned_and_stay_different(tmp_path):
+    """Linux allows them on the server. Each segment by itself, so that a folder keeps its name
+    whatever lies in it."""
+    dossier = dossier_sheets.dossier_create(_memory(tmp_path) / "Projekte", "4711 Musterhalle")
+    names = ["A: 1", "A? 1", "A_ 1", "A\\ 1", "a:1", "...", " ", "Alt.", "ä" * 300]
+    dossier_sheets.subfolder_create(dossier, [f"{name}/Plan" for name in names], PLACEHOLDER)
+
+    created = {p.name for p in dossier.iterdir()}
+    assert len(created) == len(names)
+    assert "A_ 1" in created
+    for name in created - {"A_ 1"}:
+        assert re.fullmatch(r"[^<>:\"/\\|?*]* ~[0-9a-f]{8}", name)
+        assert len(name.encode()) <= rel_path_text.NAME_MAX_BYTES
+    assert all((folder / "Plan" / "_Folder.md").is_file() for folder in dossier.iterdir())
+    assert dossier_sheets.unit(dossier, "A: 1/Plan").parent == dossier_sheets.unit(dossier, "A: 1")
+
+
+@pytest.mark.parametrize("name", ["1. Plan (alt) [2]", " Alt", "Größe & Co~1", ".git", "a › b"])
+def test_ordinary_folder_names_stay_as_they_are(tmp_path, name):
+    assert dossier_sheets.unit(tmp_path, f"{name}/{name}") == tmp_path / name / name
 
 
 def test_subfolder_without_dossier_raises(tmp_path):
@@ -152,7 +176,7 @@ def test_rename_never_overwrites(tmp_path):
 def test_folder_name_unit_without_dossier(tmp_path):
     root = _memory(tmp_path) / "Allgemein"
     first = dossier_sheets.free_folder_create(root, "Technik – Maschinen")
-    secondary = dossier_sheets.free_folder_create(root, "Archiv 2022\\Vorlagen")
+    secondary = dossier_sheets.free_folder_create(root, "Archiv 2022/Vorlagen")
     third = dossier_sheets.free_folder_create(root, "Archiv 2023/Vorlagen")
     assert first == root / "Technik – Maschinen"
     assert secondary == root / "Archiv 2022" / "Vorlagen"
@@ -175,6 +199,29 @@ def test_unit_paths_are_checked(tmp_path, rel_path):
     with pytest.raises(ValueError):
         dossier_sheets.unit(root, rel_path)
     assert not root.exists()
+
+
+@pytest.mark.parametrize("name", ["Alt.", "Alt "])
+@pytest.mark.parametrize("both", [False, True], ids=["other", "both"])
+def test_free_folder_lies_in_a_dossier_only_if_its_path_leads_there(tmp_path, name, both):
+    """Windows drops the end of the name when it opens the folder, even with both there."""
+    root = tmp_path / "Projekt"
+    (root / "Alt").mkdir(parents=True)
+    if both:
+        os.mkdir(f"{files.long(root)}{os.sep}{name}")
+    reachable = both and not files.WINDOWS
+    expected = root / name if reachable else dossier_sheets.unit(root, name)
+    assert dossier_sheets.free_folder(root, name) == expected
+    assert dossier_sheets.free_folder_remove(root, name) is reachable
+    assert (root / "Alt").is_dir()
+
+
+def test_empty_subfolder_goes_only_under_its_own_name(tmp_path):
+    """A subfolder `Alt.` from a Linux computer is not `Alt` for Windows."""
+    (tmp_path / "Alt").mkdir()
+    os.mkdir(f"{files.long(tmp_path)}{os.sep}Alt.")
+    dossier_sheets.empty_subfolder_remove(tmp_path, lambda name: name == "Alt.", [])
+    assert "Alt" in os.listdir(tmp_path)
 
 
 def test_unit_without_memory_raises(tmp_path):

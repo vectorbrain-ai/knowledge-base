@@ -249,15 +249,15 @@ def test_releasing_twice_does_no_harm(tmp_path):
 
 
 def test_different_files_do_not_lock_each_other(tmp_path):
-    """Reading in and deep scan do not lock each other; two deep scans cannot run together."""
-    depth = locks.take(tmp_path / "deep_scan.lock")
+    """Two locks do not hinder each other; the same one cannot be taken twice."""
+    other = locks.take(tmp_path / "other.lock")
     ingest = locks.take(tmp_path / "ingest.lock")
     try:
-        assert depth is not None and ingest is not None
-        assert _attempt_in_foreign_process(tmp_path / "deep_scan.lock") == "occupied"
+        assert other is not None and ingest is not None
+        assert _attempt_in_foreign_process(tmp_path / "other.lock") == "occupied"
     finally:
         locks.release(ingest)
-        locks.release(depth)
+        locks.release(other)
 
 
 def test_held_releases_also_on_error(tmp_path):

@@ -75,7 +75,6 @@ class Assignment:
     dossier_id: str | None
     dossier: Path | None
     dossier_name: str | None
-    new: bool
     reason: str | None
 
 
@@ -288,23 +287,6 @@ def former_loose_files(
     return folder_name not in {*today, *name_rule.unit_names(rule, source, path)}
 
 
-def folder_now(kind: str, folder_name: str, path: Path, *, round_: settings.Settings) -> Folder:
-    """The folder with the identifier and time it has on the file store now; without both if there
-    is none on `path`. If the folder above is not readable: `Environment`. For the loose files of a
-    volume the volume itself is asked: above it there may be no folder or no permission."""
-    if loose_volume(kind, folder_name, path, locations.compose(round_)) is not None:
-        here = file_store.folder(path)
-    else:
-        here = file_store.folder_if_present(path)
-    return Folder(
-        type=kind,
-        folder_name=folder_name,
-        path=path,
-        identifier=here.identifier if here else None,
-        time=here.time if here else None,
-    )
-
-
 def identifier_at(path: Path, listed: dict[Path, dict[str, str | None]]) -> str | None:
     """The identifier of the folder that lies on `path` now; empty if there is none or it is not
     reachable. `listed` remembers the folders above, so that each is listed only once."""
@@ -377,7 +359,6 @@ def _overlooked(entry: Folder, reason: str) -> Assignment:
         dossier_id=None,
         dossier=None,
         dossier_name=None,
-        new=False,
         reason=reason,
     )
 
@@ -461,7 +442,6 @@ class _Run:
             dossier_id=dossier_id,
             dossier=dossier_sheets.dossier(dossier_folder, name),
             dossier_name=name,
-            new=True,
             reason=None,
         )
 
@@ -516,7 +496,6 @@ def _existing(
         dossier_id=dossier_id,
         dossier=dossier,
         dossier_name=dossier.name,
-        new=False,
         reason=reason,
     )
 
@@ -544,9 +523,8 @@ def _unit(
         folder=entry,
         marker=Marker.FREE_FOLDER,
         dossier_id=dossier_id or dossier_key.new_dossier_id(),
-        dossier=dossier_sheets.unit(root, entry.folder_name),
+        dossier=dossier_sheets.free_folder(root, entry.folder_name),
         dossier_name=None,
-        new=dossier_id is None,
         reason=None,
     )
 

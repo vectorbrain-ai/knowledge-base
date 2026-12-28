@@ -1,9 +1,7 @@
-"""The text cache `<work_dir>\\texts\\`: text that was read, by checksum and depth.
+"""The text cache `<work_dir>\\texts\\`: text that was read, by checksum.
 
-One file per content and depth: `texts\\beginning\\<checksum>.json` (the truncated beginning
-from ingesting) and `texts\\full\\<checksum>.json` (the whole text from the deep scan). The two
-depths are kept apart; neither overwrites the other. There is no reader version and no
-reading variant: whoever improves a reader deletes the affected entries by hand.
+One file per content: `texts\\<checksum>.json`. There is no reader version and no reading variant:
+whoever improves a reader deletes the affected entries by hand.
 
 It holds **only text that was read**, never an error: an entry without `text_source` or with
 `kind` "error" is not stored (`ValueError`). Text that was read but is empty is an entry.
@@ -21,6 +19,7 @@ of the temporary file.
 
 import contextlib
 import dataclasses
+import errno
 import json
 import os
 import re
@@ -33,9 +32,6 @@ from vbkb import domain
 from vbkb.base import clock, files, log
 
 FOLDER = "texts"
-BEGINNING = "beginning"
-FULL = "full"
-DEPTHS = (BEGINNING, FULL)
 EXTENSION = ".json"
 CHECKSUM = re.compile(r"[0-9a-f]{64}")
 NONE_READ_RESULT_KIND = "error"
@@ -65,7 +61,8 @@ class Entry:
     size).
 
     `text_source` says what was used for reading and is never empty. Mail fields only for mails,
-    `content` only for archives and mails, `ocr_mode` only for the full text of a PDF.
+    `content` only for archives and mails. `ocr_limit` is the page limit at which the text
+    recognition broke off; empty means no page was cut off.
     """
 
     kind: str
@@ -78,7 +75,7 @@ class Entry:
     date_mail: datetime | None = None
     attachments: tuple[domain.Attachment, ...] = ()
     content: tuple[ArchiveContent, ...] = ()
-    ocr_mode: str | None = None
+    ocr_limit: int | None = None
 
 
 _FIELDS = tuple(field.name for field in dataclasses.fields(Entry))
@@ -91,59 +88,54 @@ class _Invalid(Exception):
 # --- Reading and storing ---------------------------------------------------------------------
 
 
-def read(work_dir: Path, depth: str, checksum: str) -> Entry | None:
-    """The entry for depth and checksum; `None` if it is missing or invalid.
+def read(work_dir: Path, checksum: str) -> Entry | None:
+    """The entry for the checksum; `None` if it is missing or invalid.
 
     If it is not readable (locked, location not checkable): `OSError`.
     """
-    data = files.read_bytes(_path(work_dir, depth, checksum))
+    data = files.read_bytes(_path(work_dir, checksum))
     if data is None:
         return None
     try:
-        return _entry_from(data, depth)
+        return _entry_from(data)
     except _Invalid:
         return None
 
 
-def present(work_dir: Path, depth: str, checksum: str) -> bool:
-    """Whether a file exists for depth and checksum, without opening it; whether it is valid is
-    only told by `read`. If the location is not checkable: `OSError`."""
-    try:
-        os.stat(files.long(_path(work_dir, depth, checksum)))
-    except FileNotFoundError:
-        return False
-    return True
+def require(work_dir: Path, checksum: str, *, name: str) -> Entry:
+    """Like `read`, but a missing entry is an `OSError` too, with `name` in its message."""
+    entry = read(work_dir, checksum)
+    if entry is None:
+        raise FileNotFoundError(errno.ENOENT, "text not in the text cache", name)
+    return entry
 
 
-def store(work_dir: Path, depth: str, checksum: str, entry: Entry) -> bool:
-    """Stores the entry atomically; an existing one of the same depth is replaced completely.
+def store(work_dir: Path, checksum: str, entry: Entry) -> bool:
+    """Stores the entry atomically; an existing one is replaced completely.
 
     What would not come back exactly like this when reading (no text that was read, empty instead
-    of missing text, time with a fraction, list instead of tuple, `ocr_mode` at the beginning …)
-    is a `ValueError`, and nothing is written. If writing fails on the machine, a warning goes to
-    the log and the result is `False`; the run goes on. The folder `texts\\` is created by the
-    cache, the work folder is not.
+    of missing text, time with a fraction, list instead of tuple …) is a `ValueError`, and nothing
+    is written. If writing fails on the machine, a warning goes to the log and the result is
+    `False`; the run goes on. The folder `texts\\` is created by the cache, the work folder is not.
     """
-    target = _path(work_dir, depth, checksum)
+    target = _path(work_dir, checksum)
     value = _object(entry)
     try:
         as_json = json.dumps(value, allow_nan=False, default=_not_json)
-        back = _entry_from_value(json.loads(as_json), depth)
+        back = _entry_from_value(json.loads(as_json))
     except _Invalid as error:
-        raise ValueError(f"entry {depth}/{checksum} would be invalid: {error}") from error
+        raise ValueError(f"entry {checksum} would be invalid: {error}") from error
     if back != entry:
-        raise ValueError(f"entry {depth}/{checksum} would not read back unchanged")
+        raise ValueError(f"entry {checksum} would not read back unchanged")
     try:
         with _store_lock:
-            for folder in (Path(work_dir) / FOLDER, target.parent):
-                if not os.path.isdir(files.long(folder)):
-                    with contextlib.suppress(FileExistsError):
-                        os.mkdir(files.long(folder))
+            if not os.path.isdir(files.long(target.parent)):
+                with contextlib.suppress(FileExistsError):
+                    os.mkdir(files.long(target.parent))
             files.write_json(target, value)
     except OSError as error:
         _log.warning(
-            "Text cache: entry %s/%s not stored (%s); will be read again next time",
-            depth,
+            "Text cache: entry %s not stored (%s); will be read again next time",
             checksum,
             log.error_text(error),
         )
@@ -154,12 +146,10 @@ def store(work_dir: Path, depth: str, checksum: str, entry: Entry) -> bool:
 # --- Helpers ---------------------------------------------------------------------------------
 
 
-def _path(work_dir: Path, depth: str, checksum: str) -> Path:
-    if depth not in DEPTHS:
-        raise ValueError(f"not a text cache depth: {depth!r}")
+def _path(work_dir: Path, checksum: str) -> Path:
     if not _is_checksum(checksum):
         raise ValueError(f"not a checksum: {checksum!r}")
-    return Path(work_dir) / FOLDER / depth / f"{checksum}{EXTENSION}"
+    return Path(work_dir) / FOLDER / f"{checksum}{EXTENSION}"
 
 
 def _is_checksum(value: object) -> bool:
@@ -205,7 +195,7 @@ def _content_toward(content: Any) -> dict[str, Any]:
     }
 
 
-def _entry_from(data: bytes, depth: str) -> Entry:
+def _entry_from(data: bytes) -> Entry:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as error:
@@ -214,14 +204,14 @@ def _entry_from(data: bytes, depth: str) -> Entry:
         value = json.loads(text, parse_constant=_none_figure)
     except json.JSONDecodeError as error:
         raise _Invalid(f"not JSON ({error})") from error
-    return _entry_from_value(value, depth)
+    return _entry_from_value(value)
 
 
 def _none_figure(value: str) -> object:
     raise _Invalid(f"not a number: {value}")
 
 
-def _entry_from_value(value: Any, depth: str) -> Entry:
+def _entry_from_value(value: Any) -> Entry:
     """An entry from the JSON value; if it does not exactly match the format: `_Invalid`."""
     if not isinstance(value, dict) or set(value) != set(_FIELDS):
         raise _Invalid("fields do not match")
@@ -233,9 +223,9 @@ def _entry_from_value(value: Any, depth: str) -> Entry:
         raise _Invalid("text is not a text")
     if type(value["truncated"]) is not bool:
         raise _Invalid("truncated is not yes/no")
-    ocr_mode = _text_or_empty(value["ocr_mode"])
-    if ocr_mode is not None and depth != FULL:
-        raise _Invalid("ocr_mode only with the full text")
+    ocr_limit = value["ocr_limit"]
+    if ocr_limit is not None and (type(ocr_limit) is not int or ocr_limit < 1):
+        raise _Invalid(f"not a page limit: {ocr_limit!r}"[:200])
     date_mail = value["date_mail"]
     return Entry(
         kind=kind,
@@ -248,7 +238,7 @@ def _entry_from_value(value: Any, depth: str) -> Entry:
         date_mail=None if date_mail is None else _time(date_mail),
         attachments=tuple(_attachment_from(a) for a in _list(value["attachments"])),
         content=tuple(_content_from(i) for i in _list(value["content"])),
-        ocr_mode=ocr_mode,
+        ocr_limit=ocr_limit,
     )
 
 

@@ -6,16 +6,11 @@ One run on a case:
    the AI store. Without manifest, dossier or state there is a result with an error and nothing
    else (no index, no page). A notes file that is not readable aborts the run before anything is
    stored.
-2. A document (counted, without series members, the first per content) is open for keywords if
-   the feature is on, the dossier has a deep scan, the text contains something and its checksum
-   has no keywords; for facts if the feature is on and there is no line — or the line knew
-   only the truncated beginning and the full text is now available, or the line was read with
-   a different version of the facts job (`ai_jobs.version`); the old facts stay until the new
-   ones are stored. The entries of the notes are open for facts like documents, never for
-   keywords. A document whose text that was read is empty is noted without AI as "without
-   facts".
-3. Text: the full text of the deep scan if it contains something, otherwise the beginning from
-   ingesting; an empty entry of the depth does not count. The body of a mail is in the text.
+2. What is open for a document (`document_rule.documents`) or a note is decided by
+   `task_list.open_questions`, the same rule as in the work list; notes are never open for
+   keywords. Old facts stay until the new ones are stored.
+3. Text: the whole text from the text cache; the body of a mail is in it. The job carries an
+   excerpt, and the bundles are measured by it.
 4. Bundles per type of question (both, keywords only, facts only, notes) at the limits of the
    config; per bundle one session through `ai_session`. The AI answers in lines
    (`rules.answer_lines`); an unreadable line drops out alone and is only counted in the log. If
@@ -25,7 +20,7 @@ One run on a case:
    An unusable answer leaves only its bundle open; a halt (circuit breaker, refusal, AI switched
    off) ends the run, what was stored stays.
 5. Look-up of the quote total: a document of a type from `total_from` without an amount and
-   without a mark is asked about amounts with a shortened full text — due after the store,
+   without a mark is asked about amounts with more of its text — due after the store,
    also without new documents; never after a halt. The answer comes in lines and is asked for
    once more by the same rules as in 4. What stays open then is on the task list
    again (`task_list.look_up_due`, the one rule for both). An item without documents is this
@@ -51,12 +46,11 @@ from typing import Any
 from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import registry, settings
-from vbkb.render import ai_jobs, document_index
+from vbkb.render import ai_jobs
 from vbkb.rules import answer_lines, document_rule, facts_list
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
-    dossier_sheets,
     human_task,
     ledger,
     manifest,
@@ -75,7 +69,6 @@ WITHOUT_MANIFEST = "case manifest missing"
 WITHOUT_DOSSIER = "case without dossier"
 WITHOUT_STATE = "dossier state missing or invalid"
 
-_CHECKSUM = re.compile(r"[0-9a-f]{64}")
 _ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MONTH = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
 
@@ -111,7 +104,7 @@ class Values:
     end_char: int = 600
     date_field_days: int = 5
     total_from: tuple[str, ...] = ()
-    total_full_text_char: int = 60_000
+    look_up_max_char: int = 60_000
 
     @property
     def extract_at_most(self) -> int:
@@ -131,12 +124,11 @@ class Values:
 
 @_fixed
 class Result:
-    """How a run ended; on an error all counters are 0, no halt, no index.
+    """How a run ended; on an error all counters are 0, no halt, no page.
 
     `documents`: entries (documents and notes) that should be asked; `bundle`: bundles that were
     called (in the dry run: built); `char`: text of the entries; `already`: entries whose
-    questions are already answered; `without_text`: noted without AI as "without facts";
-    `discard`: dates and terms that fell out of answers; `open`: still open after the run."""
+    questions are already answered; `discard`: dates and terms that fell out of answers."""
 
     error: str | None = None
     halt: bool = False
@@ -146,12 +138,9 @@ class Result:
     keywords: int = 0
     facts: int = 0
     already: int = 0
-    without_text: int = 0
     discard: int = 0
     date_fields: int = 0
     look_up: int = 0
-    open: int = 0
-    index: bool = False
     page: bool = False
 
 
@@ -607,31 +596,10 @@ def _yes_no(value: Any) -> str:
 # --- Open items ------------------------------------------------------------------------------
 
 
-@_fixed
-class Text:
-    """The text of a content for the AI: full text (`full`) or beginning, plus the entry."""
-
-    text: str
-    full: bool
-    entry: text_cache.Entry
-
-
-def text_read(work_dir: Path, total: str, *, with_full: bool = True) -> Text | None:
-    """The full text if it contains something (only with `with_full`), otherwise the beginning;
-    `None` without text. An empty entry of the depth does not count."""
-    if with_full:
-        full = text_cache.read(work_dir, text_cache.FULL, total)
-        if full is not None and document_rule.has_text(full.text):
-            return Text(text=full.text, full=True, entry=full)
-    beginning = text_cache.read(work_dir, text_cache.BEGINNING, total)
-    if beginning is not None and document_rule.has_text(beginning.text):
-        return Text(text=beginning.text, full=False, entry=beginning)
-    return None
-
-
-def _was_read_but_empty(work_dir: Path, total: str) -> bool:
-    """Is there an entry in the text cache for the content (at any depth)?"""
-    return any(text_cache.present(work_dir, depth, total) for depth in text_cache.DEPTHS)
+def text_read(work_dir: Path, total: str) -> text_cache.Entry | None:
+    """The entry of the content in the text cache; `None` without text."""
+    entry = text_cache.read(work_dir, total)
+    return entry if entry is not None and document_rule.has_text(entry.text) else None
 
 
 # --- Run -------------------------------------------------------------------------------------
@@ -645,7 +613,7 @@ class _Entry:
     rel_path: str
     kind: str
     date: datetime | date | None
-    text: Text | None
+    text: text_cache.Entry | None
     note: bool
     keyword: bool
     facts: bool
@@ -708,7 +676,6 @@ def execute(
         run=run,
         names=names,
         values=values,
-        keywords=switch.keywords,
         facts=switch.facts,
         inputs=item.inputs,
         only_look_up=not item.documents,
@@ -725,9 +692,7 @@ def edit(
     run: str,
     names: Callable[[str], str],
     values: Values,
-    keywords: bool,
     facts: bool,
-    with_keyword: bool = True,
     max_bundle: int | None = None,
     dry: bool = False,
     inputs: str | None = None,
@@ -735,7 +700,7 @@ def edit(
 ) -> Result:
     """Keywords and facts of the open documents and notes of a case.
 
-    `keywords`: whether the run asks keywords (otherwise only facts); `max_bundle`:
+    `facts`: whether the run asks facts (otherwise only keywords); `max_bundle`:
     at most this many bundles; `dry`: only count, without AI and without writing.
     `inputs`: the state of the step for the count (otherwise from the open entries);
     `only_look_up`: leave the open entries alone (they may be given up), only the look-up."""
@@ -749,30 +714,27 @@ def edit(
     )
     if folder is None:
         return Result(error=WITHOUT_DOSSIER)
-    state = dossier_parts.state_read(folder)
-    if state is None:
+    if dossier_parts.state_read(folder) is None:
         return Result(error=WITHOUT_STATE)
     notes = human_task.note_read(folder, task_list.notes_blocks()) if facts else ()
     # Only the own case: the store of the whole company is large
     own = {line.checksum for line in case.files} | {note.checksum for note in notes}
-    cache_keywords = ai_cache.keywords_load(book, own) if keywords else {}
+    cache_keywords = ai_cache.keywords_load(book, own)
     cache_facts = ai_cache.facts_load(book, own) if facts else {}
     version = ai_jobs.version(values.facts_value())
-    keyword_part = keywords and with_keyword and state.get("deep_scan_state") is not None
     work_dir = round_.start.work_dir
 
-    entries, already, empty = _open_ones(
+    entries, already = _open_ones(
         work_dir,
         case,
         notes,
         cache_keywords=cache_keywords,
         cache_facts=cache_facts,
-        keyword_part=keyword_part,
         facts=facts,
         version=version,
     )
     if only_look_up:
-        entries, empty = [], []
+        entries = []
     groups = _groups(entries, values)
     bundle = [(kind, b) for kind, items in groups for b in items]
     char = sum(len(d.text) for _, b in bundle for d in b)
@@ -793,16 +755,6 @@ def edit(
         read_day=case.header.was_read.date(),
         version=version,
     )
-    for total in empty:
-        ai_cache.facts_save(
-            book,
-            checksum=total,
-            facts={},
-            job=version,
-            full=False,
-            total_look_up=False,
-            model=condition.model,
-        )
     to_total = {e.total: e for e in entries}
     unit = domain.AttemptAi(step=domain.AiStep.DOCUMENTS, inputs=state_inputs)
     if ai_session.tally(book, dossier_id=dossier_id, unit=unit, run=run).unsuccessful:
@@ -817,21 +769,13 @@ def edit(
     if facts and not condition.halt:
         _look_up(condition, case)
 
-    keyword_now = ai_cache.keywords_load(book, own) if keywords else {}
+    keyword_now = ai_cache.keywords_load(book, own)
     facts_now = ai_cache.facts_load(book, own) if facts else {}
-    index = _index_write(round_, folder, case, keyword_now, facts_now)
-    value_page = _page_value(round_)
-    page = dossier_publish.web_page(folder, dossier_id=dossier_id, values=value_page)
-    remainder, _, _ = _open_ones(
-        work_dir,
-        case,
-        notes,
-        cache_keywords=keyword_now,
-        cache_facts=facts_now,
-        keyword_part=keyword_part,
-        facts=facts,
-        version=version,
+    dossier_publish.document_index_write(
+        round_, folder, case, keywords=keyword_now, facts=facts_now
     )
+    value_page = dossier_publish.values(round_)
+    page = dossier_publish.web_page(folder, dossier_id=dossier_id, values=value_page)
     return Result(
         halt=condition.halt,
         documents=len(entries),
@@ -840,12 +784,9 @@ def edit(
         keywords=condition.keywords,
         facts=condition.facts,
         already=already,
-        without_text=len(empty),
         discard=condition.counter.discard,
         date_fields=condition.date_fields,
         look_up=condition.look_up,
-        open=len(remainder),
-        index=index,
         page=page,
     )
 
@@ -862,45 +803,26 @@ def _open_ones(
     *,
     cache_keywords: Mapping[str, ai_cache.Keywords],
     cache_facts: Mapping[str, ai_cache.Facts],
-    keyword_part: bool,
     facts: bool,
     version: str,
-) -> tuple[list[_Entry], int, list[str]]:
-    """The open entries, the number of the already answered ones and the contents whose text that
-    was read is empty — they are noted without AI as "without facts"."""
-    entries: list[_Entry] = []
-    empty: list[str] = []
-    already = 0
-    without = {o.rel_path for o in case.without_result}
-    loose = {z.checksum for z in case.files if z.archive is None and z.rel_path in without}
-    seen: set[str] = set()
-    for line in document_rule.tally(case.files, loose):
-        total = line.checksum
-        if line.series is not None or total in seen or not _CHECKSUM.fullmatch(total or ""):
-            continue
-        seen.add(total)
-        line_facts = cache_facts.get(total)
-        need_keywords = keyword_part and total not in cache_keywords
-        other_edition = line_facts is not None and line_facts.job != version
-        need_facts = facts and (line_facts is None or other_edition)
-        # Read only at the beginning: new as soon as the full text is available.
-        only_beginning = (
-            facts and line_facts is not None and not line_facts.full and not other_edition
+) -> tuple[list[_Entry], int]:
+    """The open entries and the number of the already answered ones."""
+
+    def open_questions(total: str) -> tuple[bool, bool]:
+        return task_list.open_questions(
+            total, keywords=cache_keywords, facts=cache_facts, with_facts=facts, edition=version
         )
-        if not (need_keywords or need_facts or only_beginning):
-            already += 1
-            continue
-        # Open the full text only where it can change something.
-        with_full = need_keywords or need_facts or line_facts is None or not line_facts.full
-        text = text_read(work_dir, total, with_full=with_full)
-        if only_beginning:
-            need_facts = text is not None and text.full
-        if text is None:
-            if need_facts and line_facts is None and _was_read_but_empty(work_dir, total):
-                empty.append(total)
-            continue
+
+    entries: list[_Entry] = []
+    already = 0
+    for line in document_rule.documents(case.files):
+        total = line.checksum
+        need_keywords, need_facts = open_questions(total)
         if not (need_keywords or need_facts):
             already += 1
+            continue
+        text = text_read(work_dir, total)
+        if text is None:
             continue
         entries.append(
             _Entry(
@@ -913,15 +835,15 @@ def _open_ones(
                 keyword=need_keywords,
                 facts=need_facts,
                 change=line.date.date(),
-                sender=text.entry.sender or line.sender,
-                subject=text.entry.subject or line.subject,
-                date_mail=text.entry.date_mail or line.date_mail,
+                sender=text.sender or line.sender,
+                subject=text.subject or line.subject,
+                date_mail=text.date_mail or line.date_mail,
             )
         )
     if facts:
         for note in human_task.as_documents(notes):
-            line_facts = cache_facts.get(note.checksum)
-            if line_facts is not None and line_facts.job == version:
+            _, need_facts = open_questions(note.checksum)
+            if not need_facts:
                 already += 1
                 continue
             if not note.text.strip():
@@ -940,7 +862,7 @@ def _open_ones(
                     note_text=note.text,
                 )
             )
-    return entries, already, empty
+    return entries, already
 
 
 # --- Bundles ---------------------------------------------------------------------------------
@@ -989,6 +911,10 @@ def _document(entry: _Entry, values: Values, *, with_facts: bool) -> ai_jobs.Doc
     text = entry.note_text if entry.note else entry.text.text
     if with_facts:
         text = extract(text, values)
+    else:
+        # So that the bundles are measured by what is sent. One character more: a blank at the cut
+        # would otherwise be stripped as the end of the text.
+        text = ai_jobs.fold(text)[: values.extract_char + 1]
     date = entry.date
     day = date.date() if isinstance(date, datetime) else date
     mail = None
@@ -1170,7 +1096,6 @@ def _facts_save(condition: _Run, entry: _Entry, facts: Mapping[str, Any]) -> Non
         checksum=entry.total,
         facts=facts,
         job=condition.version,
-        full=bool(entry.text is not None and entry.text.full) or entry.note,
         total_look_up=False,
         model=condition.model,
     )
@@ -1181,7 +1106,7 @@ def _facts_save(condition: _Run, entry: _Entry, facts: Mapping[str, Any]) -> Non
 
 
 def look_up_job(documents: Sequence[ai_jobs.Document], values: Values) -> ai_jobs.BundleJob:
-    """The job of the look-up: amounts from the shortened full text, the answer in lines. Each
+    """The job of the look-up: amounts from the text of each document, the answer in lines. Each
     checksum may occur only once (`ai_jobs.bundle`)."""
     types = values.lists.amount_type
     fields = (ai_jobs.AMOUNT_FIELD,)
@@ -1222,7 +1147,7 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
     values = condition.values
     cache = ai_cache.facts_load(condition.book, {line.checksum for line in case.files})
     work_dir = condition.round.start.work_dir
-    due = task_list.look_up_due(work_dir, case, cache, values.total_from)
+    due = task_list.look_up_due(case, cache, values.total_from)
     if not due:
         return
     inputs = task_list.look_up_inputs(line.checksum for line in due)
@@ -1244,7 +1169,7 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
                 rel_path=line.rel_path,
                 kind=line.kind,
                 date="",
-                text=text.text[: values.total_full_text_char],
+                text=text.text[: values.look_up_max_char],
             )
         )
     for bundle in ai_jobs.bundle(
@@ -1283,7 +1208,6 @@ def _look_up_save(
         checksum=total,
         facts={**old.facts, "amounts": [*so_far, *amounts]},
         job=old.job,
-        full=old.full,
         total_look_up=True,
         model=condition.model,
     )
@@ -1330,47 +1254,3 @@ def _look_up_questions(
         _log.warning("[AI] Look-up stays open (%s).", session.result.value)
         return None
     return session.value
-
-
-# --- Index and page --------------------------------------------------------------------------
-
-
-def _index_write(
-    round_: settings.Settings,
-    folder: Path,
-    case: manifest.Manifest,
-    keywords: Mapping[str, ai_cache.Keywords],
-    facts: Mapping[str, ai_cache.Facts],
-) -> bool:
-    """The document index of the dossier from the manifest and the stores of keywords and facts."""
-    work_dir = round_.start.work_dir
-    without = {o.rel_path for o in case.without_result}
-    loose = {z.checksum for z in case.files if z.archive is None and z.rel_path in without}
-    with_text = {
-        line.checksum
-        for line in case.files
-        if text_read(work_dir, line.checksum, with_full=False) is not None
-    }
-    text = document_index.create(
-        number=case.header.number,
-        folder_name=Path(case.header.folder_path).name,
-        with_dossier=True,
-        state=case.header.was_read,
-        files=case.files,
-        series_list=case.series_list,
-        with_text=with_text,
-        keywords={s: list(z.keywords) for s, z in keywords.items()},
-        facts={s: z.facts for s, z in facts.items()},
-        phases=round_.value("read.phases"),
-        group_starting_at=round_.value("read.index_group_starting_at"),
-        group_names=round_.value("read.index_group_names"),
-        tag=round_.value("company.tag"),
-        loose=loose,
-    )
-    dossier_sheets.write(folder, dossier_sheets.DOCUMENT_INDEX, text)
-    return True
-
-
-def _page_value(round_: settings.Settings) -> dossier_publish.Values:
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    return dossier_publish.values(round_, lists=lists)

@@ -44,16 +44,12 @@ COLUMNS = {
 
 UNITS = {
     "read": domain.AttemptFile(rel_path="Plaene/Lageplan.pdf", checksum="aa11"),
-    "depth": domain.AttemptFile(rel_path="Archiv.zip › inside/Brief.docx", checksum="bb22"),
     "case": domain.AttemptCase(folder_name="1370_Halle_Nord", state="cc33"),
-    "depth_case": domain.AttemptCase(folder_name="1371_Kita_Sonnenweg", state="dd44"),
     "ai": domain.AttemptAi(step=domain.AiStep.KEY_FACTS, inputs="ee55"),
 }
 EXTRA = {
     "read": ("attempt_file", ("Plaene/Lageplan.pdf", "aa11")),
-    "depth": ("attempt_file", ("Archiv.zip › inside/Brief.docx", "bb22")),
     "case": ("attempt_case", ("1370_Halle_Nord", "cc33")),
-    "depth_case": ("attempt_case", ("1371_Kita_Sonnenweg", "dd44")),
     "ai": ("attempt_ai", ("key_facts", "ee55")),
 }
 
@@ -497,17 +493,6 @@ def test_filter_by_types_mixes_core_and_addon(addon_ledger):
     assert ledger.attempts(addon_ledger, types=["with_dossier"]) == []
 
 
-def test_dossiers_with_result_after_for_addon_type(addon_ledger):
-    unit = domain.AttemptAddon(values=(("source", "q1"),))
-    attempt = ledger.attempt_begin(
-        addon_ledger, kind="with_dossier", dossier_id="akte-1", run=RUN, unit=unit
-    )
-    ledger.attempt_finish(addon_ledger, attempt.id, "ok")
-    assert ledger.dossier_with_result_to(addon_ledger, kind="with_dossier", result="ok", to=0) == [
-        "akte-1"
-    ]
-
-
 # --- Extension point: tables without attempt ------------------------------------------------
 
 COUNTER = domain.AddonTable(
@@ -688,7 +673,6 @@ def test_reading_does_not_change_the_file(book):
     ledger.attempts(book)
     ledger.events(book)
     ledger.once_more_lines(book)
-    ledger.dossier_with_result_to(book, kind="depth_case", result="ok", to=0)
     assert book.path.read_bytes() == beforehand
 
 
@@ -946,8 +930,8 @@ def test_start_per_type_with_its_own_extra_table(book, kind):
     [
         ("read", UNITS["case"]),
         ("case", UNITS["read"]),
-        ("ai", UNITS["depth"]),
-        ("depth", UNITS["ai"]),
+        ("ai", UNITS["read"]),
+        ("read", UNITS["ai"]),
         ("ai", domain.AttemptAi(step="raten", inputs="x")),
     ],
 )
@@ -1095,44 +1079,23 @@ def test_attempts_filter_by_dossier_type_and_id(book):
         ledger.attempts(book, types=["raten"])
 
 
-def test_dossiers_with_result_after(book):
-    """Which cases the deep scan has read after a line with the wanted result:
-    once per case, ordered by the last entry; open and earlier ones do not count."""
-
-    def depth(dossier_id: str, result: str | None) -> int:
-        attempt = ledger.attempt_begin(
-            book,
-            kind="depth_case",
-            dossier_id=dossier_id,
-            run=RUN,
-            unit=domain.AttemptCase(folder_name=dossier_id, state="s"),
-        )
-        if result:
-            ledger.attempt_finish(book, attempt.id, result)
-        return attempt.id
-
-    depth("earlier", "ok")
-    limit = ledger.once_more_enter(book, dossier_id="a", who="PC-01").id
-    depth("a", "ok")
-    depth("b", "ok")
-    depth("open", None)
-    depth("error", "error")
-    depth("a", "ok")
-    ledger.attempt_begin(book, **_file(dossier_id="only_read"))
-    assert ledger.dossier_with_result_to(book, kind="depth_case", result="ok", to=limit) == [
-        "b",
-        "a",
-    ]
-    assert ledger.dossier_with_result_to(
-        book, kind=domain.AttemptType.DEPTH_CASE, result="error", to=limit
-    ) == ["error"]
-    assert ledger.dossier_with_result_to(book, kind="depth_case", result="ok", to=0) == [
-        "earlier",
-        "b",
-        "a",
-    ]
-    with pytest.raises(ValueError):
-        ledger.dossier_with_result_to(book, kind="depth_case", result="good", to=0)
+def test_old_depth_attempts_are_skipped(book):
+    """Lines of the types `depth` and `depth_case` from before the one reading stay in the file
+    and are not delivered."""
+    read = ledger.attempt_begin(book, **_file())
+    _create_raw(
+        book.path,
+        *(
+            "INSERT INTO attempt (id, type, dossier_id, run, beginning) "
+            f"VALUES ({number}, '{kind}', 'akte-1', 'deep_scan-1', '2026-12-01T09:00:00')"
+            for number, kind in ((1001, "depth"), (1002, "depth_case"))
+        ),
+        "INSERT INTO attempt_file (attempt_id, rel_path, checksum) VALUES (1001, 'a.pdf', 'bb22')",
+        "INSERT INTO attempt_case (attempt_id, folder_name, state) VALUES (1002, '1371', 'dd44')",
+    )
+    assert _raw(book.path, "SELECT count(*) FROM attempt") == [(3,)]
+    assert ledger.attempts(book) == [read]
+    assert ledger.attempts(book, dossier_id="akte-1") == [read]
 
 
 # --- System events --------------------------------------------------------------------------
@@ -1369,7 +1332,6 @@ def test_fact_per_checksum_the_last_line_wins(book):
         checksum=TOTAL_A,
         facts="{}",
         job="v1",
-        full=False,
         total_look_up=False,
         model="m1",
     )
@@ -1378,15 +1340,14 @@ def test_fact_per_checksum_the_last_line_wins(book):
         checksum=TOTAL_A,
         facts='{"amount": 5}',
         job="v1",
-        full=True,
         total_look_up=True,
         model="m2",
     )
     assert ledger.fact_lines(book) == [last]
-    assert last.full is True and last.total_look_up is True
+    assert last.total_look_up is True
     assert _raw(book.path, "SELECT full, total_look_up FROM fact ORDER BY id DESC") == [
         ("yes", "yes"),
-        ("no", "no"),
+        ("yes", "no"),
     ]
 
 
@@ -1415,14 +1376,13 @@ def test_keyword_with_wrong_value_writes_nothing(book, wrong):
 
 @pytest.mark.parametrize(
     "wrong",
-    [{"job": ""}, {"facts": ""}, {"full": 1}, {"total_look_up": "no"}, {"model": ""}],
+    [{"job": ""}, {"facts": ""}, {"total_look_up": "no"}, {"model": ""}],
 )
 def test_fact_with_wrong_value_writes_nothing(book, wrong):
     values = {
         "checksum": TOTAL_A,
         "facts": "{}",
         "job": "v1",
-        "full": False,
         "total_look_up": False,
         "model": "m",
     }

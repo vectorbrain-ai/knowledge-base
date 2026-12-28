@@ -273,8 +273,12 @@ Then:
 
 9. **First run**, in this order. Without AI or **search only:** only "Read in", "Start continuous
    operation", with free folders "One folder as a test" (it needs no AI), and `vbkb check`.
-   - **Read in.** `vbkb run --sweep`; on a big file server it takes long: run it in the background
-     and wait until it has ended. After a no to "Names" the administrator runs it in their own
+   - **Read in.** `vbkb run --sweep` reads every case and every free folder whole, one after the
+     other, those with the newest files first; with a large stock this first reading takes days. Say
+     so before you start, run it in the background and wait until it has ended; broken off, the same
+     command goes on where it stopped. In scans the text recognition reads at most 30 pages per file
+     (`read.ocr_pages`): name this limit and ask whether it fits. It can be raised later too; then
+     only the files that were cut off are read again. After a no to "Names" the administrator runs it in their own
      terminal, because it names every folder and file it could not read; they tell you only whether it
      worked and the three numbers of the line "Sweep finished: … read, … failed, … skipped" (German
      "Sweep fertig: …", Spanish "Barrido terminado: …"; the lines below it hold names) and settle the
@@ -312,15 +316,16 @@ Then:
        itself; request again only what was moved. If the report says that the AI was switched off
        after several failures, `vbkb ai-run --ai-reenable` after the repair.
    - **One folder as a test**, with free folders. Ask for a small one with a readable document
-     (`features.deep_scan.extensions`) and for a word that is in the document but not in its file
+     (PDF, Word, Excel, text or mail) and for a word that is in the document but not in its file
      name. Request it in the same format, but directly in the inbox, not in `hub`; `case` is the name
      of the folder on the first search-only drive; on every other drive, also one with cases,
      `<drive> – <folder>` (`<drive>`: its `name`, else the last folder of its path, for `Z:\` the
      letter `Z`). Done means both: the file has moved to `_done`, **and** in `<memory>/<type>/<case>` the document has an
      `Analysis_<file>.md` without `reason` in its header (`reason` = not readable). Search the word
      there and show the administrator where it is. Still in the inbox after about half an hour: does
-     the service run, is a read-in still running? Then say: this folder is searchable, the others
-     follow by themselves at night and at weekends, a large stock takes several nights.
+     the service run, is a read-in still running? Then say: this folder is searchable, and so
+     is every other one that has been read. New and changed folders follow by themselves, around the
+     clock, those with the newest files first; a large new stock takes days.
    - **`vbkb check`.** If it says that the last AI session reported no quota level or no cost, say
      that the archived cases do not run by themselves as long as that is so. A model that costs nothing:
      both limits to `-1` (step 8). Otherwise offer to work by hand: on the administrator's word you
@@ -737,7 +742,7 @@ counts as quiet window all day; `rules/time_rule.py`):
 
 | Mode | `times.rest_days` | What happens |
 |---|---|---|
-| **Continuous operation** (default) | `[5, 6]` | The heavy AI work (first fills, archived cases, maintenance, the complete sweep, the full text) waits for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 6) and the weekend. The computer stays on. |
+| **Continuous operation** (default) | `[5, 6]` | New and changed cases are read around the clock. The heavy AI work (first fills, archived cases, maintenance) and the complete sweep wait for the quiet window (`times.quiet_window_start`/`_end`, default 22 to 6) and the weekend. The computer stays on. |
 | **Energy saving mode** | `[0, 1, 2, 3, 4, 5, 6]` | Every day is a rest day: vbkb works everything off as soon as the computer is awake, and the computer may sleep in between; vbkb wakes it at set times. What still holds the AI work back is the budget or the subscription and, if set, hours of their own for archived cases (`times.legacy_window_start`/`_end`). |
 
 All seven days = energy saving mode; anything else = continuous operation. "Which mode am I in?":

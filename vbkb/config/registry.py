@@ -9,7 +9,7 @@ Everything here is immutable (lists as tuples, objects as a read-only mapping). 
 explanations are not here but in the core catalog (`render.wording`) under `config.<key>`,
 the fields of a part under `config.part.<part>.<field>`.
 
-Here is what reading in a case needs (including the archives) and what service, deep scan and
+Here is what reading in a case needs (including the archives) and what service and
 feedback read (times, suspicion, features); further features come with their parts. Numbers
 with limits: a value outside is nonsensical, the check fails.
 
@@ -271,7 +271,6 @@ _ENTRIES: dict[str, Entry] = {
     "machine.soffice": _path(processes.DEFAULT_SOFFICE),
     "machine.tar": _path(processes.DEFAULT_TAR),
     "machine.worker": _figure(0),
-    "machine.worker_depth": _figure(0),
     "machine.admin_idle_min": _figure(30, smallest=1),
     # 3 Storage
     "storage.sources": _objects("source", []),
@@ -329,11 +328,10 @@ _ENTRIES: dict[str, Entry] = {
     "read.series_similar": _comma(0.6),
     "read.series_outlier_share": _comma(0.5),
     "read.ocr_language": _text("eng"),
-    "read.ocr_pages": _figure(2),
+    "read.ocr_pages": _figure(30, smallest=0),
     "read.ocr_max_edge_inch": _comma(17),
     "read.scan_threshold_char": _figure(20),
-    "read.text_truncate": _figure(4000),
-    "read.depth_truncate": _figure(10_000_000),
+    "read.text_max_char": _figure(10_000_000),
     "read.xlsx_max_lines": _figure(5000),
     "read.plain_text_max_bytes": _figure(20_000_000),
     "read.deadline_text_s": _figure(600),
@@ -368,11 +366,6 @@ _ENTRIES: dict[str, Entry] = {
     "features.sidecar.group_folder": _text(""),
     "features.sidecar.identifier_pattern": _pattern(),
     "features.sidecar.name_identifier": _text(""),  # empty = text of language (catalog, like title)
-    "features.deep_scan.enabled": _switch(True),
-    "features.deep_scan.extensions": _list(["pdf", "docx", "xlsx", "xlsm", "txt", "md"]),
-    "features.full_text.enabled": _switch(True),
-    "features.full_text.budget_min": _figure(60, smallest=0),
-    "features.full_text.precedence": _list([]),
     "features.folder_directory.enabled": _switch(True),  # fallback of the workstation navigation
     "features.folder_directory.depth": _figure(4, smallest=1),
     "features.parties.enabled": _switch(False),

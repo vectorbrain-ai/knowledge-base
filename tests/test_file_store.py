@@ -416,45 +416,6 @@ def test_loose_files_and_folder_not_reachable_raise_environment(tmp_path, name):
         getattr(file_store, name)(tmp_path / "weg")
 
 
-@pytest.mark.parametrize("name", ["1370_Halle_Nord", "Vorlagen"])
-def test_folder_if_present_as_in_the_listing(tmp_path, name):
-    volume = _locations(tmp_path).volume("Projekt")
-    listed = {folder.name: folder for folder in file_store.subfolder(volume)}
-
-    assert file_store.folder_if_present(volume / name) == listed[name]
-
-
-def test_folder_if_present_none_for_a_missing_folder_and_a_file(tmp_path):
-    _files(tmp_path, "1001/Brief.txt", "lose.txt")
-
-    assert file_store.folder_if_present(tmp_path / "1002") is None
-    assert file_store.folder_if_present(tmp_path / "lose.txt") is None
-    with pytest.raises(domain.Environment):
-        file_store.folder_if_present(tmp_path / "1002" / "Brief")
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="nur Windows setzt Schreibweisen gleich")
-def test_folder_if_present_in_another_case(tmp_path):
-    _files(tmp_path, "1001 Halle/Brief.txt")
-
-    here = file_store.folder_if_present(tmp_path / "1001 HALLE")
-
-    assert here is not None
-    assert here.identifier == file_store.folder(tmp_path / "1001 Halle").identifier
-
-
-@only_windows_junctions
-def test_folder_if_present_of_a_junction_is_its_target(tmp_path):
-    target = _files(tmp_path / "Ziel", "a.txt")
-    _junction(tmp_path / "1001", target)
-    listed = {folder.name: folder for folder in file_store.subfolder(tmp_path)}
-
-    here = file_store.folder_if_present(tmp_path / "1001")
-
-    assert here == listed["1001"]
-    assert here.identifier == file_store.folder(target).identifier
-
-
 # --- Names of a whole volume -------------------------------------------------------------------
 
 

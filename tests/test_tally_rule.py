@@ -162,9 +162,7 @@ def test_ok_does_not_count(log: Log) -> None:
     ("kind", "unit"),
     [
         (TYPE.READ, BROKEN),
-        (TYPE.DEPTH, BROKEN),
         (TYPE.CASE, HALL),
-        (TYPE.DEPTH_CASE, HALL),
         (TYPE.AI, KEY_FACTS),
     ],
 )
@@ -330,18 +328,6 @@ def test_open_twin_in_the_same_run_is_no_next_attempt(log: Log) -> None:
     assert log.tally(TYPE.READ, BROKEN, run="poll-2").unsuccessful == 0
 
 
-def test_deep_scan_counts_its_own_attempts(log: Log) -> None:
-    """Reading and deep scan count separately; whoever wants both asks for both kinds."""
-    log.attempt(TYPE.READ, BROKEN, RESULT.ERROR, run="poll-1")
-    log.attempt(TYPE.READ, BROKEN, RESULT.ERROR, run="poll-2")
-    assert log.tally(TYPE.READ, BROKEN).abandon
-    assert log.tally(TYPE.DEPTH, BROKEN).unsuccessful == 0
-
-    log.attempt(TYPE.DEPTH, BROKEN, None, run="volltext-1")
-    log.attempt(TYPE.DEPTH, BROKEN, None, run="volltext-2")
-    assert log.tally(TYPE.DEPTH, BROKEN, run="volltext-3").abandon
-
-
 # --- "Once more" -----------------------------------------------------------------------------
 
 
@@ -371,13 +357,13 @@ def test_once_more_applies_only_to_the_own_dossier(log: Log) -> None:
 
 
 def test_once_more_applies_to_every_path_of_the_dossier(log: Log) -> None:
-    """Reading, deep scan and AI of the dossier all get two new attempts."""
-    for kind, unit in ((TYPE.READ, BROKEN), (TYPE.DEPTH, BROKEN), (TYPE.AI, KEY_FACTS)):
+    """Reading and AI of the dossier both get two new attempts."""
+    for kind, unit in ((TYPE.READ, BROKEN), (TYPE.AI, KEY_FACTS)):
         log.attempt(kind, unit, RESULT.ERROR, run="lauf-1")
         log.attempt(kind, unit, RESULT.ERROR, run="lauf-2")
         assert log.tally(kind, unit).abandon
     log.once_more()
-    for kind, unit in ((TYPE.READ, BROKEN), (TYPE.DEPTH, BROKEN), (TYPE.AI, KEY_FACTS)):
+    for kind, unit in ((TYPE.READ, BROKEN), (TYPE.AI, KEY_FACTS)):
         assert log.tally(kind, unit).unsuccessful == 0
 
 
@@ -413,7 +399,6 @@ def test_case_counts_only_errors(log: Log) -> None:
     log.attempt(TYPE.CASE, HALL, None, run="poll-1")
     log.attempt(TYPE.CASE, HALL, None, run="poll-2")
     log.attempt(TYPE.CASE, HALL, RESULT.ENVIRONMENT, run="poll-3")
-    log.attempt(TYPE.DEPTH_CASE, HALL, RESULT.ERROR, run="volltext-1")
     log.attempt(TYPE.AI, KEY_FACTS, RESULT.ERROR, run="ki-1")
     tally = log.tally(TYPE.CASE, HALL, run="poll-4")
     assert tally.unsuccessful == 0
@@ -438,14 +423,6 @@ def test_case_key_with_folder_name(log: Log) -> None:
     log.attempt(TYPE.CASE, HALL, RESULT.ERROR, run="poll-2")
     assert log.tally(TYPE.CASE, HALL_RENAME).unsuccessful == 0
     assert log.tally(TYPE.CASE, HALL, dossier="akte-2").unsuccessful == 0
-
-
-def test_deep_scan_of_a_case_is_counted(log: Log) -> None:
-    """Own line, two attempts."""
-    log.attempt(TYPE.DEPTH_CASE, HALL, RESULT.ERROR, run="volltext-1")
-    log.attempt(TYPE.DEPTH_CASE, HALL, RESULT.TIMEOUT, run="volltext-2")
-    assert log.tally(TYPE.DEPTH_CASE, HALL).abandon
-    assert log.tally(TYPE.CASE, HALL).unsuccessful == 0
 
 
 # --- AI: dossier, step, inputs ---------------------------------------------------------------
@@ -614,9 +591,9 @@ def test_unit_must_fit_the_kind(log: Log) -> None:
         log.tally("unknown", BROKEN)
 
 
-@pytest.mark.parametrize("kind", [TYPE.READ, TYPE.DEPTH, TYPE.CASE, TYPE.AI])
+@pytest.mark.parametrize("kind", [TYPE.READ, TYPE.CASE, TYPE.AI])
 def test_core_kinds_need_a_dossier(log: Log, kind) -> None:
-    unit = {TYPE.READ: BROKEN, TYPE.DEPTH: BROKEN, TYPE.CASE: HALL, TYPE.AI: KEY_FACTS}
+    unit = {TYPE.READ: BROKEN, TYPE.CASE: HALL, TYPE.AI: KEY_FACTS}
     with pytest.raises(ValueError, match="dossier ID"):
         log.tally(kind, unit[kind], dossier=None)
 
@@ -624,14 +601,12 @@ def test_core_kinds_need_a_dossier(log: Log, kind) -> None:
 # --- Failed and fixed ------------------------------------------------------------------------
 
 
-def _failures(log: Log, kind: str = TYPE.CASE) -> list[tally_rule.Failed]:
-    return tally_rule.failures(kind=kind, attempts=log.attempts, once_more=log.once_more_lines)
+def _failures(log: Log) -> list[tally_rule.Failed]:
+    return tally_rule.failures(attempts=log.attempts, once_more=log.once_more_lines)
 
 
 def _fix(log: Log, since: datetime = START) -> list[tally_rule.Fix]:
-    return tally_rule.fix(
-        kind=TYPE.CASE, attempts=log.attempts, once_more=log.once_more_lines, since=since
-    )
+    return tally_rule.fix(attempts=log.attempts, once_more=log.once_more_lines, since=since)
 
 
 def test_failed_only_after_two_errors(log: Log) -> None:
@@ -709,12 +684,9 @@ def test_once_more_by_hand_then_ok_is_fixed(log: Log) -> None:
 
 
 def test_failed_only_for_cases(log: Log) -> None:
-    log.attempt(TYPE.DEPTH_CASE, HALL, RESULT.ERROR, run="volltext-1")
-    log.attempt(TYPE.DEPTH_CASE, HALL, RESULT.ERROR, run="volltext-2")
+    log.attempt(TYPE.READ, BROKEN, RESULT.ERROR, run="poll-1")
+    log.attempt(TYPE.READ, BROKEN, RESULT.ERROR, run="poll-2")
     assert _failures(log) == []
-    assert [g.dossier_id for g in _failures(log, TYPE.DEPTH_CASE)] == ["akte-1"]
-    with pytest.raises(ValueError):
-        _failures(log, TYPE.READ)
 
 
 # --- Environment repeated after the answer to "Hallo" ----------------------------------------

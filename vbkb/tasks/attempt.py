@@ -25,8 +25,6 @@ from vbkb.base import locks
 from vbkb.rules import tally_rule
 from vbkb.storage import ledger
 
-_FILE_TYPES = frozenset({domain.AttemptType.READ, domain.AttemptType.DEPTH})
-
 
 class Bracket:
     """An attempt as a `with` block; `__enter__` returns the line of the beginning."""
@@ -125,7 +123,7 @@ def tallies(
     """
     kind = ledger.attempt_type(book, kind)
     attempts = ledger.attempts(
-        book, dossier_id=None if kind in _FILE_TYPES else dossier_id, types=[kind]
+        book, dossier_id=None if kind is domain.AttemptType.READ else dossier_id, types=[kind]
     )
     once_more = ledger.once_more_lines(book, dossier_id=dossier_id) if dossier_id else []
     detect = ledger.events(book, event=domain.Event.FAULT_DETECT)

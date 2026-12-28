@@ -1,9 +1,7 @@
 """Tests for `flows.requests`: deep-scan and dossier requests through to the result.
 
-Each test puts requests in the inbox and serves them like the service does: deep-scan
-requests through the deep-scan trace (it holds the lock and the run), dossier requests
-directly. Reading uses the real reader for text files; the deep scan reads `txt`, the notice
-board is switched on.
+Each test puts requests in the inbox and serves them like the service does. Reading uses the
+real reader for text files; the notice board is switched on.
 """
 
 import contextlib
@@ -21,9 +19,9 @@ from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
-from vbkb.flows import deep_scan_trace, requests, run
-from vbkb.storage import analyses, dossier_key, inbox, ledger, manifest, notice_folder
-from vbkb.tasks import case_read, deep_scan, feedback, reader, web_output
+from vbkb.flows import requests, run
+from vbkb.storage import dossier_key, inbox, ledger, manifest, notice_folder
+from vbkb.tasks import case_read, feedback, reader, web_output
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
 DORMANT = datetime.now().replace(microsecond=0) - timedelta(days=200)
@@ -81,10 +79,10 @@ class World:
         return [a.file for a in inbox.requests(self.inbox, kind)]
 
     def depth(self, **more) -> requests.Result:
-        return deep_scan_trace.request_serve(self.round, service=True, **more)
+        return requests.serve(self.round, DEPTH, **more)
 
     def dossiers(self, **more) -> requests.Result:
-        return requests.dossier_serve(self.round, service=True, **more)
+        return requests.serve(self.round, DOSSIER, **more)
 
     def notice(self, kind: domain.RequestType, case: str) -> dict | None:
         folder = notice_folder.default(self.inbox)
@@ -118,10 +116,7 @@ def world(tmp_path):
         config={
             "storage": {"sources": sources},
             "machine": {"worker": 1},
-            "features": {
-                "deep_scan": {"enabled": True, "extensions": ["txt"]},
-                "notices": {"enabled": True},
-            },
+            "features": {"notices": {"enabled": True}},
         },
         example=False,
     )
@@ -137,36 +132,37 @@ def world(tmp_path):
 # === Deep-scan request ============================================================================
 
 
-def test_deep_scan_request_reads_scans_reports_and_receipts(world, monkeypatch):
-    """A request without an event gets feedback, also for a folder never read (deep scan): first
-    "läuft",
-    then "fertig"; the result is there before the receipt; no state store in the work dir."""
-    world.case("4779 Halle")
+def test_deep_scan_request_reads_once(world, monkeypatch):
+    """A folder never read: read exactly once; first "läuft", then "fertig" with the number of
+    documents; the result is there before the receipt; no state store in the work dir."""
+    world.case("4779 Halle", {"Brief.txt": "Brief\n", "Plan.txt": "Plan\n"})
     world.request(DEPTH, "4779")
     seen = {}
-    real_scan, real_acknowledge = deep_scan.scan, inbox.acknowledge
+    real_read, real_acknowledge = case_read.read, inbox.acknowledge
 
-    def scan(*arguments, **more):
+    def read(*arguments, **more):
         seen["during"] = world.notice(DEPTH, "4779")["titel"]
-        return real_scan(*arguments, **more)
+        return real_read(*arguments, **more)
 
     def acknowledge(*arguments):
         seen["before_receipt"] = world.notice(DEPTH, "4779")["titel"]
         return real_acknowledge(*arguments)
 
-    monkeypatch.setattr(deep_scan, "scan", scan)
+    monkeypatch.setattr(case_read, "read", read)
     monkeypatch.setattr(inbox, "acknowledge", acknowledge)
 
     result = world.depth()
 
     (served,) = result.served
     assert served.outcome is requests.Outcome.FINISHED and served.acknowledged
-    assert seen["during"].startswith("Tiefenscan 4779 läuft · seit ")
-    assert seen["before_receipt"] == "Tiefenscan 4779 fertig"
-    assert world.notice(DEPTH, "4779")["text"] == "1 Dokumente eingelesen."
+    assert served.documents == 2
+    assert seen["during"].startswith("Vorgang 4779 wird gelesen · seit ")
+    assert seen["before_receipt"] == "Vorgang 4779 ist gelesen"
+    assert world.notice(DEPTH, "4779")["text"] == "2 Dokumente eingelesen."
     assert world.located(DEPTH) == []
     assert (world.inbox / inbox.DONE).is_dir()
-    assert [a.rel_path for a in analyses.existing_one(world.dossier("4779 Halle"))] == ["Brief.txt"]
+    (attempt,) = world.attempts(domain.AttemptType.CASE)
+    assert attempt.result is domain.Result.OK
     (line,) = world.once_more()
     assert (line.who, line.request) == ("PC-01", "4779.json")
     content = sorted(p.name for p in world.location.work_dir.iterdir())
@@ -195,7 +191,7 @@ def test_web_output_after_the_request_fails_silently(world, monkeypatch, caplog,
     log.forget_by_products()
 
 
-def test_deep_scan_request_also_scans_a_current_case(world):
+def test_deep_scan_request_also_reads_a_current_case(world):
     world.case("4779 Halle")
     world.request(DEPTH, "4779")
     world.depth()
@@ -204,15 +200,17 @@ def test_deep_scan_request_also_scans_a_current_case(world):
     (served,) = world.depth().served
 
     assert served.outcome is requests.Outcome.FINISHED
-    assert len(world.attempts(domain.AttemptType.DEPTH_CASE)) == 2
+    assert len(world.attempts(domain.AttemptType.CASE)) == 2
     assert len(world.once_more()) == 2
     assert world.located(DEPTH) == []
 
 
-def test_deep_scan_in_the_trace_run_with_system_log(world):
-    """The trace serves in a run of kind `deep_scan`; reading and deep scan carry its ID;
-    without a request, no run."""
+def test_deep_scan_request_run_with_system_log(world):
+    """Served in a run of kind `deep_scan`; the reading carries its ID; without a request, or
+    without anything to read, no run."""
     assert world.depth() == requests.Result()
+    world.request(DEPTH, "9999")
+    assert world.depth().run is None
     assert ledger.events(world.book()) == []
     world.case("4779 Halle")
     world.request(DEPTH, "4779")
@@ -223,24 +221,18 @@ def test_deep_scan_in_the_trace_run_with_system_log(world):
     assert (begin.run_type, begin.run) == ("deep_scan", result.run)
     assert begin.process is domain.Process.SERVICE
     assert finish.event is domain.Event.RUN_FINISH and finish.text is None
-    types = (domain.AttemptType.CASE, domain.AttemptType.DEPTH_CASE)
-    assert {v.run for v in ledger.attempts(world.book(), types=types)} == {result.run}
+    assert [v.run for v in world.attempts(domain.AttemptType.CASE)] == [result.run]
 
 
-def test_deep_scan_off_serves_nothing(world):
-    """Every part can be switched off on its own (the tick writes "abgeschaltet"): reason "aus",
-    nothing read, the request stays."""
+def test_deep_scan_request_is_served_whatever_the_old_switch_says(world):
     world.case("4779 Halle")
     world.request(DEPTH, "4779")
     world.location.config_change({"features": {"deep_scan": {"enabled": False}}})
 
-    assert world.depth() == requests.Result(reason="disabled")
-    part = requests.deep_scan_serve(
-        world.round, book=world.book(), run="tiefenscan-20300101T000000-abcdef", service=True
-    )
-    assert part == requests.Result(reason="disabled")
-    assert world.located(DEPTH) == ["4779.json"]
-    assert world.attempts(domain.AttemptType.CASE) == []
+    (served,) = world.depth().served
+
+    assert served.outcome is requests.Outcome.FINISHED
+    assert world.located(DEPTH) == []
 
 
 @pytest.mark.parametrize("kind", [DEPTH, DOSSIER])
@@ -260,7 +252,7 @@ def test_busy_reading_leaves_the_request_in_place(world, kind):
     assert world.located(kind) == ["4779.json"]
     assert world.notice(kind, "4779") is None
     assert world.once_more() == []
-    assert world.attempts(domain.AttemptType.DEPTH_CASE) == []
+    assert world.attempts(domain.AttemptType.CASE) == []
 
     (served,) = serve().served
 
@@ -269,7 +261,7 @@ def test_busy_reading_leaves_the_request_in_place(world, kind):
     assert len(world.once_more()) == 1
 
 
-def test_reading_raises_reports_error_without_deep_scan(world, monkeypatch):
+def test_reading_raises_reports_error_and_receipts(world, monkeypatch):
     world.case("4779 Halle")
     world.request(DEPTH, "4779")
     places.feed(monkeypatch, "vbkb.tasks.case_read.read", error=domain.Environment("Netz weg"))
@@ -278,32 +270,33 @@ def test_reading_raises_reports_error_without_deep_scan(world, monkeypatch):
 
     assert served.outcome is requests.Outcome.ERROR
     notice = world.notice(DEPTH, "4779")
-    assert notice["titel"] == "Tiefenscan 4779 nicht möglich"
+    assert notice["titel"] == "Vorgang 4779: Lesen nicht möglich"
     assert "Netz weg" in notice["text"]
     assert world.located(DEPTH) == []
-    assert world.attempts(domain.AttemptType.DEPTH_CASE) == []
 
 
-def test_deep_scan_fails_reports_error_and_receipts(world, monkeypatch):
-    """Deep scan 4: if the deep scan itself fails, "nicht möglich" with the reason, receipted."""
+@pytest.mark.parametrize("kind", [DEPTH, DOSSIER])
+def test_listing_fails_reports_error_without_once_more(world, monkeypatch, kind):
     world.case("4779 Halle")
-    world.request(DEPTH, "4779")
-    places.feed(monkeypatch, "vbkb.tasks.clean_up.analysis_clean_up", error=ValueError("broken"))
+    world.request(kind, "4779")
+    places.feed(
+        monkeypatch, "vbkb.storage.file_store.file_list", error=domain.Environment("Netz weg")
+    )
 
-    (served,) = world.depth().served
+    (served,) = (world.depth if kind is DEPTH else world.dossiers)().served
 
-    assert served.outcome is requests.Outcome.ERROR and "broken" in served.reason
-    assert "broken" in world.notice(DEPTH, "4779")["text"]
-    assert world.located(DEPTH) == []
+    assert served.outcome is requests.Outcome.ERROR and "Netz weg" in served.reason
+    assert world.located(kind) == []
+    assert world.once_more() == []
 
 
 def test_once_more_rereads_failed_file(world, monkeypatch):
     """A file fails twice (given up); once the reader works again, the request rereads it
-    immediately, the text is in the dossier."""
+    immediately."""
     world.case("4779 Halle", {"Brief.txt": "Brief an die Halle\n"})
     real = reader.read
 
-    def broken(path, *, depth, values):
+    def broken(path, *, values):
         raise domain.UnitError("Datei kaputt")
 
     monkeypatch.setattr(reader, "read", broken)
@@ -315,14 +308,12 @@ def test_once_more_rereads_failed_file(world, monkeypatch):
     (served,) = world.depth().served
 
     assert served.outcome is requests.Outcome.FINISHED
-    analysis = analyses.path(world.dossier("4779 Halle"), "Brief.txt").read_text(encoding="utf-8")
-    assert "Brief an die Halle" in analysis
     new = [v for v in world.attempts(domain.AttemptType.READ) if v.run == served_run(world)]
     assert [v.result for v in new] == [domain.Result.OK]
 
 
 def served_run(world: World) -> str:
-    """The ID of the last run of the deep-scan trace."""
+    """The ID of the last run for deep scan requests."""
     return [e.run for e in ledger.events(world.book()) if e.run_type == "deep_scan"][-1]
 
 
@@ -332,12 +323,11 @@ def test_once_more_gives_timeout_two_new_attempts(world, monkeypatch):
     world.case("4779 Halle", {"Brief.txt": "Brief\n"})
     calls = []
 
-    def too_long(path, *, depth, values):
-        calls.append(depth)
+    def too_long(path, *, values):
+        calls.append(path)
         raise domain.Timeout("zu lange")
 
     monkeypatch.setattr(reader, "read", too_long)
-    world.location.config_change({"features": {"deep_scan": {"extensions": ["pdf"]}}})
     for _ in range(3):
         run.sweep(world.location.config, all_=True)
     assert len(calls) == 2
@@ -404,25 +394,6 @@ def test_folder_known_only_to_the_directory_does_not_exist(world):
     assert world.dossier_names() == []
 
 
-def test_finding_by_number_name_and_dossier_id(world):
-    """All hits by name, none → empty; the
-    dossier ID of a dossier (key) and of a folder without a case (manifest)."""
-    world.case("1370 B")
-    world.case("1370 A")
-    world.unit("Geräte", {"Liste.txt": "Liste\n"})
-    run.sweep(world.location.config)
-    round_ = world.round
-
-    assert [o.folder_name for o in requests.find(round_, "1370")] == ["1370 A", "1370 B"]
-    assert [o.folder_name for o in requests.find(round_, "1370 B")] == ["1370 B"]
-    dossier_id = dossier_key.read(world.dossier("1370 B")).dossier_id
-    assert [o.folder_name for o in requests.find(round_, dossier_id)] == ["1370 B"]
-    stock = manifest.stock(world.location.work_dir).values()
-    (unit,) = [e for e in stock if e.header.type == "Allgemein"]
-    assert [o.folder_name for o in requests.find(round_, unit.header.dossier_id)] == ["Geräte"]
-    assert requests.find(round_, "4711") == ()
-
-
 def test_request_finds_before_starting_year_and_free_folder(world):
     """A request finds a case in the
     collection folder before `starting_at_year` and a free folder by its name."""
@@ -453,12 +424,8 @@ def test_request_finds_before_starting_year_and_free_folder(world):
 
     assert [b.outcome for b in world.depth().served] == [requests.Outcome.FINISHED] * 2
 
-    assert [a.rel_path for a in analyses.existing_one(world.dossier("121 Altbau", "Angebot"))] == [
-        "Brief.txt"
-    ]
-    unit = world.location.memory / "Allgemein" / "Maschinen"
-    analysis = analyses.path(unit, "Liste.txt").read_text(encoding="utf-8")
-    assert "Liste der Maschinen" in analysis and "_Project" not in analysis
+    new = [v for v in world.attempts(domain.AttemptType.CASE) if v.run == served_run(world)]
+    assert [v.unit.folder_name for v in new] == ["Angebote 2021/121 Altbau", "Maschinen"]
     run.sweep(world.location.config)
     assert world.dossier_names("Angebot") == ["121 Altbau", "250 Neubau"]
 
@@ -472,8 +439,8 @@ def test_request_for_the_loose_files_of_a_volume(world):
     (served,) = world.depth().served
 
     assert served.outcome is requests.Outcome.FINISHED and served.acknowledged
-    unit = world.location.memory / "Allgemein" / "Allgemein (lose Dateien)"
-    assert [a.rel_path for a in analyses.existing_one(unit)] == ["Notiz.txt"]
+    case = manifest.read(world.location.work_dir, served.dossier_id)
+    assert [f.rel_path for f in case.files] == ["Notiz.txt"]
 
 
 # === Dossier request =============================================================================
@@ -586,41 +553,6 @@ def test_ledger_unreadable_changes_nothing(world, monkeypatch):
     assert world.dossier_names() == []
 
 
-def test_checkmark_before_every_reading_and_deep_scan(world):
-    """Requests pass the hook to every reading, and the deep scan trace passes the sign of life to
-    every deep scan (before the case; per document the tick writes)."""
-    world.case("4779 Halle")
-    world.case("6437 Torfeld")
-    world.request(DEPTH, "4779")
-    world.request(DOSSIER, "6437")
-    called = []
-
-    world.depth(meanwhile=lambda: called.append("depth"))
-    world.dossiers(meanwhile=lambda: called.append("dossier"))
-
-    assert called == ["depth", "depth", "dossier"]
-
-
-def test_request_does_not_start_full_text(world, monkeypatch):
-    """Even in the quiet window with full text
-    switched on, only the requested case is scanned."""
-    world.location.config_change(
-        {
-            "features": {"full_text": {"enabled": True}},
-            "times": {"rest_days": [0, 1, 2, 3, 4, 5, 6]},
-        }
-    )
-    world.location.case_create("Projekt", "1001 Aktiv", {"a.txt": "a\n"}, time=datetime.now())
-    world.case("4779 Halle")
-    run.sweep(world.location.config)
-    world.request(DEPTH, "4779")
-
-    world.depth()
-
-    (attempt,) = world.attempts(domain.AttemptType.DEPTH_CASE)
-    assert attempt.unit.folder_name == "4779 Halle"
-
-
 # === AI part of the dossier request =========================================================
 
 
@@ -636,9 +568,10 @@ def test_ai_part_runs_waits_and_end_is_posted_before_the_receipt(world, monkeypa
     """AI part: "läuft seit …", back to "wartet", and the end is on the notice board
     before the request is receipted (a crash in between loses nothing)."""
     request = _serve_dossier_request(world)
-    since = datetime(2026, 11, 23, 10, 5)
 
-    requests.dossier_running(world.round, request, since=since)
+    with monkeypatch.context() as at:
+        at.setattr(clock, "now", lambda: datetime(2026, 11, 23, 10, 5))
+        requests.dossier_running(world.round, request)
     assert world.notice(DOSSIER, "6437")["titel"] == "Akte 6437 wird aufbereitet · läuft seit 10:05"
     requests.dossier_wait(world.round, request)
     assert world.notice(DOSSIER, "6437")["titel"] == "Akte 6437 wird aufbereitet · wartet"
@@ -723,7 +656,7 @@ def test_validity_counts_from_the_writing_not_from_the_begin_of_the_work(world, 
     world.request(DEPTH, "4779")
     (request,) = inbox.requests(world.inbox, DEPTH)
     monkeypatch.setattr(clock, "now", lambda: datetime(2030, 6, 3, 11, 58))
-    tasks = requests._Tasks(world.round, world.book(), True, None, None)
+    tasks = requests._Tasks(world.round, world.book(), DEPTH)
     monkeypatch.setattr(clock, "now", lambda: datetime(2030, 6, 3, 12, 3))
     tasks.notify(request, feedback.State.WAIT)
     assert _valid_until(world.notice(DEPTH, "4779")) == datetime(2030, 6, 3, 14, 15)
@@ -835,18 +768,17 @@ def _depth_at(monkeypatch, holds: Holds, *names: str) -> dict[str, list[int]]:
 
 
 def test_deep_scan_request_is_held_while_served(world, holds, monkeypatch):
-    """A deep scan request: held over ingest, deep scan and web output, once (the ingest nests
-    inside)."""
+    """A deep scan request: held over reading and web output."""
     world.case("4779 Halle")
     world.request(DEPTH, "4779")
     seen = _depth_at(
-        monkeypatch, holds, "vbkb.tasks.deep_scan.scan", "vbkb.tasks.web_output.maintain"
+        monkeypatch, holds, "vbkb.tasks.case_read.read", "vbkb.tasks.web_output.maintain"
     )
 
     (served,) = world.depth().served
 
     assert served.outcome is requests.Outcome.FINISHED
-    assert seen == {"vbkb.tasks.deep_scan.scan": [1], "vbkb.tasks.web_output.maintain": [1]}
+    assert seen == {"vbkb.tasks.case_read.read": [1], "vbkb.tasks.web_output.maintain": [1]}
     assert holds.events == ["take", "release"]
 
 
@@ -875,7 +807,7 @@ def test_hold_is_released_after_a_crash(world, holds, monkeypatch):
     """An abort while serving passes through; the hold is released."""
     world.case("4779 Halle")
     world.request(DEPTH, "4779")
-    places.feed(monkeypatch, "vbkb.tasks.deep_scan.scan")
+    places.feed(monkeypatch, "vbkb.tasks.case_read.read")
 
     with pytest.raises(places.ProcessDies):
         world.depth()

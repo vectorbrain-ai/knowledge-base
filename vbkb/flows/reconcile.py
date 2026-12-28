@@ -29,7 +29,6 @@ Only the report and the home page file are written; otherwise the reconciliation
 memory, work folder and manifests.
 """
 
-import contextlib
 import dataclasses
 import enum
 from collections import Counter, defaultdict
@@ -88,16 +87,9 @@ def running(config: Path, *, load: Load) -> Result:
         notice = str(error) or type(error).__name__
         _log.error("[Reconcile] does not start: %s", notice)
         return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
-    awake = contextlib.ExitStack()
     try:
-        awake.enter_context(processes.awake_held())
-    except OSError as error:
-        _log.warning(
-            "[Reconcile] keeping the machine awake failed (%s); runs without.",
-            log.error_text(error),
-        )
-    try:
-        return _Night(round_, location, directory.connector, load).running()
+        with processes.awake_held():
+            return _Night(round_, location, directory.connector, load).running()
     except domain.RunImpossible as error:
         notice = str(error) or type(error).__name__
         _log.error("[Reconcile] impossible: %s", notice)
@@ -106,11 +98,6 @@ def running(config: Path, *, load: Load) -> Result:
         notice = wording.text("reconcile.notice.failed", reason=_error_type(error))
         _log.error("[Reconcile] failed: %s", _error_type(error), exc_info=error)
         return Result(outcome=Outcome.FAILED, notice=notice)
-    finally:
-        try:
-            awake.close()
-        except OSError as error:
-            _log.warning("[Reconcile] releasing the awake hold failed (%s).", log.error_text(error))
 
 
 def _error_type(error: BaseException) -> str:
@@ -483,13 +470,13 @@ class _Night:
             )
             for series in case.series_list
         )
-        without_result = {file.rel_path for file in case.without_result}
+        not_read = {o.rel_path for o in case.without_result if not o.was_read}
         not_readable = archives.not_readable_prefix()
         archives_ = tuple(
             reconcile_rule.Archive(
                 name=file.rel_path,
                 entries=tuple(d.rel_path for d in case.files if d.archive == file.rel_path),
-                readable=file.rel_path not in without_result
+                readable=file.rel_path not in not_read
                 and not (file.warning or "").startswith(not_readable),
             )
             for file in case.files

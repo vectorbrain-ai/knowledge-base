@@ -393,8 +393,8 @@ TEXTS: dict[str, str] = {
     ),
     "alert.text.logout": (
         "The AI of the scan computer has been logged out since {time} ({reason}). Until it is "
-        "logged in again, no case pages and no keywords are created; ingest and deep scan keep "
-        "running. The administrator can log it in again on the scan computer."
+        "logged in again, no case pages and no keywords are created; ingest keeps running. The "
+        "administrator can log it in again on the scan computer."
     ),
     "alert.text.halted": (
         "The AI of the scan computer has been halted since {time} ({reason}). Please have someone "
@@ -407,8 +407,8 @@ TEXTS: dict[str, str] = {
     ),
     "alert.text.quota": (
         "The quota calculator has been failing since {time} ({reason}): the AI writes no "
-        "dossiers by itself; staff requests, ingest and deep scan keep running. Please have "
-        "someone look at the scan computer."
+        "dossiers by itself; staff requests and ingest keep running. Please have someone look at "
+        "the scan computer."
     ),
     "alert.text.connector": "Since {time} the AI connector reports a fault:\n{reason}",
     "alert.text.round": "The service round has been failing since {time}:\n{reason}",
@@ -500,6 +500,9 @@ TEXTS: dict[str, str] = {
     "reader.dimension": "{width}×{height} inch",
     "reader.large_format": "large-format scan ({dimension}) - no OCR",
     "reader.large_format_page": "page {page} large-format scan ({dimension}) - no OCR",
+    "reader.ocr_pages_cut": (
+        "Only the first {limit} of {count} scanned pages read (setting “Pages per scan”)"
+    ),
     "reader.attachment_without_name": "Attachment",
     "series.remark.without_text": "sample without text",
     "series.remark.partial": "sample only partly has text",
@@ -507,20 +510,16 @@ TEXTS: dict[str, str] = {
     "quote_search.ref": "derived from {predecessor} — notes there",
     "quote_search.hint": "per quote search, from one of: {entries}",
     "quote_search.back_ref": "commissioned as {successor}",
-    # --- Notice board: deep scan --------------------------------------------------------------
-    "deep_scan.title_requested": "Deep scan {number} requested · waiting",
-    "deep_scan.title_running": "Deep scan {number} running · since {time}",
-    "deep_scan.title_finished": "Deep scan {number} finished",
-    "deep_scan.title_not_possible": "Deep scan {number} not possible",
+    # --- Notice board: requested reading ------------------------------------------------------
+    "deep_scan.title_requested": "Case {number}: reading requested · waiting",
+    "deep_scan.title_running": "Case {number} is being read · since {time}",
+    "deep_scan.title_finished": "Case {number} has been read",
+    "deep_scan.title_not_possible": "Case {number}: reading not possible",
     "deep_scan.text_requested": "The scan computer will ingest everything in the next few minutes.",
     "deep_scan.text_running": "This takes a few minutes.",
     "deep_scan.finished_count": "{count} documents ingested.",
-    "deep_scan.finished_already_complete": "The case was already fully ingested.",
-    "deep_scan.disabled": (
-        "Deep scan is switched off on the scan computer. Please ask the administrator on site."
-    ),
-    # --- Deep scan sheet (analysis in the dossier) --------------------------------------------
-    "deep_scan.title": "Deep scan – {name} ({dossier})",
+    # --- Full-text sheet (analysis in the dossier) --------------------------------------------
+    "deep_scan.title": "Document – {name} ({dossier})",
     "deep_scan.source": "Source: `{rel_path}`",
     "deep_scan.full_text": "Full text",
     "human_task.notes": "Notes",
@@ -541,7 +540,7 @@ TEXTS: dict[str, str] = {
     "archives.encrypted": "{count} file(s) encrypted, not read",
     "archives.links": "{count} link(s) in the packed file, not read",
     "archives.not_readable": "Packed file not readable ({reason})",
-    # --- Notice board: shared by deep scan and dossier ----------------------------------------
+    # --- Notice board: shared by reading and dossier ------------------------------------------
     "request.gives_it_not": "Case {number} does not exist.",
     "request.error": (
         "An error occurred during ingest. Please inform the administrator. "
@@ -583,10 +582,6 @@ TEXTS: dict[str, str] = {
         "The AI of the scan computer is switched off; the request stays pending. "
         "Please inform the administrator."
     ),
-    "dossier.disabled": (
-        "Preparing dossiers is switched off on the scan computer. "
-        "Please ask the administrator on site."
-    ),
     "dossier.twice_failed": (
         "The AI failed to prepare the dossier twice — {cause}. "
         "Please inform the administrator; they will check on the scan computer."
@@ -600,10 +595,6 @@ TEXTS: dict[str, str] = {
     "dossier.quota": "It will then carry on by itself. You do not need to do anything.",
     # --- Free folder made of the files directly in a volume -----------------------------------
     "free_folder.loose_files": "{volume} (loose files)",
-    # --- Page "General": full text state per free folder --------------------------------------
-    "full_text.finished": "done",
-    "full_text.pending": "pending ({count})",
-    "full_text.disabled": "off",
     # --- Web pages in the recorded form -------------------------------------------------------
     "web.create": "created {time}",
     "web.back": "← Back to overview",
@@ -620,11 +611,8 @@ TEXTS: dict[str, str] = {
     "web.activity.search": "Search case …",
     "web.activity.case_new": "Created",
     "web.activity.case_supplement": "Supplemented",
-    "web.activity.deep_scan_requested": "Deep scan requested",
-    "web.activity.deep_scan_executed": "Deep scan done",
     "web.activity.figure_new": "new cases",
     "web.activity.figure_supplement": "updated cases",
-    "web.activity.figure_deep_scan": "deep scans",
     "web.dossier.start": "← Start",
     "web.dossier.reiter_project": "📄 Project overview",
     "web.dossier.reiter_files": "🗂 Files ({count})",
@@ -642,7 +630,8 @@ TEXTS: dict[str, str] = {
     "web.start_page.faults": "Faults",
     "web.start_page.cases": "{count} cases · searchable",
     "web.start_page.a_case": "1 case · searchable",
-    "web.start_page.was_read": "{was_read} of {overall} folders read",
+    "web.start_page.folders": "{count} folders",
+    "web.start_page.a_folder": "1 folder",
     "web.start_page.locked_a": "1 locked folder",
     "web.start_page.locked_more": "{count} locked folders",
     "web.list.num": "No.",
@@ -656,7 +645,6 @@ TEXTS: dict[str, str] = {
     "web.general.title": "General",
     "web.general.name": "Name",
     "web.general.documents": "Documents",
-    "web.general.full_text": "Full text",
     "web.general.state": "As of",
     "web.general.not_readable": "Not readable ({count})",
     "web.general.once_more": "Tell your AI “try again for project {name}”",
@@ -665,16 +653,16 @@ TEXTS: dict[str, str] = {
     "web.dossier.still_not": "Papers from {date} not yet incorporated",
     "web.dossier.without_keywords": "no keywords yet",
     "web.dossier.none_directory": (
-        "There is no keyword index for this case yet. It is created by the deep scan — "
-        "request it when you open the case in your AI."
+        "There is no keyword index for this case yet. It is created automatically as "
+        "soon as the AI works on the case."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 document is not in the keyword index yet. Request a new deep scan when you open the "
-        "case in your AI."
+        "1 document is not in the keyword index yet. The keywords are added automatically as "
+        "soon as the AI works on the case."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} documents are not in the keyword index yet. Request a new deep scan when you "
-        "open the case in your AI."
+        "{count} documents are not in the keyword index yet. The keywords are added "
+        "automatically as soon as the AI works on the case."
     ),
     "web.index_ref": "[[INDEX|Project overview (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
@@ -702,6 +690,9 @@ TEXTS: dict[str, str] = {
     "run.sweep": "Sweep",
     "run.poll": "Poll",
     "run.finished": ("{what} finished: {was_read} read, {failed} failed, {overlooked} skipped."),
+    "run.interrupted": (
+        "{what} interrupted for a request: {was_read} read, {failed} failed, {overlooked} skipped."
+    ),
     "run.twice_failed": "failed twice at this state",
     "run.not_assigned": "not assigned ({reason})",
     "run.read_error": "read error at {reason}",
@@ -1030,7 +1021,6 @@ TEXTS: dict[str, str] = {
     "web.ai.without_connector": "AI switched off: no AI connector set (ai.connector).",
     "web.ai.running": "Running now",
     "web.ai.running_none": "No AI session is running right now.",
-    "web.ai.session": "{dossier} · {category} · {type}",
     "web.ai.since": "since {time}",
     "web.ai.naechstes": "Next",
     "web.ai.requests": "Requests",
@@ -1099,14 +1089,14 @@ TEXTS: dict[str, str] = {
     "side_sheets.errors.one": (
         "Not evaluated: 1 document or note. The evaluation of this case failed twice "
         "({at:%Y-%m-%d}, {reason}) and is therefore paused. Keywords and facts from "
-        "this document or note are missing. Please request a new deep scan once. If this "
-        "line comes back afterwards, please inform the administrator."
+        "this document or note are missing. Please request once that the case is read again. If "
+        "this line comes back afterwards, please inform the administrator."
     ),
     "side_sheets.errors.many": (
         "Not evaluated: {count} documents or notes. The evaluation of this case failed twice "
         "({at:%Y-%m-%d}, {reason}) and is therefore paused. Keywords and facts from "
-        "these documents or notes are missing. Please request a new deep scan once. If this "
-        "line comes back afterwards, please inform the administrator."
+        "these documents or notes are missing. Please request once that the case is read again. "
+        "If this line comes back afterwards, please inform the administrator."
     ),
     "side_sheets.sidecar.hint": (
         "> [!note] Created automatically during ingest — **do not edit by hand** (overwritten on "
@@ -1716,7 +1706,6 @@ TEXTS: dict[str, str] = {
         "TAR files itself (libarchive: `tar.exe` under Windows, `bsdtar` under Linux)."
     ),
     "config.machine.worker": "Parallel readers when ingesting; 0 = all cores.",
-    "config.machine.worker_depth": "Parallel readers in the deep scan; 0 = same as when ingesting.",
     "config.machine.admin_idle_min": (
         "Minutes without use after which the administration (vbkb admin) closes."
     ),
@@ -1846,8 +1835,10 @@ TEXTS: dict[str, str] = {
         "failed."
     ),
     "config.ai.core_document_max_kb": (
-        "The AI gets at most this many KB of text from the core documents per session. Anything "
-        "above that is missing from the excerpts."
+        "The excerpts of the core documents hold at most this many KB of text per session; of each "
+        "document they show the beginning or, if even that no longer fits, only the name. What "
+        "does not fit into the excerpts completely lies beside them as the whole text, and the AI "
+        "can look things up there."
     ),
     "config.ai.skill_initial_fill": (
         "Skill the AI follows to write a dossier for the first time; `{{tag}}` = company tag. "
@@ -1954,7 +1945,7 @@ TEXTS: dict[str, str] = {
         "point to a series."
     ),
     "config.read.series_sample": (
-        "Reading in reads this many files to check whether they are the same form."
+        "Reading in compares this many files to check whether they are the same form."
     ),
     "config.read.series_similar": (
         "If the texts of the sample are less similar than this value (0–1), it is not a series; 0 "
@@ -1965,7 +1956,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.read.ocr_language": "Language(s) of the text recognition, such as deu or deu+pol.",
     "config.read.ocr_pages": (
-        "Reading in recognizes this many pages of a scan; the deep scan recognizes all."
+        "Of the pages without text of their own, the text recognition reads at most this many per "
+        "file; 0 = no limit. After raising it, only the files that were cut off are read again."
     ),
     "config.read.ocr_max_edge_inch": (
         "If one edge of the first page of a scan is longer than this many inches, it counts as a "
@@ -1974,13 +1966,8 @@ TEXTS: dict[str, str] = {
     "config.read.scan_threshold_char": (
         "If a PDF page has fewer real characters than this, the text recognition reads it."
     ),
-    "config.read.text_truncate": (
-        "Reading in takes this many characters per document; what comes after that is only read by "
-        "the deep scan."
-    ),
-    "config.read.depth_truncate": (
-        "This many characters per document go into the full text; what comes after that is missing "
-        "there."
+    "config.read.text_max_char": (
+        "This many characters of text per document are read; what comes after that is missing."
     ),
     "config.read.xlsx_max_lines": (
         "If a workbook has more rows with content than this, it is not read, only noted as bulk "
@@ -2072,25 +2059,6 @@ TEXTS: dict[str, str] = {
     "config.features.sidecar.name_identifier": (
         "Word for files without an identifier in a group. Empty = the text in the configured "
         "language."
-    ),
-    "config.features.deep_scan.enabled": (
-        "Staff can request the full text of a case. If this is off, there is no full text in "
-        "advance either."
-    ),
-    "config.features.deep_scan.extensions": (
-        "File types (extensions; case and dot do not matter) that are read in depth."
-    ),
-    "config.features.full_text.enabled": (
-        "In the quiet window the scan computer reads full text in advance: first all cases, "
-        "dormant ones too, then the folders without a case. This needs the deep scan switched on "
-        "and, for folders without a case, a source “Text only, no dossier”."
-    ),
-    "config.features.full_text.budget_min": (
-        "In the quiet window the scan computer reads full text in advance for this many minutes "
-        "per round, then it first checks for new documents again; 0 = full text only on request."
-    ),
-    "config.features.full_text.precedence": (
-        "Names of folders; in this order they come before all other folders without a case."
     ),
     "config.features.folder_directory.enabled": (
         "With every full pass the scan computer writes a directory of the folders on the file "
@@ -2429,10 +2397,9 @@ TEXTS: dict[str, str] = {
     "admin.section.times.quiet_window.title": "Quiet window",
     "admin.section.times.quiet_window.text": (
         "The quiet hours, mostly at night and at the weekend. In continuous operation the heavy "
-        "work runs then: the full pass over the file server, the full text and the writing of the "
-        "dossiers. In energy saving mode the computer works as soon as it is awake; there the "
-        "quiet window only sets when it is woken at night, and only if archived cases have no "
-        "hours of their own."
+        "work runs then: the full pass over the file server and the writing of the dossiers. In "
+        "energy saving mode the computer works as soon as it is awake; there the quiet window only "
+        "sets when it is woken at night, and only if archived cases have no hours of their own."
     ),
     "admin.label.times.quiet_window_start": "Starts at",
     "admin.unit.times.quiet_window_start": "o’clock",
@@ -2708,8 +2675,8 @@ TEXTS: dict[str, str] = {
     "admin.section.reading.series.title": "Series",
     "admin.section.reading.series.text": (
         "Nobody needs to see a hundred identical measurement logs one by one in the dossier. From "
-        "the number set, the scan computer groups files of the same kind into a series and, when "
-        "reading them in, reads only a sample."
+        "the number set, the scan computer groups files of the same kind into a series. They "
+        "are still all read, except photos and other file types it cannot read any text from."
     ),
     "admin.label.read.series_enabled": "Recognize series",
     "admin.label.read.threshold_series": "Series from",
@@ -2730,10 +2697,8 @@ TEXTS: dict[str, str] = {
         "last two values only shorten what the document index shows. Normally nothing needs "
         "changing here."
     ),
-    "admin.label.read.text_truncate": "Text per document when reading",
-    "admin.unit.read.text_truncate": "characters",
-    "admin.label.read.depth_truncate": "Text per document in the full text",
-    "admin.unit.read.depth_truncate": "characters",
+    "admin.label.read.text_max_char": "Text per document up to",
+    "admin.unit.read.text_max_char": "characters",
     "admin.label.read.xlsx_max_lines": "Spreadsheets up to",
     "admin.unit.read.xlsx_max_lines": "rows",
     "admin.label.read.plain_text_max_bytes": "Of plain text files at most",
@@ -2746,32 +2711,14 @@ TEXTS: dict[str, str] = {
     "admin.unit.read.index_group_starting_at": "files",
     "admin.label.read.index_group_names": "Names per group",
     "admin.unit.read.index_group_names": "items",
-    # Page deep_scan
-    "admin.page.deep_scan.title": "Deep scan and packed files",
-    "admin.page.deep_scan.intro": (
-        "After reading, the scan computer knows only the beginning of long documents and only a "
-        "sample of a series. The deep scan reads them completely, word for word. That takes "
-        "longer, but afterwards the AI also finds details in the middle of a document."
+    # Page packed_files
+    "admin.page.packed_files.title": "Packed files and directories",
+    "admin.page.packed_files.intro": (
+        "Here you set whether the scan computer also reads what is inside packed files, and which "
+        "directories and lists it creates in addition."
     ),
-    "admin.section.deep_scan.on_request.title": "Deep scan",
-    "admin.section.deep_scan.on_request.text": (
-        "A staff member can request the full text for a case. This takes precedence over the other "
-        "work."
-    ),
-    "admin.label.features.deep_scan.enabled": "Full text of a case on request",
-    "admin.label.features.deep_scan.extensions": "File types",
-    "admin.section.deep_scan.full_text.title": "Full text in advance",
-    "admin.section.deep_scan.full_text.text": (
-        "So that nobody has to wait, the scan computer reads the full text of all cases little by "
-        "little on its own in the quiet window. The minutes set how long it reads at a stretch "
-        "before it looks for new documents again."
-    ),
-    "admin.label.features.full_text.enabled": "Read in advance in the quiet window",
-    "admin.label.features.full_text.budget_min": "At most per round",
-    "admin.unit.features.full_text.budget_min": "minutes",
-    "admin.label.features.full_text.precedence": "Folders without a case: these first",
-    "admin.section.deep_scan.packed_files.title": "Packed files",
-    "admin.section.deep_scan.packed_files.text": (
+    "admin.section.packed_files.packed_files.title": "Packed files",
+    "admin.section.packed_files.packed_files.text": (
         "Some things are inside ZIP files or mail attachments. If this is on, the scan computer "
         "reads their content too."
     ),
@@ -2780,8 +2727,8 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.archives.depth": "levels",
     "admin.label.features.archives.deadline_s": "Time limit per packed file",
     "admin.unit.features.archives.deadline_s": "seconds",
-    "admin.section.deep_scan.folder_directory.title": "Folder directory",
-    "admin.section.deep_scan.folder_directory.text": (
+    "admin.section.packed_files.folder_directory.title": "Folder directory",
+    "admin.section.packed_files.folder_directory.text": (
         "A list of the folders on the file server, down to the single case; blocked folders are "
         "missing from it. If the AI at the workstation does not find a case in the normal way, it "
         "continues searching there."
@@ -2791,8 +2738,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.features.folder_directory.depth": "Depth of folders not assigned to a case",
     "admin.unit.features.folder_directory.depth": "levels",
-    "admin.section.deep_scan.sidecar.title": "List of logs and images",
-    "admin.section.deep_scan.sidecar.text": (
+    "admin.section.packed_files.sidecar.title": "List of logs and images",
+    "admin.section.packed_files.sidecar.text": (
         "There are often too many logs and photos to name each one in the dossier. If you wish, "
         "every case gets a separate list for them, with names only and without content."
     ),
@@ -2970,8 +2917,8 @@ TEXTS: dict[str, str] = {
     "admin.page.notices.title": "Feedback on requests",
     "admin.page.notices.intro": (
         "The scan computer can report back to the workstation what has become of a request, for "
-        "example that a requested deep scan is finished. When staff ask their AI about the deep "
-        "scan, it reads this feedback."
+        "example that a case has been read as requested. When staff ask their AI about it, it "
+        "reads this feedback."
     ),
     "admin.section.notices.window.title": "Feedback on requests",
     "admin.section.notices.window.text": (
@@ -3030,8 +2977,6 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.machine.worker": "Parallel readers when reading",
     "admin.unit.machine.worker": "(0 = all cores)",
-    "admin.label.machine.worker_depth": "Parallel readers in the deep scan",
-    "admin.unit.machine.worker_depth": "(0 = as above)",
     "admin.section.machine.programs.title": "Helper programs",
     "admin.section.machine.programs.text": (
         "Programs that get text out of scans, PDFs and old Word files and open packed files such "
@@ -3216,8 +3161,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.overview.run.case": "reading in single cases",
     "admin.ui.overview.run.poll": "looking for new and changed documents",
     "admin.ui.overview.run.sweep": "full pass over all cases",
-    "admin.ui.overview.run.deep_scan": "deep scan",
-    "admin.ui.overview.run.full_text": "full text in advance",
+    "admin.ui.overview.run.deep_scan": "reading on request",
     "admin.ui.overview.quota.title": "Quota of the AI",
     "admin.ui.overview.quota.text": (
         "How much is used of what your provider or your budget allows. It decides whether the AI "

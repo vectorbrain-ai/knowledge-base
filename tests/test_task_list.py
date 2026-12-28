@@ -20,9 +20,9 @@ from vbkb import domain
 from vbkb.addons.quota_brake import brake
 from vbkb.base import catalog, checksum, clock
 from vbkb.config import locations, registry, settings
-from vbkb.flows import ai_round, deep_scan_trace
+from vbkb.flows import ai_round
 from vbkb.render import ai_jobs
-from vbkb.rules import change, facts_list, tally_rule, time_rule
+from vbkb.rules import change, document_rule, facts_list, tally_rule, time_rule
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -32,7 +32,7 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import document_ai, dossier_assignment, key_facts, task_list
+from vbkb.tasks import document_ai, dossier_assignment, task_list
 
 DAY = datetime(2026, 11, 23, 10, 0)  # Monday, working hours
 NIGHT = datetime(2026, 11, 23, 23, 0)
@@ -46,9 +46,8 @@ END = task_list.End
 OK = domain.Result.OK
 ERROR = domain.Result.ERROR
 WITHOUT = task_list.Switch()
-KEYWORD = task_list.Switch(keywords=True)
 FACTS = task_list.Switch(facts=True)
-EVERYTHING = task_list.Switch(keywords=True, facts=True, parties=True)
+EVERYTHING = task_list.Switch(facts=True, parties=True)
 CONTRACT = {"Vertrag.txt": "Vertrag über die Lieferung."}
 
 
@@ -136,9 +135,11 @@ class World:
         change: datetime = CHANGE,
         parts: dict[str, Any] | None = None,
         state: dict[str, Any] | None = None,
+        keywords: bool = True,
     ) -> str:
         """A dossier with its manifest; `files`: path → text (`None` = without text). Filled
-        means with a basis (default: all files) and valid AI parts."""
+        means with a basis (default: all files) and valid AI parts; `keywords`: those of its
+        files are already stored."""
         dossier_id = _id(number)
         folder = self.folder(number)
         folder.mkdir(parents=True)
@@ -148,7 +149,7 @@ class World:
         dossier_parts.state_create(folder, new)
         self.files[dossier_id] = {}
         for rel_path, text in (CONTRACT if files is None else files).items():
-            self.file(number, rel_path, text, date=change, write=False)
+            self.file(number, rel_path, text, date=change, write=False, keywords=keywords)
         self.manifest_write(number)
         fields = dict(state or {})
         if filled:
@@ -169,6 +170,7 @@ class World:
         date: datetime = CHANGE,
         total: str | None = None,
         write: bool = True,
+        keywords: bool = True,
         **more: Any,
     ) -> str:
         total = total or _total(f"{number}/{rel_path}/{text}")
@@ -176,10 +178,11 @@ class World:
         if text is not None:
             text_cache.store(
                 self.round.start.work_dir,
-                text_cache.BEGINNING,
                 total,
                 text_cache.Entry(kind="txt", text_source="plain_text", text=text, truncated=False),
             )
+            if keywords:
+                self.keywords(total)
         if write:
             self.manifest_write(number)
         return total
@@ -205,9 +208,11 @@ class World:
                 size=10,
                 checksum=total,
                 kind="txt",
+                text_source=None if text is None else "plain_text",
+                with_text=document_rule.has_text(text),
                 **more,
             )
-            for rel_path, (total, _, date, more) in self.files[dossier_id].items()
+            for rel_path, (total, text, date, more) in self.files[dossier_id].items()
         )
         header = manifest.Header(
             dossier_id=dossier_id,
@@ -254,7 +259,6 @@ class World:
             checksum=total,
             facts=facts if facts is not None else {"performance": "Lieferung"},
             job=job,
-            full=False,
             total_look_up=look_up,
             model="m",
         )
@@ -307,10 +311,10 @@ class World:
         )
         ledger.attempt_finish(self.book, attempt.id, result, reason)
 
-    def deep_scan(
+    def case_read(
         self, dossier_id: str, run_type: str, when: datetime = datetime(2026, 11, 22, 9, 0)
     ) -> None:
-        """A successful deep scan of the case at time `when` in a run of the run type."""
+        """A successful reading of the case at time `when` in a run of the run type."""
         beforehand = clock.now()
         self.fake_clock.places(when)
         run = f"{run_type}-20261122T090000-bbbbbb"
@@ -323,7 +327,7 @@ class World:
         )
         attempt = ledger.attempt_begin(
             self.book,
-            kind=domain.AttemptType.DEPTH_CASE,
+            kind=domain.AttemptType.CASE,
             dossier_id=dossier_id,
             run=run,
             unit=domain.AttemptCase(folder_name=dossier_id, state="t"),
@@ -370,19 +374,19 @@ def test_by_day_only_requests_at_night_documents_key_facts_update_initial_fill(
     world: World,
 ):
     """By day only level 1; at night first documents, then update before
-    initial fill; keywords after a deep scan in advance only at night."""
-    depth = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-    world.deep_scan(depth, deep_scan_trace.RUN_TYPE_FULL_TEXT)
+    initial fill; keywords of a case read without a request only at night."""
+    depth = world.dossier(3301, filled=True, keywords=False)
+    world.case_read(depth, time_rule.RUN_TYPE_SWEEP)
     new = world.dossier(3302)
     old = world.dossier(3303, filled=True, base=[])
     requested = world.dossier(3304)
     world.request("3304.json", dossier_id=requested)
 
-    day = world.items(DAY, KEYWORD)
+    day = world.items(DAY)
     assert not day.night
     assert _short(day) == [(requested, STEP.INITIAL_FILL, 1)]
 
-    night = world.items(NIGHT, KEYWORD)
+    night = world.items(NIGHT)
     assert night.night
     assert _short(night) == [
         (requested, STEP.INITIAL_FILL, 1),
@@ -589,7 +593,7 @@ def test_initial_fill_before_the_legacy(tmp_path: Path, fake_clock: FakeClock):
     resting = world.dossier(3302, change=RESTING)
     new = world.dossier(3303)
 
-    items = world.items(NIGHT, task_list.Switch(keywords=True, facts=True))
+    items = world.items(NIGHT, FACTS)
 
     assert _short(items) == [
         (new, STEP.DOCUMENTS, 2),
@@ -638,7 +642,7 @@ def test_brake_outside_the_window_holds_the_initial_fill_not_the_request(
 def test_without_documents_and_nothing_new_no_item(world: World):
     world.dossier(3301, {})
     world.dossier(3302, filled=True)
-    assert world.items(switch=KEYWORD).item == ()
+    assert world.items().item == ()
 
 
 def test_broken_state_is_noted_and_skipped(world: World, caplog: pytest.LogCaptureFixture):
@@ -1126,13 +1130,13 @@ def test_new_part_gives_new_attempts_when_refilling(world: World):
 # --- Documents ---------------------------------------------------------------------------------
 
 
-def test_documents_freshly_deep_scanned(world: World):
-    """A requested deep scan of the last three days lifts the documents to level 1;
+def test_requested_case_stays_in_front_for_three_days(world: World):
+    """A case read on request within the last three days has its documents on level 1;
     too old, failed and stored ones do not."""
-    dossier = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-    world.deep_scan(dossier, task_list.RUN_TYPE_DEEP_SCAN)
+    dossier = world.dossier(3301, filled=True, keywords=False)
+    world.case_read(dossier, task_list.RUN_TYPE_DEEP_SCAN)
 
-    (item,) = world.items(DAY, KEYWORD).item
+    (item,) = world.items(DAY).item
     assert (item.step, item.level, item.category) == (
         STEP.DOCUMENTS,
         LEVEL.REQUEST,
@@ -1140,53 +1144,77 @@ def test_documents_freshly_deep_scanned(world: World):
     )
     assert item.documents == (world.total(3301, "Vertrag.txt"),)
 
-    assert world.items(datetime(2026, 11, 25, 10, 0), KEYWORD).item == ()
+    finished = datetime(2026, 11, 22, 9, 0)
+    limit = finished + task_list.FRESH
+    assert len(world.items(limit).item) == 1
+    assert world.items(limit + timedelta(minutes=1)).item == ()
 
     world.ai(dossier, STEP.DOCUMENTS, item.inputs, ERROR, run="ki_runde-1")
     world.ai(dossier, STEP.DOCUMENTS, item.inputs, ERROR, run="ki_runde-2")
-    assert world.items(DAY, KEYWORD).item == ()
+    assert world.items(DAY).item == ()
 
 
-def test_documents_stored_after_deep_scan_are_no_longer_open(world: World):
-    dossier = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-    world.deep_scan(dossier, task_list.RUN_TYPE_DEEP_SCAN)
+def test_stored_keywords_are_no_longer_open(world: World):
+    dossier = world.dossier(3301, filled=True, keywords=False)
+    world.case_read(dossier, task_list.RUN_TYPE_DEEP_SCAN)
     world.keywords(world.total(3301, "Vertrag.txt"))
-    assert world.items(DAY, KEYWORD).item == ()
-    assert world.items(NIGHT, KEYWORD).item == ()
+    assert world.items(DAY).item == ()
+    assert world.items(NIGHT).item == ()
 
 
-def test_deep_scan_in_advance_comes_at_night_even_without_ledger(world: World):
-    """Full text lifts nothing to level 1; at night the list finds the documents through
-    the state."""
-    dossier = world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-    world.deep_scan(dossier, deep_scan_trace.RUN_TYPE_FULL_TEXT)
-    assert world.items(DAY, KEYWORD).item == ()
-    assert _short(world.items(NIGHT, KEYWORD)) == [(dossier, STEP.DOCUMENTS, 2)]
+@pytest.mark.parametrize("run_type", [time_rule.RUN_TYPE_SWEEP, "case"])
+def test_case_read_without_request_comes_at_night(world: World, run_type: str):
+    """A reading nobody asked for lifts nothing to level 1; at night the list finds the
+    documents through the state."""
+    dossier = world.dossier(3301, filled=True, keywords=False)
+    world.case_read(dossier, run_type)
+    assert world.items(DAY).item == ()
+    assert _short(world.items(NIGHT)) == [(dossier, STEP.DOCUMENTS, 2)]
 
 
-def test_run_type_like_the_deep_scan_trace():
-    assert task_list.RUN_TYPE_DEEP_SCAN == deep_scan_trace.RUN_TYPE_DEEP_SCAN
+@pytest.mark.parametrize("deep_scan_state", [{}, {"deep_scan_state": "2026-11-20T09:00:00"}])
+def test_every_case_read_gets_keywords(world: World, deep_scan_state: dict[str, str]):
+    """Whatever an old state says about a deep scan."""
+    dossier = world.dossier(3301, filled=True, state=deep_scan_state, keywords=False)
+    item = _item(world.items(NIGHT), dossier, STEP.DOCUMENTS)
+    assert item.documents == (world.total(3301, "Vertrag.txt"),)
 
 
-def test_without_deep_scan_no_keywords(world: World):
-    world.dossier(3301, filled=True)
-    assert world.items(NIGHT, KEYWORD).item == ()
+@pytest.mark.parametrize(
+    ("keywords", "job", "with_facts", "edition", "expected"),
+    [
+        (False, None, True, "v2", (True, True)),
+        (False, None, False, None, (True, False)),
+        (True, None, True, None, (False, True)),
+        (True, "v1", True, "v2", (False, True)),
+        (True, "v1", False, "v2", (False, False)),
+        (True, "v1", True, None, (False, False)),
+        (False, "v2", True, "v2", (True, False)),
+    ],
+)
+def test_open_questions(world: World, keywords, job, with_facts, edition, expected):
+    total = _total("x")
+    if keywords:
+        world.keywords(total)
+    if job is not None:
+        world.facts(total, job=job)
+    assert expected == task_list.open_questions(
+        total,
+        keywords=ai_cache.keywords_load(world.book),
+        facts=ai_cache.facts_load(world.book),
+        with_facts=with_facts,
+        edition=edition,
+    )
 
 
-def test_old_dossier_without_deep_scan_gets_documents_and_key_facts(world: World):
-    """Documents only for facts; once they are read, only key facts remain."""
+def test_only_facts_open_gives_documents_and_key_facts(world: World):
+    """Once the documents are read, only key facts remain."""
     dossier = world.dossier(3301, filled=True, parts={"reason": {}})
-    switch = task_list.Switch(keywords=True, facts=True)
-    items = world.items(NIGHT, switch)
+    items = world.items(NIGHT, FACTS)
     assert _steps(items, dossier) == [STEP.DOCUMENTS, STEP.KEY_FACTS]
     assert {p.level for p in items.item} == {LEVEL.MAINTENANCE}
     world.facts(world.total(3301, "Vertrag.txt"))
-    assert _steps(world.items(NIGHT, switch), dossier) == [STEP.KEY_FACTS]
-
-
-def test_open_documents_with_feature_off_is_empty(world: World):
-    world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-    assert world.items(NIGHT, WITHOUT).item == ()
+    assert _steps(world.items(NIGHT, FACTS), dossier) == [STEP.KEY_FACTS]
 
 
 def test_only_facts_on_does_not_count_as_off(world: World):
@@ -1236,8 +1264,8 @@ def test_only_counted_documents_with_text_are_open(world: World):
 
 def test_keyword_and_facts_store_once_per_list(world: World, monkeypatch: pytest.MonkeyPatch):
     for number in (3301, 3302, 3303):
-        world.dossier(number, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-        world.deep_scan(_id(number), task_list.RUN_TYPE_DEEP_SCAN)
+        world.dossier(number, filled=True, keywords=False)
+        world.case_read(_id(number), task_list.RUN_TYPE_DEEP_SCAN)
     loaded: list[str] = []
     keywords, facts = ai_cache.keywords_load, ai_cache.facts_load
 
@@ -1250,23 +1278,9 @@ def test_keyword_and_facts_store_once_per_list(world: World, monkeypatch: pytest
 
     monkeypatch.setattr(ai_cache, "keywords_load", tally("keyword", keywords))
     monkeypatch.setattr(ai_cache, "facts_load", tally("fact", facts))
-    items = world.items(NIGHT, task_list.Switch(keywords=True, facts=True))
+    items = world.items(NIGHT, FACTS)
     assert len(items.item) >= 3
     assert sorted(loaded) == ["fact", "keyword"]
-
-
-def test_list_loads_no_full_text(world: World, monkeypatch: pytest.MonkeyPatch):
-    world.dossier(3301, filled=True, state={"deep_scan_state": "2026-11-20T09:00:00"})
-    depths: list[str] = []
-    read = text_cache.read
-
-    def remember(work_dir, depth, total):
-        depths.append(depth)
-        return read(work_dir, depth, total)
-
-    monkeypatch.setattr(text_cache, "read", remember)
-    assert world.items(NIGHT, EVERYTHING).item
-    assert set(depths) == {text_cache.BEGINNING}
 
 
 # --- Look-up of a missing total ----------------------------------------------------------------
@@ -1359,7 +1373,7 @@ def test_look_up_beside_a_given_up_document(world: World):
     assert task_list.still_open(world.round, world.book, alone, switch=LOOK_UP) == alone
     assert task_list.still_open(world.round, world.book, once, switch=LOOK_UP) == alone
 
-    world.deep_scan(dossier, task_list.RUN_TYPE_DEEP_SCAN)
+    world.case_read(dossier, task_list.RUN_TYPE_DEEP_SCAN)
     raised = _item(world.items(DAY, LOOK_UP), dossier, STEP.DOCUMENTS)
     assert (raised.level, raised.inputs) == (LEVEL.REQUEST, alone.inputs)
 
@@ -1387,16 +1401,30 @@ def test_request_with_a_given_up_document_and_a_look_up(world: World, look_up_fa
 
 
 def test_look_up_only_with_text(world: World):
-    """A quote without readable text gives no step; text that only the deep scan found counts."""
+    """A quote without readable text gives no step."""
     dossier = world.dossier(3301, {"Angebot.pdf": None}, filled=True, parts={"reason": {}})
     total = world.total(3301, "Angebot.pdf")
     world.facts(total, QUOTE)
     world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
     assert world.items(NIGHT, LOOK_UP).item == ()
     for text, steps in ((" ", []), ("Angebot.", [STEP.DOCUMENTS, STEP.KEY_FACTS])):
-        entry = text_cache.Entry(kind="pdf", text_source="ocr", text=text, truncated=False)
-        text_cache.store(world.round.start.work_dir, text_cache.FULL, total, entry)
+        world.file(3301, "Angebot.pdf", text, total=total)
         assert _steps(world.items(NIGHT, LOOK_UP), dossier) == steps
+
+
+def test_the_list_opens_no_text(world: World, monkeypatch: pytest.MonkeyPatch):
+    """Whether a document has text says the manifest: documents, core documents and look-up."""
+    dossier, total = _quote(world)
+    filled = world.dossier(3302, filled=True, base=[])
+
+    def read(*_):
+        raise AssertionError("text opened")
+
+    monkeypatch.setattr(text_cache, "read", read)
+    items = world.items(NIGHT, LOOK_UP)
+    assert _item(items, dossier, STEP.DOCUMENTS).inputs == task_list.look_up_inputs([total])
+    update = _item(items, filled, STEP.UPDATE)
+    assert update.core_documents == (world.total(3302, "Vertrag.txt"),)
 
 
 def test_look_up_category_like_the_case(tmp_path: Path, fake_clock: FakeClock):
@@ -1430,7 +1458,7 @@ def test_look_up_category_like_the_case(tmp_path: Path, fake_clock: FakeClock):
 
 def test_note_without_line_gives_documents_item(world: World):
     """An entry of the notes without a read line makes the documents step open, even
-    without a deep scan and when all documents are read."""
+    without a request and when all documents are read."""
     dossier = world.dossier(3301, filled=True, parts={"reason": {}})
     world.facts(world.total(3301, "Vertrag.txt"))
     (note,) = world.notes(3301, "- 2026-11-19 08:00 Anna: Abnahme am 2026-12-01.")
@@ -1514,33 +1542,6 @@ def test_key_facts_due_by_fingerprint(world: World):
     world.parts(3301, {"reason": None})
     reason = _item(world.items(NIGHT, FACTS), dossier, STEP.KEY_FACTS)
     assert reason.parts == ("reason",)
-
-
-def test_deviating_rules_apply_to_due_check_like_to_the_key_facts(world: World):
-    """The list computes the facts with the rules from the
-    switch — the same ones with which the key facts write the fingerprint into the
-    state. With deviating rules the dossier is not due again every night after
-    successful key facts."""
-    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
-    world.facts(
-        world.total(3301, "Vertrag.txt"),
-        {"document_type": "Vertrag", "parties": [{"role": "Lieferant", "name": "Muster GmbH"}]},
-    )
-    rules = facts_list.Rules(own_roles=("Lieferant",))
-    written = key_facts.facts_list_of_dossier(
-        manifest.read(world.round.start.work_dir, dossier),
-        human_task.note_read(world.folder(3301), task_list.notes_blocks()),
-        ai_cache.facts_load(world.book),
-        world.round,
-        key_facts.Values(rules=rules),
-    ).fingerprint
-    assert written != _fingerprint(world, 3301)
-    world.state(3301, facts_fingerprint=written)
-
-    own = task_list.Switch(facts=True, rules=rules)
-    assert world.items(NIGHT, own).item == ()
-    reason = _item(world.items(NIGHT, FACTS), dossier, STEP.KEY_FACTS)
-    assert task_list.still_open(world.round, world.book, reason, switch=own) is None
 
 
 def test_no_key_facts_without_feature_section_or_state(tmp_path: Path, fake_clock: FakeClock):
@@ -1860,15 +1861,14 @@ def test_still_open_keeps_the_level_of_a_resting_case(tmp_path: Path, fake_clock
     initial fill remains an initial fill."""
     world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
     resting = world.dossier(3301, change=NIGHT - timedelta(days=300))
-    switch = task_list.Switch(keywords=True, facts=True)
-    items = world.items(NIGHT, switch)
+    items = world.items(NIGHT, FACTS)
     for step, level in (
         (STEP.DOCUMENTS, LEVEL.LEGACY_DOCUMENTS),
         (STEP.INITIAL_FILL, LEVEL.LEGACY_INITIAL_FILL),
     ):
         item = _item(items, resting, step)
         assert item.level is level
-        fresh = task_list.still_open(world.round, world.book, item, switch=switch)
+        fresh = task_list.still_open(world.round, world.book, item, switch=FACTS)
         assert fresh is not None and (fresh.level, fresh.category) == (level, CATEGORY.LEGACY)
     ledger.close(world.book)
 

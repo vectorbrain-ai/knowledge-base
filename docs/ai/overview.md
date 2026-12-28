@@ -28,7 +28,7 @@ Example data: `demo/projects/` — one invented project, case number `P-2026-014
 
 | Process | Start | Lock (`<work_dir>/running/…`) | Log (`<log_folder>/…`) | Does | Doc |
 |---|---|---|---|---|---|
-| service | `vbkb service` → `vbkb/flows/service.py` `launch` | `service.lock` | `_service.log` | round loop every `times.tick_s`: start check, add-on daemons, alert, requests, sweep or full text + poll, suspicion check, heartbeat; thread `"notify tick"` renews notices | [service.md](service.md) |
+| service | `vbkb service` → `vbkb/flows/service.py` `launch` | `service.lock` | `_service.log` | round loop every `times.tick_s`: start check, add-on daemons, alert, requests, sweep or poll, suspicion check, heartbeat; thread `"tick"` keeps heartbeat and daemons going while it reads, thread `"notify tick"` renews notices | [service.md](service.md) |
 | AI process | `vbkb ai-run` → `vbkb/flows/ai_round.py` `launch` | `ai.lock`, per session `ai/<n>.lock` | `_ai.log` | round loop: carry out open refill orders (`tasks/dossier_refill.py`), rebuild task list, run AI sessions on dossiers via the connector, one at a time, or several dossiers side by side if the quota calculator brings `agents` (`flows/ai_agents.py`) | [ai-round.md](ai-round.md) |
 | night reconcile | `vbkb reconcile` → `vbkb/flows/reconcile.py` `running` | none | scheduler start log `_reconcile.log` | overall check, one alert round, volumes vs dossiers (rules NL-01..NL-20), report | [reconcile.md](reconcile.md) |
 | hand run | `vbkb run --case NO` / `--sweep` / `--poll` → `vbkb/flows/run.py` | `ingest.lock` (shared with service ingest and requests) | console | one ingest run | [ingest.md](ingest.md) |
@@ -69,20 +69,16 @@ flowchart TD
     WS["workstation (outside)"]
     AI["AI connector (addons/ai_opencode or ai_claude)"]
     SVC --> ING["ingest: sweep / poll / case (flows/run.py)"]
-    SVC --> DS["deep scan + full text (flows/deep_scan_trace.py)"]
     SVC --> REQ["requests (flows/requests.py)"]
     SVC --> TICK["tick: heartbeat, daemons (flows/tick.py)"]
     SVC --> ALR["alert (tasks/alert.py)"]
     TICK -->|"detached start"| DAE["add-on daemons (mail, telegram)"]
     ING -->|read| FS
-    DS -->|read| FS
     ING -->|"manifest, text cache"| WD
-    ING -->|"dossier parts, pages"| MEM
-    DS -->|"Analysis_*.md"| MEM
+    ING -->|"dossier parts, pages, Analysis_*.md"| MEM
     WS -->|"request JSON"| MEM
     MEM -->|"inbox"| REQ
     REQ --> ING
-    REQ --> DS
     TICK -->|"_pulse.json, _state.js"| MEM
     AIP -->|"task list from inbox, manifests, dossiers, ledger"| WD
     AIP -->|"tasks/ai_call.py"| AI
@@ -155,7 +151,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 | memory | the shared output folder (`machine.memory`); the interface to the workstations | `config/settings.py` `LOCATIONS` |
 | work dir / log folder | `machine.work_dir` (manifests, text cache, locks, working copies) / `machine.log_folder` (logs, ledger) | `config/settings.py` |
 | manifest | per dossier `<work_dir>/manifests/<dossier ID>.jsonl`, one `ManifestEntry` per file, written last and atomically | `storage/manifest.py` |
-| text cache | text per content checksum, depth `beginning` (ingest) or `full` (deep scan) | `storage/text_cache.py` |
+| text cache | whole text per content checksum | `storage/text_cache.py` |
 | ledger | append-only SQLite `ledger.sqlite`: attempts, `once_more`, `system` events, AI cache, mail, add-on tables | `storage/ledger.py` |
 | attempt / unit | one try at one unit (a file content, a case, an AI step, an add-on unit); written before the work, finished once | `tasks/attempt.py`, `domain.Attempt` |
 | tally | count of unsuccessful attempts, recomputed from the ledger; `LIMIT = 2` then given up; reset by `once_more` | `rules/tally_rule.py` |
@@ -163,10 +159,11 @@ Each package docstring names its layer; imports only go downwards. Details:
 | refill order | entry `part` + `mark` of `dossier.refill`: the part is noted once in the state of all finished dossiers and the AI writes it anew, until then the old content stays; done = system event `dossier_refill`; a new mark is a new order with new attempts. `vbkb set` and the admin interface enter the orders a change needs | `rules/shape_change.py` (judgment), `rules/refill_order.py` (orders), `cli/settings_change.py` (writing), `tasks/dossier_refill.py` (carrying out) |
 | dossier template | ready-made page, header fields and value lists of one language, offered by the dossier editor | `config/dossier_templates.py`, `config/templates/<language>/` |
 | sweep / poll | ingest of all due cases (quiet window, ≥ 20 h apart) / only new, changed and active cases (other rounds) | `flows/run.py`, `rules/time_rule.py` |
-| deep scan / full text | read every file of a case at depth `full` → `Analysis_<file>.md`; on request / nightly queue with budget | `flows/deep_scan_trace.py`, `tasks/deep_scan.py` |
+| full text | every case is read whole; each document gets its sheet `Analysis_<file>.md` | `tasks/case_read.py`, `storage/analyses.py` |
+| deep scan | reading one case now on request, before all others; otherwise the same as any other reading | `flows/requests.py` |
 | quiet window | night/rest-day window from `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | `rules/time_rule.py` |
 | active / archived case | active: newest file at most `times.active_days` (7) old; every other case is an archived one. The AI prepares archived cases (category `legacy`, `ai.legacy_prepare`) after new and active ones. Not a packed file (ZIP and the like, `features.archives.*`) | `time_rule.is_active`, `tasks/task_list.py` |
-| archive hours | hours for archived cases: `times.legacy_window_start`, `…_end`, `times.legacy_rest_days`; with start equal to end, the quiet window | `time_rule.legacy_rest` |
+| archive hours | hours for archived cases: `times.legacy_window_start`, `…_end`, `times.legacy_rest_days`; with start equal to end, the quiet window | `time_rule.legacy_from` |
 | energy saving mode / wake plan | all seven days rest days / the full hours per weekday at which the computer is woken | `time_rule.energy_saving`, `time_rule.wake_times` |
 | request | JSON in the inbox: deep scan `<case>.json`, dossier request `hub/<case>.json`; acknowledged by moving to `_done` | `storage/inbox.py`, `domain.RequestType` |
 | notice | feedback file per workstation `anf-<type>-<case>.json` | `storage/notice_folder.py`, `tasks/feedback.py` |
@@ -237,7 +234,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 | Connector contract, Claude CLI call, tool profiles, reporting the limits, adding a connector; quota brake (`ai.quota`, `quota_brake.*`) | [ai-connector-claude.md](ai-connector-claude.md) |
 | opencode call, run configuration and write boundary, events, cost, `vbkb ai-agent` questions (`ai_opencode.*`) | [ai-connector-opencode.md](ai-connector-opencode.md) |
 | Budget in dollars per day and month (`quota_budget.*`), its `vbkb ai-quota` | [quota-budget.md](quota-budget.md) |
-| Analysis sheets, deep scan requests, nightly full text and its budget | [deep-scan.md](deep-scan.md) |
+| Analysis sheets (full text) | [ingest.md](ingest.md) |
 | Inbox file format, deep scan vs dossier request, `_done`, notice states | [requests.md](requests.md) |
 | Night report, NL-xx rules, `vbkb check`, start check | [reconcile.md](reconcile.md) |
 | Config path, registry, `vbkb set`/`value`, secrets, add-on interface, CLI command table | [config-and-addons.md](config-and-addons.md) |
@@ -257,8 +254,6 @@ Each package docstring names its layer; imports only go downwards. Details:
 - `vbkb/flows/daemon_run.py` writes end mark `End`; docstrings in `flows/tick.py` say `"Ende"`.
 - If the config is unreadable in a service round, no heartbeat is written that round
   (`run_round` returns before `_Round.expire`).
-- `service=False` paths in `requests.dossier_serve` and `deep_scan_trace.request_serve` have no caller;
-  no CLI command serves requests or runs a deep scan by hand.
 - `run.py` docstrings call the hand sweep plain `vbkb run`; the CLI requires one of
   `--case`/`--sweep`/`--poll`.
 - Some hard-coded texts bypass the wording catalog: `web_output.HINT`, `overall_check._programs`,

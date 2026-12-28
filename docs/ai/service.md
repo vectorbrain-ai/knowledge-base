@@ -4,13 +4,13 @@
 
 `vbkb service` is the long-lived process of the scan computer. It holds one lock and runs **round
 after round** until the process ends: start check, alert, add-on daemons, requests, reading (sweep
-or poll, plus full text), encryption suspicion, heartbeat. Beside the rounds a thread renews the
+or poll), encryption suspicion, heartbeat. Beside the rounds a thread renews the
 notice board ("notices tick"). Whether it keeps the machine awake depends on the mode of operation
 and the system ([Staying awake and waking](#staying-awake-and-waking)). The service never schedules
 itself: an external task scheduler starts it repeatedly; the lock makes every start after the first
 a no-op, which doubles as "restart after crash".
 
-The work done inside a round (ingest, deep scan, requests, alert, notices) is documented elsewhere;
+The work done inside a round (ingest, requests, alert, notices) is documented elsewhere;
 this file covers the process frame, the tick, the heartbeat files, the add-on daemons, staying
 awake and waking, the task scheduler and the update by script.
 
@@ -21,7 +21,7 @@ awake and waking, the task scheduler and the update by script.
 | CLI command `vbkb service [--config PATH]` | `vbkb/cli/__init__.py` → `service_launch`; registered as `"service"` in the command table |
 | Service start | `vbkb/flows/service.py` → `launch(config, *, daemons=(), load=None, rounds=None)` |
 | One round | `vbkb/flows/service.py` → `run_round(start, tick_)` → `_Round.expire()` → `_Round.steps()` |
-| Tick (heartbeat + daemons) | `vbkb/flows/tick.py` → class `Tick` (`checkmark`, `heartbeat`, `daemons`) |
+| Tick (heartbeat + daemons) | `vbkb/flows/tick.py` → class `Tick` (`running`, `heartbeat`, `daemons`) |
 | Daemon process helper | `vbkb/flows/daemon_run.py` → `execute(tasks)`, `config()` |
 | Outage detection | `vbkb/flows/daemon_run.py` → `outage(daemon, log_file, *, now, limit)` |
 | Heartbeat content | `vbkb/tasks/heartbeat.py` → `pulse_write`, `pulse_content`, `state_write`, `ai_condition` |
@@ -67,7 +67,7 @@ flowchart TD
     E --> H["run_round"]
     H --> I{"result.pause?"}
     I -->|yes| J["Awake.pause: times.tick_s in steps, each with tick.daemons + Awake.decide"]
-    I -->|"no (full text hit BUDGET)"| E
+    I -->|"no (reading interrupted for a request)"| E
     J -->|"tick over, or machine woke"| E
     H -.->|"rounds limit reached / Ctrl+C / crash"| K["awake hold released, notify_tick.stop, locks.release"]
     K --> L["Outcome.FINISH"]
@@ -108,7 +108,8 @@ entries are renewed only at the end of each round.
 - The config is read anew before every round and at every step (`_Loop.read` via
   `module_directory.for_round(start)`); if it is unreadable the last good one is used (`_Loop.last`).
   So switching the mode of operation works without a restart of the service.
-- No pause when the full text ended with reason `deep_scan_trace.BUDGET` (work still open).
+- No pause when a new request interrupted the reading (`run.Outcome.INTERRUPTED`): the next round
+  serves it at once.
 
 ### Round (`run_round` → `_Round`)
 
@@ -121,11 +122,11 @@ flowchart TD
     R3 --> R4{"start check lines?"}
     R4 -->|yes| R4F["fault PRECHECK + alert, end steps"]
     R4 -->|no| R5["faults.close PRECHECK, alert"]
-    R5 --> R6["checkmark = tick.checkmark(round)"]
-    R6 --> R7["requests: deep_scan_trace.request_serve, requests.dossier_serve"]
+    R5 --> R6["with tick.running(round): until reading has ended"]
+    R6 --> R7["requests.serve: deep scan requests, then dossier requests"]
     R7 --> R8{"time_rule.sweep_due?"}
     R8 -->|yes| R9["run.traverse(run_type=sweep)"]
-    R8 -->|no| R10["deep_scan_trace.full_text, then run.traverse(run_type=poll)"]
+    R8 -->|no| R10["run.traverse(run_type=poll)"]
     R9 --> R11["faults ROUND close/notify"]
     R10 --> R11
     R11 --> R12["faults.suspicion_check"]
@@ -145,13 +146,15 @@ Numbered (`_Round.steps`, then `expire`):
 5. If start check failed: `_fault(PRECHECK, lines)`, `alert()`, stop the steps.
 6. Else: `faults.close(... PRECHECK)`, `alert()` (with connector via
    `ai_round.settings_read(start, tick.load)` if `load` is set; `alert.run_round(setting, connector=...)`).
-7. `checkmark = tick.checkmark(round_)` — the `meanwhile` callback handed to long runs.
-8. `requests`: `deep_scan_trace.request_serve(..., service=True, meanwhile=checkmark)` and
-   `requests.dossier_serve(...)`, each guarded separately.
+7. `with tick.running(round_)` around steps 8 and 9: heartbeat and daemons go on in a thread of
+   their own. First `inbox.pending` notes what already lies in the inbox.
+8. `requests`: `requests.serve(...)` for the deep scan requests, then for the dossier
+   requests, each guarded separately.
 9. `read`: last sweep from ledger events `RUN_FINISH` (`time_rule.last_sweep`);
-   if `time_rule.sweep_due(now, deep_scan_trace.rest(round_), last)` → sweep only; else
-   `full_text_read` (guarded) then poll. `run.traverse(round_, run_type, process=SERVICE,
-   meanwhile=checkmark)`. `FINISHED` closes fault `ROUND`; `FAILED`/`IMPOSSIBLE` opens it with
+   if `time_rule.sweep_due(now, time_rule.quiet_rest(round_.value), last)` → sweep; else poll.
+   `run.traverse(round_, run_type=…, process=SERVICE, stop=…)`; `stop` says whether a request has
+   arrived since step 7 and ends the run after the case it is at (`INTERRUPTED`, no effect on
+   faults). `FINISHED` closes fault `ROUND`; `FAILED`/`IMPOSSIBLE` opens it with
    `_iteration_text` (last traceback line or the run notice). If ingest is occupied (manual
    `vbkb run`), the run returns without failing and no fault is raised.
 10. `faults.suspicion_check(book, last=suspicion.last, share_percent=suspicion.share_percent)`.
@@ -173,7 +176,7 @@ removed; any failure = not writable. Other callers: the manual run (`run.py`) an
 uses `check(..., volumes=False)` (never reads originals); `overall_check` reuses `check`.
 
 Details of steps 8–10: [requests.md](requests.md), [ingest.md](ingest.md),
-[deep-scan.md](deep-scan.md), [faults-and-alerts.md](faults-and-alerts.md).
+[faults-and-alerts.md](faults-and-alerts.md).
 
 ## The tick (`vbkb/flows/tick.py`)
 
@@ -182,9 +185,10 @@ when `times.tick_s` has passed since its last firing, and `_daemons`, due by its
 `times.daemon_s` (both also if they never fired). The interval is re-read from the round settings
 on each call. `_lock` guards the counters, `_write` serializes heartbeat writing.
 
-`checkmark(round_)` returns `meanwhile()` = `heartbeat(round_)` + `daemons(round_)`. Long runs
-(sweep, poll, deep scan, full text, requests) call it per case, so heartbeat and daemons keep
-their rhythm during hours-long runs. In the pause between rounds only the daemons are asked, once
+`running(round_)` is a context manager: as long as its block runs (requests and reading), the thread
+`"tick"` calls `heartbeat(round_)` and `daemons(round_)`, waking at the shorter of the two intervals.
+So both keep their rhythm also during a single long case. An error costs only this tick (log line
+`"Tick skipped (…)"`); the end of the block waits for the thread. In the pause between rounds only the daemons are asked, once
 per step.
 
 Both parts require `locations.compose(round_).memory.is_dir()`; if memory is missing, the counter is
@@ -193,15 +197,15 @@ Both parts require `locations.compose(round_).memory.is_dir()`; if memory is mis
 ```mermaid
 sequenceDiagram
     participant L as Round loop (main thread)
-    participant R as run.traverse / deep scan
-    participant T as Tick
+    participant R as requests.serve / run.traverse
+    participant T as Tick (thread "tick" while reading)
     participant D as Daemon process
     L->>T: daemons(round) (step 4)
     T->>T: _outage_notify (fault DAEMON open/close)
     T->>D: processes.detached(python -m module, env)
-    L->>R: traverse(meanwhile=checkmark)
-    loop per case
-        R->>T: meanwhile()
+    L->>T: running(round): start the thread
+    L->>R: serve, traverse(stop=…)
+    loop until both have ended
         T->>T: heartbeat if due
         T->>D: daemons if due and lock free
     end
@@ -234,9 +238,9 @@ from ledger + config + time each time (no remembered state).
 The overview of the admin interface reads `_state.js` (`web_folder.state_read`) to say whether the
 service is alive, by the same comparison as the start page ([admin-interface.md](admin-interface.md)).
 
-`_pulse.json` (`vbkb/tasks/heartbeat.py` → `pulse_content`) keys: `base_scan`, `deep_scan`
-(last error-free run per trace, missing if none: `time`, `process` = case count; base scan = run types
-`case`/`sweep`/`poll`, deep scan = `deep_scan`), `window` (`start`, `end` as `"HH:00"`,
+`_pulse.json` (`vbkb/tasks/heartbeat.py` → `pulse_content`) keys: `base_scan`
+(last reading run that ended without error or interruption, missing if none: `time`, `process` = case count, 0 if nothing was due; run types
+`case`/`sweep`/`poll`/`deep_scan`), `window` (`start`, `end` as `"HH:00"`,
 `rest_days` as weekday names), `alarm_min`, `notices` (`{"enabled": false}` or `enabled`, `sender`,
 `valid_min`, `folder` relative to the inbox or `null`), `faults` (open faults except
 `FaultTrigger.MAIL`, keyed by trigger: `since`, `text`), `failed` (abandoned cases, newest first:
@@ -335,10 +339,10 @@ logged (`"Daemon outage not checked (...)"`) and the daemons start anyway.
 - `launch(first)`: only if `first.enabled("notices")`; runs `once()` synchronously, then thread
   `"notify tick"` loops `while not halt.wait(interval): once()`.
 - `once()`: re-reads config (`module_directory.for_round`), updates interval from `times.tick_s`,
-  returns if memory is missing, else `feedback.tick(feedback.target(round_, service=True, now=now),
-  inbox_location=location.inbox, now=now, active={RequestType.DEEP_SCAN: enabled("deep_scan")},
+  returns if memory is missing, else `feedback.tick(feedback.target(round_, now=now),
+  inbox_location=location.inbox, now=now,
   retain=timedelta(days=features.notices.retain_days))`. Errors → warning `"Notice tick skipped: ..."`.
-- The thread is independent of the round, so notices stay fresh during a long deep scan.
+- The thread is independent of the round, so notices stay fresh while a long case is being read.
 - `after_round(round_)`: the loop also calls `once()` after every round, before an awake hold ends. After
   waking, the machine may fall asleep again before the thread gets its turn; the entries are then valid
   until after the next planned wake time. A lock lets only one tick run at a time.
@@ -390,7 +394,6 @@ Second, the places that work hold the machine themselves, only once there is som
 | poll | from due cases found to the end of the byproducts | same |
 | read by hand (`vbkb run --case`) | the whole run | `flows/run.py` |
 | deep-scan and dossier requests | while pending requests are served | `flows/requests.py` |
-| full text | from the first case really scanned | `flows/deep_scan_trace.py` `hold` |
 | AI round | from the first item really worked on | `flows/ai_round.py` |
 | messages of a channel | once messages have come in | `addons/questions/watcher.py` `cycle` |
 | night reconcile | the whole run | `flows/reconcile.py` `running` |
@@ -480,14 +483,14 @@ missing folder of the lock file. Lock file content
 | `times.daemon_s` | 60 | interval between two starts of the add-on daemons; step of the pause (at most 60 s) |
 | `times.daemon_stuck_min` | 60 | lock held longer → daemon `STUCK` |
 | `times.incident_days` | 7 | how long fixed incidents stay in `_state.js` |
-| `times.quiet_window_start` / `_end`, `times.rest_days` | 22 / 6, `[5, 6]` | sweep/full-text window; echoed in `_pulse.json` `window`; all seven rest days = energy saving mode |
+| `times.quiet_window_start` / `_end`, `times.rest_days` | 22 / 6, `[5, 6]` | sweep window; echoed in `_pulse.json` `window`; all seven rest days = energy saving mode |
 | `times.afterglow_min` | 15 | how long the service holds the machine after the last add-on attempt; no effect under Windows in continuous operation |
 | `times.wake_*`, `times.legacy_*` | see [Wake plan](#wake-plan) | wake times in energy saving mode |
 | `machine.log_max_mb` | 20 | rotation size of `_service.log` and daemon logs |
 | `machine.log_archive` | `""` (= log folder) | where rotated logs go |
 | `suspicion.last`, `suspicion.share_percent` | 1000, 2.0 | encryption suspicion check per round |
 | `features.notices.retain_days` | 7 | notices tick retention |
-| feature `notices`, feature `deep_scan` | — | notices thread on/off (at start); deep-scan requests |
+| feature `notices` | — | notices thread on/off (at start) |
 | `ai.connector`, `ai.quota` | — | connector (with the quota calculator) for alert, `ai_condition`, AI quota page |
 | `dossier.web_folder` | — | location of `_state.js` and pages |
 | `language` | — | wording language per round |
@@ -561,7 +564,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 | Lock held | `OCCUPIED`, exit 0 |
 | Config broken in a round | fault `PRECHECK`, no heartbeat this round, pause with last `tick_s` |
 | Start check findings | fault `PRECHECK`, daemons + alert + heartbeat still run, no reading |
-| Requests / full text / alert error | only that step skipped, log line |
+| Requests / alert error | only that step skipped, log line |
 | Sweep/poll failed or program error in round | fault `ROUND` (`"<ErrorType>: <text>"`); closed by next successful sweep/poll |
 | `RunImpossible` in a round | caught as fault, service never ends on a round |
 | Ledger unreadable | `_pulse.json` unchanged; `_state.js` names it; `_fault` falls back to the log only |
@@ -597,8 +600,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 
 - [overview.md](overview.md) — overall flow
 - [ingest.md](ingest.md) — sweep, poll, `run.traverse`
-- [deep-scan.md](deep-scan.md) — deep-scan requests and full text
-- [requests.md](requests.md) — inbox/dossier requests
+- [requests.md](requests.md) — deep scan and dossier requests
 - [ai-round.md](ai-round.md) — the separate AI process, its lock
 - [faults-and-alerts.md](faults-and-alerts.md) — faults, alert, notices
 - [data-and-storage.md](data-and-storage.md) — ledger, heartbeat formats

@@ -1,7 +1,7 @@
 """Tests for `storage.inbox`: read requests and acknowledge them by moving.
 
-Deep scan requests lie in the inbox itself, dossier requests under `hub`; each trace
-sees only its own. Files starting with `_` are no request. A broken request
+Deep scan requests lie in the inbox itself, dossier requests under `hub`; asking for
+one type never yields the other. Files starting with `_` are no request. A broken request
 counts for the case from the file name. Requests are written by the workstation; the
 tests therefore place them by hand.
 """
@@ -108,7 +108,7 @@ def test_old_format_without_type_is_a_deep_scan_request(tmp_path):
     assert inbox.next_request(tmp_path, HUB) is None
 
 
-def test_the_trace_determines_the_type_not_the_field(tmp_path):
+def test_the_folder_determines_the_type_not_the_field(tmp_path):
     _place(tmp_path, "4711", kind="deep_scan", folder="hub")
     assert inbox.next_request(tmp_path, HUB).type == HUB
     assert inbox.next_request(tmp_path, DEEP_SCAN) is None
@@ -165,12 +165,12 @@ def test_dossier_request_lies_in_the_subfolder_hub(tmp_path):
     assert inbox.next_request(tmp_path, HUB).case == "4711"
 
 
-def test_deep_scan_trace_sees_no_dossier_request(tmp_path):
+def test_deep_scan_requests_contain_no_dossier_request(tmp_path):
     _place(tmp_path, "4711", kind="hub", folder="hub")
     assert inbox.next_request(tmp_path, DEEP_SCAN) is None
 
 
-def test_dossier_trace_sees_no_deep_scan_request(tmp_path):
+def test_dossier_requests_contain_no_deep_scan_request(tmp_path):
     _place(tmp_path, "4711", kind="deep_scan")
     assert inbox.next_request(tmp_path, HUB) is None
 
@@ -201,6 +201,36 @@ def test_locked_request_is_unreadable_not_empty(tmp_path):
     target = _place(tmp_path, "4711")
     with access.locked(target), pytest.raises(OSError):
         inbox.requests(tmp_path, DEEP_SCAN)
+
+
+# --- Pending -----------------------------------------------------------------------------------
+
+
+def test_pending_names_both_kinds_with_their_time_and_opens_nothing(tmp_path):
+    scan = _place(tmp_path, "4711")
+    hub = _place(tmp_path, "4711", folder="hub")
+    (tmp_path / "_pulse.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "4712.json.tmp").write_text("{}", encoding="utf-8")
+    with access.locked(scan):
+        assert inbox.pending(tmp_path) == {
+            (DEEP_SCAN, "4711.json", scan.stat().st_mtime_ns),
+            (HUB, "4711.json", hub.stat().st_mtime_ns),
+        }
+
+
+def test_pending_sees_the_same_request_asked_again(tmp_path):
+    file = _place(tmp_path, "4711")
+    before = inbox.pending(tmp_path)
+    assert inbox.pending(tmp_path) == before
+    os.utime(file, ns=(0, file.stat().st_mtime_ns + 1_000_000_000))
+    assert len(inbox.pending(tmp_path) - before) == 1
+
+
+def test_nothing_pending_without_inbox_or_after_the_receipt(tmp_path):
+    assert inbox.pending(tmp_path / "missing") == frozenset()
+    _place(tmp_path, "4711")
+    inbox.acknowledge(tmp_path, inbox.next_request(tmp_path, DEEP_SCAN))
+    assert inbox.pending(tmp_path) == frozenset()
 
 
 # --- Acknowledge -------------------------------------------------------------------------------
@@ -307,7 +337,7 @@ def test_case_with_underscore_in_the_name_hits_only_its_receipt(tmp_path, monkey
     assert inbox.next_request(tmp_path, HUB).previous_receipt == NOW
 
 
-def test_receipt_of_the_other_trace_does_not_count(tmp_path):
+def test_receipt_of_the_other_type_does_not_count(tmp_path):
     _place(tmp_path, "4711")
     inbox.acknowledge(tmp_path, inbox.next_request(tmp_path, DEEP_SCAN))
     _place(tmp_path, "4711", folder="hub")

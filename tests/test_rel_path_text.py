@@ -98,6 +98,29 @@ def test_comparable_is_equal_in_every_form_and_case(text):
     assert rel_path_text.comparable(text.upper()) == wanted
 
 
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("a:b?.pdf", "a_b_.pdf"),
+        ('\x00<>:"/\\|?*\x1f', "_" * 11),
+        ("  a b.pdf ", "a b.pdf"),
+        ("a. .", "a"),
+        (".profile", ".profile"),
+        ("", ""),
+        (" .. ", ""),
+    ],
+)
+def test_file_name_replaces_what_no_file_name_can_carry(text, name):
+    assert rel_path_text.file_name(text) == name
+
+
+@pytest.mark.parametrize("extension", [".pdf", ""])
+def test_file_name_cuts_a_long_name_before_its_extension(extension):
+    name = rel_path_text.file_name("ä" * 300 + extension)
+    assert name.strip("ä") == extension
+    assert rel_path_text.NAME_MAX_BYTES - 1 <= len(name.encode()) <= rel_path_text.NAME_MAX_BYTES
+
+
 def test_no_file_access(tmp_path, monkeypatch):
     """Pure: the path does not exist, and the current folder plays no role."""
     monkeypatch.chdir(tmp_path)

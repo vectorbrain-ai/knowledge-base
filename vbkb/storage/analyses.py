@@ -1,20 +1,19 @@
-"""Analyses of the deep scan in the dossier: `<dossier>\\<subfolder>\\Analysis_<file with
+"""Full-text sheets (analyses) in the dossier: `<dossier>\\<subfolder>\\Analysis_<file with
 extension>.md`.
 
 A file `a/b/x.pdf` of the case has its analysis in `<dossier>\\a\\b\\Analysis_x.pdf.md`
-(extension
-stays, the name is not cleaned). The header carries `type: deep_scan`, the source, type
-and
-origin of the text, the time of the scan and the checksum of the source file. For an
+(extension stays), the content `c/y.pdf` of an archive `a/b/x.zip` in
+`<dossier>\\a\\b\\Analysis_x.zip › c › y.pdf.md`.
+The header carries `type: deep_scan`, the source, type and
+origin of the text, the time of reading and the checksum of the source file. For an
 unreadable
 file a placeholder with `reason:` in the header stands instead of the full text; this
 module is
 given its sentence with the note. Writing is atomic and always whole; it does not create
 folders (the subfolders of the dossier belong to `dossier_sheets`).
 
-Only what has a header with `type: deep_scan` is deleted: analyses created by hand,
-files
-without a header and everything else in the dossier are unknown to this module.
+Only what has a header with `type: deep_scan` is replaced or deleted: analyses created by hand,
+files without a header or in another character set and everything else in the dossier stay.
 """
 
 import contextlib
@@ -27,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from vbkb.base import clock, files
+from vbkb.base import clock, files, log, rel_path_text
 from vbkb.storage import dossier_sheets
 
 TYPE = "deep_scan"
@@ -39,10 +38,12 @@ _SCANNED_AT = re.compile(r"^scanned_at: .*$", re.MULTILINE)
 _APOSTROPHE = re.compile(r"`+")
 _EXCEPT = frozenset({"_Parts"})
 
+_log = log.logger(__name__)
+
 
 @dataclass(frozen=True)
 class Analysis:
-    """An existing analysis of the deep scan: path of the source file in the case and location
+    """An existing analysis of the program: path of the source file in the case and location
     of the file."""
 
     rel_path: str
@@ -50,10 +51,18 @@ class Analysis:
 
 
 def path(dossier_folder: Path, rel_path: str) -> Path:
-    """Location of the analysis for the file `rel_path` of the case; an invalid path is
-    `ValueError`."""
-    file = dossier_sheets.unit(dossier_folder, rel_path)
-    return file.parent / f"{PREFIX}{file.name}{EXTENSION}"
+    """Location of the analysis for the file `rel_path` of the case, for the content of an archive
+    or a mail next to that of its container; an invalid path is `ValueError`. A name that had to
+    be cleaned or cut carries a piece of checksum and so stays different from others. Two files
+    share an analysis only if their names differ in nothing but `/` and the separator
+    (`a.zip › b.zip/c.pdf`, `a.zip › b.zip › c.pdf`) or, on Windows, in case."""
+    outer, separator, inside = rel_path.partition(rel_path_text.ARCHIVE_SEPARATOR)
+    subfolder, slash, file = outer.rpartition("/")
+    if file in ("", ".", ".."):
+        raise ValueError(f"not a file of the case: {rel_path!r}")
+    folder = dossier_sheets.unit(dossier_folder, subfolder) if slash else Path(dossier_folder)
+    name = f"{PREFIX}{file}{separator}{inside.replace('/', separator)}{EXTENSION}"
+    return folder / rel_path_text.own_name(name, rel_path, EXTENSION)
 
 
 def write(
@@ -71,12 +80,12 @@ def write(
     full_text: str,
     warning: str | None = None,
     case_page: bool = True,
-) -> None:
-    """Writes the analysis with full text completely anew; an existing one (also a
-    placeholder) is
-    replaced. A warning stands as a callout before the full text. `case_page`: whether the
-    link to
-    the case page is there (not for a free folder)."""
+) -> bool:
+    """Writes the analysis with full text; an existing one (also a placeholder) is replaced
+    completely, or stays untouched (`False`) if only the time of reading would change. A sheet of
+    a person under this name stays too (`False`), with a warning in the log. `warning` stands as a
+    callout before the full text. `case_page`: whether the link to the case page is there (not for
+    a free folder)."""
     header = [
         ("type", TYPE),
         ("source", _text(rel_path)),
@@ -89,11 +98,9 @@ def write(
     ]
     fence = "`" * max(3, _longest_apostrophe_run(full_text) + 1)
     section = [f"## {full_text_heading}", "", fence, full_text, fence]
-    _store(
-        dossier_folder,
-        rel_path,
-        _sheet(header, title, source_label, warning, section, case_page),
-    )
+    location = path(dossier_folder, rel_path)
+    text = _sheet(header, title, source_label, warning, section, case_page)
+    return _store(location, _old_text(location), text)
 
 
 def placeholder_write(
@@ -112,8 +119,8 @@ def placeholder_write(
     """Writes the placeholder for an unreadable file; `sentence` is the whole text below it,
     `case_page` as for `write`.
 
-    If header (except the time) and text are equal to the existing file, it stays
-    untouched (`False`): a placeholder is not rewritten every round.
+    The existing file stays untouched (`False`) if only the time of reading would change, or if
+    it is an analysis with full text of the same content or, as for `write`, one of a person.
     """
     if reason not in REASONS:
         raise ValueError(f"not a placeholder reason: {reason!r}")
@@ -126,13 +133,13 @@ def placeholder_write(
         ("source_hash", source_hash),
         ("tags", "[company, deep_scan]"),
     ]
-    text = _sheet(header, title, source_label, None, [sentence], case_page)
     location = path(dossier_folder, rel_path)
-    old = files.read_text(location)
-    if old is not None and _without_moment(old) == _without_moment(text):
+    old = _old_text(location)
+    present = _header(old) or {}
+    same_content = present.get("type") == TYPE and present.get("source_hash") == source_hash
+    if same_content and "reason" not in present:
         return False
-    files.write_text(location, text)
-    return True
+    return _store(location, old, _sheet(header, title, source_label, None, [sentence], case_page))
 
 
 def header_read(dossier_folder: Path, rel_path: str) -> dict[str, Any] | None:
@@ -147,7 +154,7 @@ def header_read(dossier_folder: Path, rel_path: str) -> dict[str, Any] | None:
 
 
 def existing_one(dossier_folder: Path, *, skipped: list[Path] | None = None) -> list[Analysis]:
-    """All analyses of the deep scan in the dossier (without `_Parts`), ordered by location.
+    """All analyses of the program in the dossier (without `_Parts`), ordered by location.
 
     Listed is only what has `type: deep_scan` and a source in the header and lies exactly
     at the
@@ -179,11 +186,12 @@ def existing_one(dossier_folder: Path, *, skipped: list[Path] | None = None) -> 
 
 def delete(dossier_folder: Path, rel_path: str) -> bool:
     """Deletes the analysis for `rel_path` if it carries `type: deep_scan`; otherwise `False`."""
-    header = header_read(dossier_folder, rel_path)
+    location = path(dossier_folder, rel_path)
+    header = _header(_old_text(location))
     if not header or header.get("type") != TYPE:
         return False
     try:
-        os.remove(files.long(path(dossier_folder, rel_path)))
+        os.remove(files.long(location))
     except FileNotFoundError:
         return False
     return True
@@ -208,8 +216,26 @@ def _sheet(
     return "\n".join([*lines, *section]) + "\n"
 
 
-def _store(dossier_folder: Path, rel_path: str, text: str) -> None:
-    files.write_text(path(dossier_folder, rel_path), text)
+def _old_text(location: Path) -> str | None:
+    """The existing file; empty if it is in another character set: the program writes only UTF-8,
+    so it counts as one of a person. Locked is an `OSError`."""
+    try:
+        return files.read_text(location)
+    except files.Unreadable as error:
+        if error.errno != errno.EILSEQ:
+            raise
+        return ""
+
+
+def _store(location: Path, old: str | None, text: str) -> bool:
+    if old is not None and _header(old).get("type") != TYPE:
+        _log.warning("%s is not from the program and stays; no full text is stored there", location)
+        return False
+    text = text.encode("utf-8", "backslashreplace").decode()  # a lone surrogate as in the file
+    if old is not None and _without_moment(old) == _without_moment(text):
+        return False
+    files.write_text(location, text)
+    return True
 
 
 def _text(value: str) -> str:
@@ -221,7 +247,7 @@ def _longest_apostrophe_run(text: str) -> int:
 
 
 def _without_moment(text: str) -> str:
-    return _SCANNED_AT.sub("scanned_at: ", text)
+    return _SCANNED_AT.sub("scanned_at: ", text, count=1)  # the full text may hold such a line
 
 
 def _files(folder: Path) -> list[Path]:

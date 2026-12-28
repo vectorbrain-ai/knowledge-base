@@ -1,19 +1,15 @@
-"""Inbox requests up to the result: find, "once more", ingest, deep read, report.
+"""Inbox requests up to the result: find, "once more", read, report (`serve`, for both kinds).
 
 Every request is called "once more" for its case. The folder is searched on the volumes as in the
-run by hand (number, folder name or dossier ID; locked and excluded folders do not exist,
-`starting_at_year` and `only_known` do not apply); the dossier ID of a folder without a case is
-known only to its manifest. No folder: "gibt es nicht"; several: "mehrere Ordner" with all names
-— both acknowledged, nothing read.
+run by hand (`run.find`). No folder: "gibt es nicht"; several: "mehrere Ordner" with all names
+— both acknowledged, nothing read. Otherwise the case is read under the ingest lock
+(`run.read_again`; computer of the request, its file name).
 
-**Deep scan request** (only with feature `deep_scan`; otherwise it stays pending, reason
-`disabled`): under the ingest lock "once more" (computer of the request, its file name) and
-re-ingest the case; then "läuft", read the case completely deep, "fertig" with the number of
-documents, finally acknowledge. The lock of the deep scan trace is held by the caller
-(`deep_scan_trace`), as is the run identifier.
+**Deep scan request** ("read this case now"): "läuft", read, "fertig" with the number of
+documents, finally acknowledge.
 
-**Dossier request**: under the ingest lock "once more" (once per request) and ingest the
-case; then "wartet" — the request stays pending for the AI. It is served with a successful
+**Dossier request**: "once more" only once per request, read; then "wartet" — the request stays
+pending for the AI. It is served with a successful
 read line whose `id` is higher than that of its `once_more` line; then the next round does not
 read again and reports nothing anew. Its `once_more` line is only one that stands after the
 acknowledgment of an earlier request with the same file name (`previous_receipt`); so a second
@@ -22,11 +18,10 @@ acknowledged. What the AI makes of the request (pull due things forward, "ist au
 its business.
 
 If ingest is occupied (run by hand), this and all further requests of the type stay pending,
-without a message and without "once more" (reason `occupied`). If the ingest fails (error,
-environment or silently without result) or the deep scan does, "nicht möglich" with the technical
-detail stands there, and the request is acknowledged. The result always stands before the
-acknowledgment in the notice board. Afterwards the web pages of the ingested dossiers (byproduct).
-No full text is attached here and no AI process is started.
+without a message and without "once more" (reason `occupied`). If the reading fails (error,
+environment or silently without result), "nicht möglich" with the technical detail stands there,
+and the request is acknowledged. The result always stands before the acknowledgment in the notice
+board. Afterwards the web pages of the ingested dossiers (byproduct). No AI process is started.
 
 **AI part of the dossier request** (for the AI round): "läuft" while its sequence is being
 worked on (`dossier_running`), back to "wartet" if the round stops before its end, or what it
@@ -39,7 +34,7 @@ the service when ingesting.
 import contextlib
 import dataclasses
 import enum
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import datetime
 
 from vbkb import domain
@@ -47,10 +42,14 @@ from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.flows import run
 from vbkb.render import wording
-from vbkb.storage import inbox, ledger, manifest
-from vbkb.tasks import case_read, deep_scan, dossier_assignment, feedback, web_output
+from vbkb.rules import document_rule
+from vbkb.storage import inbox, ledger
+from vbkb.tasks import case_read, dossier_assignment, feedback, task_list, web_output
 
-DISABLED = "disabled"
+RUN_TYPES = {
+    domain.RequestType.DEEP_SCAN: task_list.RUN_TYPE_DEEP_SCAN,
+    domain.RequestType.HUB: run.RUN_TYPE_CASE,
+}
 OCCUPIED = "occupied"
 # `who` of the `once_more` line if a broken request names no computer.
 WITHOUT_COMPUTER = "unknown"
@@ -62,7 +61,7 @@ _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 class Outcome(enum.StrEnum):
     """What happened to a request; all except `wait` and `ingest` are acknowledged."""
 
-    FINISHED = "finished"  # deep scan read
+    FINISHED = "finished"  # deep scan request read
     WAIT = "wait"  # dossier request ingested, pending for the AI
     INGEST = "ingest"  # dossier request already ingested earlier, still pending
     NOT_FIND = "not_find"
@@ -76,7 +75,7 @@ _LOCATED = frozenset({Outcome.WAIT, Outcome.INGEST})
 @_fixed
 class Served:
     """A served request. `hit`: the folder names for "ambiguous"; `reason`: the technical detail
-    for "error"; `documents`: documents done by the deep scan."""
+    for "error"; `documents`: documents of the case for "finished"."""
 
     request: domain.Request
     outcome: Outcome
@@ -92,70 +91,22 @@ class Served:
 
 @_fixed
 class Result:
-    """What a pass over the requests of a type did. `reason`: why it did not serve (`disabled`) or
-    not to the end (`occupied`) — the other requests stay pending. `run`: the run identifier,
-    empty without reading."""
+    """What a pass over the requests of a type did. `reason`: why it did not serve to the end
+    (`occupied`) — the other requests stay pending. `run`: the run identifier, empty without
+    reading."""
 
     reason: str | None = None
     served: tuple[Served, ...] = ()
     run: str | None = None
 
 
-def find(round_: settings.Settings, search: str) -> tuple[dossier_assignment.Folder, ...]:
-    """The folders for number, folder name or dossier ID, by folder name; none: empty.
-
-    The volumes count, not the manifests: a vanished folder is gone, a never-read one is there.
-    A dossier ID that no key names may be that of a folder without a case; its path is in its
-    manifest."""
-    location = locations.compose(round_)
-    hit = run.find(round_, location, search)
-    if not hit:
-        entry = manifest.stock(round_.start.work_dir).get(search.strip())
-        if entry is not None:
-            hit = tuple(
-                k
-                for k in run.find(round_, location, entry.header.folder_name)
-                if k.folder.type == entry.header.type
-            )
-    return tuple(k.folder for k in hit)
-
-
-# --- Deep scan requests -------------------------------------------------------------------------
-
-
-def deep_scan_serve(
-    round_: settings.Settings,
-    *,
-    book: ledger.Ledger,
-    run: str,
-    service: bool,
-    meanwhile: Callable[[], object] | None = None,
-) -> Result:
-    """Serves the pending deep scan requests in order of arrival, in the run `run` of the deep scan
-    trace. `service`: whether waiting entries ("läuft") may arise; `meanwhile` runs before every
-    ingest and every deep scan."""
-    if not round_.enabled("deep_scan"):
-        return Result(reason=DISABLED)
-    tasks = _Tasks(round_, book, service, meanwhile, run)
-    return tasks.all(domain.RequestType.DEEP_SCAN, tasks.deep_scan)
-
-
-# --- Dossier requests ---------------------------------------------------------------------------
-
-
-def dossier_serve(
-    round_: settings.Settings,
-    *,
-    service: bool,
-    meanwhile: Callable[[], object] | None = None,
-) -> Result:
-    """Serves the pending dossier requests in order of arrival: ingest, "wartet". Reading happens in
-    a run of type `case` that begins only if something is really read."""
+def serve(round_: settings.Settings, kind: domain.RequestType) -> Result:
+    """Serves the pending requests of `kind` in order of arrival. Reading happens in a run of its
+    own (`RUN_TYPES`) that begins only if something is really read."""
     book = ledger.open_ledger(round_.start.log_folder)
-    process = domain.Process.SERVICE if service else domain.Process.HAND
-    tasks = _Tasks(round_, book, service, meanwhile, None, process)
+    tasks = _Tasks(round_, book, kind)
     try:
-        result = tasks.all(domain.RequestType.HUB, tasks.dossier)
+        result = tasks.all()
     except (Exception, domain.RunImpossible) as error:
         tasks.run_finish(log.error_text(error))
         raise
@@ -166,9 +117,9 @@ def dossier_serve(
 # --- AI part of the dossier request -------------------------------------------------------------
 
 
-def dossier_running(round_: settings.Settings, request: domain.Request, *, since: datetime) -> None:
-    """While the AI works on the sequence of the request: "läuft seit …"."""
-    _ai_notify(round_, request, feedback.State.RUNNING, since=since)
+def dossier_running(round_: settings.Settings, request: domain.Request) -> None:
+    """The AI begins with the sequence of the request: "läuft seit …"."""
+    _ai_notify(round_, request, feedback.State.RUNNING)
 
 
 def dossier_wait(
@@ -220,11 +171,10 @@ def _ai_notify(
     state: feedback.State,
     **more: object,
 ) -> None:
-    """The entry in the notice board. The AI round runs like the service as a process of its own,
-    round after round, so it may write waiting entries ("läuft"); the validity is renewed by
-    the tick of the service."""
+    """The entry in the notice board; the validity of a waiting entry ("läuft") is renewed by the
+    tick of the service."""
     now = clock.now()
-    target = feedback.target(round_, service=True, now=now)
+    target = feedback.target(round_, now=now)
     feedback.notify(target, request, state, now=now, **more)
 
 
@@ -240,38 +190,27 @@ class _Tasks:
         self,
         round_: settings.Settings,
         book: ledger.Ledger,
-        service: bool,
-        meanwhile: Callable[[], object] | None,
-        identifier: str | None,
-        process: domain.Process | None = None,
+        kind: domain.RequestType,
     ) -> None:
         self.round = round_
         self.book = book
-        self.meanwhile = meanwhile
-        self.run_identifier = identifier
-        self.process = process  # only if the run begins here
-        self.own_run = False
+        self.kind = kind
+        self.run_identifier: str | None = None
         self.location = locations.compose(round_)
-        self.service = service
         self.was_read: list[str] = []
 
-    def all(
-        self,
-        kind: domain.RequestType,
-        single: Callable[[domain.Request], Served],
-    ) -> Result:
-        """Serves the pending requests of `kind` with `single`. The machine is kept awake while
-        they are served (with the web pages afterwards), not while looking for them: without a
-        request it is not held."""
+    def all(self) -> Result:
+        """Serves the pending requests. The machine is kept awake while they are served (with the
+        web pages afterwards), not while looking for them: without a request it is not held."""
         served: list[Served] = []
         reason = None
-        pending = inbox.requests(self.location.inbox, kind)
+        pending = inbox.requests(self.location.inbox, self.kind)
         with contextlib.ExitStack() as awake:
             if pending:
                 awake.enter_context(processes.awake_held())
             for request in pending:
                 try:
-                    served.append(single(request))
+                    served.append(self.single(request))
                 except _Occupied:
                     reason = OCCUPIED
                     _log.warning("Ingest is busy — requests wait until the next round.")
@@ -279,59 +218,69 @@ class _Tasks:
             self.afterwards()
         return Result(reason=reason, served=tuple(served), run=self.run_identifier)
 
-    # --- Deep scan ---
-
-    def deep_scan(self, request: domain.Request) -> Served:
-        folder = self.unique(request)
-        if isinstance(folder, Served):
-            return folder
-        assignment = self.assign(request, folder)
-        if isinstance(assignment, Served):
-            return assignment
-        dossier_id = str(assignment.dossier_id)
-        failed = self.ingest(request, assignment, once_more=True)
-        if failed is not None:
-            return self.result(request, Outcome.ERROR, dossier_id=dossier_id, reason=failed)
-        begin = clock.now()
-        self.notify(request, feedback.State.RUNNING, since=begin)
-        self.checkmark()
-        try:
-            depth = deep_scan.scan(
-                assignment, round_=self.round, book=self.book, run=str(self.run_identifier)
-            )
-        except Exception as error:
-            _log.error("Deep scan %s: %s", request.case, error, exc_info=error)
-            reason = log.error_text(error)
-            return self.result(request, Outcome.ERROR, dossier_id=dossier_id, reason=reason)
-        if not depth.scanned:
-            reason = depth.reason or wording.text("run.twice_failed")
-            return self.result(request, Outcome.ERROR, dossier_id=dossier_id, reason=reason)
-        return self.result(
-            request, Outcome.FINISHED, dossier_id=dossier_id, documents=depth.documents
-        )
-
-    # --- Dossier ---
-
-    def dossier(self, request: domain.Request) -> Served:
+    def single(self, request: domain.Request) -> Served:
+        """One request up to its result; a dossier request then waits for the AI."""
+        for_ai = self.kind is domain.RequestType.HUB
         folder = self.unique(request)
         if isinstance(folder, Served):
             return folder
         source = self.location.source(folder.type)
-        if source is None or source.dossier_folder is None:
+        if for_ai and (source is None or source.dossier_folder is None):
             reason = wording.text("request.none_dossier", folder=folder.folder_name)
             return self.result(request, Outcome.ERROR, reason=reason)
         assignment = self.assign(request, folder)
         if isinstance(assignment, Served):
             return assignment
         dossier_id = str(assignment.dossier_id)
-        if self.already_ingest(dossier_id, request):
+        if for_ai and self.already_ingest(dossier_id, request):
             return Served(request=request, outcome=Outcome.INGEST, dossier_id=dossier_id)
-        failed = self.ingest(request, assignment, once_more=False)
-        if failed is not None:
-            return self.result(request, Outcome.ERROR, dossier_id=dossier_id, reason=failed)
+        again = self.read(
+            request,
+            assignment,
+            once_more=not for_ai or self.remark(dossier_id, request) is None,
+        )
+        if isinstance(again, Exception):
+            _log.error("Request %s: not read (%s)", request.file, again, exc_info=again)
+            reason = log.error_text(again)
+            return self.result(request, Outcome.ERROR, dossier_id=dossier_id, reason=reason)
+        case = again.manifest
+        if case is None:
+            reason = wording.text("request.not_ingest", folder=folder.folder_name)
+            return self.result(request, Outcome.ERROR, dossier_id=dossier_id, reason=reason)
+        self.was_read.append(dossier_id)
+        if not for_ai:
+            count = document_rule.count_documents(case.files)
+            return self.result(request, Outcome.FINISHED, dossier_id=dossier_id, documents=count)
         self.notify(request, feedback.State.WAIT)
         _log.info("Dossier request %s: ingested, waiting for the AI.", request.file)
         return Served(request=request, outcome=Outcome.WAIT, dossier_id=dossier_id)
+
+    def read(
+        self,
+        request: domain.Request,
+        assignment: dossier_assignment.Assignment,
+        *,
+        once_more: bool,
+    ) -> case_read.Result | Exception:
+        """Reads the case under the ingest lock. Occupied: `_Occupied`, without writing anything."""
+        lock = locks.take(run.lock_file(self.round.start.work_dir))
+        if lock is None:
+            raise _Occupied
+        try:
+            identifier = self.current_run_identifier()
+            if self.kind is domain.RequestType.DEEP_SCAN:
+                self.notify(request, feedback.State.RUNNING)
+            return run.read_again(
+                assignment,
+                round_=self.round,
+                book=self.book,
+                run=identifier,
+                who=request.computer or WITHOUT_COMPUTER,
+                request=request.file,
+                once_more=once_more,
+            )
+        finally:
+            locks.release(lock)
 
     def already_ingest(self, dossier_id: str, request: domain.Request) -> bool:
         """After the `once_more` line of this request there is a successful read line."""
@@ -359,13 +308,13 @@ class _Tasks:
 
     def unique(self, request: domain.Request) -> dossier_assignment.Folder | Served:
         """Exactly one folder, otherwise the acknowledged request ("gibt es nicht", "mehrere")."""
-        hit = find(self.round, request.case)
+        hit = run.find(self.round, self.location, request.case)
         if not hit:
             return self.result(request, Outcome.NOT_FIND)
         if len(hit) > 1:
-            names = tuple(o.folder_name for o in hit)
+            names = tuple(k.folder.folder_name for k in hit)
             return self.result(request, Outcome.AMBIGUOUS, hit=names)
-        return hit[0]
+        return hit[0].folder
 
     def assign(
         self, request: domain.Request, folder: dossier_assignment.Folder
@@ -375,53 +324,6 @@ class _Tasks:
             reason = wording.text("run.not_assigned", reason=assignment.reason)
             return self.result(request, Outcome.ERROR, reason=reason)
         return assignment
-
-    def ingest(
-        self,
-        request: domain.Request,
-        assignment: dossier_assignment.Assignment,
-        *,
-        once_more: bool,
-    ) -> str | None:
-        """Ingests the case under the ingest lock, after "once more" (for the deep scan always, for
-        the dossier once per request). Result: the technical detail if it failed. Occupied:
-        `_Occupied`, without writing anything."""
-        dossier_id = str(assignment.dossier_id)
-        lock = locks.take(run.lock_file(self.round.start.work_dir))
-        if lock is None:
-            raise _Occupied
-        try:
-            with processes.awake_held():
-                identifier = self.current_run_identifier()
-                if once_more or self.remark(dossier_id, request) is None:
-                    ledger.once_more_enter(
-                        self.book,
-                        dossier_id=dossier_id,
-                        who=request.computer or WITHOUT_COMPUTER,
-                        request=request.file,
-                    )
-                    run.errors_clear(self.round, assignment)
-                self.checkmark()
-                try:
-                    items = case_read.list_files(assignment.folder, round_=self.round)
-                    was_read = case_read.read(
-                        assignment, items, round_=self.round, book=self.book, run=identifier
-                    )
-                except Exception as error:
-                    _log.error(
-                        "Request %s: not ingested (%s)",
-                        request.file,
-                        error,
-                        exc_info=error,
-                    )
-                    return log.error_text(error)
-        finally:
-            locks.release(lock)
-        if not was_read.was_read:
-            name = assignment.folder.folder_name
-            return wording.text("request.not_ingest", folder=name)
-        self.was_read.append(dossier_id)
-        return None
 
     def result(
         self,
@@ -461,34 +363,29 @@ class _Tasks:
     def notify(self, request: domain.Request, state: feedback.State, **more: object) -> None:
         # Formed anew per entry: in energy saving mode the validity depends on the time of writing
         now = clock.now()
-        target = feedback.target(self.round, service=self.service, now=now)
+        target = feedback.target(self.round, now=now)
         feedback.notify(target, request, state, now=now, **more)
-
-    def checkmark(self) -> None:
-        if self.meanwhile is not None:
-            self.meanwhile()
 
     # --- Run ---
 
     def current_run_identifier(self) -> str:
-        """The run identifier; begins its own run only when something is really read."""
+        """The run identifier; the run begins only when something is really read."""
         if self.run_identifier is None:
-            self.run_identifier = run.run_identifier(run.RUN_TYPE_CASE)
-            self.own_run = True
+            self.run_identifier = run.run_identifier(RUN_TYPES[self.kind])
             self.event(domain.Event.RUN_BEGIN, None)
         return self.run_identifier
 
     def run_finish(self, text: str | None) -> None:
-        if self.own_run:
+        if self.run_identifier is not None:
             self.event(domain.Event.RUN_FINISH, text)
 
     def event(self, event: domain.Event, text: str | None) -> None:
         ledger.event_enter(
             self.book,
-            process=self.process or domain.Process.HAND,
+            process=domain.Process.SERVICE,
             event=event,
             run=self.run_identifier,
-            run_type=run.RUN_TYPE_CASE,
+            run_type=RUN_TYPES[self.kind],
             text=text,
         )
 
@@ -496,5 +393,5 @@ class _Tasks:
         """The web pages of the ingested dossiers and the overview."""
         if self.was_read:
             what = wording.text("heartbeat.web_output")
-            with log.by_product(what, __name__, log_as=run.WEB_OUTPUT):
+            with log.by_product(what, __name__, log_as=run.WEB_OUTPUT), web_output.LOCK:
                 web_output.maintain(self.round, book=self.book, process=self.was_read)

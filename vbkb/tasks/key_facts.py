@@ -35,7 +35,7 @@ from vbkb.base import log
 from vbkb.config import page_shape, registry, settings
 from vbkb.render import ai_jobs, wording
 from vbkb.rules import answer_lines, document_rule, facts_list
-from vbkb.storage import ai_cache, dossier_parts, human_task, ledger, manifest, text_cache
+from vbkb.storage import ai_cache, dossier_parts, human_task, ledger, manifest
 from vbkb.tasks import ai_session, attempt, dossier_publish, dossier_refill, task_list
 
 TASK_TYPE = str(domain.AiStep.KEY_FACTS)
@@ -104,7 +104,8 @@ def execute(
     was_read = _read(round_, book, item)
     if item.only_advance and was_read.state is not None:
         return _advance(round_, book, item, was_read, run=run)
-    items = facts_list_of_dossier(was_read.case, was_read.notes, was_read.facts, round_, values)
+    documents = document_rule.documents(was_read.case.files) if was_read.case else ()
+    items = task_list.facts_list_of(documents, was_read.notes, was_read.facts, values.rules)
     line_removed = False
 
     def job() -> domain.AiJob:
@@ -130,7 +131,7 @@ def execute(
         parts, uncertain = answer_check(shape, answer, what=item.name)
         state = _box(round_, was_read, items, parts, values)
         state["facts_uncertain"] = uncertain
-        page = _page_value(round_)
+        page = dossier_publish.values(round_)
 
         def calculate(today: dossier_parts.Parts) -> dossier_parts.Change:
             nonlocal line_removed
@@ -179,53 +180,6 @@ def _read(round_: settings.Settings, book: ledger.Ledger, item: task_list.Item) 
     return _WasRead(state=state, case=case, notes=notes, facts=ai_cache.facts_load(book, own))
 
 
-# --- Facts list --------------------------------------------------------------------------------
-
-
-def facts_list_of_dossier(
-    case: manifest.Manifest | None,
-    notes: Sequence[human_task.Entry],
-    facts: Mapping[str, ai_cache.Facts],
-    round_: settings.Settings,
-    values: Values = DEFAULT,
-) -> facts_list.FactsList:
-    """The list of facts of a case, as the task list computes it for the due date:
-    documents of the manifest with read beginning (counted, without series members, the first per
-    content) and note entries, each with stored facts."""
-    sources: list[facts_list.Source] = []
-    if case is not None:
-        seen: set[str] = set()
-        for line in document_rule.tally(case.files):
-            total = line.checksum
-            if line.series is not None or total in seen:
-                continue
-            seen.add(total)
-            if total not in facts or not _has_beginning(round_, total):
-                continue
-            sources.append(
-                facts_list.Source(checksum=total, rel_path=line.rel_path, facts=facts[total].facts)
-            )
-    headers = {e.checksum: e for e in notes}
-    for note in human_task.as_documents(notes):
-        if note.checksum not in facts:
-            continue
-        entry = headers[note.checksum]
-        sources.append(
-            facts_list.Source(
-                checksum=note.checksum,
-                rel_path=note.rel_path,
-                facts=facts[note.checksum].facts,
-                note=facts_list.NoteHeader(author=entry.author, time=entry.time, date=entry.date),
-            )
-        )
-    return facts_list.compose(sources, values.rules)
-
-
-def _has_beginning(round_: settings.Settings, total: str) -> bool:
-    entry = text_cache.read(round_.start.work_dir, text_cache.BEGINNING, total)
-    return entry is not None and document_rule.has_text(entry.text)
-
-
 # --- Read position of the corrections ----------------------------------------------------------
 
 
@@ -272,7 +226,7 @@ def _advance(
     with attempt.attempt(
         book, kind=domain.AttemptType.AI, dossier_id=item.dossier_id, run=run, unit=unit
     ):
-        page = _page_value(round_)
+        page = dossier_publish.values(round_)
         dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=page)
         dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=page)
     _log.info("[AI] %s: correction without facts — read state %s, no AI.", item.name, until)
@@ -430,11 +384,6 @@ def _date_text(value: Any) -> str:
 # --- Page and task -----------------------------------------------------------------------------
 
 
-def _page_value(round_: settings.Settings) -> dossier_publish.Values:
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    return dossier_publish.values(round_, lists=lists)
-
-
 def _abandon(
     round_: settings.Settings,
     book: ledger.Ledger,
@@ -457,7 +406,7 @@ def _abandon(
         text = task_list.not_possible_line(parts.state, failure)
         return dossier_parts.Change(texts={dossier_parts.EDIT: text})
 
-    page = _page_value(round_)
+    page = dossier_publish.values(round_)
     dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=page)
     dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=page)
     _log.warning("[AI] %s: key facts failed twice — given up.", item.name)

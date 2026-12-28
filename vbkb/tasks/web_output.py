@@ -2,10 +2,10 @@
 the dossiers.
 
 Written are start page, activity, one list per source (the source of the folders without a case
-gets "Allgemein" with the state of the full text per free folder), `_Dossier_Structure.json`
-for the AI at the workstation and `_Customization.md`, how this installation is set (running
-add-ons, every setting that differs from its default; `config_reference.customization`). The
-start page always carries the part "Nachtlauf": it loads the file of the night reconcile
+gets "Allgemein" with its free folders), `_Dossier_Structure.json` for the AI at the
+workstation and `_Customization.md`, how this installation is set (running add-ons, every
+setting that differs from its default; `config_reference.customization`). The start page always
+carries the part "Nachtlauf": it loads the file of the night reconcile
 itself, "alt ab" comes from `reconcile.old_starting_at_days`. The web page of a dossier or free
 folder is created via `dossier_publish`. Every page is rewritten only if its text changes. What
 stands in the page is computed by `render.web_pages`; here the values are collected from
@@ -27,6 +27,7 @@ if the content changed, so the tick can write it every time.
 import dataclasses
 import math
 import os
+import threading
 from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -38,7 +39,6 @@ from vbkb.config import config_reference, locations, module_directory, page_shap
 from vbkb.render import side_sheets, web_pages, wording
 from vbkb.rules import document_rule, name_rule, tally_rule, time_rule
 from vbkb.storage import (
-    analyses,
     dossier_key,
     dossier_parts,
     dossier_sheets,
@@ -53,12 +53,15 @@ from vbkb.tasks import (
     dossier_assignment,
     dossier_publish,
     heartbeat,
-    read_pipeline,
     task_list,
 )
 
 # Name of the page in the web folder; `web_folder` writes it under this name.
 AI_PAGE = "AI-Quota.html"
+# Held by whoever writes here: the run and the tick beside it both write the overview and the page
+# "KI-Kontingent", which belong together. One at a time, otherwise the page could stay without its
+# card on the start page.
+LOCK = threading.Lock()
 # Period of the succeeded initial fills from which the forecast of the legacy is computed.
 FORECAST_DAYS = 7
 
@@ -86,18 +89,14 @@ def maintain(
     *,
     book: ledger.Ledger,
     process: Collection[str],
-    with_lists: bool = True,
     now: datetime | None = None,
 ) -> Result:
     """Updates the pages after a run: the web pages of the processed cases
-    (dossier IDs) and the overview. If nothing was processed, nothing happens.
-
-    `with_lists=False` (after a deep scan): only start page and activity.
-    """
+    (dossier IDs) and the overview. If nothing was processed, nothing happens."""
     if not process:
         return Result()
     dossiers = dossier_page_write(round_, process)
-    pages = overview_write(round_, book=book, with_lists=with_lists, now=now)
+    pages = overview_write(round_, book=book, now=now)
     return Result(pages=pages, dossiers=dossiers)
 
 
@@ -146,7 +145,7 @@ def _unit(
 ) -> Path:
     source = round_.source(header.type) or {}
     root = location.memory / (source.get("dossier_folder") or header.type)
-    return dossier_sheets.unit(root, header.folder_name)
+    return dossier_sheets.free_folder(root, header.folder_name)
 
 
 def _page_general(round_: settings.Settings) -> str:
@@ -192,14 +191,12 @@ def overview_write(
         page = web_pages.page_name(source["type"], source["dossier_folder"], source["page"])
         title = web_pages.list_title(source["type"], source["dossier_folder"])
         if source["only_text"]:
-            units = _units(round_, location, stock, source, book)
-            line = web_pages.was_read_text(sum(e.finished for e in units), len(units))
+            units = _units(location, stock, source, book)
+            line = web_pages.folder_text(len(units))
             lists.append(
                 (
                     page,
-                    web_pages.general_page(
-                        names=dossier_publish.NAMES, units=[e.unit for e in units]
-                    ),
+                    web_pages.general_page(names=dossier_publish.NAMES, units=units),
                 )
             )
         else:
@@ -240,9 +237,7 @@ def overview_write(
         ),
     )
     events = web_pages.activity(
-        ledger.attempts(book, types=[domain.AttemptType.CASE, domain.AttemptType.DEPTH_CASE]),
-        now=now,
-        days=days,
+        ledger.attempts(book, types=[domain.AttemptType.CASE]), now=now, days=days
     )
     activity = web_pages.activity_page(
         names=dossier_publish.NAMES,
@@ -353,32 +348,17 @@ def _ai_requests(
 
 
 def core_document_kb(round_: settings.Settings, dossier_id: str) -> int | None:
-    """The text amount of the core documents of the case in KB (beginning read, UTF-8, started KB
-    counted whole), at most `ai.core_document_max_kb` as in the extract for the AI; without a
-    manifest empty."""
+    """The text amount of the core documents of the case in KB (of each the beginning, UTF-8,
+    started KB counted whole), at most `ai.core_document_max_kb` as in the extract for the AI;
+    without a manifest empty."""
     case = manifest.read(round_.start.work_dir, dossier_id)
     if case is None:
         return None
-    loose = [
-        document_rule.Document(
-            rel_path=d.rel_path,
-            date=d.date_mail or d.date,
-            checksum=d.checksum,
-            with_text=True,
-            series=None,
-        )
-        for d in document_rule.tally(case.files)
-        if d.series is None
-    ]
     size = 0
-    seen: set[str] = set()
-    for core in document_rule.core_documents(loose, round_.value("read.core_documents")):
-        if core.checksum in seen:
-            continue
-        seen.add(core.checksum)
-        beginning = text_cache.read(round_.start.work_dir, text_cache.BEGINNING, core.checksum)
-        if beginning is not None:
-            size += len(beginning.text.encode("utf-8"))
+    for core in document_rule.core_documents(case.files, round_.value("read.core_documents")):
+        entry = text_cache.read(round_.start.work_dir, core.checksum)
+        if entry is not None:
+            size += len(entry.text[: document_rule.BEGINNING_CHAR].encode("utf-8"))
     return min(math.ceil(size / 1024), round_.value("ai.core_document_max_kb"))
 
 
@@ -522,23 +502,14 @@ def _lines(
 # --- Allgemein --------------------------------------------------------------------------------
 
 
-@_fixed
-class _State:
-    """A free folder for the page and whether its full text is done."""
-
-    unit: web_pages.FreeFolder
-    finished: bool
-
-
 def _units(
-    round_: settings.Settings,
     location: locations.Locations,
     stock: Mapping[str, manifest.StockEntry],
     source: Mapping[str, Any],
     book: ledger.Ledger,
-) -> list[_State]:
-    """The free folders of the source without dossier, by name; full text and state are computed by
-    each from the manifest and the analyses in its folder, given-up files from the ledger."""
+) -> list[web_pages.FreeFolder]:
+    """The free folders of the source without dossier, by name; the documents come from the
+    manifest, given-up files from the ledger."""
     root = location.memory / (source["dossier_folder"] or source["type"])
     root_name = root.relative_to(location.memory).as_posix()
     result = []
@@ -554,53 +525,33 @@ def _units(
         case = manifest.read(location.work_dir, header.dossier_id)
         if case is None:
             continue
-        folder = dossier_sheets.unit(root, header.folder_name)
-        pending = _pending(round_, folder, case) if round_.enabled("full_text") else None
-        if pending is None:
-            full_text = wording.text("full_text.disabled")
-        elif pending:
-            full_text = wording.text("full_text.pending", count=pending)
-        else:
-            full_text = wording.text("full_text.finished")
-        loose = {d.checksum for d in case.files if d.archive is None}
+        folder = dossier_sheets.free_folder(root, header.folder_name)
+        loose = manifest.loose_without_result(case.without_result)
         result.append(
-            _State(
-                unit=web_pages.FreeFolder(
-                    name=header.folder_name,
-                    documents=document_rule.count_documents(case.files, loose),
-                    full_text=full_text,
-                    state=wording.date_time(header.was_read),
-                    ref=web_pages.dossier_ref(dossier_publish.NAMES, root_name, header.folder_name),
-                    not_readable=_not_readable(book, header.dossier_id, case),
+            web_pages.FreeFolder(
+                name=header.folder_name,
+                documents=document_rule.count_documents(case.files, loose),
+                state=wording.date_time(header.was_read),
+                ref=web_pages.dossier_ref(
+                    dossier_publish.NAMES, root_name, folder.relative_to(root).as_posix()
                 ),
-                finished=not pending,
+                not_readable=_not_readable(book, header.dossier_id, case),
             )
         )
     return result
 
 
-def _pending(round_: settings.Settings, folder: Path, case: manifest.Manifest) -> int:
-    """How many files with an extension of the full text have no analysis for their checksum yet;
-    a placeholder counts as done."""
-    readable = read_pipeline.depth_readable(
-        [d for d in case.files if d.archive is None],
-        round_.value("features.deep_scan.extensions"),
-    )
-    open_ = 0
-    for file in readable:
-        header = analyses.header_read(folder, file.rel_path)
-        if header is None or header.get("source_hash") != file.checksum:
-            open_ += 1
-    return open_
-
-
 def _not_readable(
     book: ledger.Ledger, dossier_id: str, case: manifest.Manifest
 ) -> tuple[tuple[str, str], ...]:
-    """The unreadable files of a free folder with their reason: those without a result in the last
-    read and those given up. A given-up file is an ordinary line of the manifest; whether it is
-    given up and why, the ledger says, asked only if a line without text carries a warning."""
-    found = {line.rel_path: _not_readable_reason(line.reason) for line in case.without_result}
+    """The unreadable files of a free folder with their reason: those not read in the last read and
+    those given up. A given-up file is an ordinary line of the manifest; whether it is given up
+    and why, the ledger says, asked only if a line without text carries a warning."""
+    found = {
+        line.rel_path: _not_readable_reason(line.reason)
+        for line in case.without_result
+        if not line.was_read
+    }
     units = {
         domain.AttemptFile(rel_path=file.rel_path, checksum=file.checksum)
         for file in case.files

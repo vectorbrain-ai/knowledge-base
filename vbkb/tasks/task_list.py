@@ -6,9 +6,9 @@ there is no queue and no memo list.
 **Levels and categories**: what counts is whether the case is running or resting
 (`times.active_days`), not the kind of work.
 
-1. Dossier requests in order of arrival, plus the documents of the cases whose deep scan
-   a staff member requested and which finished at most `FRESH` ago — category
-   `request`, by day and by night. A deep scan in advance (full text) raises nothing.
+1. Dossier requests in order of arrival, plus the documents of the cases that were read for a
+   deep scan request at most `FRESH` ago — category
+   `request`, by day and by night. A reading without a request raises nothing.
 2. running: documents, key facts, updates, parties — category `maintenance`. Also of a resting
    case what a note raises: documents and key facts as long as it is not yet read or not yet
    incorporated into the key facts, the update as long as a correction is open.
@@ -45,12 +45,12 @@ A step that has failed twice at its state (`inputs`) does not come any more unti
 changes or "nochmal" is said (the state of missing parts includes the marks of their refill orders,
 so a new order gives new attempts, `dossier_refill`); one that was already tried in this run, only
 in the next round. A dossier whose parts are not readable or whose state is missing or invalid is
-skipped with a line in the log. The switches of the building blocks keywords, key facts and
-parties and the rules of the facts list are passed by the caller (`Switch`).
+skipped with a line in the log. The switches of the building blocks key facts and parties and the
+rules of the facts list are passed by the caller (`Switch`).
 
-A document or a note is open for facts as long as it has no facts or its facts were read with
-another version of the facts job (`ai_jobs.version` over the facts value in the
-`Switch`, computed once per list). A note of another version raises nothing.
+What is open for a document or a note is decided by `open_questions`, here and in `document_ai`.
+The version of the facts job is computed once per list (`ai_jobs.version` over the facts value in
+the `Switch`). A note of another version raises nothing.
 
 If no document and no note is open, the documents step is due all the same as long as the
 look-up of a total is (`look_up_due`, the same rule as in `document_ai`): the time was over,
@@ -81,13 +81,12 @@ from vbkb.storage import (
     inbox,
     ledger,
     manifest,
-    text_cache,
 )
 from vbkb.tasks import circuit_breakers, dossier_assignment, dossier_refill
 
-# How long a requested deep scan raises its documents to level 1.
+# How long a case read for a deep scan request has its documents on level 1.
 FRESH = timedelta(days=3)
-# Run type of the trace that serves deep scan requests (`flow.deep_scan_trace`).
+# Run type of the runs that serve deep scan requests (`flows.requests`).
 RUN_TYPE_DEEP_SCAN = "deep_scan"
 
 _RANK = {
@@ -145,13 +144,12 @@ DOSSIER_NOT_READABLE = "dossier not readable"
 
 @_fixed
 class Switch:
-    """The building blocks the task list knows: keywords, key facts, parties; plus the rules of the
+    """The building blocks the task list knows: key facts, parties; plus the rules of the
     facts list — the same with which the key facts write the fingerprint, otherwise the dossier
     would be due again after every succeeded session. `facts_value`: the values with which the
     documents read their facts; without them the version does not count. `total_from`: the
     document types whose missing total is looked up; empty = no look-up."""
 
-    keywords: bool = False
     facts: bool = False
     parties: bool = False
     rules: facts_list.Rules = facts_list.Rules()
@@ -291,7 +289,7 @@ def build(
             item.append(_not_readable(round_, stock.get(dossier_id), dossier_id, request))
     allocate |= {(p.dossier_id, p.step) for p in item}
 
-    for dossier_id in context.book.fresh_depth_scanned(now - FRESH):
+    for dossier_id in context.book.read_on_request(now - FRESH):
         if dossier_id in serve or dossier_id not in stock:
             continue
         dossier = dossier_read(dossier_id)
@@ -326,10 +324,9 @@ def build(
 def open_categories(round_: settings.Settings, now: datetime) -> frozenset[domain.AiCategory]:
     """The categories whose time it is: requests always, maintenance in the quiet window, legacy
     in the quiet window or in the legacy window."""
-    rest = _rest(round_)
-    if time_rule.in_quiet_window(now, rest):
+    if time_rule.in_quiet_window(now, time_rule.quiet_rest(round_.value)):
         return frozenset(domain.AiCategory)
-    if time_rule.in_quiet_window(now, _legacy_rest(round_, rest)):
+    if time_rule.in_quiet_window(now, time_rule.legacy_from(round_.value)):
         return frozenset({domain.AiCategory.REQUEST, domain.AiCategory.LEGACY})
     return frozenset({domain.AiCategory.REQUEST})
 
@@ -672,16 +669,31 @@ class _Dossier:
     change: datetime | None
     state: Mapping[str, Any]
     parts: Mapping[str, Any]
-    documents: tuple[document_rule.Document, ...]
+    documents: tuple[domain.ManifestEntry, ...]
     cores: tuple[str, ...]
     count: int
     notes: tuple[human_task.Entry, ...]
     occurrences: str | None
-    deep_scan: bool
     correction_since: datetime | None
     look_up: tuple[str, ...]
     errors: bool
     edit: str | None
+
+
+def open_questions(
+    total: str,
+    *,
+    keywords: Mapping[str, ai_cache.Keywords],
+    facts: Mapping[str, ai_cache.Facts],
+    with_facts: bool,
+    edition: str | None,
+) -> tuple[bool, bool]:
+    """Whether keywords and whether facts of a content are still to be asked. Facts read with
+    another version of the job (`edition`; `None`: the version does not count) are open again. The
+    task list and `document_ai` both ask here: if they differed, a dossier would stay due."""
+    line = facts.get(total)
+    facts_open = line is None or (edition is not None and line.job != edition)
+    return total not in keywords, with_facts and facts_open
 
 
 def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) -> list[_Step]:
@@ -694,22 +706,15 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
     if dossier.count == 0:
         return steps
 
-    # Documents: keywords (only with deep scan) and facts, plus the notes.
+    # Documents: keywords and facts, plus the notes (only facts).
     notes = human_task.as_documents(dossier.notes)
-    keyword = switch.keywords and dossier.deep_scan
-    without_keyword = [
-        d.checksum for d in dossier.documents if keyword and d.checksum not in context.keywords
-    ]
-    without_facts = [
-        d.checksum for d in dossier.documents if switch.facts and context.facts_open(d.checksum)
-    ]
-    note_open = [n.checksum for n in notes if switch.facts and n.checksum not in context.facts]
+    questions = {d.checksum: context.open_questions(d.checksum) for d in dossier.documents}
+    without_keyword = [total for total, (keywords, _) in questions.items() if keywords]
+    without_facts = [total for total, (_, facts) in questions.items() if facts]
+    notes_open = [n.checksum for n in notes if context.open_questions(n.checksum)[1]]
     # Notes of another version are open but raise nothing.
-    note_different = [
-        n.checksum
-        for n in notes
-        if switch.facts and n.checksum in context.facts and context.facts_open(n.checksum)
-    ]
+    note_open = [total for total in notes_open if total not in context.facts]
+    note_different = [total for total in notes_open if total in context.facts]
     open_ = list(dict.fromkeys(without_keyword + without_facts + note_open + note_different))
     look_up = _look_up_step(dossier, context)
 
@@ -717,7 +722,9 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
     key_facts = None
     was_read = _read_result_corrections(dossier, context)
     if switch.facts and shape.snippet("facts"):
-        fingerprint = _facts_list(dossier, notes, context).fingerprint
+        fingerprint = facts_list_of(
+            dossier.documents, dossier.notes, context.facts, switch.rules
+        ).fingerprint
         missing = _missing(dossier, shape, "facts")
         change = fingerprint != state.get("facts_fingerprint")
         # If facts or a total are still to be read, the step is provisional when building; before
@@ -816,7 +823,6 @@ def _look_up_step(dossier: _Dossier, context: "_Context") -> _Step | None:
 
 
 def look_up_due(
-    work_dir: Path,
     case: manifest.Manifest,
     facts: Mapping[str, ai_cache.Facts],
     total_from: Iterable[str],
@@ -826,20 +832,16 @@ def look_up_due(
     they have text. Looked up means asked, not amount found: every document is looked up at most
     once. The task list and `document_ai` both ask here, so that they mean the same documents."""
     types = {facts_list.normal(kind) for kind in total_from}
-    due: dict[str, domain.ManifestEntry] = {}
-    for line in document_rule.tally(case.files):
+    due = []
+    for line in document_rule.documents(case.files):
         was_read = facts.get(line.checksum)
-        if line.series is not None or line.checksum in due:
-            continue
         if was_read is None or was_read.total_look_up:
             continue
         if facts_list.normal(was_read.facts.get("document_type")) not in types:
             continue
-        if _has_amount(was_read.facts.get("amounts")):
-            continue
-        if _any_text(work_dir, line.checksum):
-            due[line.checksum] = line
-    return tuple(due.values())
+        if not _has_amount(was_read.facts.get("amounts")):
+            due.append(line)
+    return tuple(due)
 
 
 def look_up_inputs(due: Iterable[str]) -> str:
@@ -851,16 +853,6 @@ def _has_amount(amounts: Any) -> bool:
     return isinstance(amounts, list) and any(
         isinstance(amount, Mapping) and str(amount.get("value") or "").strip() for amount in amounts
     )
-
-
-def _any_text(work_dir: Path, total: str) -> bool:
-    """Whether the content has text at any depth; the full text is opened only if the beginning
-    is empty (a scan that only the deep scan could read)."""
-    for depth in (text_cache.BEGINNING, text_cache.FULL):
-        entry = text_cache.read(work_dir, depth, total)
-        if entry is not None and document_rule.has_text(entry.text):
-            return True
-    return False
 
 
 def _read_result_corrections(dossier: _Dossier, context: "_Context") -> tuple[str, ...]:
@@ -895,34 +887,37 @@ def _open_ones_corrections(dossier: _Dossier) -> tuple[str, ...]:
     )
 
 
-def _facts_list(
-    dossier: _Dossier, notes: Sequence[human_task.NoteDocument], context: "_Context"
+def facts_list_of(
+    documents: Iterable[domain.ManifestEntry],
+    notes: Sequence[human_task.Entry],
+    facts: Mapping[str, ai_cache.Facts],
+    rules: facts_list.Rules,
 ) -> facts_list.FactsList:
-    """The list of facts from the read documents and notes of the case, with the rules
-    from the switch."""
-    headers = {e.checksum: e for e in dossier.notes}
+    """The list of facts of a case from its documents (`document_rule.documents`) and note entries,
+    each with stored facts; the same for the due date and for the key facts themselves."""
+    headers = {e.checksum: e for e in notes}
     sources = [
         facts_list.Source(
             checksum=document.checksum,
             rel_path=document.rel_path,
-            facts=context.facts[document.checksum].facts,
+            facts=facts[document.checksum].facts,
         )
-        for document in dossier.documents
-        if document.checksum in context.facts
+        for document in documents
+        if document.checksum in facts
     ]
-    for note in notes:
-        if note.checksum not in context.facts:
+    for note in human_task.as_documents(notes):
+        if note.checksum not in facts:
             continue
         entry = headers[note.checksum]
         sources.append(
             facts_list.Source(
                 checksum=note.checksum,
                 rel_path=note.rel_path,
-                facts=context.facts[note.checksum].facts,
+                facts=facts[note.checksum].facts,
                 note=facts_list.NoteHeader(author=entry.author, time=entry.time, date=entry.date),
             )
         )
-    return facts_list.compose(sources, context.switch.rules)
+    return facts_list.compose(sources, rules)
 
 
 def _level(step: _Step, *, active: bool, prepared: bool) -> Level:
@@ -1006,24 +1001,6 @@ def _total(parts: Iterable[str]) -> str:
     return checksum.from_bytes("\n".join(sorted(parts)).encode("utf-8", "backslashreplace"))
 
 
-def _rest(round_: settings.Settings) -> time_rule.Rest:
-    return time_rule.Rest(
-        start=round_.value("times.quiet_window_start"),
-        end=round_.value("times.quiet_window_end"),
-        rest_days=frozenset(round_.value("times.rest_days")),
-        holiday=frozenset(date.fromisoformat(day) for day in round_.value("times.holiday")),
-    )
-
-
-def _legacy_rest(round_: settings.Settings, quiet: time_rule.Rest) -> time_rule.Rest:
-    return time_rule.legacy_rest(
-        quiet,
-        start=round_.value("times.legacy_window_start"),
-        end=round_.value("times.legacy_window_end"),
-        rest_days=frozenset(round_.value("times.legacy_rest_days")),
-    )
-
-
 # --- Read --------------------------------------------------------------------------------------
 
 
@@ -1062,11 +1039,11 @@ def _dossier_read(
             what = "Dossier state" if was_read.state is None else "Manifest"
             _log.warning("[AI] %s: %s missing or invalid — skipped.", folder.name, what)
             return None
-        documents, cores = _documents(case, context.core_terms, context.texts)
-        look_up = look_up_due(round_.start.work_dir, case, context.facts, context.switch.total_from)
     except OSError as error:
         _log.warning("[AI] %s: not readable (%s) — skipped.", folder.name, log.error_text(error))
         raise domain.Environment(f"Dossier {folder.name} not readable") from error
+    look_up = look_up_due(case, context.facts, context.switch.total_from)
+    cores = document_rule.core_documents(case.files, context.core_terms)
     return _Dossier(
         dossier_id=dossier_id,
         folder=folder,
@@ -1074,60 +1051,16 @@ def _dossier_read(
         change=entry.newest,
         state=was_read.state,
         parts=was_read.parts,
-        documents=documents,
-        cores=cores,
+        documents=document_rule.documents(case.files),
+        cores=tuple(core.checksum for core in cores),
         count=document_rule.count_documents(case.files),
         notes=notes,
         occurrences=manifest.occurrence_imprint(case),
-        deep_scan=was_read.state.get("deep_scan_state") is not None,
         correction_since=context.book.text_session_since(dossier_id),
         look_up=tuple(line.checksum for line in look_up),
         errors=was_read.errors is not None,
         edit=was_read.edit,
     )
-
-
-def _documents(
-    case: manifest.Manifest, core_terms: Sequence[str], texts: "_Texts"
-) -> tuple[tuple[document_rule.Document, ...], tuple[str, ...]]:
-    """The documents with text (counted, without series members, one per content) and the
-    checksums of the core documents in order of precedence. Text is read only for the
-    checksums that need it."""
-    documents: dict[str, document_rule.Document] = {}
-    tally: list[document_rule.Document] = []
-    for line in document_rule.tally(case.files):
-        if line.series is not None:
-            continue
-        document = document_rule.Document(
-            rel_path=line.rel_path,
-            date=line.date_mail or line.date,
-            checksum=line.checksum,
-            with_text=True,
-            series=None,
-        )
-        documents.setdefault(line.checksum, document)
-        tally.append(document)
-    cores = tuple(
-        k.checksum
-        for k in document_rule.core_documents(tally, core_terms)
-        if texts.has_text(k.checksum)
-    )
-    return tuple(d for d in documents.values() if texts.has_text(d.checksum)), cores
-
-
-class _Texts:
-    """Whether a content has read text (beginning in the text cache); read once per checksum.
-    The full text of the deep scan is never loaded for this."""
-
-    def __init__(self, work_dir: Path) -> None:
-        self.work_dir = work_dir
-        self.remember: dict[str, bool] = {}
-
-    def has_text(self, total: str) -> bool:
-        if total not in self.remember:
-            entry = text_cache.read(self.work_dir, text_cache.BEGINNING, total)
-            self.remember[total] = entry is not None and document_rule.has_text(entry.text)
-        return self.remember[total]
 
 
 # --- Surroundings of a list: config, cache, ledger ---------------------------------------------
@@ -1144,7 +1077,6 @@ class _Context:
     keywords: Mapping[str, ai_cache.Keywords]
     facts: Mapping[str, ai_cache.Facts]
     edition: str | None
-    texts: _Texts
     book: "_Ledger"
     refill: tuple[dossier_refill.Order, ...]
 
@@ -1167,14 +1099,13 @@ class _Context:
             shape=shape,
             names=tuple(dict.fromkeys(names)),
             core_terms=tuple(round_.value("read.core_documents")),
-            keywords=ai_cache.keywords_load(book) if switch.keywords else {},
+            keywords=ai_cache.keywords_load(book),
             facts=ai_cache.facts_load(book) if switch.facts else {},
             edition=(
                 ai_jobs.version(switch.facts_value)
                 if switch.facts and switch.facts_value is not None
                 else None
             ),
-            texts=_Texts(round_.start.work_dir),
             book=_Ledger.load(book, run),
             refill=dossier_refill.orders(round_),
         )
@@ -1186,10 +1117,14 @@ class _Context:
         marks = [f"refill:{part}:{mark}" for part, mark in self.refill if part in missing]
         return [*(f"teil:{t}" for t in missing), *marks]
 
-    def facts_open(self, total: str) -> bool:
-        """Without facts or with facts of another version of the job."""
-        line = self.facts.get(total)
-        return line is None or (self.edition is not None and line.job != self.edition)
+    def open_questions(self, total: str) -> tuple[bool, bool]:
+        return open_questions(
+            total,
+            keywords=self.keywords,
+            facts=self.facts,
+            with_facts=self.switch.facts,
+            edition=self.edition,
+        )
 
     def tally(self, dossier_id: str, step: _Step) -> tally_rule.Tally:
         return self.book.tally(dossier_id, step.step, step.inputs)
@@ -1211,18 +1146,13 @@ class _Ledger:
     once_more: list[domain.OnceMore]
     detect: list[domain.SystemEvent]
     excused: frozenset[int]
-    ingest: dict[str, int]
-    depth: list[domain.Attempt]
+    reads: list[domain.Attempt]
     deep_scan_runs: frozenset[str]
 
     @classmethod
     def load(cls, book: ledger.Ledger, run: str | None) -> "_Ledger":
         attempts = ledger.attempts(book, types=[domain.AttemptType.AI])
         once_more = ledger.once_more_lines(book)
-        ingest: dict[str, int] = {}
-        for attempt in ledger.attempts(book, types=[domain.AttemptType.CASE]):
-            if attempt.result is domain.Result.OK and attempt.dossier_id is not None:
-                ingest[attempt.dossier_id] = attempt.id
         begin = ledger.events(book, event=domain.Event.RUN_BEGIN)
         return cls(
             run=run,
@@ -1230,16 +1160,20 @@ class _Ledger:
             once_more=once_more,
             detect=ledger.events(book, event=domain.Event.FAULT_DETECT),
             excused=circuit_breakers.excused(attempts, once_more, ledger.fault_event(book)),
-            ingest=ingest,
-            depth=[
+            reads=[
                 v
-                for v in ledger.attempts(book, types=[domain.AttemptType.DEPTH_CASE])
+                for v in ledger.attempts(book, types=[domain.AttemptType.CASE])
                 if v.result is domain.Result.OK
             ],
             deep_scan_runs=frozenset(
                 e.run for e in begin if e.run_type == RUN_TYPE_DEEP_SCAN and e.run
             ),
         )
+
+    @functools.cached_property
+    def ingest(self) -> dict[str, int]:
+        """Per dossier the `id` of its last successful read."""
+        return {v.dossier_id: v.id for v in self.reads}
 
     @functools.cached_property
     def documents_failed(self) -> frozenset[str]:
@@ -1276,17 +1210,13 @@ class _Ledger:
         line = lines[-1]
         return line.dossier_id if self.ingest.get(line.dossier_id, 0) > line.id else None
 
-    def fresh_depth_scanned(self, since: datetime) -> list[str]:
-        """Dossiers whose requested deep scan succeeded since `since`, the most recent first."""
-        dossiers: dict[str, int] = {}
-        for attempt in self.depth:
-            if (
-                attempt.run in self.deep_scan_runs
-                and attempt.end is not None
-                and attempt.end >= since
-                and attempt.dossier_id is not None
-            ):
-                dossiers[attempt.dossier_id] = attempt.id
+    def read_on_request(self, since: datetime) -> list[str]:
+        """Dossiers read for a deep scan request since `since`, the most recent first."""
+        dossiers = {
+            v.dossier_id: v.id
+            for v in self.reads
+            if v.run in self.deep_scan_runs and v.end >= since
+        }
         return sorted(dossiers, key=dossiers.__getitem__, reverse=True)
 
     def text_session_since(self, dossier_id: str) -> datetime | None:

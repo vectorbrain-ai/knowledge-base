@@ -301,6 +301,37 @@ def test_keep_awake_releases_also_on_error(monkeypatch):
     assert processes.awake_depth() == 0
 
 
+def test_awake_refused_is_a_warning_on_windows_too(monkeypatch, caplog):
+    """Neither a refused take nor a refused release costs the work; one warning for the take
+    until it works again."""
+    refused = [True]
+
+    def condition(flags: int) -> None:
+        if refused[0]:
+            raise OSError(87, "the parameter is incorrect")
+
+    monkeypatch.setattr(processes, "WINDOWS", True)
+    monkeypatch.setattr(processes, "_awake_warned", False)
+    monkeypatch.setattr(processes, "_execution_condition", condition)
+    done = []
+    for number in range(2):
+        with processes.awake_held():
+            done.append(number)
+    assert done == [0, 1]
+    assert processes.awake_depth() == 0
+    taken = [text for text in _warnings(caplog) if "not kept awake" in text]
+    released = [text for text in _warnings(caplog) if "not released" in text]
+    assert (len(taken), len(released)) == (1, 2)
+
+    refused[0] = False
+    with processes.awake_held():
+        pass
+    refused[0] = True
+    with processes.awake_held():
+        pass
+    assert len([text for text in _warnings(caplog) if "not kept awake" in text]) == 2
+
+
 # Stands in for `systemd-inhibit … cat`: gives back what it reads and ends with its input.
 IDLE_LOCK = """
 import os

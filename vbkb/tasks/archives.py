@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from vbkb import domain
-from vbkb.base import checksum, files, log, processes
+from vbkb.base import checksum, files, log, processes, rel_path_text
 from vbkb.config import settings
 from vbkb.render import wording
 from vbkb.storage import file_store, text_cache
@@ -286,13 +286,13 @@ def _tar_fetch(path: Path, desired: list[str], target: Path) -> dict[str, Path]:
 def _store(stream: BinaryIO, target: Path, number: int, rel_path: str) -> Path:
     """A member into a subfolder of its own, under its name (the extension stays).
 
-    Only the last name part after `/`, `\\` and `:` is stored; if it is empty, `.` or `..`,
-    the file is called `REPLACE_NAME`. So every member stays in its own subfolder, whatever
-    its name in the archive says."""
+    Only the last name part after `/`, `\\` and `:` is stored, as a valid file name; if nothing
+    of it is left, the file is called `REPLACE_NAME`. So every member stays in its own subfolder,
+    whatever its name in the archive says."""
     folder = target / str(number)
     os.mkdir(files.long(folder))
-    name = re.split(r"[/\\:]", rel_path)[-1]
-    file = folder / (REPLACE_NAME if name in ("", ".", "..") else name)
+    name = rel_path_text.file_name(re.split(r"[/\\:]", rel_path)[-1])
+    file = folder / (name or REPLACE_NAME)
     with open(files.long(file), "wb") as disabled:
         shutil.copyfileobj(stream, disabled)
     return file

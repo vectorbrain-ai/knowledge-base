@@ -22,13 +22,12 @@ from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.base import checksum
 from vbkb.config import settings
-from vbkb.rules import series_rule, tally_rule
+from vbkb.rules import document_rule, series_rule, tally_rule
 from vbkb.storage import file_store, ledger, text_cache
 from vbkb.tasks import archives, attempt, read_pipeline, reader
 
 DOSSIER = "a1b2c3d4e5f6"
 RUNS = [f"poll-20301208T10{number:02d}00-{number:06x}" for number in range(1, 10)]
-BEGINNING, FULL = text_cache.BEGINNING, text_cache.FULL
 ENVIRONMENT = domain.Result.ENVIRONMENT
 ERROR = domain.Result.ERROR
 TIME = domain.Result.TIMEOUT
@@ -55,18 +54,15 @@ class World:
         *,
         values: settings.Settings | None = None,
         known: dict | None = None,
-        depth: str = BEGINNING,
         dossier: str = DOSSIER,
     ) -> dict:
         """The whole path: file list, checksums, reading; results of both stages by path."""
         values = values or self.values()
         items = file_store.file_list(case)
-        totals = read_pipeline.check_totals(
-            case, items.files, known=known or {}, values=values, depth=depth
-        )
+        totals = read_pipeline.check_totals(case, items.files, known=known or {}, values=values)
         jobs = _jobs(case, totals)
         was_read = read_pipeline.read(
-            jobs, book=self.book, dossier_id=dossier, run=run, values=values, depth=depth
+            jobs, book=self.book, dossier_id=dossier, run=run, values=values
         )
         without = {
             rel_path: total
@@ -78,8 +74,8 @@ class World:
     def attempts(self) -> list[domain.Attempt]:
         return ledger.attempts(self.book)
 
-    def in_cache(self, total: str, depth: str = BEGINNING) -> text_cache.Entry | None:
-        return text_cache.read(self.locations.work_dir, depth, total)
+    def in_cache(self, total: str) -> text_cache.Entry | None:
+        return text_cache.read(self.locations.work_dir, total)
 
 
 @pytest.fixture
@@ -117,7 +113,7 @@ class Replace:
         self._lock = threading.Lock()
         monkeypatch.setattr(reader, "read", self)
 
-    def __call__(self, path, *, depth, values):
+    def __call__(self, path, *, values):
         name = Path(path).name
         with self._lock:
             self.calls.append(name)
@@ -131,7 +127,7 @@ class Replace:
             action = self.effect.get(name)
             if action is not None:
                 action(Path(path))
-            return self.real(path, depth=depth, values=values)
+            return self.real(path, values=values)
         finally:
             with self._lock:
                 self.active -= 1
@@ -142,6 +138,10 @@ def _raises(kind, *arguments):
         raise kind(*arguments)
 
     return action
+
+
+def _raise(error):
+    raise error
 
 
 def _dies(_path):
@@ -182,6 +182,132 @@ def test_cache_skips_extraction_after_abort(world, monkeypatch):
     assert len(world.attempts()) == beforehand
 
 
+def _read_at_a_limit(world, monkeypatch, *, ocr_limit: int, ocr_pages: int) -> list[str]:
+    """Three files in the text cache, the scan broken off at `ocr_limit`; what is opened when the
+    case is read again with `ocr_pages`."""
+    files = {"a.txt": "Alpha", "brief.pdf": "Brief", "scan.pdf": "Scan"}
+    case = world.case(files)
+    for name, content in files.items():
+        limit = ocr_limit if name == "scan.pdf" else None
+        entry = text_cache.Entry(
+            kind="pdf",
+            text_source="ocr",
+            text=content,
+            truncated=limit is not None,
+            ocr_limit=limit,
+        )
+        assert text_cache.store(world.locations.work_dir, _total(content), entry)
+    opened = []
+
+    def read(path, *, values):
+        opened.append(Path(path).name)
+        return reader.WasRead(kind="scan-pdf", text_source="ocr", text="ganz")
+
+    monkeypatch.setattr(reader, "read", read)
+    result = world.read(case, RUNS[0], values=world.values(read={"ocr_pages": ocr_pages}))
+    assert result["scan.pdf"].entry == world.in_cache(_total("Scan"))
+    assert result["scan.pdf"].entry.text == ("ganz" if opened else "Scan")
+    return opened
+
+
+@pytest.mark.parametrize("ocr_pages", [300, 0])
+def test_raised_limit_reads_only_what_was_cut(world, monkeypatch, ocr_pages):
+    opened = _read_at_a_limit(world, monkeypatch, ocr_limit=30, ocr_pages=ocr_pages)
+    assert opened == ["scan.pdf"]
+
+
+@pytest.mark.parametrize("ocr_pages", [30, 300])
+def test_lowered_limit_keeps_what_was_read(world, monkeypatch, ocr_pages):
+    assert _read_at_a_limit(world, monkeypatch, ocr_limit=300, ocr_pages=ocr_pages) == []
+
+
+def _cut_in_cache(world, content: str) -> text_cache.Entry:
+    entry = text_cache.Entry(
+        kind="scan-pdf",
+        text_source="ocr",
+        text="Anfang",
+        truncated=True,
+        warning="nur 30 Seiten",
+        ocr_limit=30,
+    )
+    assert text_cache.store(world.locations.work_dir, _total(content), entry)
+    return entry
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (domain.UnitError("kaputt"), ERROR),
+        (domain.Timeout("Frist"), TIME),
+        (domain.Environment("gesperrt"), ENVIRONMENT),
+    ],
+    ids=["error", "timeout", "environment"],
+)
+def test_failed_rereading_keeps_the_cut_text(world, monkeypatch, error, kind):
+    """Loose, twice in the case, as an attachment and in an archive: the text cut off at the lower
+    limit stays, and the failure is reported with it until the content is given up."""
+    member = _zip_bytes({"tief.pdf": b"Tief"})
+    case = world.case(
+        {
+            "scan.pdf": "Scan",
+            "Kopie/scan.pdf": "Scan",
+            "Post.eml": _post({"anlage.pdf": b"Anlage"}),
+            "paket.zip": _zip_bytes({"innen.zip": member}),
+            "neu.pdf": "Neu",
+        }
+    )
+    cut = {
+        "scan.pdf": _cut_in_cache(world, "Scan"),
+        "Kopie/scan.pdf": _cut_in_cache(world, "Scan"),
+        "Post.eml › anlage.pdf": _cut_in_cache(world, "Anlage"),
+        "paket.zip › innen.zip › tief.pdf": _cut_in_cache(world, "Tief"),
+    }
+    names = ("scan.pdf", "anlage.pdf", "tief.pdf", "neu.pdf")
+    replace = Replace(monkeypatch, dict.fromkeys(names, lambda path: _raise(error)))
+    values = world.values(
+        read={"ocr_pages": 300}, features={"archives": {"enabled": True, "depth": 3}}
+    )
+
+    for run in RUNS[:2]:
+        result = world.read(case, run, values=values)
+        for rel_path, entry in cut.items():
+            kept = result[rel_path]
+            assert isinstance(kept, read_pipeline.WasRead), rel_path
+            assert (kept.rel_path, kept.entry, kept.from_cache) == (rel_path, entry, True)
+            assert str(error) in kept.failed
+        assert result["Post.eml › anlage.pdf"].archive == "Post.eml"
+        assert result["Post.eml › anlage.pdf"].member.path == "anlage.pdf"
+        assert result["neu.pdf"].error_type is kind
+        assert result["Post.eml"].failed is None
+    assert world.in_cache(_total("Scan")) == cut["scan.pdf"]
+
+    replace.calls.clear()
+    third = world.read(case, RUNS[2], values=values)
+    if kind is ENVIRONMENT:  # never counts, is tried again
+        assert "scan.pdf" in replace.calls and third["scan.pdf"].failed
+        return
+    assert not set(names) & set(replace.calls)
+    assert third["neu.pdf"].abandon is not None
+    for rel_path, entry in cut.items():
+        assert third[rel_path].entry == entry and third[rel_path].failed is None
+
+
+def test_successful_rereading_replaces_the_cut_text(world):
+    _cut_in_cache(world, "Alpha")
+    case = world.case({"a.txt": "Alpha"})
+    result = world.read(case, RUNS[0], values=world.values(read={"ocr_pages": 300}))["a.txt"]
+    assert (result.entry.text, result.failed, result.from_cache) == ("Alpha", None, False)
+
+
+def test_reader_result_keeps_its_page_limit_in_the_cache(world, monkeypatch):
+    cut = reader.WasRead(
+        kind="scan-pdf", text_source="ocr", text="Anfang", truncated=True, ocr_limit=30
+    )
+    monkeypatch.setattr(reader, "read", lambda path, *, values: cut)
+    world.read(world.case({"scan.pdf": "Scan"}), RUNS[0])
+    assert world.in_cache(_total("Scan")).ocr_limit == 30
+
+
 def test_same_content_is_read_once(world, monkeypatch):
     replace = Replace(monkeypatch)
     case = world.case({"a.txt": "equal", "Kopie/a.txt": "equal", "b.txt": "different"})
@@ -214,39 +340,6 @@ def test_number_of_workers_takes_effect(world, monkeypatch, worker):
     case = world.case({f"d{n}.txt": f"Text {n}" for n in range(6)})
     world.read(case, RUNS[0], values=world.values(machine={"worker": worker}))
     assert replace.at_most == worker
-
-
-def test_number_of_deep_workers_cap_and_fallback(world, monkeypatch):
-    """In the deep scan `worker_depth` applies; if it is 0, the value of the normal read."""
-    case = world.case({f"d{n}.txt": f"Text {n}" for n in range(6)})
-    replace = Replace(monkeypatch, wait=0.15)
-    world.read(
-        case,
-        RUNS[0],
-        depth=FULL,
-        values=world.values(machine={"worker": 1, "worker_depth": 3}),
-    )
-    assert replace.at_most == 3
-    case2 = world.case({f"e{n}.txt": f"Neu {n}" for n in range(6)}, name="1371_Zwei")
-    replace2 = Replace(monkeypatch, wait=0.15)
-    world.read(
-        case2,
-        RUNS[1],
-        depth=FULL,
-        values=world.values(machine={"worker": 2, "worker_depth": 0}),
-    )
-    assert replace2.at_most == 2
-
-
-def test_full_depth_writes_the_deep_type_and_the_full_cache(world):
-    long = "Wort " * 2000
-    case = world.case({"lang.txt": long})
-    result = world.read(case, RUNS[0], depth=FULL)
-    assert result["lang.txt"].entry.text == long.replace("\r\n", "\n")
-    assert not result["lang.txt"].entry.truncated
-    assert world.in_cache(_total(long), FULL) is not None
-    assert world.in_cache(_total(long), BEGINNING) is None
-    assert [v.type for v in world.attempts()] == [domain.AttemptType.DEPTH]
 
 
 # --- Checksums ------------------------------------------------------------------------------
@@ -567,12 +660,11 @@ def test_crashed_twice_is_final(world, monkeypatch):
     assert replace.calls == ["Absturz.txt"]
 
 
-@pytest.mark.parametrize("depth", [BEGINNING, FULL], ids=["ingest", "deep_scan"])
-def test_neighbour_of_a_crash_stays_readable(world, monkeypatch, depth):
+def test_neighbour_of_a_crash_stays_readable(world, monkeypatch):
     """If both die at the same time, the next run reads both one by one; only the
     guilty one is given up, the neighbour never."""
     case = world.case({"a_unschuldig.txt": "Nachbar", "b_schuldig.txt": "Schuld"})
-    values = world.values(machine={"worker": 2, "worker_depth": 2})
+    values = world.values(machine={"worker": 2})
     together = threading.Barrier(2, timeout=10)
 
     def both_dies(_path):
@@ -581,7 +673,7 @@ def test_neighbour_of_a_crash_stays_readable(world, monkeypatch, depth):
 
     replace = Replace(monkeypatch, {"a_unschuldig.txt": both_dies, "b_schuldig.txt": both_dies})
     with pytest.raises(places.ProcessDies):
-        world.read(case, RUNS[0], values=values, depth=depth)
+        world.read(case, RUNS[0], values=values)
     assert [v.result for v in world.attempts()] == [None, None]
 
     replace.effect = {"b_schuldig.txt": _dies}
@@ -589,17 +681,16 @@ def test_neighbour_of_a_crash_stays_readable(world, monkeypatch, depth):
     replace.at_most = 0
     replace.wait = 0.05
     with pytest.raises(places.ProcessDies):
-        world.read(case, RUNS[1], values=values, depth=depth)
+        world.read(case, RUNS[1], values=values)
     assert replace.at_most == 1
     assert replace.calls == ["a_unschuldig.txt", "b_schuldig.txt"]
 
     replace.calls.clear()
-    result = world.read(case, RUNS[2], values=values, depth=depth)
+    result = world.read(case, RUNS[2], values=values)
     assert result["a_unschuldig.txt"].entry.text == "Nachbar"
     assert result["b_schuldig.txt"].abandon is tally_rule.FailType.CRASHED
     assert replace.calls == []
-    types = {v.type for v in world.attempts()}
-    assert types == {domain.AttemptType.READ if depth == BEGINNING else domain.AttemptType.DEPTH}
+    assert {v.type for v in world.attempts()} == {domain.AttemptType.READ}
 
 
 def test_again_does_not_reset_the_crash(world, monkeypatch):
@@ -669,7 +760,7 @@ def test_series_reads_only_the_sample(world, monkeypatch):
     totals = read_pipeline.check_totals(case, items.files, known={}, values=values)
     rules = series_rule.SeriesRule.disabled(
         values.value,
-        text_extensions=reader.EXTENSION_BEGINNING,
+        text_extensions=reader.EXTENSIONS,
         archive_extensions=archives.EXTENSIONS,
     )
     proposal = series_rule.proposal(
@@ -699,6 +790,17 @@ def test_series_reads_only_the_sample(world, monkeypatch):
         Path(w).name for w in different
     )
     assert len(replace.calls) == len(set(replace.calls))
+
+
+def test_result_carries_only_the_beginning_of_a_text(world):
+    """A large case has thousands of files; the whole text is in the text cache."""
+    text = " " * document_rule.BEGINNING_CHAR + "Ende"
+    case = world.case({"a.txt": text, "leer.txt": " \n", "Paket.zip": _zip_bytes({"b.txt": b"B"})})
+    for run in RUNS[:2]:  # read, then from the text cache
+        result = world.read(case, run)
+        assert (result["a.txt"].entry.text, result["a.txt"].with_text) == (text[:-4], True)
+        assert not result["leer.txt"].with_text and not result["Paket.zip"].with_text
+        assert world.in_cache(_total(text)).text == text
 
 
 # --- Archives ---------------------------------------------------------------------------------
@@ -761,7 +863,7 @@ def test_if_only_the_extract_is_missing_only_the_file_is_fetched(world, monkeypa
     case = world.case({"paket.zip": addon})
     values = _with_archives(world)
     world.read(case, RUNS[0], values=values)
-    entry = world.locations.work_dir / text_cache.FOLDER / BEGINNING / f"{_total(b'Beta')}.json"
+    entry = world.locations.work_dir / text_cache.FOLDER / f"{_total(b'Beta')}.json"
     entry.unlink()
     fetched = places.with_write(monkeypatch, "vbkb.tasks.archives.fetch")
     places.trap(monkeypatch, "vbkb.tasks.archives.content")
@@ -780,7 +882,6 @@ def test_archive_content_without_path_is_not_remembered(world):
     )
     text_cache.store(
         world.locations.work_dir,
-        BEGINNING,
         _total(addon),
         text_cache.Entry(
             kind="archive", text_source="zipfile", text="", truncated=False, content=(vanished,)
@@ -891,9 +992,9 @@ class _PdfReader:
         self.was_read: list[bytes] = []
         monkeypatch.setattr(reader, "read", self)
 
-    def __call__(self, path, *, depth, values):
+    def __call__(self, path, *, values):
         if Path(path).suffix != ".pdf":
-            return self.real(path, depth=depth, values=values)
+            return self.real(path, values=values)
         data = Path(path).read_bytes()
         self.was_read.append(data)
         return reader.WasRead(kind="pdf", text_source="pdftotext", text=data.decode())
@@ -967,11 +1068,27 @@ def test_feature_archives_off_reads_the_mail_as_before(world, monkeypatch):
     assert [v.unit.rel_path for v in world.attempts()] == ["Post.eml"]
 
 
-def test_in_the_deep_scan_the_mail_is_no_container(world, monkeypatch):
-    case = world.case({"Post.eml": _post({"Eins.pdf": b"Text eins"})})
-    places.trap(monkeypatch, "vbkb.tasks.reader.attachment_fetch")
-    result = world.read(case, RUNS[0], values=_with_archives(world), depth=FULL)
-    assert list(result) == ["Post.eml"]
+def test_members_are_read_as_whole_as_loose_files(world):
+    """Contents of mails and archives come whole into the text cache, not only their beginning."""
+    texts = {name: f"{name} " * 2000 for name in ("Lose", "Anhang", "Inhalt")}
+    assert all(len(text) > document_rule.BEGINNING_CHAR for text in texts.values())
+    case = world.case(
+        {
+            "Lose.txt": texts["Lose"],
+            "Post.eml": _post({"Anhang.txt": texts["Anhang"].encode()}),
+            "paket.zip": _zip_bytes({"Inhalt.txt": texts["Inhalt"].encode()}),
+        }
+    )
+    result = world.read(case, RUNS[0], values=_with_archives(world))
+    for rel_path, name in (
+        ("Lose.txt", "Lose"),
+        ("Post.eml › Anhang.txt", "Anhang"),
+        ("paket.zip › Inhalt.txt", "Inhalt"),
+    ):
+        entry = world.in_cache(_total(texts[name]))
+        beginning = texts[name][: document_rule.BEGINNING_CHAR]
+        assert dataclasses.replace(entry, text=beginning) == result[rel_path].entry
+        assert entry.text == texts[name] and not entry.truncated
 
 
 def test_work_dir_stays_free_of_leftovers(world):

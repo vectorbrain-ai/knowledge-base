@@ -10,7 +10,7 @@ message is a warning for `vbkb check`.
 
 import collections
 import re
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -25,14 +25,8 @@ PLACEHOLDER = "{tag}"
 _PREFIX = re.compile(r"[a-z0-9-]+")
 
 
-def check(
-    loaded: load.Loaded, *, depth_extensions: Collection[str]
-) -> tuple[domain.CheckFinding, ...]:
-    """The check messages about the config, in fixed order; empty = fine.
-
-    `depth_extensions`: the extensions for which there is a reader of the deep scan (without dot,
-    lowercase).
-    """
+def check(loaded: load.Loaded) -> tuple[domain.CheckFinding, ...]:
+    """The check messages about the config, in fixed order; empty = fine."""
     values = loaded.values
     texts = [
         *loaded.warnings,
@@ -40,7 +34,7 @@ def check(
         *_sources(values),
         *_volumes(values),
         *_lists(values),
-        *_features(values, depth_extensions),
+        *_features(values),
         *_tag(values),
         *page(values),
     ]
@@ -239,24 +233,7 @@ def _lists(values: Mapping[str, Any]) -> Iterator[str]:
 # --- Features ---------------------------------------------------------------------------------
 
 
-def _features(values: Mapping[str, Any], depth_extensions: Collection[str]) -> Iterator[str]:
-    without_reader = [
-        extension
-        for extension in dict.fromkeys(
-            e.strip().lstrip(".").lower() for e in values["features.deep_scan.extensions"]
-        )
-        if extension and extension not in depth_extensions
-    ]
-    if without_reader:
-        yield (
-            f"features.deep_scan.extensions: no reader for {', '.join(without_reader)} — these "
-            "files are skipped in the deep scan"
-        )
-    if values["features.full_text.enabled"] and not values["features.deep_scan.enabled"]:
-        yield (
-            "features.full_text.enabled is on, but features.deep_scan.enabled is off — the "
-            "full text never runs"
-        )
+def _features(values: Mapping[str, Any]) -> Iterator[str]:
     if values["features.quote_search.enabled"]:
         for name in ("features.quote_search.from", "features.quote_search.to"):
             if not values[name].strip():

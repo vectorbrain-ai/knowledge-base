@@ -407,8 +407,8 @@ TEXTS: dict[str, str] = {
     ),
     "alert.text.logout": (
         "Die KI des Scan-Rechners ist seit {time} abgemeldet ({reason}). Bis sie neu angemeldet "
-        "ist, entstehen keine Projektseiten und keine Stichwörter; Einlesen und Tiefenscan laufen "
-        "weiter. Neu anmelden kann der Administrator am Scan-Rechner."
+        "ist, entstehen keine Projektseiten und keine Stichwörter; das Einlesen läuft weiter. Neu "
+        "anmelden kann der Administrator am Scan-Rechner."
     ),
     "alert.text.halted": (
         "Die KI des Scan-Rechners ist seit {time} angehalten ({reason}). Bitte prüfen lassen, ob "
@@ -421,7 +421,7 @@ TEXTS: dict[str, str] = {
     ),
     "alert.text.quota": (
         "Der Kontingentrechner scheitert seit {time} ({reason}): Die KI schreibt keine Akten "
-        "von selbst; Anforderungen der Mitarbeiter, Einlesen und Tiefenscan laufen weiter. "
+        "von selbst; Anforderungen der Mitarbeiter und das Einlesen laufen weiter. "
         "Bitte am Scan-Rechner nachsehen lassen."
     ),
     "alert.text.connector": "Der KI-Anschluss meldet seit {time} eine Störung:\n{reason}",
@@ -516,6 +516,10 @@ TEXTS: dict[str, str] = {
     "reader.dimension": "{width}×{height} Zoll",
     "reader.large_format": "großformatiger Scan ({dimension}) - kein OCR",
     "reader.large_format_page": "Seite {page} großformatiger Scan ({dimension}) - kein OCR",
+    "reader.ocr_pages_cut": (
+        "Nur die ersten {limit} von {count} gescannten Seiten gelesen (Einstellung „Seiten je "
+        "Scan“)"
+    ),
     "reader.attachment_without_name": "Anhang",
     "series.remark.without_text": "Stichprobe ohne Text",
     "series.remark.partial": "Stichprobe nur teilweise mit Text",
@@ -523,21 +527,16 @@ TEXTS: dict[str, str] = {
     "quote_search.ref": "hervorgegangen aus {predecessor} — Notizen dort",
     "quote_search.hint": "laut Angebotssuche aus einem von: {entries}",
     "quote_search.back_ref": "beauftragt als {successor}",
-    # --- Meldungsfenster: Tiefenscan ----------------------------------------------------------
-    "deep_scan.title_requested": "Tiefenscan {number} angefordert · wartet",
-    "deep_scan.title_running": "Tiefenscan {number} läuft · seit {time}",
-    "deep_scan.title_finished": "Tiefenscan {number} fertig",
-    "deep_scan.title_not_possible": "Tiefenscan {number} nicht möglich",
+    # --- Meldungsfenster: angefordertes Lesen -------------------------------------------------
+    "deep_scan.title_requested": "Vorgang {number}: Lesen angefordert · wartet",
+    "deep_scan.title_running": "Vorgang {number} wird gelesen · seit {time}",
+    "deep_scan.title_finished": "Vorgang {number} ist gelesen",
+    "deep_scan.title_not_possible": "Vorgang {number}: Lesen nicht möglich",
     "deep_scan.text_requested": ("Der Scan-Rechner liest in den nächsten Minuten vollständig ein."),
     "deep_scan.text_running": "Das dauert einige Minuten.",
     "deep_scan.finished_count": "{count} Dokumente eingelesen.",
-    "deep_scan.finished_already_complete": "Der Vorgang war schon vollständig eingelesen.",
-    "deep_scan.disabled": (
-        "Der Tiefenscan ist auf dem Scan-Rechner abgeschaltet. Bitte den Administrator vor Ort "
-        "fragen."
-    ),
-    # --- Blatt des Tiefenscans (Analyse in der Akte) -------------------------------------------
-    "deep_scan.title": "Tiefenscan – {name} ({dossier})",
+    # --- Blatt mit dem Volltext (Analyse in der Akte) ------------------------------------------
+    "deep_scan.title": "Dokument – {name} ({dossier})",
     "deep_scan.source": "Quelle: `{rel_path}`",
     "deep_scan.full_text": "Volltext",
     "human_task.notes": "Notizen",
@@ -561,7 +560,7 @@ TEXTS: dict[str, str] = {
     "archives.encrypted": "{count} Datei(en) verschlüsselt, nicht gelesen",
     "archives.links": "{count} Verknüpfung(en) in der gepackten Datei, nicht gelesen",
     "archives.not_readable": "Gepackte Datei nicht lesbar ({reason})",
-    # --- Meldungsfenster: für Tiefenscan und Akte gemeinsam -----------------------------------
+    # --- Meldungsfenster: für Lesen und Akte gemeinsam ----------------------------------------
     "request.gives_it_not": "Den Vorgang {number} gibt es nicht.",
     "request.error": (
         "Beim Einlesen ist ein Fehler aufgetreten. Bitte den Administrator informieren. "
@@ -601,10 +600,6 @@ TEXTS: dict[str, str] = {
         "Die KI des Scan-Rechners ist abgeschaltet, die Anforderung bleibt liegen. "
         "Bitte den Administrator informieren."
     ),
-    "dossier.disabled": (
-        "Das Aufbereiten von Akten ist auf dem Scan-Rechner abgeschaltet. "
-        "Bitte den Administrator vor Ort fragen."
-    ),
     "dossier.twice_failed": (
         "Die KI hat die Akte zweimal nicht geschafft — {cause}. "
         "Bitte den Administrator informieren, er sieht am Scan-Rechner nach."
@@ -618,10 +613,6 @@ TEXTS: dict[str, str] = {
     "dossier.quota": "Geht dann von selbst weiter. Sie müssen nichts tun.",
     # --- Freier Ordner aus den Dateien direkt in einem Laufwerk -------------------------------
     "free_folder.loose_files": "{volume} (lose Dateien)",
-    # --- Seite „Allgemein“: Stand des Volltexts je Einheit ------------------------------------
-    "full_text.finished": "fertig",
-    "full_text.pending": "ausstehend ({count})",
-    "full_text.disabled": "aus",
     # --- Webseiten in der Form der Aufzeichnung -----------------------------------------------
     "web.create": "erzeugt {time}",
     "web.back": "← Zurück zur Übersicht",
@@ -638,11 +629,8 @@ TEXTS: dict[str, str] = {
     "web.activity.search": "Vorgang suchen …",
     "web.activity.case_new": "Neu angelegt",
     "web.activity.case_supplement": "Ergänzt",
-    "web.activity.deep_scan_requested": "Tiefenscan angefordert",
-    "web.activity.deep_scan_executed": "Tiefenscan ausgeführt",
     "web.activity.figure_new": "neue Vorgänge",
     "web.activity.figure_supplement": "ergänzte Vorgänge",
-    "web.activity.figure_deep_scan": "Tiefenscans",
     "web.dossier.start": "← Start",
     "web.dossier.reiter_project": "📄 Projektübersicht",
     "web.dossier.reiter_files": "🗂 Dateien ({count})",
@@ -660,7 +648,8 @@ TEXTS: dict[str, str] = {
     "web.start_page.faults": "Störungen",
     "web.start_page.cases": "{count} Vorgänge · durchsuchbar",
     "web.start_page.a_case": "1 Vorgang · durchsuchbar",
-    "web.start_page.was_read": "{was_read} von {overall} Ordnern gelesen",
+    "web.start_page.folders": "{count} Ordner",
+    "web.start_page.a_folder": "1 Ordner",
     "web.start_page.locked_a": "1 gesperrter Ordner",
     "web.start_page.locked_more": "{count} gesperrte Ordner",
     "web.list.num": "Nr",
@@ -674,7 +663,6 @@ TEXTS: dict[str, str] = {
     "web.general.title": "Allgemein",
     "web.general.name": "Name",
     "web.general.documents": "Dokumente",
-    "web.general.full_text": "Volltext",
     "web.general.state": "Stand",
     "web.general.not_readable": "Nicht lesbar ({count})",
     "web.general.once_more": "Sagen Sie Ihrer KI ‚versuch's nochmal bei Projekt {name}‘",
@@ -683,16 +671,16 @@ TEXTS: dict[str, str] = {
     "web.dossier.still_not": "Unterlagen vom {date} noch nicht eingearbeitet",
     "web.dossier.without_keywords": "noch ohne Stichwörter",
     "web.dossier.none_directory": (
-        "Für diesen Vorgang gibt es noch kein Stichwortverzeichnis. Es entsteht mit dem "
-        "Tiefenscan — beim Öffnen des Vorgangs in Ihrer KI anfordern."
+        "Für diesen Vorgang gibt es noch kein Stichwortverzeichnis. Es entsteht von selbst, "
+        "sobald die KI den Vorgang bearbeitet."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 Dokument ist noch nicht im Stichwortverzeichnis. Neuen Tiefenscan beim Öffnen des "
-        "Vorgangs in Ihrer KI anfordern."
+        "1 Dokument ist noch nicht im Stichwortverzeichnis. Die Stichwörter kommen von selbst, "
+        "sobald die KI den Vorgang bearbeitet."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} Dokumente sind noch nicht im Stichwortverzeichnis. Neuen Tiefenscan beim Öffnen "
-        "des Vorgangs in Ihrer KI anfordern."
+        "{count} Dokumente sind noch nicht im Stichwortverzeichnis. Die Stichwörter kommen von "
+        "selbst, sobald die KI den Vorgang bearbeitet."
     ),
     "web.index_ref": "[[INDEX|Projektübersicht (INDEX)]]",
     # --- Projektseite `_Project.md`: Status, Platzhalter, Kästen ------------------------------
@@ -722,6 +710,10 @@ TEXTS: dict[str, str] = {
     "run.poll": "Poll",
     "run.finished": (
         "{what} fertig: {was_read} gelesen, {failed} gescheitert, {overlooked} übergangen."
+    ),
+    "run.interrupted": (
+        "{what} für eine Anforderung unterbrochen: {was_read} gelesen, {failed} gescheitert, "
+        "{overlooked} übergangen."
     ),
     "run.twice_failed": "an diesem Stand zweimal gescheitert",
     "run.not_assigned": "nicht zugeordnet ({reason})",
@@ -1064,7 +1056,6 @@ TEXTS: dict[str, str] = {
     "web.ai.without_connector": "KI abgeschaltet: kein KI-Anschluss eingestellt (ai.connector).",
     "web.ai.running": "Läuft gerade",
     "web.ai.running_none": "Gerade läuft keine KI-Sitzung.",
-    "web.ai.session": "{dossier} · {category} · {type}",
     "web.ai.since": "seit {time}",
     "web.ai.naechstes": "Als Nächstes",
     "web.ai.requests": "Anforderungen",
@@ -1133,14 +1124,14 @@ TEXTS: dict[str, str] = {
     "side_sheets.errors.one": (
         "Nicht ausgewertet: 1 Dokument oder Notiz. Die Auswertung dieser Akte ist zweimal "
         "gescheitert ({at:%d.%m.%Y}, {reason}) und ruht deshalb. Stichwörter und Angaben daraus "
-        "fehlen. Bitte einmal einen neuen Tiefenscan anfordern. Kommt diese Zeile danach wieder, "
-        "bitte den Administrator informieren."
+        "fehlen. Bitte einmal anfordern, dass der Vorgang neu gelesen wird. Kommt diese Zeile "
+        "danach wieder, bitte den Administrator informieren."
     ),
     "side_sheets.errors.many": (
         "Nicht ausgewertet: {count} Dokumente oder Notizen. Die Auswertung dieser Akte ist zweimal "
         "gescheitert ({at:%d.%m.%Y}, {reason}) und ruht deshalb. Stichwörter und Angaben daraus "
-        "fehlen. Bitte einmal einen neuen Tiefenscan anfordern. Kommt diese Zeile danach wieder, "
-        "bitte den Administrator informieren."
+        "fehlen. Bitte einmal anfordern, dass der Vorgang neu gelesen wird. Kommt diese Zeile "
+        "danach wieder, bitte den Administrator informieren."
     ),
     "side_sheets.sidecar.hint": (
         "> [!note] Automatisch beim Ingest erzeugt — **nicht von Hand bearbeiten** (wird bei "
@@ -1779,7 +1770,6 @@ TEXTS: dict[str, str] = {
         "der Scan-Rechner selbst (libarchive: unter Windows `tar.exe`, unter Linux `bsdtar`)."
     ),
     "config.machine.worker": "Gleichzeitige Leser beim Einlesen; 0 = alle Kerne.",
-    "config.machine.worker_depth": "Gleichzeitige Leser beim Tiefenscan; 0 = wie beim Einlesen.",
     "config.machine.admin_idle_min": (
         "Minuten ohne Bedienung, nach denen sich die Verwaltung (vbkb admin) beendet."
     ),
@@ -1908,8 +1898,10 @@ TEXTS: dict[str, str] = {
         "gescheitert."
     ),
     "config.ai.core_document_max_kb": (
-        "So viele KB Text aus den Kerndokumenten bekommt die KI je Sitzung höchstens mit. Was "
-        "darüber liegt, fehlt in den Auszügen."
+        "So viele KB Text enthalten die Auszüge der Kerndokumente je Sitzung höchstens; von jedem "
+        "Dokument steht dort der Anfang oder, wenn auch der nicht mehr hineinpasst, nur der Name. "
+        "Was nicht vollständig in die Auszüge passt, liegt als ganzer Text daneben, und die KI "
+        "kann darin nachlesen."
     ),
     "config.ai.skill_initial_fill": (
         "Skill, nach dem die KI eine Akte erstmals schreibt; `{{tag}}` = Firmenschlagwort. "
@@ -2018,7 +2010,7 @@ TEXTS: dict[str, str] = {
         "auf eine Serie deuten."
     ),
     "config.read.series_sample": (
-        "So viele Dateien liest das Einlesen, um zu prüfen, ob sie dasselbe Formular sind."
+        "So viele Dateien vergleicht das Einlesen, um zu prüfen, ob sie dasselbe Formular sind."
     ),
     "config.read.series_similar": (
         "Ähneln sich die Texte der Stichprobe weniger als dieser Wert (0–1), ist es keine Serie; 0 "
@@ -2029,7 +2021,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.read.ocr_language": "Sprache(n) der Texterkennung, etwa deu oder deu+pol.",
     "config.read.ocr_pages": (
-        "So viele Seiten eines Scans erkennt das Einlesen; der Tiefenscan erkennt alle."
+        "Von den Seiten ohne eigenen Text liest die Texterkennung je Datei höchstens so viele; "
+        "0 = ohne Grenze. Nach dem Erhöhen werden nur die abgeschnittenen Dateien neu gelesen."
     ),
     "config.read.ocr_max_edge_inch": (
         "Ist die erste Seite eines Scans an einer Kante länger als so viele Zoll, gilt er als Plan "
@@ -2038,12 +2031,8 @@ TEXTS: dict[str, str] = {
     "config.read.scan_threshold_char": (
         "Hat eine PDF-Seite weniger echte Zeichen als hier steht, liest die Texterkennung sie."
     ),
-    "config.read.text_truncate": (
-        "So viele Zeichen je Dokument liest das Einlesen; was danach kommt, liest erst der "
-        "Tiefenscan."
-    ),
-    "config.read.depth_truncate": (
-        "So viele Zeichen je Dokument kommen in den Volltext; was danach kommt, fehlt dort."
+    "config.read.text_max_char": (
+        "So viele Zeichen Text je Dokument werden gelesen; was danach kommt, fehlt."
     ),
     "config.read.xlsx_max_lines": (
         "Hat eine Tabellenmappe mehr Zeilen mit Inhalt als hier steht, wird sie nicht gelesen, nur "
@@ -2134,26 +2123,6 @@ TEXTS: dict[str, str] = {
     ),
     "config.features.sidecar.name_identifier": (
         "Wort für Dateien ohne Kennung in einer Gruppe. Leer = der Text der eingestellten Sprache."
-    ),
-    "config.features.deep_scan.enabled": (
-        "Mitarbeiter können den Volltext eines Vorgangs anfordern. Ist das aus, gibt es auch "
-        "keinen Volltext auf Vorrat."
-    ),
-    "config.features.deep_scan.extensions": (
-        "Dateiarten (Endungen, Groß/klein und Punkt egal), die tief gelesen werden."
-    ),
-    "config.features.full_text.enabled": (
-        "Im Ruhefenster liest der Scan-Rechner den Volltext auf Vorrat: erst alle Vorgänge, auch "
-        "ruhende, dann die Ordner ohne Vorgang. Dafür muss der Tiefenscan eingeschaltet sein, für "
-        "Ordner ohne Vorgang auch eine Quelle „Nur Text, keine Akte“ eingetragen."
-    ),
-    "config.features.full_text.budget_min": (
-        "So viele Minuten je Runde liest der Scan-Rechner im Ruhefenster Volltext auf Vorrat, dann "
-        "sieht er erst wieder nach neuen Dokumenten; 0 = Volltext nur auf Anforderung."
-    ),
-    "config.features.full_text.precedence": (
-        "Namen von Ordnern; sie kommen in dieser Reihenfolge vor allen anderen Ordnern ohne "
-        "Vorgang an die Reihe."
     ),
     "config.features.folder_directory.enabled": (
         "Bei jedem ganzen Durchgang schreibt der Scan-Rechner ein Verzeichnis der Ordner auf dem "
@@ -2499,9 +2468,9 @@ TEXTS: dict[str, str] = {
     "admin.section.times.quiet_window.title": "Ruhefenster",
     "admin.section.times.quiet_window.text": (
         "Die ruhigen Stunden, meist nachts und am Wochenende. Im Dauerbetrieb läuft dann die "
-        "schwere Arbeit: der ganze Durchgang über den Datenserver, der Volltext und das Schreiben "
-        "der Akten. Im Energiesparmodus arbeitet der Rechner, sobald er wach ist; das Ruhefenster "
-        "bestimmt dort nur, wann nachts geweckt wird, und auch das nur ohne eigene Archivzeit."
+        "schwere Arbeit: der ganze Durchgang über den Datenserver und das Schreiben der Akten. Im "
+        "Energiesparmodus arbeitet der Rechner, sobald er wach ist; das Ruhefenster bestimmt dort "
+        "nur, wann nachts geweckt wird, und auch das nur ohne eigene Archivzeit."
     ),
     "admin.label.times.quiet_window_start": "Beginnt um",
     "admin.unit.times.quiet_window_start": "Uhr",
@@ -2781,8 +2750,9 @@ TEXTS: dict[str, str] = {
     "admin.section.reading.series.title": "Serien",
     "admin.section.reading.series.text": (
         "Hundert gleiche Messprotokolle muss niemand einzeln in der Akte sehen. Ab der "
-        "eingestellten Zahl fasst der Scan-Rechner gleichartige Dateien zu einer Serie zusammen "
-        "und liest beim Einlesen nur eine Stichprobe."
+        "eingestellten Zahl fasst der Scan-Rechner gleichartige Dateien zu einer Serie zusammen. "
+        "Gelesen werden sie trotzdem alle, außer Fotos und anderen Dateiarten, aus denen er keinen "
+        "Text lesen kann."
     ),
     "admin.label.read.series_enabled": "Serien erkennen",
     "admin.label.read.threshold_series": "Serie ab",
@@ -2801,10 +2771,8 @@ TEXTS: dict[str, str] = {
         "letzten beiden Werte kürzen nur die Anzeige im Dokumentindex. Hier muss man normalerweise "
         "nichts ändern."
     ),
-    "admin.label.read.text_truncate": "Text je Dokument beim Einlesen",
-    "admin.unit.read.text_truncate": "Zeichen",
-    "admin.label.read.depth_truncate": "Text je Dokument im Volltext",
-    "admin.unit.read.depth_truncate": "Zeichen",
+    "admin.label.read.text_max_char": "Text je Dokument bis",
+    "admin.unit.read.text_max_char": "Zeichen",
     "admin.label.read.xlsx_max_lines": "Tabellen bis",
     "admin.unit.read.xlsx_max_lines": "Zeilen",
     "admin.label.read.plain_text_max_bytes": "Von Klartextdateien höchstens",
@@ -2817,32 +2785,14 @@ TEXTS: dict[str, str] = {
     "admin.unit.read.index_group_starting_at": "Dateien",
     "admin.label.read.index_group_names": "Namen je Gruppe",
     "admin.unit.read.index_group_names": "Stück",
-    # Page deep_scan
-    "admin.page.deep_scan.title": "Tiefenscan und gepackte Dateien",
-    "admin.page.deep_scan.intro": (
-        "Nach dem Einlesen kennt der Scan-Rechner von langen Dokumenten nur den Anfang und von "
-        "Serien nur eine Stichprobe. Der Tiefenscan liest sie ganz, Wort für Wort. Das dauert "
-        "länger, dafür findet die KI danach auch Einzelheiten mitten im Dokument."
+    # Page packed_files
+    "admin.page.packed_files.title": "Gepackte Dateien und Verzeichnisse",
+    "admin.page.packed_files.intro": (
+        "Hier legen Sie fest, ob der Scan-Rechner auch liest, was in gepackten Dateien steckt, und "
+        "welche Verzeichnisse und Listen er zusätzlich anlegt."
     ),
-    "admin.section.deep_scan.on_request.title": "Tiefenscan",
-    "admin.section.deep_scan.on_request.text": (
-        "Ein Mitarbeiter kann für einen Vorgang den Volltext anfordern. Das hat Vorrang vor der "
-        "übrigen Arbeit."
-    ),
-    "admin.label.features.deep_scan.enabled": "Volltext eines Vorgangs auf Anforderung",
-    "admin.label.features.deep_scan.extensions": "Dateiarten",
-    "admin.section.deep_scan.full_text.title": "Volltext auf Vorrat",
-    "admin.section.deep_scan.full_text.text": (
-        "Damit niemand warten muss, liest der Scan-Rechner im Ruhefenster von selbst nach und nach "
-        "alle Vorgänge im Volltext. Die Minuten bestimmen, wie lange er am Stück liest, bevor er "
-        "wieder nach neuen Dokumenten sieht."
-    ),
-    "admin.label.features.full_text.enabled": "Im Ruhefenster auf Vorrat lesen",
-    "admin.label.features.full_text.budget_min": "Höchstens je Runde",
-    "admin.unit.features.full_text.budget_min": "Minuten",
-    "admin.label.features.full_text.precedence": "Ordner ohne Vorgang: diese zuerst",
-    "admin.section.deep_scan.packed_files.title": "Gepackte Dateien",
-    "admin.section.deep_scan.packed_files.text": (
+    "admin.section.packed_files.packed_files.title": "Gepackte Dateien",
+    "admin.section.packed_files.packed_files.text": (
         "Manches steckt in ZIP-Dateien oder in Anhängen von Mails. Ist das an, liest der "
         "Scan-Rechner auch den Inhalt."
     ),
@@ -2851,8 +2801,8 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.archives.depth": "Ebenen",
     "admin.label.features.archives.deadline_s": "Zeitlimit je gepackter Datei",
     "admin.unit.features.archives.deadline_s": "Sekunden",
-    "admin.section.deep_scan.folder_directory.title": "Ordnerverzeichnis",
-    "admin.section.deep_scan.folder_directory.text": (
+    "admin.section.packed_files.folder_directory.title": "Ordnerverzeichnis",
+    "admin.section.packed_files.folder_directory.text": (
         "Eine Liste der Ordner auf dem Datenserver, bis hinunter zum einzelnen Vorgang; gesperrte "
         "Ordner fehlen darin. Findet die KI am Arbeitsplatz einen Vorgang nicht auf dem normalen "
         "Weg, sucht sie dort weiter."
@@ -2862,8 +2812,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.features.folder_directory.depth": "Tiefe unerkannter Ordner",
     "admin.unit.features.folder_directory.depth": "Ebenen",
-    "admin.section.deep_scan.sidecar.title": "Liste der Protokolle und Bilder",
-    "admin.section.deep_scan.sidecar.text": (
+    "admin.section.packed_files.sidecar.title": "Liste der Protokolle und Bilder",
+    "admin.section.packed_files.sidecar.text": (
         "Protokolle und Fotos sind oft zu viele, um sie in der Akte einzeln zu nennen. Auf "
         "Wunsch bekommt jeder Vorgang dafür eine eigene Liste, nur mit Namen und ohne Inhalt."
     ),
@@ -3042,8 +2992,8 @@ TEXTS: dict[str, str] = {
     "admin.page.notices.title": "Rückmeldungen zu Anforderungen",
     "admin.page.notices.intro": (
         "Der Scan-Rechner kann dem Arbeitsplatz zurückmelden, was aus einer Anforderung geworden "
-        "ist, zum Beispiel dass ein angeforderter Tiefenscan fertig ist. Fragt ein Mitarbeiter "
-        "seine KI nach dem Tiefenscan, liest sie die Rückmeldung."
+        "ist, zum Beispiel dass ein Vorgang wie angefordert gelesen ist. Fragt ein Mitarbeiter "
+        "seine KI danach, liest sie die Rückmeldung."
     ),
     "admin.section.notices.window.title": "Rückmeldungen zu Anforderungen",
     "admin.section.notices.window.text": (
@@ -3103,8 +3053,6 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.machine.worker": "Gleichzeitige Leser beim Einlesen",
     "admin.unit.machine.worker": "(0 = alle Kerne)",
-    "admin.label.machine.worker_depth": "Gleichzeitige Leser beim Tiefenscan",
-    "admin.unit.machine.worker_depth": "(0 = wie oben)",
     "admin.section.machine.programs.title": "Hilfsprogramme",
     "admin.section.machine.programs.text": (
         "Programme, die Text aus Scans, PDFs und alten Word-Dateien holen und gepackte Dateien wie "
@@ -3297,8 +3245,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.overview.run.case": "Einlesen einzelner Vorgänge",
     "admin.ui.overview.run.poll": "Nachsehen nach neuen und geänderten Dokumenten",
     "admin.ui.overview.run.sweep": "ganzer Durchgang über alle Vorgänge",
-    "admin.ui.overview.run.deep_scan": "Tiefenscan",
-    "admin.ui.overview.run.full_text": "Volltext auf Vorrat",
+    "admin.ui.overview.run.deep_scan": "Lesen auf Anforderung",
     "admin.ui.overview.quota.title": "Kontingent der KI",
     "admin.ui.overview.quota.text": (
         "Wie viel von dem verbraucht ist, was Ihr Anbieter oder Ihr Budget erlaubt. Danach "

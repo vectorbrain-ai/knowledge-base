@@ -95,7 +95,6 @@ h2.sec{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--
 .ev .time{font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px}
 .badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:20px;white-space:nowrap;width:max-content}
 .b-case_new{background:#e7f7ec;color:#1a7f3c} .b-case_supplement{background:#eaf1ff;color:#1f4fbf}
-.b-deep_scan_requested{background:#fff3e0;color:#a35a00} .b-deep_scan_executed{background:#f0e9ff;color:#5b34c0}
 .ev .det{color:var(--mut);font-size:13px}
 .migration{border:2px solid #d4a017;border-radius:10px;background:var(--card);padding:14px 16px;margin-bottom:24px}
 .migration h2{margin:0 0 6px;font-size:17px} .migration p{margin:0 0 10px;font-size:13px;color:var(--mut)}
@@ -123,8 +122,7 @@ footer{color:var(--mut);font-size:12px;margin-top:28px;text-align:center}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1319;--fg:#e6e9ef;--mut:#8a93a3;--card:#171c24;--line:#2a313c;--acc:#5b9bff}
  :root{--open:#e0a75f;--fix:#5fd48b;--red:#ff7b72}
  th{background:#1e242e}
- .b-case_new{background:#123723;color:#5fd48b} .b-case_supplement{background:#14274d;color:#8fb4ff}
- .b-deep_scan_requested{background:#3a2a10;color:#e0a75f} .b-deep_scan_executed{background:#2a1f4d;color:#b79bff}}
+ .b-case_new{background:#123723;color:#5fd48b} .b-case_supplement{background:#14274d;color:#8fb4ff}}
 """  # noqa: E501
 
 
@@ -256,9 +254,11 @@ def case_text(count: int) -> str:
     return wording.text("web.start_page.cases", count=count)
 
 
-def was_read_text(was_read: int, overall: int) -> str:
-    """The line of the tile for free folders: "n of m folders read"."""
-    return wording.text("web.start_page.was_read", was_read=was_read, overall=overall)
+def folder_text(count: int) -> str:
+    """The line of the tile for free folders: "n folders"."""
+    if count == 1:
+        return wording.text("web.start_page.a_folder")
+    return wording.text("web.start_page.folders", count=count)
 
 
 # --- Start page -----------------------------------------------------------------------------
@@ -883,27 +883,18 @@ def list_page(
 class ActivityType(enum.StrEnum):
     NEW = "new"
     SUPPLEMENT = "supplement"
-    DEEP_SCAN = "deep_scan"
 
 
-# Type of the event on the page (class and filter value as in the recording); "Deep scan
-# requested" has a filter, but no event yet.
-_TYPES_OF_PAGE = (
-    "case_new",
-    "case_supplement",
-    "deep_scan_requested",
-    "deep_scan_executed",
-)
+# Type of the event on the page (class and filter value as in the recording).
 _PAGE_TYPE = {
     ActivityType.NEW: "case_new",
     ActivityType.SUPPLEMENT: "case_supplement",
-    ActivityType.DEEP_SCAN: "deep_scan_executed",
 }
 
 
 @dataclass(frozen=True)
 class Activity:
-    """An event of the activity: a case was newly taken in, supplemented or read in depth."""
+    """An event of the activity: a case was newly taken in or supplemented."""
 
     time: datetime
     type: ActivityType
@@ -915,25 +906,21 @@ def activity(attempts: Iterable[domain.Attempt], *, now: datetime, days: int) ->
     """The events of the last `days` days from the attempts of the ledger, newest first.
 
     A successful attempt of type `case` is the first of its dossier → new, afterwards
-    supplemented;
-    a successful attempt of type `depth_case` is a deep scan. The end is what counts.
+    supplemented. The end is what counts.
     """
     seen: set[str] = set()
     all_: list[Activity] = []
     for attempt in sorted(attempts, key=lambda v: v.id):
         if (
-            attempt.type not in (domain.AttemptType.CASE, domain.AttemptType.DEPTH_CASE)
+            attempt.type is not domain.AttemptType.CASE
             or attempt.result is not domain.Result.OK
             or attempt.end is None
             or attempt.dossier_id is None
             or not isinstance(attempt.unit, domain.AttemptCase)
         ):
             continue
-        if attempt.type is domain.AttemptType.DEPTH_CASE:
-            kind = ActivityType.DEEP_SCAN
-        else:
-            kind = ActivityType.SUPPLEMENT if attempt.dossier_id in seen else ActivityType.NEW
-            seen.add(attempt.dossier_id)
+        kind = ActivityType.SUPPLEMENT if attempt.dossier_id in seen else ActivityType.NEW
+        seen.add(attempt.dossier_id)
         all_.append(Activity(attempt.end, kind, attempt.dossier_id, attempt.unit.folder_name))
     limit = now - timedelta(days=days)
     return sorted((t for t in all_ if t.time >= limit), key=lambda t: t.time, reverse=True)
@@ -996,7 +983,7 @@ def activity_page(
         + "".join(
             f'<label><input type="checkbox" class="f-type" value="{kind}" checked> '
             f"{_e(wording.text(f'web.activity.{kind}'))}</label>"
-            for kind in _TYPES_OF_PAGE
+            for kind in _PAGE_TYPE.values()
         )
         + "</div>"
     )
@@ -1026,28 +1013,27 @@ def activity_page(
 
 @dataclass(frozen=True)
 class FreeFolder:
-    """A free folder without a dossier in the page "General"; full text and state come as text.
+    """A free folder without a dossier in the page "General"; the state comes as text.
     `not_readable`: pairs (path, reason)."""
 
     name: str
     documents: int
-    full_text: str
     state: str
     ref: str = ""
     not_readable: Sequence[tuple[str, str]] = ()
 
 
 def general_page(*, names: Names, units: Sequence[FreeFolder]) -> str:
-    """`General.html`: per free folder name, documents, full text, state; for unreadable files
+    """`General.html`: per free folder name, documents, state; for unreadable files
     the block "Not readable (n)" with "path — reason" and the note about "try again". In the
     style of the overview pages (the recording has no such page)."""
-    header = [wording.text(f"web.general.{s}") for s in ("name", "documents", "full_text", "state")]
+    header = [wording.text(f"web.general.{s}") for s in ("name", "documents", "state")]
     lines, not_readable = [], []
     for unit in units:
         name = _e(unit.name)
         if unit.ref:
             name = f'<a href="{_e(_href(unit.ref))}" target="_blank">{name}</a>'
-        cells = [name, _e(unit.documents), _e(unit.full_text), _e(unit.state)]
+        cells = [name, _e(unit.documents), _e(unit.state)]
         lines.append("<tr>" + "".join(f"<td>{z}</td>" for z in cells) + "</tr>")
         if unit.not_readable:
             points = "".join(
@@ -1441,7 +1427,7 @@ def _file_line(
         d
         for d in document_rule.tally(files, loose)
         if d.series is None
-        and (d.archive is not None or document_index.ARCHIVE_SEPARATOR not in d.rel_path)
+        and (d.archive is not None or rel_path_text.ARCHIVE_SEPARATOR not in d.rel_path)
     ]
     shortest: dict[str, domain.ManifestEntry] = {}
     for file in sorted(real, key=lambda d: (len(d.rel_path), d.rel_path.casefold(), d.rel_path)):
@@ -1661,7 +1647,7 @@ def _documents(
             located, name = file.rel_path, file.name
             ref = file_ref(f"{base}/{located}", extension)
         else:  # the link opens the outer archive
-            located = file.rel_path.split(document_index.ARCHIVE_SEPARATOR)[0]
+            located = document_rule.outer(file.rel_path)
             name = wording.text(
                 "web.dossier.in_archive", name=file.name, archive=located.rpartition("/")[2]
             )

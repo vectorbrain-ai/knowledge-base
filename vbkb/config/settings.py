@@ -75,11 +75,6 @@ class Settings:
         count = self.value("machine.worker")
         return count if count > 0 else max(1, os.cpu_count() or 1)
 
-    def worker_depth(self) -> int:
-        """Concurrent readers in the deep scan; 0 or less means as when ingesting."""
-        count = self.value("machine.worker_depth")
-        return count if count > 0 else self.worker()
-
 
 def start(config: str | os.PathLike[str]) -> Start:
     """Reads the config and fixes the three locations; if one is missing, the run is impossible.

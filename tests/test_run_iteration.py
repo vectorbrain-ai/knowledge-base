@@ -3,8 +3,8 @@
 Sweep: all cases (without `starting_at_year` and unknown ones under `only_known`), clean-up
 first, then quote search, web output and folder directory. Poll: only the active set, folders
 without a manifest and folders with a changed folder time; it never cleans up. Both read only
-what is due, the newest file first; start and end are in the system log with the run kind.
-Manual runs write no heartbeat.
+what is due, changed cases first, then the youngest; start and end are in the system log with the
+run kind. Manual runs write no heartbeat.
 """
 
 import contextlib
@@ -20,8 +20,9 @@ import pytest
 
 from tests.environment import access, places
 from tests.environment import locations as test_locations
+from tests.environment.fake_clock import FakeClock
 from vbkb import domain
-from vbkb.base import locks, log, processes
+from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.flows import run
 from vbkb.rules import time_rule
@@ -35,6 +36,7 @@ from vbkb.storage import (
     pulse,
     web_folder,
 )
+from vbkb.tasks import case_read
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
 NOW = datetime.now().replace(microsecond=0)
@@ -285,15 +287,14 @@ def test_newest_file_first(world):
 
 
 def test_empty_case_does_not_abort_the_run(world):
-    """A new, empty project folder (e.g. from a template) aborts nothing and comes
-    after the cases with files — also east of UTC, where Windows cannot convert local time
-    shortly after 1970 (gh-81708)."""
+    """A new, empty project folder (e.g. from a template) aborts nothing; its age is that of the
+    folder."""
     world.test_locations.case_create("Projekt", "1002_Leer", {}, time=FRESH)
-    world.case("Projekt", "1001_Halle", time=FRESH)
+    world.case("Projekt", "1001_Halle", time=DORMANT)
 
     world.sweep()
 
-    assert world.was_read() == ["1001_Halle", "1002_Leer"]
+    assert world.was_read() == ["1002_Leer", "1001_Halle"]
 
 
 def test_same_number_one_dossier_per_folder(world):
@@ -789,7 +790,7 @@ def test_failed_start_check_reads_nothing(world):
     assert world.dossiers("Projekt") == [] and world.events() == []
 
 
-# === Lock, checkmark, service ===================================================================
+# === Lock, service ==============================================================================
 
 
 def test_busy_lock_skips(world):
@@ -811,31 +812,15 @@ def test_busy_lock_skips(world):
     assert world.sweep().was_read == ("Projekt 1001_Halle",)
 
 
-def test_meanwhile_callback_before_each_case(world, monkeypatch):
-    """The checkmark
-    runs before every read; the run runs with the round of the service and writes its
-    process into the system log."""
+def test_run_of_the_service_enters_its_process(world):
+    """The run with the round of the service writes its process into the system log."""
     world.case("Projekt", "1001_Halle")
-    world.case("Projekt", "1002_Lager")
-    sequence: list[str] = []
-    places.feed(
-        monkeypatch,
-        "vbkb.tasks.case_read.read",
-        error=None,
-        action=lambda: sequence.append("read"),
-        permanent=True,
-    )
 
     result = run.traverse(
-        world.round,
-        run_type=time_rule.RUN_TYPE_SWEEP,
-        process=domain.Process.SERVICE,
-        meanwhile=lambda: sequence.append("checkmark"),
+        world.round, run_type=time_rule.RUN_TYPE_SWEEP, process=domain.Process.SERVICE
     )
 
-    assert len(result.was_read) == 2
-    was_read = [i for i, step in enumerate(sequence) if step == "read"]
-    assert len(was_read) == 2 and all(sequence[i - 1] == "checkmark" for i in was_read)
+    assert len(result.was_read) == 1
     assert {e.process for e in world.events()} == {domain.Process.SERVICE}
 
 
@@ -963,35 +948,378 @@ def test_deep_scan_request_stays_in_place(world):
     assert request.read_text(encoding="utf-8") == '{"type": "tiefenscan", "case": "1001"}'
 
 
+# === Order and end after a case =================================================================
+
+
+def _case_place(monkeypatch, action) -> places.Place:
+    """Runs `action` with every reading of a case."""
+    return places.feed(
+        monkeypatch, "vbkb.tasks.case_read.read", error=None, action=action, permanent=True
+    )
+
+
+def _traverse(world: World, run_type: str = run.RUN_TYPE_POLL, **more) -> run.Iteration:
+    return run.traverse(world.round, run_type=run_type, process=domain.Process.SERVICE, **more)
+
+
+def test_changed_cases_come_first(world):
+    """A known case with a change comes before younger ones that were never read; in both groups
+    the youngest comes first."""
+    changed = world.case("Projekt", "1001_Halle", time=DORMANT)
+    younger = world.case("Projekt", "1002_Lager", time=DORMANT)
+    world.sweep()
+    world.file(changed, "b.txt", "neu\n", time=DORMANT + timedelta(days=1), folder=DORMANT)
+    world.file(younger, "b.txt", "neu\n", time=DORMANT + timedelta(days=2), folder=DORMANT)
+    world.case("Projekt", "1003_Neu", time=FRESH - timedelta(days=1))
+    world.case("Projekt", "1004_Neu", time=FRESH)
+
+    result = world.sweep()
+
+    assert result.was_read == (
+        "Projekt 1002_Lager",
+        "Projekt 1001_Halle",
+        "Projekt 1004_Neu",
+        "Projekt 1003_Neu",
+    )
+
+
+def test_new_folder_with_old_files_counts_as_young(world):
+    """The age is that of the folder itself if it is younger than its newest file."""
+    world.case("Projekt", "1002_Lager", time=DORMANT + timedelta(days=50))
+    filed = world.case("Projekt", "1001_Halle", time=DORMANT)
+    test_locations.time_set(filed, FRESH)
+
+    assert world.sweep().was_read == ("Projekt 1001_Halle", "Projekt 1002_Lager")
+
+
+def test_raised_page_limit_does_not_count_as_changed(world):
+    """A case that is due only because of the config does not come before the others."""
+    world.case("Projekt", "1001_Halle", time=DORMANT)
+    world.sweep()
+    world.case("Projekt", "1002_Neu", time=FRESH)
+    world.test_locations.config_change({"read": {"ocr_pages": 300}})
+
+    assert world.sweep().was_read == ("Projekt 1002_Neu", "Projekt 1001_Halle")
+
+
+def test_stopped_run_publishes_what_it_read(world, monkeypatch, caplog):
+    """`stop` is asked before every case: the case being read is finished and gets its web page,
+    the others stay due. The end carries a reason, but it is no error."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case("Projekt", name)
+    reading = _case_place(monkeypatch, None)
+    caplog.set_level(logging.INFO)
+
+    result = _traverse(world, stop=lambda: bool(reading.calls))
+
+    assert result.outcome is run.Outcome.INTERRUPTED
+    assert result.was_read == ("Projekt 1003_Turm",) and result.failed == ()
+    assert (world.dossier("Projekt", "1003_Turm") / dossier_sheets.WEB_PAGE).is_file()
+    assert (world.test_locations.memory / "Web" / "index.html").is_file()
+    end = world.events()[-1]
+    assert (end.event, end.text) == (domain.Event.RUN_FINISH, result.notice)
+    (line,) = [r for r in caplog.records if "finished: interrupted" in r.getMessage()]
+    assert line.levelno == logging.INFO
+    assert not locks.occupied(run.lock_file(world.test_locations.work_dir))
+    assert world.poll().was_read == ("Projekt 1002_Lager", "Projekt 1001_Halle")
+
+
+def test_stop_is_asked_before_every_listing(world, monkeypatch):
+    """The run also ends between two folders while listing; nothing is read then."""
+    world.case("Projekt", "1001_Halle")
+    world.case("Projekt", "1002_Lager")
+    world.case("Projekt", "1003_Turm")
+    listing = places.with_write(monkeypatch, "vbkb.tasks.case_read.list_files")
+
+    result = _traverse(world, stop=lambda: len(listing.calls) == 2)
+
+    assert result.outcome is run.Outcome.INTERRUPTED
+    assert len(listing.calls) == 2 and world.attempts() == []
+
+
+def test_overview_after_clean_up_is_not_lost_when_stopped(world, monkeypatch):
+    """The next sweep finds nothing more to clean up, so the stopped one writes the overview."""
+    world.case("Projekt", "1001_Halle")
+    monkeypatch.setattr("vbkb.tasks.clean_up.in_sweep", lambda round_: None)
+
+    result = _traverse(world, time_rule.RUN_TYPE_SWEEP, stop=lambda: True)
+
+    assert result.outcome is run.Outcome.INTERRUPTED and result.was_read == ()
+    assert (world.test_locations.memory / "Web" / "index.html").is_file()
+
+
+def test_overview_is_written_during_a_long_run(world, monkeypatch):
+    """At most once an hour while reading, for the cases read since; at the end the rest."""
+    for number in range(1001, 1006):
+        world.case("Projekt", f"{number}_Halle")
+    posed = FakeClock(NOW)
+    posed.insert(monkeypatch, clock)
+    _case_place(monkeypatch, lambda: posed.before_places(timedelta(minutes=25)))
+    maintain = places.with_write(monkeypatch, "vbkb.tasks.web_output.maintain")
+
+    result = world.sweep()
+
+    assert len(result.was_read) == 5
+    assert [len(call.kwargs["process"]) for call in maintain.calls] == [3, 2]
+    ids = [i for call in maintain.calls for i in call.kwargs["process"]]
+    assert len(set(ids)) == 5
+
+
+def test_folder_directory_is_there_before_the_reading(world, monkeypatch):
+    """The first run can read for days; the search at the workstation needs the folders at once."""
+    world.test_locations.config_change({"features": {"folder_directory": {"enabled": True}}})
+    world.case("Projekt", "1001_Halle")
+    directory = world.test_locations.memory / web_folder.FOLDER_DIRECTORY
+    there: list[bool] = []
+    _case_place(monkeypatch, lambda: there.append(directory.is_file()))
+
+    world.sweep()
+
+    assert there == [True]
+
+
 # === Afterwards: quote search, web output, folder directory =====================================
 
 
-def test_quote_search_after_the_run(world):
-    """After the run, for each read project without a reference."""
-    world.test_locations.config_change(
-        {
-            "features": {
-                "quote_search": {
-                    "enabled": True,
-                    "from": "Angebot",
-                    "to": "Projekt",
-                    "min_rarely": 2,
-                }
-            }
-        }
-    )
-    files = {"Anfrage.txt": "Anfrage Halle\n", "Preis.txt": "Preis 12\n"}
-    world.case("Angebot", "25001_Anfrage", files)
-    world.sweep()
-    world.case("Projekt", "1001_Halle", {**files, "Auftrag.txt": "Auftrag\n"})
+def _quote_search_on(world: World, **more) -> None:
+    values = {"enabled": True, "from": "Angebot", "to": "Projekt", "min_rarely": 2, **more}
+    world.test_locations.config_change({"features": {"quote_search": values}})
 
-    world.poll()
+
+def _remarks(world: World, kind: str, name: str) -> list[str]:
+    return dossier_parts.state_read(world.dossier(kind, name))["remarks"]
+
+
+QUOTE = {"Anfrage.txt": "Anfrage Halle\n", "Preis.txt": "Preis 12\n"}
+PROJECT = {**QUOTE, "Auftrag.txt": "Auftrag\n"}
+
+
+def test_quote_search_only_after_the_sweep(world):
+    """The poll reads the project, the next sweep links it, though it reads nothing; the web pages
+    of both follow."""
+    _quote_search_on(world)
+    world.case("Angebot", "25001_Anfrage", QUOTE)
+    world.sweep()
+    world.case("Projekt", "1001_Halle", PROJECT)
+
+    assert world.poll().was_read == ("Projekt 1001_Halle",)
+    assert _remarks(world, "Projekt", "1001_Halle") == []
+    pages = [
+        world.dossier(kind, name) / dossier_sheets.WEB_PAGE
+        for kind, name in (("Projekt", "1001_Halle"), ("Angebot", "25001_Anfrage"))
+    ]
+    for page in pages:
+        page.write_text("old", encoding="utf-8")
+
+    assert world.sweep().was_read == ()
 
     # The boxes are in the state; the page of an unfilled dossier shows them only after the AI.
-    (remark,) = dossier_parts.state_read(world.dossier("Projekt", "1001_Halle"))["remarks"]
+    (remark,) = _remarks(world, "Projekt", "1001_Halle")
     assert "hervorgegangen aus Angebot **25001**" in remark
-    (against,) = dossier_parts.state_read(world.dossier("Angebot", "25001_Anfrage"))["remarks"]
+    (against,) = _remarks(world, "Angebot", "25001_Anfrage")
     assert "beauftragt als Projekt **1001**" in against
+    assert all(page.read_text(encoding="utf-8") != "old" for page in pages)
+
+
+def test_a_reference_makes_no_case_due(world):
+    """Remarks lie in the memory: neither folder nor manifest changes."""
+    _quote_search_on(world)
+    world.case("Angebot", "25001_Anfrage", QUOTE)
+    world.case("Projekt", "1001_Halle", PROJECT)
+    world.sweep()
+    assert _remarks(world, "Projekt", "1001_Halle")
+
+    assert world.sweep().was_read == () and world.poll().was_read == ()
+
+
+def _stopped_after(world: World, monkeypatch, count: int) -> run.Iteration:
+    """A sweep that ends after `count` cases."""
+    with monkeypatch.context() as patch:
+        reading = _case_place(patch, None)
+        return _traverse(world, time_rule.RUN_TYPE_SWEEP, stop=lambda: len(reading.calls) >= count)
+
+
+def test_project_read_before_its_quote_is_linked_by_the_next_whole_sweep(world, monkeypatch):
+    _quote_search_on(world)
+    world.case("Angebot", "25001_Anfrage", QUOTE, time=DORMANT)
+    world.case("Projekt", "1001_Halle", PROJECT, time=FRESH)
+
+    assert _stopped_after(world, monkeypatch, 1).was_read == ("Projekt 1001_Halle",)
+    assert _remarks(world, "Projekt", "1001_Halle") == []
+
+    assert world.sweep().was_read == ("Angebot 25001_Anfrage",)
+    (remark,) = _remarks(world, "Projekt", "1001_Halle")
+    assert "hervorgegangen aus Angebot **25001**" in remark
+
+
+def test_two_quotes_of_which_one_is_read_give_no_wrong_reference(world, monkeypatch):
+    """The stopped sweep knows only one of the two and notes nothing; the whole one the hint."""
+    _quote_search_on(world)
+    world.case("Projekt", "1001_Halle", PROJECT, time=FRESH)
+    world.case("Angebot", "25001_Anfrage", QUOTE, time=FRESH - timedelta(days=5))
+    world.case("Angebot", "25002_Variante", QUOTE, time=DORMANT)
+
+    assert len(_stopped_after(world, monkeypatch, 2).was_read) == 2
+    assert _remarks(world, "Projekt", "1001_Halle") == []
+    assert _remarks(world, "Angebot", "25001_Anfrage") == []
+
+    world.sweep()
+    (remark,) = _remarks(world, "Projekt", "1001_Halle")
+    assert "**25001**" in remark and "**25002**" in remark
+    assert _remarks(world, "Angebot", "25001_Anfrage") == []
+
+
+def test_templates_count_as_common_once_all_cases_are_read(world, monkeypatch):
+    """While few cases are read, every template looks rare; the search waits for all of them."""
+    _quote_search_on(world, rarely_limit=2)
+    world.case("Projekt", "1001_Halle", PROJECT, time=FRESH)
+    world.case("Angebot", "25001_Anfrage", QUOTE, time=FRESH - timedelta(days=5))
+    world.case("Projekt", "1002_Lager", QUOTE, time=DORMANT)
+
+    _stopped_after(world, monkeypatch, 2)
+    world.sweep()
+
+    assert _remarks(world, "Projekt", "1001_Halle") == []
+
+
+def test_no_quote_search_without_a_whole_sweep(world, monkeypatch):
+    """Neither a poll nor a stopped sweep nor one for the next pending case only."""
+    for number in range(1001, 1004):
+        world.case("Projekt", f"{number}_Halle", time=FRESH)
+    search = places.with_write(monkeypatch, "vbkb.tasks.quote_search.search")
+
+    _stopped_after(world, monkeypatch, 1)
+    world.sweep(one=True)
+    world.poll()
+    assert search.calls == []
+
+    world.sweep()
+    assert len(search.calls) == 1
+
+
+def test_no_quote_search_if_a_case_could_not_be_read(world, monkeypatch, caplog):
+    """The drive went away while reading: the stock is incomplete. A case that is given up does
+    not hold up the search for good."""
+    world.case("Projekt", "1001_Halle")
+    search = places.with_write(monkeypatch, "vbkb.tasks.quote_search.search")
+    caplog.set_level(logging.INFO)
+
+    for error in (domain.Environment("drive gone"), RuntimeError("broken")):
+        with monkeypatch.context() as patch:
+            places.feed(patch, "vbkb.tasks.case_read.read", error=error)
+            assert world.sweep().failed
+    assert search.calls == []
+    assert "Quote search: waits for the next sweep" in caplog.text
+
+    def given_up(assignment, *_, **__):
+        return case_read.Result(assignment=assignment, was_read=False, manifest=None)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("vbkb.tasks.case_read.read", given_up)
+        assert world.sweep().failed
+    assert len(search.calls) == 1
+
+
+@pytest.mark.parametrize("mount_point", [False, True])
+def test_no_quote_search_if_the_volume_went_away_while_listing(
+    world, monkeypatch, caplog, mount_point
+):
+    """Many cases are missing at once. Without its share a mount point is an empty folder."""
+    world.case("Projekt", "1001_Halle")
+    volume = world.test_locations.volume("Projekt")
+    away = volume.with_name("away")
+    search = places.with_write(monkeypatch, "vbkb.tasks.quote_search.search")
+    caplog.set_level(logging.INFO)
+    real = case_read.list_files
+
+    def gone(*args, **more):
+        volume.rename(away)
+        if mount_point:
+            volume.mkdir()
+        return real(*args, **more)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(case_read, "list_files", gone)
+        assert world.sweep().overlooked
+    assert search.calls == []
+    assert "Quote search: waits for the next sweep" in caplog.text
+
+    if mount_point:
+        volume.rmdir()
+    away.rename(volume)
+    world.sweep()
+    assert len(search.calls) == 1
+
+
+def test_quote_search_runs_though_one_folder_cannot_be_listed(world, monkeypatch):
+    """A folder without read permission may stay so for good; it must not switch off the search."""
+    world.case("Projekt", "1001_Halle")
+    world.case("Projekt", "1002_Lager")
+    search = places.with_write(monkeypatch, "vbkb.tasks.quote_search.search")
+    places.feed(
+        monkeypatch, "vbkb.tasks.case_read.list_files", error=domain.Environment("access denied")
+    )
+
+    result = world.sweep()
+
+    assert len(result.overlooked) == len(result.was_read) == 1
+    assert len(search.calls) == 1
+
+
+@pytest.mark.parametrize("mount_point", [False, True])
+def test_no_quote_search_if_the_volume_went_away_in_a_collection_folder(
+    world, monkeypatch, mount_point
+):
+    """The collection folder is passed over, so none of its cases is ever listed."""
+    world.case("Projekt", "Archiv 2024/1001_Halle")
+    volume = world.test_locations.volume("Projekt")
+    search = places.with_write(monkeypatch, "vbkb.tasks.quote_search.search")
+    real = file_store.subfolder
+
+    def gone(path):
+        if path.name == "Archiv 2024" and path.exists():
+            volume.rename(volume.with_name("away"))
+            if mount_point:
+                volume.mkdir()
+        return real(path)
+
+    monkeypatch.setattr(file_store, "subfolder", gone)
+    result = world.sweep()
+
+    assert result.outcome is run.Outcome.FINISHED
+    assert result.overlooked == result.was_read == ()
+    assert search.calls == []
+
+
+def test_volumes_are_asked_once_after_listing_and_only_in_the_sweep(world, monkeypatch):
+    """However many folders cannot be listed. `--one` has no quote search either."""
+    for number in range(1001, 1004):
+        world.case("Projekt", f"{number}_Halle")
+    monkeypatch.setattr("vbkb.tasks.folder_directory.maintain", lambda _: None)
+    real = file_store.subfolder
+    steps = []
+
+    def not_listed(*_, **__):
+        steps.append("listed")
+        raise domain.Environment("access denied")
+
+    def subfolder(path):
+        steps.append(path)
+        return real(path)
+
+    monkeypatch.setattr(case_read, "list_files", not_listed)
+    monkeypatch.setattr(file_store, "subfolder", subfolder)
+
+    def since_listing(iterate, **more):
+        steps.clear()
+        iterate(**more)
+        return steps[steps.index("listed") :]
+
+    assert since_listing(world.poll) == ["listed"] * 3
+    assert since_listing(world.sweep, one=True) == ["listed"] * 3
+    *listed, first, second = since_listing(world.sweep)
+    assert listed == ["listed"] * 3
+    assert {first, second} == {world.test_locations.volume(k) for k in ("Projekt", "Angebot")}
 
 
 def test_web_output_after_a_run_with_work(world):
@@ -1038,7 +1366,7 @@ def test_customization_failing_in_a_run_without_work_costs_only_it(world, monkey
 
 
 def test_folder_directory_only_in_the_sweep(world):
-    """At the end of every sweep (also by hand), never in the poll."""
+    """In every sweep (also by hand), never in the poll."""
     world.test_locations.config_change({"features": {"folder_directory": {"enabled": True}}})
     world.case("Projekt", "1001_Halle")
     directory = world.test_locations.memory / web_folder.FOLDER_DIRECTORY
@@ -1081,7 +1409,7 @@ def _units(world: World) -> Path:
 
 def test_free_folders_only_document_index_and_poll_finds_new_ones(world):
     """A free folder gets only text, no dossier; the poll sees both drives. Plus the web page
-    (document index and web page, only the Files tab)."""
+    (document index and web page, only the Files tab) and the subfolders with the full texts."""
     general = _units(world)
     (general / "Geräte" / "Schweißgerät").mkdir(parents=True)
     (general / "Geräte" / "Schweißgerät" / "Prüfbericht.txt").write_text("P\n", encoding="utf-8")
@@ -1093,6 +1421,7 @@ def test_free_folders_only_document_index_and_poll_finds_new_ones(world):
     root = world.test_locations.memory / "Allgemein"
     assert sorted(p.name for p in root.iterdir()) == ["Geräte", "Projekte – Vorlagen"]
     assert sorted(p.name for p in (root / "Geräte").iterdir()) == [
+        "Schweißgerät",
         dossier_sheets.DOCUMENT_INDEX,
         dossier_sheets.WEB_PAGE,
     ]
@@ -1246,8 +1575,8 @@ def _breaks(*arguments, **more):
 @pytest.mark.parametrize(
     ("language", "shown"),
     [
-        ("de", ["Aufräumen", "Angebotssuche", "Webausgabe", "Ordnerverzeichnis"]),
-        ("en", ["Clean-up", "Quote search", "Web output", "Folder directory"]),
+        ("de", ["Aufräumen", "Ordnerverzeichnis", "Angebotssuche", "Webausgabe"]),
+        ("en", ["Clean-up", "Folder directory", "Quote search", "Web output"]),
     ],
 )
 def test_sweep_by_products_display_from_catalog_log_in_english(

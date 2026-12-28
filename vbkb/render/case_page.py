@@ -135,9 +135,8 @@ def _header(
     if state.get("still_not_incorporated"):
         lines.append(f"still_not_incorporated: {state['still_not_incorporated']}")
     lines.append(f"count_documents: {state['count_documents']}")
-    for name in ("deep_scan_state", "excluded"):
-        if state.get(name):
-            lines.append(f"{name}: {state[name]}")
+    if state.get("excluded"):
+        lines.append(f"excluded: {state['excluded']}")
     lines.append("tags: [" + ", ".join(state.get("tags") or ()) + "]")
     return "---\n" + "\n".join(lines) + "\n---"
 

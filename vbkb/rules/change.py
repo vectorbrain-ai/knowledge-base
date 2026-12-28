@@ -21,11 +21,9 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from vbkb import domain
-from vbkb.base import checksum
+from vbkb.base import checksum, rel_path_text
 from vbkb.config import registry
 from vbkb.rules import series_rule
-
-ATTACHMENT_SEPARATOR = " › "  # Mail attachment path: `<mail> › <name>`
 
 # The lists under `read.` that the imprint names (learned terms are already in them).
 READ_LIST = tuple(
@@ -138,9 +136,10 @@ def rating(value: Callable[[str], Any]) -> dict[str, Any]:
     """The imprint of the rating from the config (`value` like `Settings.value`), in the
     form of the manifest: core document terms, archives on/off, the lists under `read.`, the
     checksum of the page shape (`dossier.page` with `dossier.header_fields`) and a checksum over
-    everything. Only the checksum also counts the switch and the version of the series rule: the
-    fields of the manifest stay. Without header fields the page shape is the checksum of
-    `dossier.page` alone, as in the manifests from before the header fields counted."""
+    everything. Only the checksum also counts the switch and the version of the series rule and
+    the page limit of the text recognition: the fields of the manifest stay. Without header
+    fields the page shape is the checksum of `dossier.page` alone, as in the manifests from
+    before the header fields counted."""
     page, header = value("dossier.page"), value("dossier.header_fields")
     parts: dict[str, Any] = {
         "core_document_terms": list(value("read.core_documents")),
@@ -149,7 +148,8 @@ def rating(value: Callable[[str], Any]) -> dict[str, Any]:
         "page_shape": _checksum({"page": page, "header_fields": header} if header else page),
     }
     series = {"enabled": value("read.series_enabled"), "version": series_rule.VERSION}
-    return {**parts, "checksum": _checksum({**parts, "series": series})}
+    further = {"series": series, "ocr_pages": value("read.ocr_pages")}
+    return {**parts, "checksum": _checksum({**parts, **further})}
 
 
 # --- Comparison and duplicates --------------------------------------------------------------
@@ -177,7 +177,7 @@ def duplicates(entries: Iterable[domain.ManifestEntry]) -> tuple[Duplicate, ...]
     for entry in entries:
         groups.setdefault(entry.checksum, []).append(entry.rel_path)
         for attachment in entry.attachments:
-            rel_path = f"{entry.rel_path}{ATTACHMENT_SEPARATOR}{attachment.name}"
+            rel_path = f"{entry.rel_path}{rel_path_text.ARCHIVE_SEPARATOR}{attachment.name}"
             groups.setdefault(attachment.checksum, []).append(rel_path)
     return tuple(
         Duplicate(checksum=total, rel_paths=tuple(dict.fromkeys(rel_paths)))

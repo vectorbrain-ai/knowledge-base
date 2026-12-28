@@ -96,16 +96,17 @@ class Dossier:
     """What every dossier job needs.
 
     `number` is the number of the case. `skill` is the name of the skill from the config (with
-    `{tag}`; empty = none). `index_file` and `core_document_file` name the files owned by the
-    store (document index of the dossier, core document excerpt of the working copy).
-    `corrections` are the corrections from the notes, `hints` the extra hints of the config
-    (`features.facts.hint_dossier`).
+    `{tag}`; empty = none). `index_file`, `core_document_file` and `core_text_folder` name what
+    the store owns (document index of the dossier; core document extract and folder of the whole
+    texts in the working copy). `corrections` are the corrections from the notes, `hints` the
+    extra hints of the config (`features.facts.hint_dossier`).
     """
 
     number: str
     shape: page_shape.PageShape
     index_file: str
     core_document_file: str
+    core_text_folder: str
     company: Company = WITHOUT_COMPANY
     skill: str = ""
     corrections: tuple[str, ...] = ()
@@ -292,7 +293,7 @@ def _fields(
 def _caption(field: page_shape.Field) -> str:
     """The caption for the line of a field, in quotes and on one line; empty if there is none or
     it only repeats the name (`Open points` for `open_points`)."""
-    caption = _fold(field.caption)
+    caption = fold(field.caption)
     plain, name = (_NAME_GAP.sub("_", text.casefold()) for text in (caption, field.name))
     if not caption or plain == name:
         return ""
@@ -384,6 +385,9 @@ def _files(dossier: Dossier, *, new: bool = False) -> list[str]:
         "## Files",
         "",
         f"- {extract} are in `{dossier.core_document_file}`.",
+        "- Each extract holds only the beginning of its document. Read the extracts first. For "
+        f"what is still missing, search the whole texts in `{dossier.core_text_folder}` for "
+        "specific words and read only around the hits; never read a long one in full.",
         f"- The document index `{dossier.index_file}` can be large: only search it for a "
         "specific document, never read it in full.",
         "- The script sets `_Project.md`; do not write it.",
@@ -491,7 +495,7 @@ def _previous(
     if content := answer_lines.page_lines(fields, shape.value_lists, fits):
         lines += ["Previous content:", "", *content, ""]
     old = [
-        f"{_fold(name)}: {text}"
+        f"{fold(name)}: {text}"
         for name, content in value.items()
         if name not in fits
         for entry in (content if isinstance(content, list) else [content])
@@ -506,9 +510,9 @@ def _previous(
 def _plain(value: Any) -> str:
     """Any stored value as text; an object names its fields."""
     if isinstance(value, Mapping):
-        return "; ".join(f"{key}: {_fold(_plain(v))}" for key, v in value.items() if v)
+        return "; ".join(f"{key}: {fold(_plain(v))}" for key, v in value.items() if v)
     if isinstance(value, list):
-        return ", ".join(_fold(_plain(entry)) for entry in value)
+        return ", ".join(fold(_plain(entry)) for entry in value)
     return "" if value is None else str(value)
 
 
@@ -655,20 +659,20 @@ def bundle(
     return result
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip()
 
 
 def extract(document: Document, limit: int) -> str:
     """The text excerpt: whitespace folded, for mails From/To/Subject/Date first; together at most
     `limit` characters."""
-    text = _fold(document.text)
+    text = fold(document.text)
     if document.mail is not None:
         mail = document.mail
         header = (
             f"From: {mail.from_} | To: {mail.enabled} | Subject: {mail.subject} | Date: {mail.date}"
         )
-        text = f"{_fold(header)} {text}".strip()
+        text = f"{fold(header)} {text}".strip()
     return text[:limit]
 
 

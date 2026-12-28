@@ -3,7 +3,7 @@ ledger.
 
 One writer (the tick of the service) recomputes everything each time from ledger, config and
 time of day; there is no remembered state. `_pulse.json` is for the skills at the workstation
-(last runs per trace, quiet window, alarm threshold, notices, open faults, failed cases, what
+(last reading run, quiet window, alarm threshold, notices, open faults, failed cases, what
 has been running since when), `_state.js` for the start page (time, alarm threshold, incidents,
 what has been running since when). Both say the same, only in their own form.
 
@@ -25,7 +25,7 @@ computer does not turn the start page red.
 
 import dataclasses
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -40,13 +40,9 @@ from vbkb.tasks import feedback
 
 ALARM_TICKS = 6
 BASE_SCAN = "base_scan"
-DEEP_SCAN = "deep_scan"
 
-# Which runs belong to which trace and by what "processed" is counted.
-_TRACES = {
-    BASE_SCAN: (frozenset({"case", "sweep", "poll"}), domain.AttemptType.CASE),
-    DEEP_SCAN: (frozenset({"deep_scan"}), domain.AttemptType.DEPTH_CASE),
-}
+# The run types that read cases.
+_READING = frozenset({"case", "sweep", "poll", "deep_scan"})
 _WEEKDAY = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _PREFIX_NOT_READABLE = "Ledger unreadable: "
 # Size in KB with which the heartbeat asks the connector per category whether it could start.
@@ -115,7 +111,10 @@ def pulse_content(
     """The content of `_pulse.json`; `ledger.NotReadable` if reading
     fails."""
     events = ledger.fault_event(book)
-    content: dict[str, Any] = dict(_traces(book))
+    content: dict[str, Any] = {}
+    last = _last_reading(book)
+    if last is not None:
+        content[BASE_SCAN] = last
     content["window"] = _window(round_)
     content["alarm_min"] = alarm_min(round_)
     content["notices"] = _notices(round_)
@@ -277,7 +276,7 @@ def _window(round_: settings.Settings) -> dict[str, Any]:
 
 
 def _notices(round_: settings.Settings) -> dict[str, Any]:
-    target = feedback.target(round_, service=True)
+    target = feedback.target(round_)
     if target is None:
         return {"enabled": False}
     inbox = locations.compose(round_).inbox
@@ -293,21 +292,23 @@ def _notices(round_: settings.Settings) -> dict[str, Any]:
     }
 
 
-def _traces(book: ledger.Ledger) -> Mapping[str, dict[str, Any]]:
-    """Per trace the last run that ended without error: its end and the number of its cases.
-    A trace without such a run is missing."""
+def _last_reading(book: ledger.Ledger) -> dict[str, Any] | None:
+    """The last reading run that ended without error: its end and the number of its cases;
+    `None` without such a run."""
+    ends = [
+        e
+        for e in ledger.events(book, event=domain.Event.RUN_FINISH)
+        if e.text is None and e.run_type in _READING
+    ]
+    if not ends:
+        return None
+    last = ends[-1]
     begin = {e.run: e for e in ledger.events(book, event=domain.Event.RUN_BEGIN)}
-    ends = [e for e in ledger.events(book, event=domain.Event.RUN_FINISH) if e.text is None]
-    traces: dict[str, dict[str, Any]] = {}
-    for name, (run_types, kind) in _TRACES.items():
-        last = next((e for e in reversed(ends) if e.run_type in run_types), None)
-        if last is None:
-            continue
-        beginning = begin.get(last.run)
-        attempts = ledger.attempts(book, types=[kind], to=beginning.id) if beginning else []
-        cases = {v.dossier_id for v in attempts if v.run == last.run}
-        traces[name] = {"time": clock.time_fact(last.time), "process": len(cases)}
-    return traces
+    beginning = begin.get(last.run)
+    types = [domain.AttemptType.CASE]
+    attempts = ledger.attempts(book, types=types, to=beginning.id) if beginning else []
+    cases = {v.dossier_id for v in attempts if v.run == last.run}
+    return {"time": clock.time_fact(last.time), "process": len(cases)}
 
 
 def _running(book: ledger.Ledger) -> dict[str, str] | None:
@@ -323,33 +324,21 @@ def _running(book: ledger.Ledger) -> dict[str, str] | None:
     return {"run_type": str(newest.run_type), "since": clock.time_fact(newest.time)}
 
 
-_CASE_TYPES = (domain.AttemptType.CASE, domain.AttemptType.DEPTH_CASE)
-
-
 def _fix(book: ledger.Ledger, since: datetime) -> list[tally_rule.Fix]:
-    """The cases (reading and deep scan) that had failed and were read again with an end from
-    `since` on."""
-    attempts = ledger.attempts(book, types=_CASE_TYPES)
-    once_more = ledger.once_more_lines(book)
-    return [
-        fix
-        for kind in _CASE_TYPES
-        for fix in tally_rule.fix(kind=kind, attempts=attempts, once_more=once_more, since=since)
-    ]
+    """The cases that had failed and were read again with an end from `since` on."""
+    return tally_rule.fix(
+        attempts=ledger.attempts(book, types=[domain.AttemptType.CASE]),
+        once_more=ledger.once_more_lines(book),
+        since=since,
+    )
 
 
 def _failures(book: ledger.Ledger) -> list[tally_rule.Failed]:
-    """The cases that are now abandoned (reading and deep scan), the most recent first."""
-    types = _CASE_TYPES
-    attempts = ledger.attempts(book, types=types)
-    once_more = ledger.once_more_lines(book)
-    per_dossier: dict[str, tally_rule.Failed] = {}
-    for kind in types:
-        for case in tally_rule.failures(kind=kind, attempts=attempts, once_more=once_more):
-            so_far = per_dossier.get(case.dossier_id)
-            if so_far is None or so_far.since < case.since:
-                per_dossier[case.dossier_id] = case
-    return sorted(per_dossier.values(), key=lambda g: (g.since, g.dossier_id), reverse=True)
+    """The cases that are now abandoned, the most recent first."""
+    return tally_rule.failures(
+        attempts=ledger.attempts(book, types=[domain.AttemptType.CASE]),
+        once_more=ledger.once_more_lines(book),
+    )
 
 
 # --- _state.js --------------------------------------------------------------------------------

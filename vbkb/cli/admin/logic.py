@@ -252,12 +252,7 @@ class Admin:
         value = {**values, **chosen}.__getitem__
         now = clock.now()
         quiet = time_rule.quiet_rest(value)
-        archive = time_rule.legacy_rest(
-            quiet,
-            start=value("times.legacy_window_start"),
-            end=value("times.legacy_window_end"),
-            rest_days=frozenset(value("times.legacy_rest_days")),
-        )
+        archive = time_rule.legacy_from(value)
         wake = time_rule.wake_from(value)
         saving = time_rule.energy_saving(quiet)
         following = time_rule.next_wake(now, wake) if saving else None

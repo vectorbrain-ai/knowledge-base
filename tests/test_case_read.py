@@ -6,6 +6,7 @@ A run is re-enacted here as in operation: find folders, assign
 run --case`.
 """
 
+import contextlib
 import dataclasses
 import email.message
 import email.policy
@@ -25,20 +26,29 @@ from tests.environment import access, places
 from tests.environment import locations as test_locations
 from tests.environment.locations import time_set
 from vbkb import domain
-from vbkb.base import checksum, log
+from vbkb.base import checksum, files, log, rel_path_text
 from vbkb.config import locations, settings
 from vbkb.flows import ai_round
-from vbkb.rules import change
+from vbkb.rules import change, document_rule
 from vbkb.storage import (
     ai_cache,
+    analyses,
     dossier_key,
     dossier_parts,
     dossier_sheets,
     file_store,
     ledger,
     manifest,
+    text_cache,
 )
-from vbkb.tasks import case_read, document_ai, dossier_assignment, parties_occurrences, reader
+from vbkb.tasks import (
+    case_read,
+    document_ai,
+    dossier_assignment,
+    parties_occurrences,
+    read_pipeline,
+    reader,
+)
 
 TIME = datetime(2030, 3, 4, 10, 20, 30)
 PATTERN = r"^(?P<number>\d{4,5})[ _](?P<name>.+)$"
@@ -451,7 +461,6 @@ def test_new_single_file_is_in_the_document_index(world):
 def test_read_in_keeps_the_keywords_in_the_document_index(world):
     """The read-in writes the document index with the keywords from the
     cache, like the documents run — they do not vanish until the next AI run."""
-    world.config({"features": {"deep_scan": {"enabled": True}}})
     case = world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
     _read(world, "Projekt", "1001_Halle")
     ai_cache.keywords_save(
@@ -476,7 +485,6 @@ def _facts_store(world: World, content: bytes, facts: dict) -> None:
         checksum=checksum.from_bytes(content),
         facts=facts,
         job="example",
-        full=False,
         total_look_up=False,
         model="example",
     )
@@ -496,11 +504,10 @@ def _index_of_the_documents_run(world: World, dossier_id: str, dossier: Path) ->
         run=RUN,
         names=lambda _: "1001_Halle",
         values=features.value_documents,
-        keywords=features.switch.keywords,
         facts=features.switch.facts,
         max_bundle=0,
     )
-    assert result.index and result.bundle == 0
+    assert result.bundle == 0
     return _index(dossier)
 
 
@@ -508,7 +515,7 @@ def _index_of_the_documents_run(world: World, dossier_id: str, dossier: Path) ->
 def test_read_in_and_documents_run_write_the_same_index(world, facts_on):
     """Same case, same text from both, also the number without facts; if the project page has no
     section from facts, the facts are switched off and the number is missing in both."""
-    config = {"features": {"deep_scan": {"enabled": True}}}
+    config = {}
     if not facts_on:
         config["dossier"] = {"page": [{"title": "Text", "source": "fixed", "text": "Hallo"}]}
     world.config(config)
@@ -525,6 +532,51 @@ def test_read_in_and_documents_run_write_the_same_index(world, facts_on):
     assert (figure in index) == facts_on
     assert ("ohne Angaben" in index) == facts_on
     assert _index_of_the_documents_run(world, result.assignment.dossier_id, dossier) == index
+
+
+def test_both_write_a_series_in_the_root_folder_and_its_remark_the_same(world):
+    files = {f"Leer_{day:02d}.txt": "\n" for day in range(1, 11)}
+    world.case("Projekt", "1001_Halle", files)
+    result = _read(world, "Projekt", "1001_Halle")
+
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    index = _index(dossier)
+    assert "## (Stammordner)\n- Serie: leer_#.txt — 10 Dateien" in index
+    assert " · Stichprobe ohne Text\n" in index
+    assert _index_of_the_documents_run(world, result.assignment.dossier_id, dossier) == index
+
+
+def test_both_count_a_locked_loose_file_the_same(world, monkeypatch):
+    """The loose file gives no result this time and its content also lies in the archive: that copy
+    does not take its place, neither in the state nor in the index of either writer, nor on the
+    web page."""
+    world.config({"features": {"archives": {"enabled": True}}})
+    case = world.case(
+        "Projekt",
+        "1001_Halle",
+        {"Bericht.txt": "Bericht\n", "Paket.zip": _zip({"Bericht.txt": b"Bericht\n"})},
+    )
+    # Otherwise the documents run would note the archive without text under the name of its AI
+    _facts_store(world, (case / "Paket.zip").read_bytes(), {})
+    real = reader.read
+    loose = (case / "Bericht.txt").resolve()
+
+    def read(path, **arguments):
+        if Path(path).resolve() == loose:
+            raise domain.Environment("locked")
+        return real(path, **arguments)
+
+    monkeypatch.setattr(reader, "read", read)
+    result = _read(world, "Projekt", "1001_Halle")
+
+    assert [o.rel_path for o in result.manifest.without_result] == ["Bericht.txt"]
+    assert "Paket.zip › Bericht.txt" in {d.rel_path for d in result.manifest.files}
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    index = _index(dossier)
+    assert "Dateien: 1 ·" in index
+    assert dossier_parts.state_read(dossier)["count_documents"] == 1
+    assert _index_of_the_documents_run(world, result.assignment.dossier_id, dossier) == index
+    assert "Dateien (1)" in (dossier / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
 
 
 def test_series_growth_changes_only_counter_and_period(world):
@@ -575,8 +627,8 @@ def test_series_in_the_root_folder(world):
     result = _read(world, "Projekt", "1001_Halle")
 
     (series,) = result.manifest.series_list
-    assert series.rel_path == case_read.STEM_FOLDER
-    assert {d.series for d in result.manifest.files} == {case_read.STEM_FOLDER}
+    assert series.rel_path == manifest.STEM_FOLDER
+    assert {d.series for d in result.manifest.files} == {manifest.STEM_FOLDER}
     index = _index(_dossier(world, "Projekt", "1001_Halle"))
     assert "## (Stammordner)\n- Serie: bericht_#.txt — 8 Dateien" in index
 
@@ -709,7 +761,6 @@ def test_dossier_of_another_folder_is_not_touched(world):
         foreign,
         dossier=dossier,
         dossier_name=dossier.name,
-        new=False,
         marker=dossier_assignment.Marker.FAILED,
     )
 
@@ -770,7 +821,9 @@ def test_locked_file_is_missing_singly(world):
     with access.locked(case / "offen.txt"):
         result = _read(world, "Projekt", "1001_Halle")
 
-    assert [o.rel_path for o in result.manifest.without_result] == ["offen.txt"]
+    assert [(o.rel_path, o.checksum) for o in result.manifest.without_result] == [
+        ("offen.txt", None)
+    ]
     assert [d.rel_path for d in result.manifest.files] == ["a.txt"]
     dossier = _dossier(world, "Projekt", "1001_Halle")
     index = _index(dossier)
@@ -842,7 +895,9 @@ def test_first_timeout_is_missing_only_singly(world, monkeypatch):
     dossier = _dossier(world, "Projekt", "1001_Halle")
 
     first_one = _read(world, "Projekt", "1001_Halle")
-    assert [o.rel_path for o in first_one.manifest.without_result] == ["lang.txt"]
+    assert [(o.rel_path, o.checksum) for o in first_one.manifest.without_result] == [
+        ("lang.txt", checksum.from_bytes(b"zwei\n"))
+    ]
     assert [d.rel_path for d in first_one.manifest.files] == ["a.txt"]
     assert "lang.txt" not in _index(dossier)
     assert "Nicht lesbar" not in _inventory_text(dossier)
@@ -1017,6 +1072,20 @@ def test_occurrences_are_in_the_manifest(world):
     )
 
 
+def test_occurrences_only_from_the_beginning(world):
+    """The whole text is read, but the parties get the occurrences of its beginning only."""
+    letter = "Muster GmbH\nHauptstraße 1\n{} Musterstadt\n"
+    text = letter.format("12345") + "x\n" * document_rule.BEGINNING_CHAR + letter.format("54321")
+    world.case("Projekt", "1001_Halle", {"Brief.txt": text})
+    result = _read(
+        world, "Projekt", "1001_Halle", features=case_read.Features(parties=_parties(world))
+    )
+    (discovery,) = result.manifest.occurrences.occurrences
+    assert "12345" in discovery.text
+    total = result.manifest.files[0].checksum
+    assert text_cache.read(world.test_locations.work_dir, total).text == text
+
+
 def test_occurrences_from_the_config(world):
     """Without features passed in, the read-in looks for the
     occurrences if `features.parties.enabled`; environment and postal code pattern
@@ -1175,6 +1244,80 @@ def test_unreadable_file_stays_without_text_when_its_content_is_read_in_the_arch
     assert "ohne Text: 2" in index  # the loose file and the archive itself
 
 
+def test_with_text_says_whether_more_than_blanks_was_read(world):
+    world.config({"features": {"archives": {"enabled": True}}})
+    world.case(
+        "Projekt",
+        "1001_Halle",
+        {
+            "voll.txt": "Text",
+            "leer.txt": " \n\t",
+            "bild.jpg": b"JPG",
+            "Paket.zip": _zip({"innen.txt": b"Innen"}),
+        },
+    )
+    result = _read(world, "Projekt", "1001_Halle")
+    assert {d.rel_path: d.with_text for d in result.manifest.files} == {
+        "voll.txt": True,
+        "leer.txt": False,
+        "bild.jpg": False,
+        "Paket.zip": False,
+        "Paket.zip › innen.txt": True,
+    }
+
+
+@pytest.mark.parametrize("kind", [domain.UnitError, domain.Timeout, domain.Environment])
+def test_failed_rereading_of_a_cut_text_leaves_the_manifest_lines(world, monkeypatch, kind):
+    """After `read.ocr_pages` was raised, a scan cut off before cannot be read: its line, its text
+    and its occurrences stay, and it is listed as without result until it is given up."""
+    world.config({"features": {"archives": {"enabled": True}}})
+    archive = _zip({"innen.txt": b"Innen 12345 Neustadt"})
+    world.case(
+        "Projekt",
+        "1001_Halle",
+        {"a.txt": "eins", "scan.txt": "Lose 12345 Neustadt", "Paket.zip": archive},
+    )
+    real = reader.read
+    names = {"scan.txt", "innen.txt"}
+
+    def cut(path, **arguments):
+        was_read = real(path, **arguments)
+        if Path(path).name not in names:
+            return was_read
+        return dataclasses.replace(was_read, truncated=True, ocr_limit=30)
+
+    def fails(path, **arguments):
+        if Path(path).name in names:
+            raise kind("geht nicht")
+        return real(path, **arguments)
+
+    features = case_read.Features(parties=_parties(world))
+    monkeypatch.setattr(reader, "read", cut)
+    before = _read(world, "Projekt", "1001_Halle", features=features).manifest
+    assert before.without_result == () and before.occurrences.occurrences
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    index, inventory = _index(dossier), _inventory_text(dossier)
+
+    world.config({"read": {"ocr_pages": 300}})
+    monkeypatch.setattr(reader, "read", fails)
+    for _ in range(2):
+        after = _read(world, "Projekt", "1001_Halle", features=features).manifest
+        assert (after.files, after.occurrences) == (before.files, before.occurrences)
+        assert {(o.rel_path, o.checksum) for o in after.without_result} == {
+            ("scan.txt", checksum.from_bytes(b"Lose 12345 Neustadt")),
+            ("Paket.zip", checksum.from_bytes(archive)),
+        }
+        (inside,) = [o.reason for o in after.without_result if o.rel_path == "Paket.zip"]
+        assert inside.startswith("Paket.zip › innen.txt: ")
+        assert all(o.was_read for o in after.without_result)
+        assert _without_state(_index(dossier)) == _without_state(index)
+        assert _inventory_text(dossier) == inventory
+    if kind is not domain.Environment:
+        third = _read(world, "Projekt", "1001_Halle", features=features).manifest
+        assert (third.files, third.without_result) == (before.files, ())
+        assert _inventory_text(dossier) == inventory
+
+
 def test_archive_is_read_only_once(world, monkeypatch):
     """A second run does not open an unchanged archive
     again; the result is the same."""
@@ -1309,10 +1452,545 @@ def test_mail_with_feature_off_without_members(world):
     assert [a.name for a in line.attachments] == ["Eins.txt"]
 
 
+# === Full-text sheets ===========================================================================
+
+
+def _archives_on(world: World) -> None:
+    world.config({"features": {"archives": {"enabled": True}}})
+
+
+def _sheets(dossier: Path) -> list[str]:
+    return sorted(a.rel_path for a in analyses.existing_one(dossier))
+
+
+def _sheet(dossier: Path, rel_path: str) -> str:
+    return analyses.path(dossier, rel_path).read_text(encoding="utf-8")
+
+
+def _change(case: Path, rel_path: str, content: str | bytes, *, hour: int = 1) -> None:
+    (case / rel_path).write_bytes(test_locations.as_bytes(content))
+    _times(case, {rel_path: TIME + timedelta(hours=hour)}, folder_time=TIME + timedelta(hours=hour))
+
+
+def _reader_fails(monkeypatch, kind: type[Exception], *names: str) -> None:
+    real = reader.read
+
+    def read(path, **arguments):
+        if Path(path).name in names:
+            raise kind("geht nicht")
+        return real(path, **arguments)
+
+    monkeypatch.setattr(reader, "read", read)
+
+
+def _forget_text(world: World, content: str) -> None:
+    total = checksum.from_bytes(test_locations.as_bytes(content))
+    (world.test_locations.work_dir / text_cache.FOLDER / f"{total}{text_cache.EXTENSION}").unlink()
+
+
+def test_every_read_file_gets_a_sheet(world):
+    """The mail, its attachments and the contents of a packed file too, the packed file itself and
+    a file without a reader not."""
+    _archives_on(world)
+    long_text = "Zeile\n" * document_rule.BEGINNING_CHAR
+    world.case(
+        "Projekt",
+        "1001_Halle",
+        {
+            "Plaene/Brief.txt": long_text,
+            "Liste.csv": "a;b\n",
+            "Bild.jpg": b"JPG",
+            "Post.eml": _post({"Eins.txt": b"Inhalt eins\n"}),
+            "Paket.zip": _zip({"Unter/Neu.txt": b"neu\n", "Bild2.jpg": b"JPG 2"}),
+        },
+    )
+    result = _read(world, "Projekt", "1001_Halle")
+
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == [
+        "Liste.csv",
+        "Paket.zip › Unter/Neu.txt",
+        "Plaene/Brief.txt",
+        "Post.eml",
+        "Post.eml › Eins.txt",
+    ]
+    assert (dossier / "Plaene" / "Analysis_Brief.txt.md").is_file()
+    assert long_text in _sheet(dossier, "Plaene/Brief.txt")
+    inside = _sheet(dossier, "Paket.zip › Unter/Neu.txt")
+    assert "# Dokument – Neu.txt (1001_Halle)" in inside
+    assert "Quelle: `Paket.zip › Unter/Neu.txt` · [[_Project]]" in inside
+    assert result.manifest.without_result == ()
+
+
+def test_attachment_that_also_lies_loose_gets_no_second_sheet(world):
+    """It loses the one it had as soon as the content lies loose too."""
+    case = world.case("Projekt", "1001_Halle", {"Post.eml": _post({"Eins.txt": b"Inhalt eins\n"})})
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == ["Post.eml", "Post.eml › Eins.txt"]
+
+    _change(case, "Eins.txt", "Inhalt eins\n")
+    _read(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == ["Eins.txt", "Post.eml"]
+
+
+def test_series_are_read_whole(world):
+    world.case("Projekt", "1001_Halle", _report(10))
+    result = _read(world, "Projekt", "1001_Halle")
+
+    lines = result.manifest.files
+    assert len(lines) == 10
+    assert all(line.series == "Berichte" and line.with_text for line in lines)
+    work_dir = world.test_locations.work_dir
+    assert all(text_cache.read(work_dir, line.checksum) is not None for line in lines)
+    assert _sheets(_dossier(world, "Projekt", "1001_Halle")) == sorted(_report(10))
+
+
+def test_series_members_give_no_occurrences(world):
+    world.case(
+        "Projekt",
+        "1001_Halle",
+        {name: f"{text}12345 Musterstadt\n" for name, text in _report(10).items()},
+    )
+    result = _read(
+        world, "Projekt", "1001_Halle", features=case_read.Features(parties=_parties(world))
+    )
+    assert {line.series for line in result.manifest.files} == {"Berichte"}
+    assert result.manifest.occurrences.occurrences == ()
+
+
+def test_photos_stay_unread(world):
+    world.case(
+        "Projekt", "1001_Halle", {f"Fotos/IMG_{n:02d}.jpg": f"JPG {n}".encode() for n in range(10)}
+    )
+    result = _read(world, "Projekt", "1001_Halle")
+
+    assert len(result.manifest.files) == 10
+    assert ledger.attempts(world.book, types=[domain.AttemptType.READ]) == []
+    assert list(_dossier(world, "Projekt", "1001_Halle").rglob("Analysis_*")) == []
+
+
+def test_volume_gone_after_reading_leaves_no_manifest(world, monkeypatch):
+    """The attempt does not count, sheets and page stay, and the texts need not be read again."""
+    case = world.case("Projekt", "1001_Halle", {"a.txt": "eins\n", "b.txt": "zwei\n"})
+    first_one = _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    manifest.delete(world.test_locations.work_dir, first_one.assignment.dossier_id)
+    (case / "b.txt").unlink()
+    _change(case, "c.txt", "drei\n")
+    before = _snapshot(dossier)
+    gone = access.rel_path(case, immediately=False)
+    real = read_pipeline.read
+
+    def read(jobs, **arguments):
+        result = real(jobs, **arguments)
+        gone.leave()
+        return result
+
+    with monkeypatch.context() as patch, _back_again(gone):
+        patch.setattr(read_pipeline, "read", read)
+        for _ in range(3):
+            if gone.is_rel_path:
+                gone.return_again()
+            with pytest.raises(domain.Environment):
+                _read(world, "Projekt", "1001_Halle")
+
+    assert _case_attempts(world)[-1].result is domain.Result.ENVIRONMENT
+    assert manifest.stock(world.test_locations.work_dir) == {}
+    assert _snapshot(dossier) == before
+    total = checksum.from_bytes(b"drei\n")
+    assert text_cache.read(world.test_locations.work_dir, total).text == "drei\n"
+    assert _read(world, "Projekt", "1001_Halle").was_read
+    assert _sheets(dossier) == ["a.txt", "c.txt"]
+
+
+@contextlib.contextmanager
+def _back_again(removal: access.Removal):
+    try:
+        yield
+    finally:
+        if removal.is_rel_path:
+            removal.return_again()
+
+
+def test_locked_archive_keeps_the_sheets_of_its_members(world):
+    """The night after it is read again, what is no longer in it loses its sheet: the manifest of
+    the night before does not know the contents."""
+    _archives_on(world)
+    case = world.case(
+        "Projekt", "1001_Halle", {"Paket.zip": _zip({"a.txt": b"eins\n", "b.txt": b"zwei\n"})}
+    )
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    both = ["Paket.zip › a.txt", "Paket.zip › b.txt"]
+    assert _sheets(dossier) == both
+
+    _change(case, "Paket.zip", _zip({"a.txt": b"eins\n"}))
+    with access.locked(case / "Paket.zip"):
+        result = _read(world, "Projekt", "1001_Halle")
+    assert [o.rel_path for o in result.manifest.without_result] == ["Paket.zip"]
+    assert _sheets(dossier) == both
+
+    _read(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == ["Paket.zip › a.txt"]
+
+
+@pytest.mark.parametrize("kind", [domain.UnitError, domain.Timeout, domain.Environment])
+def test_failed_rereading_keeps_the_good_sheet(world, monkeypatch, kind):
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    good = _sheet(dossier, "a.txt")
+
+    _forget_text(world, "eins\n")
+    _reader_fails(monkeypatch, kind, "a.txt")
+    for _ in range(3):
+        _read(world, "Projekt", "1001_Halle")
+        assert _sheet(dossier, "a.txt") == good
+
+
+def test_unreadable_file_gets_a_placeholder_with_the_reason(world, monkeypatch):
+    """A first timeout and a problem of the machine are provisional; a given-up file says so."""
+    _archives_on(world)
+    world.case(
+        "Projekt",
+        "1001_Halle",
+        {
+            "kaputt.txt": "eins\n",
+            "Paket.zip": _zip({"innen.txt": b"zwei\n"}),
+            "lang.txt": "drei\n",
+            "weg.txt": "vier\n",
+        },
+    )
+    kinds = {
+        "kaputt.txt": domain.UnitError,
+        "innen.txt": domain.UnitError,
+        "lang.txt": domain.Timeout,
+        "weg.txt": domain.Environment,
+    }
+
+    def read(path, **arguments):
+        raise kinds[Path(path).name]("geht nicht")
+
+    monkeypatch.setattr(reader, "read", read)
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+
+    def reasons() -> dict[str, str]:
+        return {w: analyses.header_read(dossier, w)["reason"] for w in _sheets(dossier)}
+
+    _read(world, "Projekt", "1001_Halle")
+    expected = {
+        "Paket.zip › innen.txt": "error",
+        "kaputt.txt": "error",
+        "lang.txt": "timeout",
+        "weg.txt": "environment",
+    }
+    assert reasons() == expected
+    for rel_path in ("lang.txt", "weg.txt"):
+        assert "gerade nicht lesbar" in _sheet(dossier, rel_path)
+    broken = _sheet(dossier, "kaputt.txt")
+    assert "Sie ließ sich nicht lesen." in broken
+    assert "‚versuch's nochmal bei Projekt 1001‘" in broken
+
+    _read(world, "Projekt", "1001_Halle")
+    third = _read(world, "Projekt", "1001_Halle").manifest
+    assert [o.rel_path for o in third.without_result] == ["weg.txt"]
+    assert reasons() == expected
+    assert "gerade nicht lesbar" not in _sheet(dossier, "lang.txt")
+
+    # Read in another case in the meantime (after "try again" there): the sheet gets the text.
+    entry = text_cache.Entry(kind="txt", text_source="klartext", text="eins", truncated=False)
+    text_cache.store(world.test_locations.work_dir, checksum.from_bytes(b"eins\n"), entry)
+    _read(world, "Projekt", "1001_Halle")
+    assert "## Volltext\n\n```\neins\n```" in _sheet(dossier, "kaputt.txt")
+
+
+def test_more_text_read_in_another_case_reaches_the_sheet(world, monkeypatch):
+    """One text per content: after `read.ocr_pages` was raised, the other case reads more of it."""
+    for name in ("1001_Halle", "1002_Lager"):
+        world.case("Projekt", name, {"scan.txt": "Seite 1, Seite 2\n"})
+    real = reader.read
+
+    def cut(path, **arguments):
+        was_read = real(path, **arguments)
+        return dataclasses.replace(was_read, text="Seite 1", truncated=True, ocr_limit=1)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reader, "read", cut)
+        _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    assert "Seite 2" not in _sheet(dossier, "scan.txt")
+
+    world.config({"read": {"ocr_pages": 300}})
+    _read(world, "Projekt", "1002_Lager")
+    _read(world, "Projekt", "1001_Halle")
+    assert "Seite 2" in _sheet(dossier, "scan.txt")
+
+
+def test_sheet_that_cannot_be_written_does_not_cost_the_case(world, caplog):
+    """The next sweep writes it; for the content of a packed file its container is named."""
+    _archives_on(world)
+    case = world.case(
+        "Projekt", "1001_Halle", {"a.txt": "eins\n", "Paket.zip": _zip({"b.txt": b"zwei\n"})}
+    )
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    packed = _zip({"b.txt": b"zwei neu\n"})
+    _change(case, "a.txt", "eins neu\n")
+    _change(case, "Paket.zip", packed)
+
+    inside = "Paket.zip › b.txt"
+    with (
+        access.locked(analyses.path(dossier, "a.txt")),
+        access.locked(analyses.path(dossier, inside)),
+    ):
+        result = _read(world, "Projekt", "1001_Halle")
+    assert {(o.rel_path, o.checksum) for o in result.manifest.without_result} == {
+        ("a.txt", checksum.from_bytes(b"eins neu\n")),
+        ("Paket.zip", checksum.from_bytes(packed)),
+    }
+    assert all(o.was_read for o in result.manifest.without_result)
+    assert {line.rel_path for line in result.manifest.files} == {"a.txt", "Paket.zip", inside}
+    assert _case_attempts(world)[-1].result is domain.Result.OK
+    assert any(inside in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+    assert "neu" not in _sheet(dossier, "a.txt")
+
+    assert _due(world, "Projekt", "1001_Halle") is change.Reason.WITHOUT_RESULT
+    assert _read(world, "Projekt", "1001_Halle").manifest.without_result == ()
+    assert "eins neu" in _sheet(dossier, "a.txt")
+    assert "zwei neu" in _sheet(dossier, inside)
+
+
+def test_sheet_of_a_member_that_cannot_be_deleted_goes_the_next_time(world):
+    _archives_on(world)
+    case = world.case(
+        "Projekt", "1001_Halle", {"Paket.zip": _zip({"a.txt": b"eins\n", "b.txt": b"zwei\n"})}
+    )
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    _change(case, "Paket.zip", _zip({"a.txt": b"eins\n"}))
+
+    with access.locked(analyses.path(dossier, "Paket.zip › b.txt")):
+        result = _read(world, "Projekt", "1001_Halle")
+    assert [(o.rel_path, o.was_read) for o in result.manifest.without_result] == [
+        ("Paket.zip", True)
+    ]
+
+    assert _read(world, "Projekt", "1001_Halle").manifest.without_result == ()
+    assert _sheets(dossier) == ["Paket.zip › a.txt"]
+
+
+def test_entry_without_result_says_whether_the_content_was_read(world, monkeypatch):
+    """A failed content and a locked sheet of the same container are two entries. A placeholder
+    that cannot be written does not turn a failed content into a read one."""
+    _archives_on(world)
+    package = _zip({"gut.txt": b"eins\n", "weg.txt": b"zwei\n"})
+    case = world.case("Projekt", "1001_Halle", {"Paket.zip": package, "weg.txt": "drei\n"})
+    _reader_fails(monkeypatch, domain.Environment, "weg.txt")
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    _change(case, "Paket.zip", _zip({"gut.txt": b"eins neu\n", "weg.txt": b"zwei\n"}))
+    _change(case, "weg.txt", "drei neu\n")
+
+    with (
+        access.locked(analyses.path(dossier, "Paket.zip › gut.txt")),
+        access.locked(analyses.path(dossier, "weg.txt")),
+    ):
+        without = _read(world, "Projekt", "1001_Halle").manifest.without_result
+    assert sorted((o.rel_path, o.was_read) for o in without) == [
+        ("Paket.zip", False),
+        ("Paket.zip", True),
+        ("weg.txt", False),
+        ("weg.txt", False),
+    ]
+
+
+def test_text_that_could_not_be_stored_leaves_the_sheet_for_the_next_time(world, monkeypatch):
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    with monkeypatch.context() as patch:
+        patch.setattr(text_cache, "store", lambda *_: False)
+        result = _read(world, "Projekt", "1001_Halle")
+    assert [o.rel_path for o in result.manifest.without_result] == ["a.txt"]
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == []
+
+    assert _read(world, "Projekt", "1001_Halle").manifest.without_result == ()
+    assert _sheets(dossier) == ["a.txt"]
+
+
+@pytest.mark.parametrize("during", ["tasks.reader.read", "storage.analyses.write"])
+def test_memory_gone_before_or_while_the_sheets_are_written_does_not_count(
+    world, monkeypatch, during
+):
+    """Nothing is said about the single files then, and the case is not given up."""
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    memory = access.rel_path(world.test_locations.memory, immediately=False)
+    with _back_again(memory):
+        places.feed(monkeypatch, f"vbkb.{during}", error=None, action=memory.leave)
+        with pytest.raises(domain.Environment):
+            _read(world, "Projekt", "1001_Halle")
+    assert _case_attempts(world)[-1].result is domain.Result.ENVIRONMENT
+    assert manifest.stock(world.test_locations.work_dir) == {}
+
+
+def test_second_reading_opens_only_the_sheet_that_changed(world, monkeypatch):
+    _archives_on(world)
+    plans = {f"Plan {n}.txt": f"Plan Nummer {n}\n" for n in "abcdef"}
+    case = world.case(
+        "Projekt",
+        "1001_Halle",
+        {**plans, "Bild.jpg": b"JPG", "Post.eml": _post({"Eins.txt": b"Inhalt eins\n"})},
+    )
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    _change(case, "Plan c.txt", "Plan neu\n")
+    opened: list[str] = []
+    real = files.read_bytes
+
+    def read_bytes(path):
+        if Path(path).name.startswith(analyses.PREFIX):
+            opened.append(Path(path).name)
+        return real(path)
+
+    monkeypatch.setattr(files, "read_bytes", read_bytes)
+    _read(world, "Projekt", "1001_Halle")
+
+    assert opened == ["Analysis_Plan c.txt.md"]
+    assert "Plan neu" in _sheet(dossier, "Plan c.txt")
+
+
+def test_sheet_deleted_by_hand_comes_back(world):
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    analyses.path(dossier, "a.txt").unlink()
+    _read(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == ["a.txt"]
+
+
+@pytest.mark.parametrize("with_manifest", [True, False])
+def test_sheet_of_a_removed_file_goes_own_notes_stay(world, with_manifest):
+    case = world.case(
+        "Projekt", "1001_Halle", {"a.txt": "eins\n", "Alt/b.txt": "zwei\n", "Alt/c.txt": "drei\n"}
+    )
+    result = _read(world, "Projekt", "1001_Halle")
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    by_hand = {
+        dossier / "Alt" / "Analysis_Gesehen.md": "von Hand\n",
+        dossier / "Alt" / "Analysis_c.txt.md": "---\ntype: note\n---\nvon Hand\n",
+        dossier / "_Notes.md": "# Notizen\nwichtig\n",
+    }
+    for path, text in by_hand.items():
+        path.write_text(text, encoding="utf-8")
+    (case / "Alt" / "b.txt").unlink()
+    (case / "Alt" / "c.txt").unlink()
+    if not with_manifest:
+        manifest.delete(world.test_locations.work_dir, result.assignment.dossier_id)
+
+    _read(world, "Projekt", "1001_Halle")
+    assert _sheets(dossier) == ["a.txt"]
+    assert {path: path.read_text(encoding="utf-8") for path in by_hand} == by_hand
+
+
+def test_sheet_stays_when_only_the_case_of_the_name_changes(world):
+    """On Windows both names mean the same sheet."""
+    case = world.case("Projekt", "1001_Halle", {"Plan.txt": "Plan\n"})
+    _read(world, "Projekt", "1001_Halle")
+    (case / "Plan.txt").rename(case / "plan.txt")
+    _times(case, {}, folder_time=TIME + timedelta(hours=1))
+    _read(world, "Projekt", "1001_Halle")
+
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    assert [p.name for p in dossier.glob("Analysis_*")] == ["Analysis_plan.txt.md"]
+    assert analyses.header_read(dossier, "plan.txt")["source"] == "plan.txt"
+
+
+@pytest.mark.parametrize(
+    "own", [b"---\ntype: note\n---\nvon Hand\n", "Pr\u00fcfung\n".encode("cp1252")]
+)
+def test_sheet_of_a_person_under_the_name_stays_and_costs_nothing(world, caplog, own):
+    case = world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    dossier.mkdir(parents=True)
+    sheet = dossier / "Analysis_a.txt.md"
+    sheet.write_bytes(own)
+
+    result = _read(world, "Projekt", "1001_Halle")
+    assert sheet.read_bytes() == own
+    assert result.manifest.without_result == ()
+    assert any(sheet.name in r.getMessage() for r in caplog.records if r.levelname == "WARNING")
+    assert _due(world, "Projekt", "1001_Halle") is None
+
+    (case / "a.txt").unlink()
+    _read(world, "Projekt", "1001_Halle")
+    assert sheet.read_bytes() == own
+
+
+def test_free_folder_gets_its_sheets_in_subfolders(world):
+    folder = world.test_locations.file_store / "Allgemein" / "Vorlagen"
+    (folder / "Briefe" / "Alt").mkdir(parents=True)
+    (folder / "Leer").mkdir()
+    (folder / "Kopf.txt").write_text("Briefkopf\n", encoding="utf-8")
+    (folder / "Briefe" / "Alt" / "Gruss.txt").write_text("Gruß\n", encoding="utf-8")
+    _read(world, "Allgemein", "Vorlagen")
+
+    unit = world.test_locations.memory / "Allgemein" / "Vorlagen"
+    assert _sheets(unit) == ["Briefe/Alt/Gruss.txt", "Kopf.txt"]
+    assert "[[_Project]]" not in _sheet(unit, "Kopf.txt")
+    assert not (unit / "Leer").exists()
+
+
+@pytest.mark.parametrize("kind", ["Projekt", "Allgemein"])
+def test_subfolder_with_a_forbidden_name_gets_its_sheets(world, monkeypatch, kind):
+    """Linux allows `:` on the server. Windows cannot create it, so `#` stands for it here."""
+    forbidden = re.compile(r'[\x00-\x1f<>:"/\\|?*#]')
+    monkeypatch.setattr(rel_path_text, "FORBIDDEN_IN_FILE_NAMES", forbidden)
+    name = "1001_Halle" if kind == "Projekt" else "Vorlagen"
+    texts = {f"{folder}/a.txt": f"{folder}\n" for folder in ("Plan#1", "Plan_1", "Plan#1/Alt#")}
+    for rel_path, text in texts.items():
+        file = world.test_locations.file_store / "Allgemein" / name / rel_path
+        if kind == "Projekt":
+            file = world.test_locations.volume(kind) / name / rel_path
+        file.parent.mkdir(parents=True)
+        file.write_text(text, encoding="utf-8")
+
+    for _ in range(2):
+        result = _read(world, kind, name)
+        assert result.manifest.without_result == ()
+        memory = (
+            _dossier(world, kind, name)
+            if kind == "Projekt"
+            else (world.test_locations.memory / kind / name)
+        )
+        assert _sheets(memory) == sorted(texts)
+        assert not list(memory.rglob("*#*"))
+        assert all(text in _sheet(memory, rel_path) for rel_path, text in texts.items())
+
+    file.unlink()
+    _read(world, kind, name)
+    assert _sheets(memory) == ["Plan#1/a.txt", "Plan_1/a.txt"]
+
+
+def test_subfolder_that_cannot_be_created_costs_a_free_folder_only_its_sheets(world):
+    """A file of a person is called like the subfolder."""
+    folder = world.test_locations.file_store / "Allgemein" / "Vorlagen"
+    (folder / "Briefe").mkdir(parents=True)
+    (folder / "Kopf.txt").write_text("Briefkopf\n", encoding="utf-8")
+    (folder / "Briefe" / "Gruss.txt").write_text("Gruß\n", encoding="utf-8")
+    unit = world.test_locations.memory / "Allgemein" / "Vorlagen"
+    unit.mkdir(parents=True)
+    (unit / "Briefe").write_text("von Hand\n", encoding="utf-8")
+
+    result = _read(world, "Allgemein", "Vorlagen")
+
+    assert _sheets(unit) == ["Kopf.txt"]
+    assert [o.rel_path for o in result.manifest.without_result] == ["Briefe/Gruss.txt"]
+
+
 # === Units ====================================================================================
 
 
-def test_unit_gets_only_the_document_index(world):
+def test_unit_gets_only_the_document_index_and_the_sheets(world):
     folder = world.test_locations.file_store / "Allgemein" / "Vorlagen"
     (folder / "Briefe").mkdir(parents=True)
     (folder / "Briefe" / "Kopf.txt").write_text("Briefkopf\n", encoding="utf-8")
@@ -1320,7 +1998,11 @@ def test_unit_gets_only_the_document_index(world):
 
     unit = world.test_locations.memory / "Allgemein" / "Vorlagen"
     assert result.was_read
-    assert sorted(p.name for p in unit.iterdir()) == [dossier_sheets.DOCUMENT_INDEX]
+    assert set(_snapshot(unit)) == {
+        dossier_sheets.DOCUMENT_INDEX,
+        "Briefe/_Folder.md",
+        "Briefe/Analysis_Kopf.txt.md",
+    }
     index = _index(unit)
     assert "[[_Project]]" not in index
     assert "- Kopf.txt — txt" in index

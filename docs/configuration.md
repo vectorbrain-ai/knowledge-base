@@ -36,7 +36,6 @@ Every setting with its default and explanation: the core first, then the fields 
 | `machine.soffice` | Windows: `""`<br>Linux: `"soffice"` | Path (environment variables like %NAME% are resolved). Program for old Word files; empty = these remain a named gap. |
 | `machine.tar` | Windows: `"%SYSTEMROOT%\\System32\\tar.exe"`<br>Linux: `"bsdtar"` | Path (environment variables like %NAME% are resolved). This program opens RAR, 7z and rare kinds of ZIP; the scan computer reads other ZIP and TAR files itself (libarchive: `tar.exe` under Windows, `bsdtar` under Linux). |
 | `machine.worker` | `0` | Whole number. Parallel readers when ingesting; 0 = all cores. |
-| `machine.worker_depth` | `0` | Whole number. Parallel readers in the deep scan; 0 = same as when ingesting. |
 | `machine.admin_idle_min` | `30` | Whole number (at least 1). Minutes without use after which the administration (vbkb admin) closes. |
 
 ### `storage`
@@ -99,7 +98,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `ai.quota` | `"budget"` | Text. This add-on decides when the AI may start. Default budget = a dollar limit per day and month. |
 | `ai.legacy_prepare` | `true` | Switch (true or false). The AI prepares dormant cases without a dossier on its own. If this is off, such a case only gets a dossier when somebody requests it or something changes in the case. |
 | `ai.deadline_s` | `7200` | Whole number (at least 1). If an AI session takes longer than this many seconds, it is broken off and counts as failed. |
-| `ai.core_document_max_kb` | `150` | Whole number (at least 1). The AI gets at most this many KB of text from the core documents per session. Anything above that is missing from the excerpts. |
+| `ai.core_document_max_kb` | `150` | Whole number (at least 1). The excerpts of the core documents hold at most this many KB of text per session; of each document they show the beginning or, if even that no longer fits, only the name. What does not fit into the excerpts completely lies beside them as the whole text, and the AI can look things up there. |
 | `ai.skill_initial_fill` | `"{tag}-initial-fill"` | Text. Skill the AI follows to write a dossier for the first time; `{tag}` = company tag. Default: from the language file. |
 | `ai.skill_refresh` | `"{tag}-refresh"` | Text. Skill the AI follows to update a dossier; `{tag}` = company tag. Default: from the language file. |
 | `ai.new_check_min` | `30` | Whole number (at least 1). If an AI session may not start and no time is given, the scan computer asks again after this many minutes. If the chosen calculation allows several dossiers at once, it already asks as soon as one of them is done. |
@@ -134,15 +133,14 @@ Every setting with its default and explanation: the core first, then the fields 
 | `read.series_enabled` | `true` | Switch (true or false). Off: every file is listed on its own in the dossier. Useful when files with similar names have different content, for example in a law office or an accounting firm. |
 | `read.threshold_series` | `8` | Whole number. If a folder holds this many similar files, the scan computer checks with a sample whether they are a series. File types it reads no text from are a series right away. |
 | `read.threshold_series_folder` | `3` | Whole number. This many similar files are enough in folders with bulk data and for file names that point to a series. |
-| `read.series_sample` | `3` | Whole number. Reading in reads this many files to check whether they are the same form. |
+| `read.series_sample` | `3` | Whole number. Reading in compares this many files to check whether they are the same form. |
 | `read.series_similar` | `0.6` | Number. If the texts of the sample are less similar than this value (0–1), it is not a series; 0 = never reject. If the folder or file name points to a series, it stays one all the same. |
 | `read.series_outlier_share` | `0.5` | Number. Above this share of series files, single files in the folder are outliers. |
 | `read.ocr_language` | `"eng"` | Text. Language(s) of the text recognition, such as deu or deu+pol. |
-| `read.ocr_pages` | `2` | Whole number. Reading in recognizes this many pages of a scan; the deep scan recognizes all. |
+| `read.ocr_pages` | `30` | Whole number (at least 0). Of the pages without text of their own, the text recognition reads at most this many per file; 0 = no limit. After raising it, only the files that were cut off are read again. |
 | `read.ocr_max_edge_inch` | `17` | Number. If one edge of the first page of a scan is longer than this many inches, it counts as a plan and gets no text recognition. |
 | `read.scan_threshold_char` | `20` | Whole number. If a PDF page has fewer real characters than this, the text recognition reads it. |
-| `read.text_truncate` | `4000` | Whole number. Reading in takes this many characters per document; what comes after that is only read by the deep scan. |
-| `read.depth_truncate` | `10000000` | Whole number. This many characters per document go into the full text; what comes after that is missing there. |
+| `read.text_max_char` | `10000000` | Whole number. This many characters of text per document are read; what comes after that is missing. |
 | `read.xlsx_max_lines` | `5000` | Whole number. If a workbook has more rows with content than this, it is not read, only noted as bulk data. |
 | `read.plain_text_max_bytes` | `20000000` | Whole number. At most this many bytes of a plain text file are read; the rest is missing. |
 | `read.deadline_text_s` | `600` | Whole number. If the extract from a PDF or the recognition of a page takes longer than this many seconds, it is broken off. |
@@ -181,11 +179,6 @@ Every setting with its default and explanation: the core first, then the fields 
 | `features.sidecar.group_folder` | `""` | Text. Part of the name of a log folder whose files are grouped by identifier. |
 | `features.sidecar.identifier_pattern` | `""` | Regular expression (empty = none). Finds the identifier in the file name (group 1 or the whole match). |
 | `features.sidecar.name_identifier` | `""` | Text. Word for files without an identifier in a group. Empty = the text in the configured language. |
-| `features.deep_scan.enabled` | `true` | Switch (true or false). Staff can request the full text of a case. If this is off, there is no full text in advance either. |
-| `features.deep_scan.extensions` | `["pdf", "docx", "xlsx", "xlsm", "txt", "md"]` | List of texts. File types (extensions; case and dot do not matter) that are read in depth. |
-| `features.full_text.enabled` | `true` | Switch (true or false). In the quiet window the scan computer reads full text in advance: first all cases, dormant ones too, then the folders without a case. This needs the deep scan switched on and, for folders without a case, a source “Text only, no dossier”. |
-| `features.full_text.budget_min` | `60` | Whole number (at least 0). In the quiet window the scan computer reads full text in advance for this many minutes per round, then it first checks for new documents again; 0 = full text only on request. |
-| `features.full_text.precedence` | `[]` | List of texts. Names of folders; in this order they come before all other folders without a case. |
 | `features.folder_directory.enabled` | `true` | Switch (true or false). With every full pass the scan computer writes a directory of the folders on the file server, which the AI at the workstation searches if it does not find a case otherwise. If this is off, the directory is removed. |
 | `features.folder_directory.depth` | `4` | Whole number (at least 1). Folders that belong to no case are listed in the folder directory down to this many levels. |
 | `features.parties.enabled` | `false` | Switch (true or false). For each case the scan computer collects the places in the documents that may name parties, and the date, sender, subject and path of every mail. From them the AI makes the list of parties in the dossier. |

@@ -387,9 +387,8 @@ TEXTS: dict[str, str] = {
     ),
     "alert.text.logout": (
         "La IA del equipo de escaneo tiene la sesión cerrada desde {time} ({reason}). Hasta que se "
-        "vuelva a iniciar sesión, no se crean páginas de caso ni palabras clave; la importación y "
-        "el escaneo profundo siguen funcionando. El administrador puede iniciar sesión de nuevo en "
-        "el equipo de escaneo."
+        "vuelva a iniciar sesión, no se crean páginas de caso ni palabras clave; la importación "
+        "sigue funcionando. El administrador puede iniciar sesión de nuevo en el equipo de escaneo."
     ),
     "alert.text.halted": (
         "La IA del equipo de escaneo está detenida desde {time} ({reason}). Haz que alguien "
@@ -402,8 +401,8 @@ TEXTS: dict[str, str] = {
     ),
     "alert.text.quota": (
         "La calculadora de cuota falla desde {time} ({reason}): la IA no escribe expedientes por "
-        "sí sola; las peticiones del personal, la importación y el escaneo profundo siguen "
-        "funcionando. Haz que alguien revise el equipo de escaneo."
+        "sí sola; las peticiones del personal y la importación siguen funcionando. Haz que alguien "
+        "revise el equipo de escaneo."
     ),
     "alert.text.connector": "Desde {time} el conector de la IA notifica una avería:\n{reason}",
     "alert.text.round": "La ronda del servicio falla desde {time}:\n{reason}",
@@ -502,6 +501,10 @@ TEXTS: dict[str, str] = {
     "reader.dimension": "{width}×{height} pulgadas",
     "reader.large_format": "escaneo de gran formato ({dimension}) - sin OCR",
     "reader.large_format_page": "página {page}: escaneo de gran formato ({dimension}) - sin OCR",
+    "reader.ocr_pages_cut": (
+        "Solo se han leído las primeras {limit} de {count} páginas escaneadas (ajuste «Páginas por "
+        "escaneo»)"
+    ),
     "reader.attachment_without_name": "Adjunto",
     "series.remark.without_text": "muestra sin texto",
     "series.remark.partial": "muestra solo parcialmente con texto",
@@ -509,21 +512,16 @@ TEXTS: dict[str, str] = {
     "quote_search.ref": "procede de {predecessor} — notas allí",
     "quote_search.hint": "según la búsqueda de ofertas, de uno de: {entries}",
     "quote_search.back_ref": "encargado como {successor}",
-    # --- Notice board: deep scan --------------------------------------------------------------
-    "deep_scan.title_requested": "Escaneo profundo {number} solicitado · en espera",
-    "deep_scan.title_running": "Escaneo profundo {number} en curso · desde {time}",
-    "deep_scan.title_finished": "Escaneo profundo {number} terminado",
-    "deep_scan.title_not_possible": "Escaneo profundo {number} no posible",
+    # --- Notice board: requested reading ------------------------------------------------------
+    "deep_scan.title_requested": "Caso {number}: lectura solicitada · en espera",
+    "deep_scan.title_running": "Se está leyendo el caso {number} · desde {time}",
+    "deep_scan.title_finished": "Caso {number} leído",
+    "deep_scan.title_not_possible": "Caso {number}: lectura no posible",
     "deep_scan.text_requested": "El equipo de escaneo importará todo en los próximos minutos.",
     "deep_scan.text_running": "Esto tarda unos minutos.",
     "deep_scan.finished_count": "{count} documentos importados.",
-    "deep_scan.finished_already_complete": "El caso ya estaba completamente importado.",
-    "deep_scan.disabled": (
-        "El escaneo profundo está desactivado en el equipo de escaneo. Consulta al administrador "
-        "in situ."
-    ),
-    # --- Deep scan sheet (analysis in the dossier) --------------------------------------------
-    "deep_scan.title": "Escaneo profundo – {name} ({dossier})",
+    # --- Full-text sheet (analysis in the dossier) --------------------------------------------
+    "deep_scan.title": "Documento – {name} ({dossier})",
     "deep_scan.source": "Fuente: `{rel_path}`",
     "deep_scan.full_text": "Texto completo",
     "human_task.notes": "Notas",
@@ -544,7 +542,7 @@ TEXTS: dict[str, str] = {
     "archives.encrypted": "{count} archivo(s) cifrado(s), no leído(s)",
     "archives.links": "{count} enlace(s) en el archivo comprimido, no leído(s)",
     "archives.not_readable": "Archivo comprimido ilegible ({reason})",
-    # --- Notice board: shared by deep scan and dossier ----------------------------------------
+    # --- Notice board: shared by reading and dossier ------------------------------------------
     "request.gives_it_not": "El caso {number} no existe.",
     "request.error": (
         "Se ha producido un error durante la importación. Informa al administrador. (Técnico: "
@@ -584,10 +582,6 @@ TEXTS: dict[str, str] = {
         "La IA del equipo de escaneo está desactivada; la petición queda pendiente. Informa al "
         "administrador."
     ),
-    "dossier.disabled": (
-        "La preparación de expedientes está desactivada en el equipo de escaneo. Consulta al "
-        "administrador in situ."
-    ),
     "dossier.twice_failed": (
         "La IA no ha logrado preparar el expediente en dos intentos — {cause}. Informa al "
         "administrador; lo revisará en el equipo de escaneo."
@@ -601,10 +595,6 @@ TEXTS: dict[str, str] = {
     "dossier.quota": "Después continuará por sí solo. No tienes que hacer nada.",
     # --- Free folder made of the files directly in a volume -----------------------------------
     "free_folder.loose_files": "{volume} (archivos sueltos)",
-    # --- Page "General": full text state per free folder --------------------------------------
-    "full_text.finished": "hecho",
-    "full_text.pending": "pendiente ({count})",
-    "full_text.disabled": "desactivado",
     # --- Web pages in the recorded form -------------------------------------------------------
     "web.create": "creado {time}",
     "web.back": "← Volver al resumen",
@@ -623,11 +613,8 @@ TEXTS: dict[str, str] = {
     "web.activity.search": "Buscar caso …",
     "web.activity.case_new": "Creado",
     "web.activity.case_supplement": "Ampliado",
-    "web.activity.deep_scan_requested": "Escaneo profundo solicitado",
-    "web.activity.deep_scan_executed": "Escaneo profundo hecho",
     "web.activity.figure_new": "casos nuevos",
     "web.activity.figure_supplement": "casos actualizados",
-    "web.activity.figure_deep_scan": "escaneos profundos",
     "web.dossier.start": "← Inicio",
     "web.dossier.reiter_project": "📄 Resumen del proyecto",
     "web.dossier.reiter_files": "🗂 Archivos ({count})",
@@ -645,7 +632,8 @@ TEXTS: dict[str, str] = {
     "web.start_page.faults": "Averías",
     "web.start_page.cases": "{count} casos · con búsqueda",
     "web.start_page.a_case": "1 caso · con búsqueda",
-    "web.start_page.was_read": "{was_read} de {overall} carpetas leídas",
+    "web.start_page.folders": "{count} carpetas",
+    "web.start_page.a_folder": "1 carpeta",
     "web.start_page.locked_a": "1 carpeta bloqueada",
     "web.start_page.locked_more": "{count} carpetas bloqueadas",
     "web.list.num": "N.º",
@@ -659,7 +647,6 @@ TEXTS: dict[str, str] = {
     "web.general.title": "General",
     "web.general.name": "Nombre",
     "web.general.documents": "Documentos",
-    "web.general.full_text": "Texto completo",
     "web.general.state": "Situación a",
     "web.general.not_readable": "Ilegibles ({count})",
     "web.general.once_more": "Dile a tu IA «vuelve a intentarlo para el proyecto {name}»",
@@ -668,16 +655,16 @@ TEXTS: dict[str, str] = {
     "web.dossier.still_not": "Documentos desde {date} aún no importados",
     "web.dossier.without_keywords": "aún sin palabras clave",
     "web.dossier.none_directory": (
-        "Este caso aún no tiene índice de palabras clave. Lo crea el escaneo profundo — solícitalo "
-        "al abrir el caso en tu IA."
+        "Este caso aún no tiene índice de palabras clave. Se crea automáticamente en "
+        "cuanto la IA procese el caso."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 documento aún no está en el índice de palabras clave. Solicita un nuevo escaneo "
-        "profundo al abrir el caso en tu IA."
+        "1 documento aún no está en el índice de palabras clave. Las palabras clave se añaden "
+        "automáticamente en cuanto la IA procese el caso."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} documentos aún no están en el índice de palabras clave. Solicita un nuevo "
-        "escaneo profundo al abrir el caso en tu IA."
+        "{count} documentos aún no están en el índice de palabras clave. Las palabras clave se "
+        "añaden automáticamente en cuanto la IA procese el caso."
     ),
     "web.index_ref": "[[INDEX|Resumen del proyecto (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
@@ -706,6 +693,10 @@ TEXTS: dict[str, str] = {
     "run.poll": "Sondeo",
     "run.finished": (
         "{what} terminado: {was_read} leídos, {failed} fallidos, {overlooked} omitidos."
+    ),
+    "run.interrupted": (
+        "{what} interrumpido por una solicitud: {was_read} leídos, {failed} fallidos, "
+        "{overlooked} omitidos."
     ),
     "run.twice_failed": "falló dos veces en este estado",
     "run.not_assigned": "sin asignar ({reason})",
@@ -1043,7 +1034,6 @@ TEXTS: dict[str, str] = {
     "web.ai.without_connector": "IA desactivada: no hay conector de IA configurado (ai.connector).",
     "web.ai.running": "En curso ahora",
     "web.ai.running_none": "Ahora mismo no hay ninguna sesión de IA en curso.",
-    "web.ai.session": "{dossier} · {category} · {type}",
     "web.ai.since": "desde {time}",
     "web.ai.naechstes": "Siguiente",
     "web.ai.requests": "Peticiones",
@@ -1113,14 +1103,14 @@ TEXTS: dict[str, str] = {
     "side_sheets.errors.one": (
         "Sin evaluar: 1 documento o nota. La evaluación de este caso falló dos veces "
         "({at:%Y-%m-%d}, {reason}) y por eso está en pausa. Faltan las palabras clave y los "
-        "datos de ese documento o nota. Solicita una vez un nuevo escaneo profundo. Si después "
+        "datos de ese documento o nota. Solicita una vez que se vuelva a leer el caso. Si después "
         "vuelve a aparecer esta línea, informa al administrador."
     ),
     "side_sheets.errors.many": (
         "Sin evaluar: {count} documentos o notas. La evaluación de este caso falló dos veces "
         "({at:%Y-%m-%d}, {reason}) y por eso está en pausa. Faltan las palabras clave y los "
-        "datos de esos documentos o notas. Solicita una vez un nuevo escaneo profundo. Si después "
-        "vuelve a aparecer esta línea, informa al administrador."
+        "datos de esos documentos o notas. Solicita una vez que se vuelva a leer el caso. Si "
+        "después vuelve a aparecer esta línea, informa al administrador."
     ),
     "side_sheets.sidecar.hint": (
         "> [!note] Creado automáticamente en la importación — **no editar a mano** (se sobrescribe "
@@ -1793,9 +1783,6 @@ TEXTS: dict[str, str] = {
         "lee el propio equipo de escaneo (libarchive: `tar.exe` en Windows, `bsdtar` en Linux)."
     ),
     "config.machine.worker": "Lectores en paralelo al importar; 0 = todos los núcleos.",
-    "config.machine.worker_depth": (
-        "Lectores en paralelo en el escaneo profundo; 0 = igual que al importar."
-    ),
     "config.machine.admin_idle_min": (
         "Minutos sin uso tras los que se cierra la administración (vbkb admin)."
     ),
@@ -1935,8 +1922,10 @@ TEXTS: dict[str, str] = {
         "Si una sesión de IA tarda más de estos segundos, se interrumpe y cuenta como fallida."
     ),
     "config.ai.core_document_max_kb": (
-        "La IA recibe como máximo estos KB de texto de los documentos clave por sesión. Lo que "
-        "pasa de ahí falta en los extractos."
+        "Los extractos de los documentos clave contienen como máximo estos KB de texto por sesión; "
+        "de cada documento figura ahí el principio o, si ya no cabe, solo el nombre. Lo que no "
+        "cabe completo en los extractos está al lado como texto completo, y la IA puede "
+        "consultarlo."
     ),
     "config.ai.skill_initial_fill": (
         "Skill que sigue la IA para redactar un expediente por primera vez; `{{tag}}` = etiqueta "
@@ -2048,7 +2037,8 @@ TEXTS: dict[str, str] = {
         "archivo que apuntan a una serie."
     ),
     "config.read.series_sample": (
-        "La importación lee esta cantidad de archivos para comprobar si son el mismo formulario."
+        "La importación compara esta cantidad de archivos para comprobar si son el mismo "
+        "formulario."
     ),
     "config.read.series_similar": (
         "Si los textos de la muestra se parecen menos que este valor (0–1), no es una serie; 0 = "
@@ -2061,8 +2051,8 @@ TEXTS: dict[str, str] = {
     ),
     "config.read.ocr_language": "Idioma(s) del reconocimiento de texto, como deu o deu+pol.",
     "config.read.ocr_pages": (
-        "La importación reconoce esta cantidad de páginas de un escaneo; el escaneo profundo las "
-        "reconoce todas."
+        "De las páginas sin texto propio, el reconocimiento de texto lee como máximo esta cantidad "
+        "por archivo; 0 = sin límite. Al aumentarla, solo se vuelven a leer los archivos cortados."
     ),
     "config.read.ocr_max_edge_inch": (
         "Si un borde de la primera página de un escaneo mide más de estas pulgadas, cuenta como "
@@ -2072,13 +2062,8 @@ TEXTS: dict[str, str] = {
         "Si una página de PDF tiene menos caracteres reales que este valor, la lee el "
         "reconocimiento de texto."
     ),
-    "config.read.text_truncate": (
-        "La importación toma esta cantidad de caracteres por documento; lo que viene después solo "
-        "lo lee el escaneo profundo."
-    ),
-    "config.read.depth_truncate": (
-        "Esta cantidad de caracteres por documento pasa al texto completo; lo que viene después "
-        "falta allí."
+    "config.read.text_max_char": (
+        "De cada documento se lee esta cantidad de caracteres de texto; lo que viene después falta."
     ),
     "config.read.xlsx_max_lines": (
         "Si un libro de cálculo tiene más filas con contenido que este valor, no se lee, solo se "
@@ -2175,27 +2160,6 @@ TEXTS: dict[str, str] = {
     "config.features.sidecar.name_identifier": (
         "Palabra para los archivos sin identificador dentro de un grupo. Vacío = el texto del "
         "idioma configurado."
-    ),
-    "config.features.deep_scan.enabled": (
-        "El personal puede pedir el texto completo de un caso. Si está desactivado, tampoco hay "
-        "texto completo por adelantado."
-    ),
-    "config.features.deep_scan.extensions": (
-        "Tipos de archivo (extensiones; mayúsculas y punto dan igual) que se leen a fondo."
-    ),
-    "config.features.full_text.enabled": (
-        "En la ventana de reposo, el equipo de escaneo lee texto completo por adelantado: primero "
-        "todos los casos, también los archivados, y después las carpetas sin caso. Para ello, el "
-        "escaneo profundo debe estar activado y, para las carpetas sin caso, hace falta una fuente "
-        "«Solo texto, sin expediente»."
-    ),
-    "config.features.full_text.budget_min": (
-        "En la ventana de reposo, el equipo de escaneo lee texto completo por adelantado durante "
-        "estos minutos por ronda; luego comprueba primero si hay documentos nuevos; 0 = texto "
-        "completo solo a petición."
-    ),
-    "config.features.full_text.precedence": (
-        "Nombres de carpetas; en este orden van antes que todas las demás carpetas sin caso."
     ),
     "config.features.folder_directory.enabled": (
         "Con cada pasada completa, el equipo de escaneo escribe un directorio de las carpetas del "
@@ -2562,9 +2526,9 @@ TEXTS: dict[str, str] = {
     "admin.section.times.quiet_window.text": (
         "Las horas tranquilas, casi siempre de noche y en fin de semana. En funcionamiento "
         "continuo se hace entonces el trabajo pesado: la pasada completa por el servidor de "
-        "archivos, el texto completo y la escritura de los expedientes. En el modo de ahorro de "
-        "energía, el equipo trabaja en cuanto está despierto; ahí la ventana de reposo solo fija "
-        "cuándo se despierta de noche, y solo si los casos archivados no tienen horario propio."
+        "archivos y la escritura de los expedientes. En el modo de ahorro de energía, el equipo "
+        "trabaja en cuanto está despierto; ahí la ventana de reposo solo fija cuándo se despierta "
+        "de noche, y solo si los casos archivados no tienen horario propio."
     ),
     "admin.label.times.quiet_window_start": "Empieza a las",
     "admin.unit.times.quiet_window_start": "h",
@@ -2848,7 +2812,8 @@ TEXTS: dict[str, str] = {
     "admin.section.reading.series.text": (
         "Nadie necesita ver en el expediente cien protocolos de medición iguales, uno por uno. A "
         "partir de la cantidad fijada, el equipo de escaneo agrupa los archivos del mismo tipo en "
-        "una serie y, al importarlos, lee solo una muestra."
+        "una serie. Aun así se leen todos, salvo las fotos y otros tipos de archivo de los que no "
+        "puede extraer texto."
     ),
     "admin.label.read.series_enabled": "Reconocer series",
     "admin.label.read.threshold_series": "Serie a partir de",
@@ -2869,10 +2834,8 @@ TEXTS: dict[str, str] = {
         "últimos valores solo acortan lo que muestra el índice de documentos. Normalmente no hace "
         "falta cambiar nada aquí."
     ),
-    "admin.label.read.text_truncate": "Texto por documento al leer",
-    "admin.unit.read.text_truncate": "caracteres",
-    "admin.label.read.depth_truncate": "Texto por documento en el texto completo",
-    "admin.unit.read.depth_truncate": "caracteres",
+    "admin.label.read.text_max_char": "Texto por documento hasta",
+    "admin.unit.read.text_max_char": "caracteres",
     "admin.label.read.xlsx_max_lines": "Hojas de cálculo de hasta",
     "admin.unit.read.xlsx_max_lines": "filas",
     "admin.label.read.plain_text_max_bytes": "De archivos de texto sin formato, como máximo",
@@ -2885,33 +2848,14 @@ TEXTS: dict[str, str] = {
     "admin.unit.read.index_group_starting_at": "archivos",
     "admin.label.read.index_group_names": "Nombres por grupo",
     "admin.unit.read.index_group_names": "elementos",
-    # Page deep_scan
-    "admin.page.deep_scan.title": "Escaneo profundo y archivos comprimidos",
-    "admin.page.deep_scan.intro": (
-        "Después de leer, el equipo de escaneo solo conoce el principio de los documentos largos y "
-        "solo una muestra de cada serie. El escaneo profundo los lee por completo, palabra por "
-        "palabra. Tarda más, pero después la IA encuentra también detalles en mitad de un "
-        "documento."
+    # Page packed_files
+    "admin.page.packed_files.title": "Archivos comprimidos y directorios",
+    "admin.page.packed_files.intro": (
+        "Aquí decides si el equipo de escaneo lee también lo que hay dentro de los archivos "
+        "comprimidos y qué directorios y listas crea además."
     ),
-    "admin.section.deep_scan.on_request.title": "Escaneo profundo",
-    "admin.section.deep_scan.on_request.text": (
-        "Una persona del personal puede pedir el texto completo de un caso. Esto va antes que el "
-        "resto del trabajo."
-    ),
-    "admin.label.features.deep_scan.enabled": "Texto completo de un caso a petición",
-    "admin.label.features.deep_scan.extensions": "Tipos de archivo",
-    "admin.section.deep_scan.full_text.title": "Texto completo por adelantado",
-    "admin.section.deep_scan.full_text.text": (
-        "Para que nadie tenga que esperar, el equipo de escaneo lee por sí solo, poco a poco, el "
-        "texto completo de todos los casos en la ventana de reposo. Los minutos fijan cuánto "
-        "tiempo seguido lee antes de volver a buscar documentos nuevos."
-    ),
-    "admin.label.features.full_text.enabled": "Leer por adelantado en la ventana de reposo",
-    "admin.label.features.full_text.budget_min": "Como máximo por ronda",
-    "admin.unit.features.full_text.budget_min": "minutos",
-    "admin.label.features.full_text.precedence": "Carpetas sin caso: primero estas",
-    "admin.section.deep_scan.packed_files.title": "Archivos comprimidos",
-    "admin.section.deep_scan.packed_files.text": (
+    "admin.section.packed_files.packed_files.title": "Archivos comprimidos",
+    "admin.section.packed_files.packed_files.text": (
         "Algunas cosas están dentro de archivos ZIP o de adjuntos de correo. Si está activado, el "
         "equipo de escaneo lee también su contenido."
     ),
@@ -2920,8 +2864,8 @@ TEXTS: dict[str, str] = {
     "admin.unit.features.archives.depth": "niveles",
     "admin.label.features.archives.deadline_s": "Plazo máximo por archivo comprimido",
     "admin.unit.features.archives.deadline_s": "segundos",
-    "admin.section.deep_scan.folder_directory.title": "Directorio de carpetas",
-    "admin.section.deep_scan.folder_directory.text": (
+    "admin.section.packed_files.folder_directory.title": "Directorio de carpetas",
+    "admin.section.packed_files.folder_directory.text": (
         "Una lista de las carpetas del servidor de archivos, hasta llegar a cada caso; las "
         "carpetas bloqueadas no figuran en ella. Si la IA del puesto de trabajo no encuentra un "
         "caso por la vía normal, sigue buscando ahí."
@@ -2933,8 +2877,8 @@ TEXTS: dict[str, str] = {
         "Profundidad de las carpetas no asignadas a un caso"
     ),
     "admin.unit.features.folder_directory.depth": "niveles",
-    "admin.section.deep_scan.sidecar.title": "Lista de protocolos e imágenes",
-    "admin.section.deep_scan.sidecar.text": (
+    "admin.section.packed_files.sidecar.title": "Lista de protocolos e imágenes",
+    "admin.section.packed_files.sidecar.text": (
         "A menudo hay demasiados protocolos y fotos para nombrarlos uno por uno en el expediente. "
         "Si quieres, cada caso recibe una lista aparte para ellos, solo con los nombres y sin "
         "contenido."
@@ -3117,8 +3061,8 @@ TEXTS: dict[str, str] = {
     "admin.page.notices.title": "Respuesta a las peticiones",
     "admin.page.notices.intro": (
         "El equipo de escaneo puede comunicar al puesto de trabajo qué ha pasado con una petición, "
-        "por ejemplo que ha terminado un escaneo profundo solicitado. Cuando el personal pregunta "
-        "a su IA por el escaneo profundo, ella lee esta respuesta."
+        "por ejemplo que se ha leído un caso tal como se solicitó. Cuando el personal pregunta por "
+        "ello a su IA, ella lee esta respuesta."
     ),
     "admin.section.notices.window.title": "Respuesta a las peticiones",
     "admin.section.notices.window.text": (
@@ -3178,8 +3122,6 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.machine.worker": "Lectores en paralelo al leer",
     "admin.unit.machine.worker": "(0 = todos los núcleos)",
-    "admin.label.machine.worker_depth": "Lectores en paralelo en el escaneo profundo",
-    "admin.unit.machine.worker_depth": "(0 = como arriba)",
     "admin.section.machine.programs.title": "Programas auxiliares",
     "admin.section.machine.programs.text": (
         "Programas que sacan texto de escaneos, PDF y archivos antiguos de Word y abren archivos "
@@ -3375,8 +3317,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.overview.run.case": "importación de casos sueltos",
     "admin.ui.overview.run.poll": "búsqueda de documentos nuevos y modificados",
     "admin.ui.overview.run.sweep": "pasada completa por todos los casos",
-    "admin.ui.overview.run.deep_scan": "escaneo profundo",
-    "admin.ui.overview.run.full_text": "texto completo por adelantado",
+    "admin.ui.overview.run.deep_scan": "lectura a petición",
     "admin.ui.overview.quota.title": "Cuota de la IA",
     "admin.ui.overview.quota.text": (
         "Cuánto se ha consumido de lo que permite tu proveedor o tu presupuesto. De ello depende "

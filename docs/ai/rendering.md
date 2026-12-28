@@ -49,9 +49,9 @@ In the web folder `<memory>\<dossier.web_folder>\` (default `Web`), `storage/web
 | File | Built by | Notes |
 |---|---|---|
 | `index.html` | `web_pages.start_page()` | cards; loads `_state.js` (and `_reconcile.js` via `NightRun`) |
-| `Activity.html` | `web_pages.activity_page()` | events from ledger attempts `case` / `depth_case` |
+| `Activity.html` | `web_pages.activity_page()` | events from ledger attempts `case` |
 | one list page per source (`page_name(type, dossier_folder, page)`, e.g. `Projects.html`) | `web_pages.list_page()` | cases of a dossier source |
-| list page of the `only_text` source (docstring calls it `Allgemein.html`) | `web_pages.general_page()` | free folders, full-text state |
+| list page of the `only_text` source (docstring calls it `General.html`) | `web_pages.general_page()` | free folders: name, documents, state; unreadable files |
 | `AI-Quota.html` (`web_output.AI_PAGE`) | `web_pages.ai_page()` | only while the AI round is on |
 | `_state.js` (`web_folder.STATE`) | `tasks/heartbeat.py` `state_write()` → `web_folder.state_write()` | `window.VBKB_STATE = {…};`, rewritten every tick ([faults-and-alerts.md](faults-and-alerts.md)) |
 | `_reconcile.js`, `Reconcile\Reconcile_<YYYY-MM-DD>.md` | `render/reconcile_report.py` | see [reconcile.md](reconcile.md) |
@@ -70,17 +70,16 @@ No CLI command renders pages on its own; rendering is a step inside other flows.
 | Caller | Call | When |
 |---|---|---|
 | `tasks/case_read.py` `_Read.execute()` | `document_index()`, `sidecar()`, `publish()` → `dossier_publish.change()` | each case read in an ingest run ([ingest.md](ingest.md)) |
-| AI round tasks: `dossier_session.py`, `key_facts.py`, `parties_ai.py`, `document_ai.py` | `dossier_publish.change()` then `dossier_publish.web_page()`; `document_ai._index_write()` rewrites `_Document_Index.md` with fresh keywords | after each AI step that changes parts ([ai-round.md](ai-round.md)) |
-| `flows/run.py` (end of run) | `web_output.maintain(round_, book=, process=dossier_ids)`; if nothing processed but something cleaned up: `web_output.overview_write()`; otherwise `web_output.customization_write()` alone | end of every run |
+| AI round tasks: `dossier_session.py`, `key_facts.py`, `parties_ai.py`, `document_ai.py` | `dossier_publish.change()` then `dossier_publish.web_page()`; `document_ai` calls `dossier_publish.document_index_write()`, which rewrites `_Document_Index.md` with fresh keywords | after each AI step that changes parts ([ai-round.md](ai-round.md)) |
+| `flows/run.py` (`publish`, `afterwards`) | `web_output.maintain(round_, book=, process=dossier_ids)`; at the end, if nothing is left to publish but something was cleaned up: `web_output.overview_write()`; otherwise `web_output.customization_write()` alone | every `OVERVIEW_S` between two cases and at the end of every run |
 | `flows/requests.py` `afterwards()` | `web_output.maintain()` | after inbox requests ([requests.md](requests.md)) |
 | `flows/ai_round.py` `_Round.errors_align()` | `document_errors.align()`: writes or removes `errors.md`; only on a change `dossier_publish.change()` and `web_page()` | AI round: after a documents step, and for the dossiers the task list reports in `errors` ([ai-round.md](ai-round.md)) |
 | `flows/ai_round.py` `_Round.line_align()` | `dossier_session.line_align()`: writes the "Not possible:" line into `edit.md` if a step is given up and no fitting line stands there; only then `dossier_publish.change()` and `web_page()` | AI round: at the start for the dossiers the task list reports in `not_possible`, and after successful key facts removed the line ([ai-round.md](ai-round.md)) |
 | `tasks/dossier_refill.py` `work()` | `dossier_publish.change()` notes the ordered parts in the state (`rewrite`), their content stays; `web_page()` for each dossier noted | AI round, before its task list, while refill orders are open ([ai-round.md](ai-round.md)) |
 | `flows/run.py` `errors_clear()` (also from `flows/requests.py`) | `document_errors.clear()`: removes `errors.md`, rebuilds as above | the documents are asked for anew (case read by hand, request) |
-| `flows/deep_scan_trace.py` `result()` | `web_output.overview_write()` | after a full-text pass ([deep-scan.md](deep-scan.md)) |
 | `flows/tick.py` | `heartbeat.state_write()`; `_ai_page_write()` → `web_output.ai_page_write()` or `overview_write(with_lists=False, ai=ai)` | every tick ([service.md](service.md)) |
 | `tasks/clean_up.py` `_exclude()` | `dossier_sheets.delete()` of `_Document_Index.md`, `_Project.html`, sidecar list; then `dossier_publish.change()` (state `excluded` = today) | case excluded |
-| `tasks/clean_up.py` `_release()`, `tasks/deep_scan.py` | `dossier_publish.change()` (remove `excluded`; deep-scan state) | exclusion lifted / deep scan of a case |
+| `tasks/clean_up.py` `_release()` | `dossier_publish.change()` (remove `excluded`) | exclusion lifted |
 
 ## Main flow: one case read → pages
 
@@ -88,7 +87,8 @@ No CLI command renders pages on its own; rendering is a step inside other flows.
 flowchart TD
     A["_Read.execute (tasks/case_read.py)"] --> B["scaffold: folder, _Parts/key.json, state.json"]
     B --> C["file_read: file lines, series, texts"]
-    C --> D["document_index: document_index.create"]
+    C --> S["sheets: analyses.write, one full-text sheet per document"]
+    S --> D["document_index: dossier_publish.document_index_write"]
     D --> D2["dossier_sheets.write _Document_Index.md"]
     C --> E{"features.sidecar.enabled?"}
     E -- yes --> E2["side_sheets.sidecar -> _Logs_and_Images.md"]
@@ -98,7 +98,7 @@ flowchart TD
     H --> I["afterwards: _page_write -> case_page.page"]
     I --> J["dossier_sheets.write _Project.md (if text differs)"]
     J --> K["manifest.write (work dir)"]
-    K --> L["run end: web_output.maintain"]
+    K --> L["during the run and at its end: web_output.maintain"]
     L --> M["dossier_page_write -> dossier_publish.web_page -> _Project.html"]
     L --> N["overview_write: _Dossier_Structure.json, _Customization.md, index.html, Activity.html, list pages"]
 ```
@@ -106,10 +106,10 @@ flowchart TD
 Steps:
 
 1. `case_read._Read.document_index()` builds `_Document_Index.md` directly (not under the
-   dossier lock) from the file lines just read. `with_text` excludes checksums whose path is in
-   `not_readable`. Keywords come from `ai_cache.keywords_load(book)` only if
-   `features.deep_scan.enabled`; stored facts (`ai_cache.facts_load`) only if the page shape has a
-   `facts` snippet.
+   dossier lock) from the manifest just built, through `dossier_publish.document_index_write()`.
+   `with_text` is `document_rule.texts(case.files)`. Keywords come from
+   `ai_cache.keywords_load(book)`; stored facts (`ai_cache.facts_load`) only if the page shape
+   has a `facts` snippet.
 2. `sidecar()` runs only for dossiers with `features.sidecar.enabled`; `side_sheets.sidecar`
    returns `None` (nothing written) when there are no logs/images and the file never existed.
 3. `publish()` computes `inventory.md` text, then `dossier_publish.change()` writes state fields
@@ -165,7 +165,7 @@ sequenceDiagram
    `_Parts\header.json`, then header-flagged fields from snippets (first value wins), then
    program fields: `folder_path` (single-quoted), `incorporated_until`,
    `change_incorporated_until` (from `state.change_until`), `still_not_incorporated`,
-   `count_documents`, `deep_scan_state`, `excluded`, `tags: [...]`. Names in
+   `count_documents`, `excluded`, `tags: [...]`. Names in
    `page_shape.PROGRAM_FIELDS` (also `base`) cannot be overridden by company fields.
 2. `# <num> — <name>`.
 3. The literal line `wording.text("web.index_ref")` — `web_pages.dossier_page` searches for this
@@ -213,7 +213,7 @@ and contradictions from them.
   facts" counts documents with text whose stored facts are empty; a document without a facts
   entry was not asked and does not count.
 - One `## <folder>` per folder (`""` → `document_index.stem_folder`, sorted last); members
-  of packed files under `<packed file> › <folder in it>` (`ARCHIVE_SEPARATOR = " › "`).
+  of packed files under `<packed file> › <folder in it>` (`rel_path_text.ARCHIVE_SEPARATOR = " › "`).
 - Per folder: files with text (`- name — kind · date · phase · keywords · remark`), then single
   files without text, then grouped lines per extension when ≥ `read.index_group_starting_at`
   files without text (showing at most `read.index_group_names` names), then series lines
@@ -276,7 +276,7 @@ browser. `<html lang>` comes from `wording.language()` (`en_gb` → `en-GB`).
 
 ## Overview pages (`tasks/web_output.py`)
 
-`maintain(round_, book, process, with_lists=True)`: no-op if `process` is empty; else
+`maintain(round_, *, book, process, now=None)`: no-op if `process` is empty; else
 `dossier_page_write(round_, process)` then `overview_write(...)`. Returns `Result(pages,
 dossiers)`.
 
@@ -292,9 +292,8 @@ dossiers)`.
 3. `dossier_key.read_all(location)` + `manifest.stock(work_dir)`.
 4. Per source of `storage.sources` (fields `type`, `dossier_folder`, `page`, `icon`, `order`,
    `only_text`): `only_text` → `general_page` with free folders (`_units`: documents count,
-   full-text state `full_text.disabled|pending|finished` by comparing `analyses` headers'
-   `source_hash` with checksums of `features.deep_scan.extensions` files, not-readable list:
-   files without a result in the last read plus those given up according to the ledger);
+   time of the last read as state, not-readable list: files not read in the last read plus those
+   given up according to the ledger);
    otherwise `list_page` with `_lines` (front matter of each `_Project.md` via
    `dossier_sheets.header_read`, excluded skipped, sorted by num descending, columns from
    `dossier.list_columns` with `field`, `title`, `filter`). `general_page` rows link each free
@@ -305,7 +304,7 @@ dossiers)`.
    (the page loads `_state.js` and `_reconcile.js` as scripts; the night-run script gets the
    `web.night_run.*` texts; see [reconcile.md](reconcile.md)).
 6. `activity_page` over `times.overview_days`: first successful `case` attempt per dossier =
-   new, later = supplement, `depth_case` = deep scan.
+   new, later = supplement.
 7. `web_folder.page_write` per page (only if bytes differ). With `ai is None` → `page_remove(AI-Quota.html)`;
    else `ai_page_write`.
 
@@ -377,7 +376,7 @@ finished dossiers) into sentences of the set language, for `vbkb set` and the ad
   language. Missing key or placeholder → `KeyError`; no fallback language.
 - Key prefixes used here: `case_page.*`, `document_index.*`, `side_sheets.*`, `web.*`
   (`web.start_page.*`, `web.list.*`, `web.activity.*`, `web.dossier.*`, `web.general.*`,
-  `web.ai.*`, `web.night_run.*`), `parties.*`, `time.*`, `weekday.*`, `full_text.*`, `ai.forecast_*`;
+  `web.ai.*`, `web.night_run.*`), `parties.*`, `time.*`, `weekday.*`, `ai.forecast_*`;
   `refill.*` for [refill sentences](#refill-sentences-renderrefill_textpy).
 - Date forms come from the catalog (`time.date`, `time.month`, `time.date_time`), e.g. de
   `DD.MM.YYYY`, en ISO. `web.night_run.*` templates are shipped wholesale into the start page
@@ -414,7 +413,6 @@ finished dossiers) into sentences of the set language, for `vbkb set` and the ad
 `reconcile.old_starting_at_days`; `read.phases`, `read.index_group_starting_at`,
 `read.index_group_names`, `read.protocol_folder`, `read.image_folder`, `read.core_documents`;
 `features.sidecar.*`, `features.parties.enabled`, `features.parties.fields`,
-`features.deep_scan.enabled`, `features.deep_scan.extensions`, `features.full_text.enabled`;
 `ai.legacy_prepare`, `ai.core_document_max_kb`. Registry: `vbkb/config/registry.py`; see
 [config-and-addons.md](config-and-addons.md).
 
@@ -467,7 +465,7 @@ finished dossiers) into sentences of the set language, for `vbkb set` and the ad
 ## Related docs
 
 [overview.md](overview.md) · [ingest.md](ingest.md) · [ai-round.md](ai-round.md) ·
-[deep-scan.md](deep-scan.md) · [requests.md](requests.md) · [reconcile.md](reconcile.md) ·
+[requests.md](requests.md) · [reconcile.md](reconcile.md) ·
 [service.md](service.md) · [faults-and-alerts.md](faults-and-alerts.md) ·
 [data-and-storage.md](data-and-storage.md) · [config-and-addons.md](config-and-addons.md) ·
 [admin-interface.md](admin-interface.md) ·

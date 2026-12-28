@@ -1,4 +1,4 @@
-"""Series: which files of a case are mass data and are read only via a sample.
+"""Series: which files of a case are mass data, which the AI leaves out; a sample decides.
 
 Recognition is by file pattern, never by subject area, in two steps:
 
@@ -6,7 +6,7 @@ Recognition is by file pattern, never by subject area, in two steps:
    count toward the folder above, a year folder is an ordinary folder) and names, for each group
    that is large enough, the sample. Groups without a text reader are at once a series without
    text. Switched off (`read.series_enabled`), it finds none.
-2. The caller reads the sample (`Candidate.sample`), in parallel, as it likes.
+2. The caller reads the files, at least the sample (`Candidate.sample`).
 3. `decide` compares the texts of the sample and sorts every file in exactly once:
    series member, single, mail, without text, archive or outlier.
 

@@ -93,7 +93,7 @@ group (`admin_shape.GROUPS`), in their order:
 | Group | Pages (`pages.PAGES`) |
 |---|---|
 | `operation` | `times`, `waking`, `ai`, `quota`, `faults` |
-| `reading` | `sources`, `reading`, `deep_scan` |
+| `reading` | `sources`, `reading`, `packed_files` |
 | `dossiers` | `dossier` (one view, see "Editor of the dossier") |
 | `on_the_road` | none; the shipped add-ons `questions`, `mail`, `telegram`, `mobile_upload` |
 | `support` | `notices` |

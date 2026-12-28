@@ -1,4 +1,4 @@
-"""Tests for `storage.analyses`: write analyses of the deep scan into the dossier, read the head,
+"""Tests for `storage.analyses`: write full-text sheets into the dossier, read the head,
 delete them.
 
 Location (`<dossier>\\<subfolder>\\Analysis_<file>.md`), head and full text, placeholder for
@@ -6,12 +6,14 @@ unreadable files, atomic writing, and that only analyses with `type: deep_scan` 
 deleted.
 """
 
+import re
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from tests.environment import places
+from tests.environment import access, places
+from vbkb.base import rel_path_text
 from vbkb.storage import analyses
 
 TIME = datetime(2026, 12, 7, 2, 14, 9)
@@ -28,12 +30,12 @@ def dossier(tmp_path: Path) -> Path:
 
 
 def _labels(rel_path: str) -> dict[str, str]:
-    """Title and source line, as `deep_scan` builds them from the catalog (German here)."""
+    """Title and source line, as `case_read` builds them from the catalog (German here)."""
     name = rel_path.replace("\\", "/").rpartition("/")[2]
-    return {"title": f"Tiefenscan – {name} ({DOSSIER})", "source_label": f"Quelle: `{rel_path}`"}
+    return {"title": f"Dokument – {name} ({DOSSIER})", "source_label": f"Quelle: `{rel_path}`"}
 
 
-def _write(dossier: Path, rel_path: str = "Vertrag/Bauvertrag.pdf", **over_write) -> None:
+def _write(dossier: Path, rel_path: str = "Vertrag/Bauvertrag.pdf", **over_write) -> bool:
     facts = {
         **_labels(rel_path),
         "full_text_heading": "Volltext",
@@ -46,7 +48,7 @@ def _write(dossier: Path, rel_path: str = "Vertrag/Bauvertrag.pdf", **over_write
         "full_text": "Erste Zeile\nZweite Zeile",
     }
     facts.update(over_write)
-    analyses.write(dossier, **facts)
+    return analyses.write(dossier, **facts)
 
 
 def _placeholder(dossier: Path, rel_path: str = "Vertrag/Bauvertrag.pdf", **over_write) -> bool:
@@ -101,10 +103,71 @@ def test_same_name_two_extensions_two_analyses(dossier):
     assert "aus pdf" in _text(folder / "Analysis_LV.pdf.md")
 
 
-@pytest.mark.parametrize("rel_path", ["", "../x.pdf", "a/../x.pdf", "C:/x.pdf", "a//x.pdf", "a/"])
+@pytest.mark.parametrize(
+    "rel_path", ["", "..", "/x.pdf", "../x.pdf", "a/../x.pdf", "C:/x.pdf", "a//x.pdf", "a/"]
+)
 def test_path_outside_the_dossier_is_value_error(dossier, rel_path):
     with pytest.raises(ValueError):
         analyses.path(dossier, rel_path)
+
+
+def test_sheet_of_a_member_lies_next_to_its_container(tmp_path):
+    assert analyses.path(tmp_path, "x/a.zip › sub/b.pdf") == (
+        tmp_path / "x" / "Analysis_a.zip › sub › b.pdf.md"
+    )
+
+
+@pytest.mark.parametrize("front", ["m.msg › ", ""])
+def test_long_names_are_cut_and_stay_different(tmp_path, front):
+    one = analyses.path(tmp_path, front + "ä" * 200 + "1.pdf")
+    two = analyses.path(tmp_path, front + "ä" * 200 + "2.pdf")
+    assert one != two
+    assert len(one.name.encode()) <= rel_path_text.NAME_MAX_BYTES
+    assert re.fullmatch(r"Analysis_.*ä ~[0-9a-f]{8}\.md", one.name)
+
+
+def test_name_at_the_limit_stays_whole(tmp_path):
+    name = "a" * (rel_path_text.NAME_MAX_BYTES - len("Analysis_.md"))
+    assert analyses.path(tmp_path, name).name == f"Analysis_{name}.md"
+    assert " ~" in analyses.path(tmp_path, name + "a").name
+
+
+def test_cleaned_names_stay_different(tmp_path):
+    names = {analyses.path(tmp_path, f"a.zip › b{sign}.pdf").name for sign in ":?_"}
+    assert len(names) == 3
+    assert "Analysis_a.zip › b_.pdf.md" in names
+    assert not any(sign in name for name in names for sign in ":?")
+
+
+@pytest.mark.parametrize("name", ["Plan: Halle?.pdf", 'a"b.pdf', "a\\b.pdf", "C:x.pdf"])
+def test_name_forbidden_on_windows_gets_a_valid_sheet(dossier, name):
+    """Linux allows such names on the file store."""
+    rel_path = f"Vertrag/{name}"
+    location = analyses.path(dossier, rel_path)
+    assert location.parent == dossier / "Vertrag"
+    assert re.fullmatch(r"Analysis_[^:?\"\\]+ ~[0-9a-f]{8}\.md", location.name)
+    assert _write(dossier, rel_path) is True
+    assert analyses.existing_one(dossier) == [analyses.Analysis(rel_path, location)]
+
+
+@pytest.mark.parametrize("name", [" Brief.pdf", "Brief .pdf", "Brief. .pdf", "LIESMICH", ".env"])
+def test_ordinary_names_stay_as_promised(dossier, name):
+    assert analyses.path(dossier, name) == dossier / f"Analysis_{name}.md"
+
+
+def test_member_path_stays_in_the_folder_of_its_container(tmp_path):
+    assert analyses.path(tmp_path, "x/a.zip › ../../b.pdf").parent == tmp_path / "x"
+
+
+@pytest.mark.parametrize("member", ["sub/b.pdf", "b.msg › c?.pdf", "ä" * 200 + ".pdf"])
+def test_sheet_of_a_member_is_found_again_and_deleted(dossier, member):
+    rel_path = f"Vertrag/a.zip › {member}"
+    _write(dossier, rel_path)
+    (found,) = analyses.existing_one(dossier)
+    assert found == analyses.Analysis(rel_path, analyses.path(dossier, rel_path))
+    assert analyses.header_read(dossier, rel_path)["source"] == rel_path
+    assert analyses.delete(dossier, rel_path) is True
+    assert analyses.existing_one(dossier) == []
 
 
 def test_missing_subfolder_is_not_created(dossier):
@@ -130,7 +193,7 @@ def test_format_as_in_the_data_formats(dossier):
         "tags: [company, deep_scan]\n"
         "---\n"
         "\n"
-        "# Tiefenscan – Bauvertrag.pdf (4711 Musterhalle)\n"
+        "# Dokument – Bauvertrag.pdf (4711 Musterhalle)\n"
         "\n"
         "Quelle: `Vertrag/Bauvertrag.pdf` · [[_Project]]\n"
         "\n"
@@ -203,6 +266,65 @@ def test_new_analysis_replaces_the_old_one_completely(dossier):
     assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")["source_hash"] == "b" * 64
 
 
+@pytest.mark.parametrize("full_text", ["Größe", "a\udc80b"])
+def test_unchanged_analysis_is_not_rewritten(dossier, full_text):
+    assert _write(dossier, full_text=full_text) is True
+    location = dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md"
+    beforehand = (location.read_bytes(), location.stat().st_mtime_ns)
+    later = datetime(2026, 12, 8, 2, 0, 0)
+    assert _write(dossier, full_text=full_text, scanned_at=later) is False
+    assert (location.read_bytes(), location.stat().st_mtime_ns) == beforehand
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"source_hash": "c" * 64},
+        {"truncated": True},
+        {"warning": "nur 3 von 9 Seiten"},
+        {"full_text": "scanned_at: heute"},
+    ],
+)
+def test_changed_analysis_is_rewritten(dossier, change):
+    _write(dossier, full_text="scanned_at: gestern")
+    later = datetime(2026, 12, 8, 2, 0, 0)
+    assert _write(dossier, **{"full_text": "scanned_at: gestern", **change}, scanned_at=later)
+    text = _text(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md")
+    assert "scanned_at: 2026-12-08T02:00:00" in text
+
+
+@pytest.mark.parametrize(
+    "own",
+    [
+        "Größe".encode("cp1252"),
+        b"---\ntype: deep_scan\n---\n\nGr\xf6\xdfe\n",
+        b"---\ntype: note\n---\n\nvon Hand\n",
+        b"von Hand\n",
+        b"",
+    ],
+)
+def test_sheet_of_a_person_is_never_overwritten(dossier, caplog, own):
+    location = dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md"
+    location.write_bytes(own)
+    for write in (_write, _placeholder):
+        caplog.clear()
+        assert write(dossier) is False
+        assert location.read_bytes() == own
+        assert location.name in caplog.text
+    assert analyses.delete(dossier, "Vertrag/Bauvertrag.pdf") is False
+    assert location.read_bytes() == own
+
+
+def test_locked_sheet_is_an_error(dossier):
+    _write(dossier)
+    with access.locked(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md"):
+        for call in (_write, _placeholder):
+            with pytest.raises(OSError):
+                call(dossier)
+        with pytest.raises(OSError):
+            analyses.delete(dossier, "Vertrag/Bauvertrag.pdf")
+
+
 # --- Atomic ---------------------------------------------------------------------------------
 
 
@@ -257,6 +379,14 @@ def test_placeholder_replaces_old_analysis_with_full_text(dossier):
     text = _text(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md")
     assert "alter Volltext" not in text
     assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")["source_hash"] == "b" * 64
+
+
+def test_placeholder_does_not_replace_a_good_analysis_of_the_same_content(dossier):
+    _write(dossier, full_text="guter Volltext")
+    location = dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md"
+    beforehand = location.read_bytes()
+    assert _placeholder(dossier) is False
+    assert location.read_bytes() == beforehand
 
 
 def test_real_reading_overwrites_the_placeholder(dossier):

@@ -17,27 +17,14 @@ from vbkb.base import rel_path_text
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 _REL_PATH_SEPARATOR = re.compile(r"[\\/]+")
 
-
-@_fixed
-class Document:
-    """A read file, as the core document rule needs it.
-
-    `date` is the date by which "newest first" applies (for mails the send date);
-    `with_text` says whether its read text contains anything (`has_text`); `series` is the path
-    of the series if it is a series member.
-    """
-
-    rel_path: str
-    date: datetime
-    checksum: str
-    with_text: bool
-    series: str | None = None
+# The beginning of a text, as far as it goes to the AI and into the comparison of a series.
+BEGINNING_CHAR = 4000
 
 
 @_fixed
 class CoreDocument:
-    """A core document: `term` is the first term of the list that hits it, `rank` its
-    place in the list."""
+    """A core document: `date` is the send date of a mail, otherwise the file date; `term` is the
+    first term of the list that hits it, `rank` its place in the list."""
 
     rel_path: str
     checksum: str
@@ -70,20 +57,37 @@ def has_text(text: str | None) -> bool:
     return bool(text and text.strip())
 
 
+def texts(files: Iterable[domain.ManifestEntry]) -> set[str]:
+    """The checksums whose content has text. An unreadable loose file stays "without text", even
+    if the same content was read at another location (in an archive)."""
+    files = list(files)
+    return {file.checksum for file in files if file.with_text} - {
+        file.checksum
+        for file in files
+        if file.archive is None and file.text_source is None and file.series is None
+    }
+
+
+def documents(files: Iterable[domain.ManifestEntry]) -> tuple[domain.ManifestEntry, ...]:
+    """The documents the AI works with: counted (`tally`), with text, without series members, the
+    first per content."""
+    once: dict[str, domain.ManifestEntry] = {}
+    for file in _with_text(files):
+        once.setdefault(file.checksum, file)
+    return tuple(once.values())
+
+
 def core_documents(
-    documents: Iterable[Document], term_list: Iterable[str]
+    files: Iterable[domain.ManifestEntry], terms: Iterable[str]
 ) -> tuple[CoreDocument, ...]:
-    """The core documents in rank order: by the order of the terms, within it the newest
-    first. A term hits in the file name or in the name of the direct folder. Without text
-    and series members are never a core document; files with equal content count once (the
-    first in the rank order)."""
-    items = _words(term_list)
+    """The core documents of a case in rank order: by the order of the terms, within it the newest
+    first. A term hits in the file name or in the name of the direct folder. Not counted files
+    (`tally`), those without text and series members are never a core document; files with equal
+    content count once (the first in the rank order)."""
+    items = _words(terms)
     find: list[CoreDocument] = []
-    for document in documents:
-        if not document.with_text or document.series is not None:
-            continue
-        members = _members(document.rel_path)
-        locations = [rel_path_text.comparable(member) for member in members[-2:]]
+    for file in _with_text(files):
+        locations = [rel_path_text.comparable(member) for member in _members(file.rel_path)[-2:]]
         rank = next(
             (
                 place
@@ -95,9 +99,9 @@ def core_documents(
         if rank is not None:
             find.append(
                 CoreDocument(
-                    rel_path=document.rel_path,
-                    checksum=document.checksum,
-                    date=document.date,
+                    rel_path=file.rel_path,
+                    checksum=file.checksum,
+                    date=file.date_mail or file.date,
                     term=items[rank],
                     rank=rank,
                 )
@@ -109,6 +113,21 @@ def core_documents(
     for core in find:
         once.setdefault(core.checksum, core)
     return tuple(once.values())
+
+
+def newest_open(
+    files: Iterable[domain.ManifestEntry], terms: Iterable[str], base: Collection[str]
+) -> str | None:
+    """Day (ISO) of the newest core document whose checksum is not in the base."""
+    cores = core_documents(files, terms)
+    days = (core.date.date().isoformat() for core in cores if core.checksum not in base)
+    return max(days, default=None)
+
+
+def _with_text(files: Iterable[domain.ManifestEntry]) -> list[domain.ManifestEntry]:
+    files = list(files)
+    with_text = texts(files)
+    return [f for f in tally(files) if f.series is None and f.checksum in with_text]
 
 
 # --- Own work -------------------------------------------------------------------------------
@@ -149,7 +168,9 @@ def is_image(rel_path: str, names: Iterable[str]) -> bool:
 # --- Number of documents --------------------------------------------------------------------
 
 
-ARCHIVE_SEPARATOR = " › "
+def outer(rel_path: str) -> str:
+    """The file on the server; for the content of an archive or a mail its outermost container."""
+    return rel_path.partition(rel_path_text.ARCHIVE_SEPARATOR)[0]
 
 
 def tally(
@@ -176,7 +197,8 @@ def count_documents(entries: Iterable[domain.ManifestEntry], loose: Collection[s
 
 
 def _archive_rank(entry: domain.ManifestEntry) -> tuple[int, str, str]:
-    return entry.rel_path.count(ARCHIVE_SEPARATOR), entry.rel_path.casefold(), entry.rel_path
+    nested = entry.rel_path.count(rel_path_text.ARCHIVE_SEPARATOR)
+    return nested, entry.rel_path.casefold(), entry.rel_path
 
 
 # --- Helpers --------------------------------------------------------------------------------

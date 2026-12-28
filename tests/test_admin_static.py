@@ -19,9 +19,10 @@ from vbkb.base import catalog
 from vbkb.cli import admin
 from vbkb.cli.admin import logic, overview, pages
 from vbkb.config import backup, page_shape, registry, secret_store
-from vbkb.flows import deep_scan_trace, run
+from vbkb.flows import run
 from vbkb.render import web_pages, wording
 from vbkb.rules import refill_order, time_rule
+from vbkb.tasks import task_list
 
 FOLDER = Path(admin.__file__).parent / "static"
 SCRIPTS = ("app.js", "editor.js")
@@ -267,10 +268,17 @@ def test_every_code_of_the_overview_has_a_text():
         ("OVERVIEW_PROBLEMS", problems),
         ("WITHOUT_WAKING", without),
         ("AI_CONDITIONS", {condition.value for condition in web_pages.AiCondition}),
-        ("RUN_TYPES", {run.RUN_TYPE_CASE, run.RUN_TYPE_POLL, time_rule.RUN_TYPE_SWEEP}),
-        ("RUN_TYPES", {deep_scan_trace.RUN_TYPE_DEEP_SCAN, deep_scan_trace.RUN_TYPE_FULL_TEXT}),
+        (
+            "RUN_TYPES",
+            {
+                run.RUN_TYPE_CASE,
+                run.RUN_TYPE_POLL,
+                time_rule.RUN_TYPE_SWEEP,
+                task_list.RUN_TYPE_DEEP_SCAN,
+            },
+        ),
     ):
-        assert codes <= set(re.findall(r'^  (\w+): "admin\.ui\.', _block(name), re.M)), name
+        assert codes == set(re.findall(r'^  (\w+): "admin\.ui\.', _block(name), re.M)), name
 
 
 def test_script_names_no_module():

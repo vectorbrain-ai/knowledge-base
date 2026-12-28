@@ -67,7 +67,6 @@ _DAYS = frozenset({"still_not_incorporated", "incorporated_until", "excluded"})
 _CHECK_TOTALS = frozenset({"parties_base", "facts_fingerprint"})
 _CHECKSUM = re.compile(r"[0-9a-f]{64}")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
 _MINUTE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -150,7 +149,6 @@ def new_state(
         "parties_base": None,
         "still_not_incorporated": None,
         "count_documents": 0,
-        "deep_scan_state": None,
         "tags": tags,
     }
 
@@ -213,8 +211,6 @@ def _field_valid(field: str, value: Any) -> bool:
         return value is None or (isinstance(value, str) and bool(_CHECKSUM.fullmatch(value)))
     if field in _DAYS:
         return value is None or _shape_ok(value, _DAY, date.fromisoformat)
-    if field == "deep_scan_state":
-        return value is None or _shape_ok(value, _TIME, datetime.fromisoformat)
     if field == "change_until":
         return value is None or _shape_ok(value, _MINUTE, datetime.fromisoformat)
     return True

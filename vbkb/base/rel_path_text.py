@@ -6,11 +6,55 @@ instance to reject it. The knowledge of what Windows paths look like is only her
 `files`/`long_rel_path` for the access itself).
 """
 
+import hashlib
 import os
+import re
 import unicodedata
 from pathlib import PurePosixPath, PureWindowsPath
 
 PathLike = str | os.PathLike[str]
+# Between a container (archive, mail) and what lies in it: `<archive> › <path in the archive>`.
+ARCHIVE_SEPARATOR = " › "
+# A name may have 255 (Windows characters, Linux bytes); writing atomically needs some of them.
+NAME_MAX_BYTES = 230
+FORBIDDEN_IN_FILE_NAMES = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
+_EXTENSION_MAX_CHAR = 10
+
+
+def file_name(text: str) -> str:
+    """The text as a name that every operating system can carry; empty if nothing is left. A name
+    that is too long is cut before its extension."""
+    name = FORBIDDEN_IN_FILE_NAMES.sub("_", text).strip().rstrip(". ")
+    if not too_long(name):
+        return name
+    _, point, extension = name.rpartition(".")
+    end = point + extension if len(extension) <= _EXTENSION_MAX_CHAR else ""
+    return shortened(name.removesuffix(end), end)
+
+
+def own_name(name: str, source: str, end: str = "") -> str:
+    """The name itself if every operating system can carry it. One that `file_name` has to clean or
+    cut carries a piece of the checksum of `source` before its `end`, and so stays different from
+    the names of other sources."""
+    cleaned = file_name(name)
+    if cleaned == name:
+        return name
+    mark = hashlib.sha256(_as_bytes(source)).hexdigest()[:8]
+    return shortened(cleaned.removesuffix(end), f" ~{mark}{end}")
+
+
+def too_long(name: str) -> bool:
+    return len(_as_bytes(name)) > NAME_MAX_BYTES
+
+
+def shortened(text: str, end: str) -> str:
+    """The text, cut so that it fits into a file name together with `end`."""
+    room = NAME_MAX_BYTES - len(_as_bytes(end))
+    return _as_bytes(text)[:room].decode("utf-8", "ignore").rstrip(". ") + end
+
+
+def _as_bytes(text: str) -> bytes:
+    return text.encode("utf-8", "surrogatepass")  # a Windows name may hold a lone surrogate
 
 
 def normal(text: str) -> str:

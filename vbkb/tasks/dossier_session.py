@@ -43,7 +43,7 @@ import contextlib
 import dataclasses
 import json
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -234,6 +234,7 @@ def execute(
     publish = False
     try:
         prepare = _prepare(round_, shape, item, was_read)
+        del was_read  # holds the whole core texts; they lie in the working copy now
         if isinstance(prepare, _Prepare):
             snapshot = Snapshot.include(item.dossier, protected_names(shape))
 
@@ -248,7 +249,7 @@ def execute(
                 _log.warning("[AI] %s: %s — deferred.", item.name, WRITE_IN_DOSSIER)
                 raise domain.UnitError(WRITE_IN_DOSSIER)
             adopt = _check(shape, item, prepare, text)
-            values = _values(round_)
+            values = dossier_publish.values(round_)
             _adopt(round_, item, adopt, values)
             publish = True  # from here on the dossier belongs to the session, nothing goes back
             dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=values)
@@ -312,26 +313,15 @@ def _read(
 
 
 def _cores(round_: settings.Settings, case: manifest.Manifest) -> tuple[_Core, ...]:
-    """The core documents of the case with text, in order of precedence (counted files together
-    with contents that lie only in an archive; without series members)."""
-    lines = {line.rel_path: line for line in document_rule.tally(case.files) if line.series is None}
-    candidates = document_rule.core_documents(
-        [
-            document_rule.Document(
-                rel_path=line.rel_path,
-                date=line.date_mail or line.date,
-                checksum=line.checksum,
-                with_text=True,
-            )
-            for line in lines.values()
-        ],
-        round_.value("read.core_documents"),
-    )
+    """The core documents of the case with their text, in order of precedence. A text missing in
+    the text cache is an `OSError`: left out, the document would be due again after every
+    session."""
+    lines = {line.rel_path: line for line in case.files}
     cores = []
-    for candidate in candidates:
-        entry = text_cache.read(round_.start.work_dir, text_cache.BEGINNING, candidate.checksum)
-        if entry is None or not document_rule.has_text(entry.text):
-            continue
+    for candidate in document_rule.core_documents(case.files, round_.value("read.core_documents")):
+        entry = text_cache.require(
+            round_.start.work_dir, candidate.checksum, name=candidate.rel_path
+        )
         line = lines[candidate.rel_path]
         cores.append(
             _Core(
@@ -414,6 +404,7 @@ def _prepare(
         work_dir,
         item.dossier_id,
         [_extract_document(core) for core in extract_cores],
+        beginning_char=document_rule.BEGINNING_CHAR,
         upper_limit_kb=round_.value("ai.core_document_max_kb"),
     )
     if extract.not_include:
@@ -429,6 +420,7 @@ def _prepare(
         shape=shape,
         index_file=os.fspath(Path(item.dossier) / dossier_sheets.DOCUMENT_INDEX),
         core_document_file=working_copy.CORE_DOCUMENTS,
+        core_text_folder=working_copy.TEXTS,
         company=ai_jobs.Company(name=round_.value("company.name"), tag=round_.value("company.tag")),
         skill=round_.value(
             "ai.skill_refresh" if step is domain.AiStep.UPDATE else "ai.skill_initial_fill"
@@ -753,11 +745,6 @@ def _with_unknown(field: page_shape.Field, entry: Any, left: Iterable[tuple[Any,
 # --- Adopt -------------------------------------------------------------------------------------
 
 
-def _values(round_: settings.Settings) -> dossier_publish.Values:
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    return dossier_publish.values(round_, lists=lists)
-
-
 def _adopt(
     round_: settings.Settings,
     item: task_list.Item,
@@ -784,15 +771,13 @@ def _adopt(
 
 
 def _still_not_incorporated(
-    round_: settings.Settings, dossier_id: str, base: Iterable[str]
+    round_: settings.Settings, dossier_id: str, base: Collection[str]
 ) -> str | None:
     """Day of the most recent core document of the manifest of now that is not in the base."""
     case = manifest.read(round_.start.work_dir, dossier_id)
     if case is None:
         return None
-    base = set(base)
-    open_ = [k.date for k in _cores(round_, case) if k.checksum not in base]
-    return max(open_).date().isoformat() if open_ else None
+    return document_rule.newest_open(case.files, round_.value("read.core_documents"), base)
 
 
 def _without_ai(
@@ -816,7 +801,7 @@ def _without_ai(
     with attempt.attempt(
         book, kind=domain.AttemptType.AI, dossier_id=item.dossier_id, run=run, unit=unit
     ):
-        values = _values(round_)
+        values = dossier_publish.values(round_)
         _adopt(round_, item, adopt, values)
         dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=values)
     _log.info("[AI] %s: update without an updatable part — without AI.", item.name)
@@ -845,7 +830,7 @@ def _abandon(
         text = task_list.not_possible_line(parts.state, failure)
         return dossier_parts.Change(texts={dossier_parts.EDIT: text})
 
-    values = _values(round_)
+    values = dossier_publish.values(round_)
     dossier_publish.change(item.dossier, calculate, dossier_id=item.dossier_id, values=values)
     dossier_publish.web_page(item.dossier, dossier_id=item.dossier_id, values=values)
     _log.warning("[AI] %s: %s failed twice — given up.", item.name, item.step)
@@ -867,7 +852,7 @@ def line_align(
     if not lines or dossier_parts.read(item.dossier).edit in lines:
         return False
     change = dossier_parts.Change(texts={dossier_parts.EDIT: lines[0]})
-    values = _values(round_)
+    values = dossier_publish.values(round_)
     dossier_publish.change(
         item.dossier, lambda _: change, dossier_id=item.dossier_id, values=values
     )

@@ -393,7 +393,7 @@ def test_value_prints_exactly_one_line(location, capsys):
     assert capsys.readouterr().out == "L:\\logs\n"
     assert _with_config(location, "value", "times.rest_days") == 0
     assert capsys.readouterr().out == "[5, 6]\n"
-    assert _with_config(location, "value", "features.deep_scan.enabled") == 0
+    assert _with_config(location, "value", "features.archives.enabled") == 0
     assert capsys.readouterr().out == "true\n"
 
 
@@ -569,13 +569,13 @@ def test_set_already_equal_is_unchanged(location, capsys):
 def test_set_with_message_afterwards_returns_1(location, capsys):
     """What is written is written; if the check afterwards has messages, the return is 1."""
     assert (
-        _with_config(location, "set", "features.deep_scan.enabled", "false", "--reason", "x") == 1
+        _with_config(location, "set", "features.quote_search.enabled", "true", "--reason", "x") == 1
     )
 
     output = _output(capsys)
-    assert output[0] == "gesetzt: features.deep_scan.enabled = false"
+    assert output[0] == "gesetzt: features.quote_search.enabled = true"
     assert output[-1].endswith(f"Meldung(en) — {location.config}")
-    assert location.config_read()["features"]["deep_scan"]["enabled"] is False
+    assert location.config_read()["features"]["quote_search"]["enabled"] is True
 
 
 def test_set_invalid_value_writes_nothing(location, capsys):

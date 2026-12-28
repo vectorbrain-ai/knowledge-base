@@ -125,7 +125,7 @@ What the agents share (lock times, requests, results, reasons to close) lies in 
 
 | Level | What | Category | Open |
 |---|---|---|---|
-| 1 | dossier requests; documents of cases whose deep scan a staff member requested and which finished at most `FRESH` = 3 days ago | `request` | always |
+| 1 | dossier requests; documents of cases that were read for a deep scan request at most `FRESH` = 3 days ago | `request` | always |
 | 2 | running: documents, key facts, update, parties; of a resting case only what is raised | `maintenance` | quiet window |
 | 3 | running: refill | `maintenance` | quiet window |
 | 4 | running: initial fill | `maintenance` | quiet window |
@@ -149,7 +149,7 @@ An entry of `dossier.refill` (`part` = file name of a snippet or `header`, `mark
 ### Hours
 
 - **Quiet window**: `times.quiet_window_start` to `times.quiet_window_end`, all day on `times.rest_days` and `times.holiday`.
-- **Hours for archived cases** (`time_rule.legacy_rest`): `times.legacy_window_start` to `times.legacy_window_end`, all day on `times.legacy_rest_days` and `times.holiday`. Start equal to end (default) = no hours of their own, the quiet window applies with its rest days. Running cases always keep to the quiet window; resting ones may start in either. The task list only opens the levels; the calculator also refuses `legacy` outside them.
+- **Hours for archived cases** (`time_rule.legacy_from`): `times.legacy_window_start` to `times.legacy_window_end`, all day on `times.legacy_rest_days` and `times.holiday`. Start equal to end (default) = no hours of their own, the quiet window applies with its rest days. Running cases always keep to the quiet window; resting ones may start in either. The task list only opens the levels; the calculator also refuses `legacy` outside them.
 - The time also counts before every session (`_Agent._may_launch`): if it is over, no further session begins. A running session is finished, what it stored stays, the rest waits for the next window. No failure, no fault, no lock, and the round goes on with the next item.
 
 ### Step dispatch (`_Agent.execute`)
@@ -274,13 +274,13 @@ An answer consists of blocks: a head `=== <entry number>` or `=== <name>`, below
 
 ### Documents (`vbkb/tasks/document_ai.py`)
 
-Per case (`edit`): reads manifest, dossier state, notes, AI cache. An entry is open for **keywords** if keywords are on, the dossier has `deep_scan_state`, the text is non-empty and the checksum has no keyword line; open for **facts** if facts are on and there is no line, or the line was based on the truncated beginning and full text now exists, or the line's `job` version differs. Notes are open for facts only. Empty-text documents are stored as facts `{}` without AI. Text = deep-scan full text if non-empty, else ingest beginning (see [deep-scan.md](deep-scan.md)). Groups `both`, `keywords`, `facts`, `notes` are bundled (`Values.bundle_max_documents` = 30, `bundle_max_char` = 80 000); one `ai_session` per bundle (step `documents`, task type `documents`). Missing entries, and the one in which the answer broke off, are asked once more, then saved as "without"; if the second answer breaks off before the last document too, what is readable is stored, but the attempt failed and the rest stays open. A failed bundle stays open; a halt ends the run. After a failed attempt at the same `inputs` the bundles run in reverse order, so that a bad first bundle does not hold up the others.
+Per case (`edit`): reads manifest, dossier state, notes, AI cache. What is open is decided by `task_list.open_questions`, for documents with text only: a document is open for **keywords** if its checksum has no keyword line; open for **facts** if facts are on and there is no line, or the line's `job` version differs. Notes are open for facts only. Text = the whole text from the text cache; the job carries an excerpt of it. Groups `both`, `keywords`, `facts`, `notes` are bundled (`Values.bundle_max_documents` = 30, `bundle_max_char` = 80 000); one `ai_session` per bundle (step `documents`, task type `documents`). Missing entries, and the one in which the answer broke off, are asked once more, then saved as "without"; if the second answer breaks off before the last document too, what is readable is stored, but the attempt failed and the rest stays open. A failed bundle stays open; a halt ends the run. After a failed attempt at the same `inputs` the bundles run in reverse order, so that a bad first bundle does not hold up the others.
 
-Afterwards the quote-total look-up (`_look_up`): documents of a type from `features.facts.total_from` without an amount are asked once about amounts with a shortened full text, by the same rules for missing entries. `task_list.look_up_due` decides which ones, for the step and for the task list: a look-up left open makes the documents step due again on its own (item without `documents`), also if the open documents are given up. Then document index and dossier web page are rewritten. Date and term validation: `facts_check` (dates must appear in the document text; template date fields near the read day are marked `[K<n>: not a real date]` and discarded).
+Afterwards the quote-total look-up (`_look_up`): documents of a type from `features.facts.total_from` without an amount are asked once about amounts with more of their text (up to `look_up_max_char`), by the same rules for missing entries. `task_list.look_up_due` decides which ones, for the step and for the task list: a look-up left open makes the documents step due again on its own (item without `documents`), also if the open documents are given up. Then document index and dossier web page are rewritten. Date and term validation: `facts_check` (dates must appear in the document text; template date fields near the read day are marked `[K<n>: not a real date]` and discarded).
 
 ### Dossier session (`vbkb/tasks/dossier_session.py`)
 
-The AI only reads: the working copy holds nothing but the core-document extract (up to `ai.core_document_max_kb`; for the update only the core documents not yet in the base). For the update the job shows today's content of the parts it may change, in answer lines. The refill job shows the content so far of its parts only if the AI does not see everything they were written from: not all core documents fit into the extract, or the state `base` names one that is gone. What no longer fits the fields of today stands below it under its old name. If the AI wrote into the real dossier, the snapshot restores it and the session is an error. Otherwise `_check` builds the parts from the answer:
+The AI only reads: the working copy holds nothing but the core-document extract (up to `ai.core_document_max_kb`; for the update only the core documents not yet in the base) and, under `core_texts/<rank>.txt`, the whole text of each document that is not complete in the extract. For the update the job shows today's content of the parts it may change, in answer lines. The refill job shows the content so far of its parts only if the AI does not see everything they were written from: not all core documents fit into the extract, or the state `base` names one that is gone. What no longer fits the fields of today stands below it under its old name. If the AI wrote into the real dossier, the snapshot restores it and the session is an error. Otherwise `_check` builds the parts from the answer:
 
 - **Initial fill, refill** (`_delivered`): every part that came completely is adopted; what is missing, or where the answer broke off, is left to the refill. A part whose content so far was shown is adopted only if its block is undamaged and not empty; otherwise old content and note stay, with a warning in the log. No part at all → `UnitError`. Adopted parts go off the note of the [refill orders](#refill-orders-vbkbtasksdossier_refillpy) in the same change.
 - **Update** (`_changed`, `_supplement`): all or nothing. No closing line, misplaced lines or a block without anything readable → `UnitError`. A block not named stays; in a named block a field not named keeps its content, one named without a value is emptied, a list is replaced (removed entries go to the log). In a block with unreadable lines nothing is emptied, lists only grow, and a changed text is a `UnitError`. A part never becomes empty. Fields the config no longer knows drop out of a changed part (names in the log), except in a part noted for the refill, which may still need them; the note stays.
@@ -289,7 +289,7 @@ Adoption via `dossier_publish` under the dossier lock, then the web page.
 
 ### Key facts (`vbkb/tasks/key_facts.py`)
 
-Builds the facts list from all documents' and notes' cached facts (`facts_list_of_dossier`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position; the written parts go off the note `rewrite`), then web page. `only_advance` items advance the correction read position without AI.
+Builds the facts list from all documents' and notes' cached facts (`task_list.facts_list_of`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position; the written parts go off the note `rewrite`), then web page. `only_advance` items advance the correction read position without AI.
 
 ### Parties (`vbkb/tasks/parties_ai.py`)
 
@@ -301,11 +301,11 @@ Manual, via CLI. Job carries series, rejected series, folder terms, thresholds (
 
 ### Quote search (not AI)
 
-`vbkb/tasks/quote_search.py` matches a new case to its predecessor by identical file checksums. It uses no AI and runs at the end of an ingest run (`flows/run.py` `afterwards`); see [ingest.md](ingest.md).
+`vbkb/tasks/quote_search.py` matches a new case to its predecessor by identical file checksums. It uses no AI and compares all cases at the end of a sweep (`flows/run.py` `link`), not after an interruption or if a volume was gone after listing or a case could not be read; see [ingest.md](ingest.md).
 
 ## Cache (`vbkb/storage/ai_cache.py`)
 
-Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-only, last line per checksum wins. `keywords_load` / `facts_load` take `checksums`: the documents step and the key facts load only the lines of their own dossier. Without it they load everything on each call, as the task list does, also in `still_open` (before every item), `given_up`, `documents_given_up` and `not_possible_lines`. `Keywords(checksum, keywords, without, model, date)`; `Facts(checksum, facts, job, full, total_look_up, model, date)`. `model` = connector name. Unparsable JSON in a line → `ValueError`, never skipped. Because the key is the content checksum, identical files across cases share keywords/facts. Schema: [data-and-storage.md](data-and-storage.md).
+Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-only, last line per checksum wins. `keywords_load` / `facts_load` take `checksums`: the documents step and the key facts load only the lines of their own dossier. Without it they load everything on each call, as the task list does, also in `still_open` (before every item), `given_up`, `documents_given_up` and `not_possible_lines`. `Keywords(checksum, keywords, without, model, date)`; `Facts(checksum, facts, job, total_look_up, model, date)`. `model` = connector name. Unparsable JSON in a line → `ValueError`, never skipped. Because the key is the content checksum, identical files across cases share keywords/facts. Schema: [data-and-storage.md](data-and-storage.md).
 
 ## Locks, files and ledger tables touched
 
@@ -320,7 +320,7 @@ Ledger tables `keyword` and `fact`, keyed by 64-hex content checksum; append-onl
 | parts still to be written anew | field `rewrite` in `_Parts/state.json` of the dossier | `dossier_refill` enters, `dossier_session` and `key_facts` take off |
 | cache | ledger tables `keyword`, `fact` | `document_ai` |
 | connector tables | `connector.tables` | connector |
-| working copy | `<work_dir>/running/session/<dossier ID>/`: only `core_documents.md` for the AI to read, always discarded | `dossier_session` |
+| working copy | `<work_dir>/running/session/<dossier ID>/`: only `core_documents.md` and `core_texts/` for the AI to read, always discarded | `dossier_session` |
 | given-up documents | `_Parts\errors.md` in the dossier | `document_errors` |
 | dossier, web page, `_Parties.md` | dossier folder | via `dossier_publish` (see [rendering.md](rendering.md)) |
 | request feedback | inbox request files | `flows/requests.py` (see [requests.md](requests.md)) |
@@ -343,10 +343,9 @@ States written via `flows/requests.py`: first item → "running" (`dossier_runni
 | `ai.calibration.example.<list>` | calibration examples |
 | `times.tick_s` | pause between rounds (default 300) |
 | `times.daemon_s` | step width of the pause (default 60) |
-| `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | quiet window (`deep_scan_trace.rest`); all seven rest days = energy saving mode |
+| `times.quiet_window_start`, `times.quiet_window_end`, `times.rest_days`, `times.holiday` | quiet window (`time_rule.quiet_rest`); all seven rest days = energy saving mode |
 | `times.legacy_window_start`, `times.legacy_window_end`, `times.legacy_rest_days` | hours for archived cases (defaults 0, 0, Saturday and Sunday: no hours of their own) |
 | `times.active_days` | running vs. resting case (levels 2–4 vs. 5–7, default 7) |
-| `features.deep_scan.enabled` | keywords switch (`Switch.keywords`) |
 | page shape section with source `facts` | facts / key facts switch |
 | `dossier.refill` | refill orders (`part`, `mark`; default none) |
 | `features.parties.*` | parties switch, template, fields, case word |
@@ -400,4 +399,4 @@ Adding a new AI step: add to `domain.AiStep`, due rule + rank in `task_list`, a 
 
 ## Related docs
 
-[overview.md](overview.md) · [service.md](service.md) · [ingest.md](ingest.md) · [deep-scan.md](deep-scan.md) · [requests.md](requests.md) · [reconcile.md](reconcile.md) · [config-and-addons.md](config-and-addons.md) · [rendering.md](rendering.md) · [faults-and-alerts.md](faults-and-alerts.md) · [data-and-storage.md](data-and-storage.md) · [ai-connector-opencode.md](ai-connector-opencode.md) · [ai-connector-claude.md](ai-connector-claude.md) · [quota-budget.md](quota-budget.md)
+[overview.md](overview.md) · [service.md](service.md) · [ingest.md](ingest.md) · [requests.md](requests.md) · [reconcile.md](reconcile.md) · [config-and-addons.md](config-and-addons.md) · [rendering.md](rendering.md) · [faults-and-alerts.md](faults-and-alerts.md) · [data-and-storage.md](data-and-storage.md) · [ai-connector-opencode.md](ai-connector-opencode.md) · [ai-connector-claude.md](ai-connector-claude.md) · [quota-budget.md](quota-budget.md)

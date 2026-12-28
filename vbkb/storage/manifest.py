@@ -25,7 +25,7 @@ import math
 import os
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -37,6 +37,8 @@ MANIFEST_FOLDER = "manifests"
 EXTENSION = ".jsonl"
 DOSSIER_ID = re.compile(r"[0-9a-f]{12}")
 CHECKSUM = re.compile(r"[0-9a-f]{64}")
+# Path of a series or of a rejected candidate directly in the case folder (a path is never empty).
+STEM_FOLDER = "."
 RATING_FIELDS = ("core_document_terms", "archives", "read", "page_shape", "checksum")
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -77,10 +79,15 @@ class Folder:
 
 @_fixed
 class WithoutResult:
-    """A file that was not readable in this read; the rest of the manifest holds."""
+    """A file to be read again by the next sweep; the rest of the manifest holds. `checksum` is
+    empty if even that could not be formed. `was_read`: it was read, only its full-text sheet or
+    more of a text cut off at a page limit is pending; every other entry is "not readable". A
+    container has one entry per content concerned, so it can have both kinds."""
 
     rel_path: str
     reason: str
+    checksum: str | None = None
+    was_read: bool = False
 
 
 @_fixed
@@ -191,9 +198,9 @@ class StockEntry:
 _TEXT, _TEXT_EMPTY, _TEXT_OR_NOTHING = "text", "text?", "text0"
 _INTEGER, _COMMA, _COMMA_EMPTY, _YES_NO = "whole", "comma", "komma?", "yes_no"
 _TIME, _TIME_EMPTY, _DAY, _DAY_EMPTY = "time", "zeit?", "day", "tag?"
-_CHECKSUM, _DOSSIER_ID, _PATH = "checksum", "dossier_id", "path"
-_TEXTS, _INTEGERS, _DIMENSION_EMPTY, _RATING = "texts", "integers", "mass?", "rating"
-_MAY_EMPTY = frozenset({_TEXT_EMPTY, _COMMA_EMPTY, _TIME_EMPTY, _DAY_EMPTY, _DIMENSION_EMPTY})
+_CHECKSUM, _CHECKSUM_EMPTY = "checksum", "checksum?"
+_DOSSIER_ID, _PATH, _TEXTS, _RATING = "dossier_id", "path", "texts", "rating"
+_MAY_EMPTY = frozenset({_TEXT_EMPTY, _COMMA_EMPTY, _TIME_EMPTY, _DAY_EMPTY, _CHECKSUM_EMPTY})
 
 _SHAPE: dict[type, tuple[tuple[str, Any], ...]] = {
     Header: (
@@ -219,19 +226,23 @@ _SHAPE: dict[type, tuple[tuple[str, Any], ...]] = {
         ("kind", _TEXT),
         ("phase_hint", _TEXT_EMPTY),
         ("text_source", _TEXT_EMPTY),
+        ("with_text", _YES_NO),
         ("truncated", _YES_NO),
         ("warning", _TEXT_EMPTY),
         ("remark", _TEXT_EMPTY),
         ("series", _TEXT_EMPTY),
         ("archive", _TEXT_EMPTY),
-        ("ocr_pages", _INTEGERS),
-        ("dimension_inch", _DIMENSION_EMPTY),
         ("subject", _TEXT_EMPTY),
         ("sender", _TEXT_EMPTY),
         ("date_mail", _TIME_EMPTY),
         ("attachments", ("list", domain.Attachment)),
     ),
-    WithoutResult: (("rel_path", _TEXT), ("reason", _TEXT)),
+    WithoutResult: (
+        ("rel_path", _TEXT),
+        ("reason", _TEXT),
+        ("checksum", _CHECKSUM_EMPTY),
+        ("was_read", _YES_NO),
+    ),
     Period: (("from", _DAY), ("until", _DAY)),
     Series: (
         ("rel_path", _TEXT),
@@ -357,6 +368,13 @@ def delete(work_dir: Path, dossier_id: str) -> bool:
 def known_check_totals(manifest: Manifest) -> dict[tuple[str, datetime, int], str]:
     """Checksum per (path, date, size): if all three match, it is taken over."""
     return {(d.rel_path, d.date, d.size): d.checksum for d in manifest.files}
+
+
+def loose_without_result(without_result: Iterable[WithoutResult]) -> set[str]:
+    """The checksums of the loose files without a result this time, for `document_rule.tally`: they
+    may have no line, but they lie in the case. An entry for a content names its container, which
+    is a loose file too."""
+    return {entry.checksum for entry in without_result if entry.checksum}
 
 
 def occurrence_imprint(manifest: Manifest) -> str | None:
@@ -509,7 +527,7 @@ def _toward(shape: Any, value: Any) -> Any:
         return _require(value, date).isoformat()
     if shape == _PATH:
         return str(_require(value, Path))
-    if shape in (_TEXTS, _INTEGERS, _DIMENSION_EMPTY):
+    if shape == _TEXTS:
         return list(_require(value, tuple))
     return value
 
@@ -627,7 +645,7 @@ def _from_here(shape: Any, value: Any) -> Any:
         return _time_from(value)
     elif shape in (_DAY, _DAY_EMPTY):
         return _day_from(value)
-    elif shape == _CHECKSUM:
+    elif shape in (_CHECKSUM, _CHECKSUM_EMPTY):
         if isinstance(value, str) and CHECKSUM.fullmatch(value):
             return value
     elif shape == _DOSSIER_ID:
@@ -639,12 +657,6 @@ def _from_here(shape: Any, value: Any) -> Any:
     elif shape == _TEXTS:
         if isinstance(value, list) and all(_is_text(t) for t in value):
             return tuple(value)
-    elif shape == _INTEGERS:
-        if isinstance(value, list) and all(z.__class__ is int and z >= 0 for z in value):
-            return tuple(value)
-    elif shape == _DIMENSION_EMPTY:
-        if isinstance(value, list) and len(value) == 2 and all(_is_figure(z) for z in value):
-            return (float(value[0]), float(value[1]))
     elif shape == _RATING:
         return _rating_from(value)
     raise _Invalid(f"Value does not match type {shape}: {value!r}"[:200])

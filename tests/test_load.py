@@ -97,6 +97,55 @@ def test_unknown_key_in_the_file_warns(tmp_path):
     assert loaded.values["features.archives.enabled"] is True
 
 
+OLD_SETTINGS = {
+    "read.text_truncate": 4000,
+    "read.depth_truncate": 100,
+    "machine.worker_depth": 2,
+    "features.deep_scan.enabled": False,
+    "features.deep_scan.extensions": ["pdf"],
+    "features.full_text.enabled": False,
+    "features.full_text.budget_min": 5,
+    "features.full_text.precedence": ["A"],
+}
+
+
+def _nested(settings: dict) -> dict:
+    result: dict = {}
+    for name, value in settings.items():
+        *sections, key = name.split(".")
+        place = result
+        for section in sections:
+            place = place.setdefault(section, {})
+        place[key] = value
+    return result
+
+
+def test_old_settings_are_named_and_have_no_effect(tmp_path):
+    """A config from before the one reading loads. Of a section that is gone as a whole only its
+    name is reported, once."""
+    default = load.load(_config(tmp_path / "default", {})).values
+    alone = {
+        "read.text_truncate": "read.text_truncate",
+        "read.depth_truncate": "read.depth_truncate",
+        "machine.worker_depth": "machine.worker_depth",
+        "features.deep_scan.enabled": "features.deep_scan",
+        "features.deep_scan.extensions": "features.deep_scan",
+        "features.full_text.enabled": "features.full_text",
+        "features.full_text.budget_min": "features.full_text",
+        "features.full_text.precedence": "features.full_text",
+    }
+    for name, reported in alone.items():
+        loaded = load.load(_config(tmp_path / name, _nested({name: OLD_SETTINGS[name]})))
+        assert loaded.warnings == (f"unknown key: {reported} (has no effect)",), name
+        assert loaded.values == default, name
+
+    together = load.load(_config(tmp_path / "all", _nested(OLD_SETTINGS)))
+    assert sorted(together.warnings) == sorted(
+        f"unknown key: {reported} (has no effect)" for reported in set(alone.values())
+    )
+    assert together.values == default
+
+
 def test_main_config_does_not_know_module_keys(tmp_path):
     """A key of a module file (such as `an`) is unknown in the main config and warns."""
     loaded = load.load(_config(tmp_path, {"enabled": True}))

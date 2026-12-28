@@ -265,7 +265,8 @@ def _folder(world: World, kind: str, rel_path: str) -> dossier_assignment.Folder
     )
 
 
-def _read(world: World, kind: str, rel_path: str) -> quote_search.WasRead:
+def _read(world: World, kind: str, rel_path: str) -> str:
+    """Reads the case; its dossier ID."""
     round_ = world.round
     (assignment,) = dossier_assignment.assign(
         [_folder(world, kind, rel_path)], round_=round_, book=world.book
@@ -279,7 +280,7 @@ def _read(world: World, kind: str, rel_path: str) -> quote_search.WasRead:
         run=f"vorgang-20300304T{next(_RUNS):06d}-a1b2c3",
         features=case_read.Features(),
     )
-    return quote_search.WasRead(dossier_id=assignment.dossier_id, new=assignment.new)
+    return assignment.dossier_id
 
 
 def _dossier(world: World, kind: str, rel_path: str) -> Path:
@@ -317,14 +318,12 @@ def test_references_from_the_checksums_in_both_dossiers(world):
     quote, project = _quote_and_project(world)
     dossier_quote = _dossier(world, "Angebot", "25001_Musterdorf")
     dossier_project = _dossier(world, "Projekt", "6405_Musterdorf")
-    _fill(world, dossier_quote, quote.dossier_id)
-    _fill(world, dossier_project, project.dossier_id)
+    _fill(world, dossier_quote, quote)
+    _fill(world, dossier_project, project)
 
-    hit = quote_search.search(world.round, [project])
+    hit = quote_search.search(world.round)
 
-    assert hit == (
-        quote_search.Hit(successor=project.dossier_id, predecessor=(quote.dossier_id,), type="ref"),
-    )
+    assert hit == (quote_search.Hit(successor=project, predecessor=(quote,), type="ref"),)
     assert _remarks(dossier_project) == [
         "> [!info] hervorgegangen aus Angebot **25001** (Musterdorf) — Notizen dort"
     ]
@@ -339,23 +338,23 @@ def test_references_from_the_checksums_in_both_dossiers(world):
 
 
 def test_second_run_notes_nothing_twice(world):
-    _, project = _quote_and_project(world)
-    quote_search.search(world.round, [project])
+    _quote_and_project(world)
+    quote_search.search(world.round)
     dossier = _dossier(world, "Projekt", "6405_Musterdorf")
     state = (dossier_parts.parts_folder(dossier) / dossier_parts.STATE).read_bytes()
 
-    assert quote_search.search(world.round, [project]) == ()
+    assert quote_search.search(world.round) == ()
 
     assert (dossier_parts.parts_folder(dossier) / dossier_parts.STATE).read_bytes() == state
 
 
 def test_remarks_in_the_set_language(world):
     """The boxes come from the language file of the set language, not fixed German."""
-    _, project = _quote_and_project(world)
+    _quote_and_project(world)
     round_ = world.round  # the start sets the language of the config
     wording.use("en")
 
-    quote_search.search(round_, [project])
+    quote_search.search(round_)
 
     assert _remarks(_dossier(world, "Projekt", "6405_Musterdorf")) == [
         "> [!info] derived from Angebot **25001** (Musterdorf) — notes there"
@@ -368,40 +367,39 @@ def test_remarks_in_the_set_language(world):
 def test_a_remark_in_another_language_still_counts_as_linked(world):
     """Recognition goes by the key in every language — after switching the language the
     search notes nothing a second time."""
-    _, project = _quote_and_project(world)
-    quote_search.search(world.round, [project])
+    _quote_and_project(world)
+    quote_search.search(world.round)
     round_ = world.round  # the start sets the language of the config
     wording.use("es")
 
-    assert quote_search.search(round_, [project]) == ()
+    assert quote_search.search(round_) == ()
     assert len(_remarks(_dossier(world, "Projekt", "6405_Musterdorf"))) == 1
 
 
 def test_few_shared_files_give_no_reference(world):
     """A small quote (fewer than `min_rarely` rare files) is never found."""
-    _, project = _quote_and_project(world, shared=4)
+    _quote_and_project(world, shared=4)
 
-    assert quote_search.search(world.round, [project]) == ()
+    assert quote_search.search(world.round) == ()
     assert _remarks(_dossier(world, "Projekt", "6405_Musterdorf")) == []
 
 
-def test_several_quotes_give_a_notice_for_a_new_project(world, caplog):
+def test_several_quotes_give_a_notice(world, caplog):
     equal = _files("Gemeinsam", 20)
     world.case("Angebot", "25001_Musterdorf", equal)
     world.case("Angebot", "25002_Musterdorf Variante", equal)
     world.case("Projekt", "6405_Musterdorf", {**equal, **_files("Eigen", 5)})
     former = _read(world, "Angebot", "25001_Musterdorf")
     second = _read(world, "Angebot", "25002_Musterdorf Variante")
-    project = _read(world, "Projekt", "6405_Musterdorf")
-    assert project.new
+    _read(world, "Projekt", "6405_Musterdorf")
 
     with caplog.at_level(logging.INFO, logger="vbkb"):
-        hit = quote_search.search(world.round, [project])
+        hit = quote_search.search(world.round)
 
     assert [t.type for t in hit] == ["hint"]
     assert "Quote search: 6405_Musterdorf — hint (2)." in caplog.text
     assert "Angebotssuche:" not in caplog.text
-    assert set(hit[0].predecessor) == {former.dossier_id, second.dossier_id}
+    assert set(hit[0].predecessor) == {former, second}
     (remark,) = _remarks(_dossier(world, "Projekt", "6405_Musterdorf"))
     assert remark.startswith("> [!info] laut Angebotssuche aus einem von: ")
     assert "**25001** (Musterdorf)" in remark
@@ -409,30 +407,83 @@ def test_several_quotes_give_a_notice_for_a_new_project(world, caplog):
     assert _remarks(_dossier(world, "Angebot", "25001_Musterdorf")) == []
 
 
-def test_several_quotes_give_nothing_for_an_existing_dossier(world):
+def test_several_quotes_give_a_notice_for_an_older_dossier_too(world):
+    """The search does not ask when the dossier arose: here the project was read several times."""
     equal = _files("Gemeinsam", 20)
+    world.case("Projekt", "6405_Musterdorf", {**equal, **_files("Eigen", 5)})
+    project = _read(world, "Projekt", "6405_Musterdorf")
+    assert quote_search.search(world.round) == ()
     world.case("Angebot", "25001_Musterdorf", equal)
     world.case("Angebot", "25002_Musterdorf Variante", equal)
-    world.case("Projekt", "6405_Musterdorf", {**equal, **_files("Eigen", 5)})
     _read(world, "Angebot", "25001_Musterdorf")
     _read(world, "Angebot", "25002_Musterdorf Variante")
-    project = _read(world, "Projekt", "6405_Musterdorf")
+    assert _read(world, "Projekt", "6405_Musterdorf") == project
 
-    assert quote_search.search(world.round, [dataclasses.replace(project, new=False)]) == ()
+    (hit,) = quote_search.search(world.round)
+
+    assert (hit.successor, hit.type) == (project, "hint")
+    assert quote_search.search(world.round) == ()
 
 
 def test_without_feature_nothing_happens(world):
-    _, project = _quote_and_project(world)
+    _quote_and_project(world)
     world.location.config_change({"features": {"quote_search": {"enabled": False}}})
 
-    assert quote_search.search(world.round, [project]) == ()
+    assert quote_search.search(world.round) == ()
     assert _remarks(_dossier(world, "Projekt", "6405_Musterdorf")) == []
 
 
-def test_a_quote_as_the_one_read_is_not_searched(world):
-    quote, _ = _quote_and_project(world)
+def test_quotes_are_not_searched(world):
+    """Two quotes with the same files: only cases of type `to` get a reference."""
+    equal = _files("Gemeinsam", 20)
+    for name in ("25001_Musterdorf", "25002_Musterdorf Variante"):
+        world.case("Angebot", name, equal)
+        _read(world, "Angebot", name)
 
-    assert quote_search.search(world.round, [quote]) == ()
+    assert quote_search.search(world.round) == ()
+
+
+def _two_projects(world: World) -> tuple[str, str]:
+    """Two projects, each with its own quote; the dossier IDs of the projects."""
+    projects = []
+    for number, name in enumerate(("Halle", "Lager"), start=1):
+        equal = _files(name, 20)
+        world.case("Angebot", f"2500{number}_{name}", equal)
+        world.case("Projekt", f"640{number}_{name}", {**equal, **_files(f"Eigen {name}", 5)})
+        _read(world, "Angebot", f"2500{number}_{name}")
+        projects.append(_read(world, "Projekt", f"640{number}_{name}"))
+    return projects[0], projects[1]
+
+
+def test_a_failing_dossier_does_not_cost_the_others(world, caplog):
+    """A dossier with the key of another one stays without a remark in every sweep; the search for
+    the other projects goes on."""
+    first, second = _two_projects(world)
+    folder = _dossier(world, "Projekt", "6401_Halle")
+    key = dossier_key.file(folder)
+    key.write_bytes(key.read_bytes().replace(first.encode(), second.encode()))
+
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        hit = quote_search.search(world.round)
+
+    assert [t.successor for t in hit] == [second]
+    assert "quote search of 6401_Halle skipped" in caplog.text
+
+
+def test_dossiers_are_opened_only_for_hits(world, monkeypatch):
+    """Without a fitting quote no dossier is opened; a linked one only to see that it is."""
+    _quote_and_project(world)
+    world.case("Projekt", "6406_Fremd", _files("Fremd", 20))
+    _read(world, "Projekt", "6406_Fremd")
+    read = places.with_write(monkeypatch, "vbkb.tasks.quote_search.dossier_parts.state_read")
+
+    assert len(quote_search.search(world.round)) == 1
+    opened = [Path(call.args[0]).name for call in read.calls if len(call.args) == 1]
+    assert "6406_Fremd" not in opened
+
+    read.calls.clear()
+    assert quote_search.search(world.round) == ()
+    assert [Path(call.args[0]).name for call in read.calls] == ["6405_Musterdorf"]
 
 
 def _read_result_manifests(place: places.Place) -> list[str]:
@@ -443,22 +494,22 @@ def _read_result_manifests(place: places.Place) -> list[str]:
 
 def test_quote_search_does_not_reread_unchanged_manifests(world, monkeypatch):
     _, project = _quote_and_project(world)
-    quote_search.search(world.round, [project])
+    quote_search.search(world.round)
     read = places.with_write(monkeypatch, "vbkb.base.files.read_bytes")
 
-    quote_search.search(world.round, [project])
+    quote_search.search(world.round)
 
     assert _read_result_manifests(read) == []
 
-    change = _read(world, "Projekt", "6405_Musterdorf")
+    _read(world, "Projekt", "6405_Musterdorf")
     read.calls.clear()
-    quote_search.search(world.round, [change])
-    assert _read_result_manifests(read) == [f"{project.dossier_id}{manifest.EXTENSION}"]
+    quote_search.search(world.round)
+    assert _read_result_manifests(read) == [f"{project}{manifest.EXTENSION}"]
 
 
 def test_case_outside_the_inventory_drops_out(world):
     quote, project = _quote_and_project(world)
-    assert manifest.delete(world.location.work_dir, quote.dossier_id)
+    assert manifest.delete(world.location.work_dir, quote)
 
-    assert quote_search.search(world.round, [project]) == ()
+    assert quote_search.search(world.round) == ()
     assert dossier_key.read(_dossier(world, "Projekt", "6405_Musterdorf")) is not None

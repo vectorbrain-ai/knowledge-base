@@ -7,12 +7,15 @@ rules themselves are checked by `test_reconcile_rule.py`, the form of the report
 """
 
 import contextlib
+import dataclasses
+import io
 import json
 import logging
 import os
 import shutil
 import sys
 import types
+import zipfile
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -499,20 +502,6 @@ def test_reconcile_keeps_the_machine_awake_over_its_run(location, monkeypatch):
     assert holds.events == ["take", "release"]
 
 
-def test_reconcile_runs_on_if_holding_awake_fails(location, monkeypatch, caplog):
-    """If the system refuses the hold, that is a warning; the reconcile still writes its report."""
-
-    @contextlib.contextmanager
-    def refused() -> Iterator[None]:
-        raise OSError(5, "Zugriff verweigert")
-        yield
-
-    monkeypatch.setattr(processes, "awake_held", refused)
-    with caplog.at_level(logging.WARNING, logger="vbkb"):
-        run_reconcile(location)
-    assert "keeping the machine awake failed" in caplog.text
-
-
 # --- Failures: never hits from a failure --------------------------------------------------------
 
 
@@ -690,6 +679,54 @@ def test_archive_warning_with_the_former_words_is_recognized(location, monkeypat
 
     run_reconcile(location)
 
+    assert [identifier for identifier, _, _ in hit(location)] == ["NL-19"]
+
+
+def _package(**content: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, text in content.items():
+            archive.writestr(f"{name}.txt", text)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("was_read", "identifiers"),
+    [((True,), []), ((False,), ["NL-19"]), ((False, True), ["NL-19"]), ((True, False), ["NL-19"])],
+)
+def test_archive_is_readable_if_only_something_beside_the_text_is_pending(
+    location, was_read, identifiers
+):
+    """A locked sheet or a failed rereading does not make it unreadable, a failed content does,
+    also with both."""
+    location.case_create("Projekt", "4711_Halle", {"Paket.zip": _package(innen="im Archiv\n")})
+    ingest(location)
+    (entry,) = manifest.stock(location.work_dir).values()
+    case = manifest.read(location.work_dir, entry.header.dossier_id)
+    without = tuple(
+        manifest.WithoutResult(rel_path="Paket.zip", reason="pending", was_read=value)
+        for value in was_read
+    )
+    manifest.write(location.work_dir, dataclasses.replace(case, without_result=without))
+
+    run_reconcile(location)
+    assert [identifier for identifier, _, _ in hit(location)] == identifiers
+
+
+def test_archive_with_one_missing_content_is_reported(location, monkeypatch):
+    """The text of the other content does not hide it."""
+    real = archives.fetch
+
+    def fetch(path, members, target, **more):
+        found = real(path, members, target, **more)
+        return {name: place for name, place in found.items() if name != "weg.txt"}
+
+    monkeypatch.setattr(archives, "fetch", fetch)
+    package = _package(gut="im Archiv\n", weg="fehlt\n")
+    location.case_create("Projekt", "4711_Halle", {"Paket.zip": package})
+    ingest(location)
+
+    run_reconcile(location)
     assert [identifier for identifier, _, _ in hit(location)] == ["NL-19"]
 
 

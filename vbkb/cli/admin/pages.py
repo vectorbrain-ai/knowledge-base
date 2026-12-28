@@ -265,8 +265,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
             domain.AdminSection(
                 name="limits",
                 fields=(
-                    _field("read.text_truncate", advanced=True),
-                    _field("read.depth_truncate", advanced=True),
+                    _field("read.text_max_char", advanced=True),
                     _field("read.xlsx_max_lines", advanced=True),
                     _field("read.plain_text_max_bytes", advanced=True),
                     _field("read.deadline_text_s", advanced=True),
@@ -279,26 +278,10 @@ PAGES: tuple[domain.AdminPage, ...] = (
         ),
     ),
     domain.AdminPage(
-        name="deep_scan",
+        name="packed_files",
         group="reading",
         order=30,
         sections=(
-            domain.AdminSection(
-                name="on_request",
-                fields=(
-                    _field("features.deep_scan.enabled"),
-                    _field("features.deep_scan.extensions"),
-                ),
-            ),
-            domain.AdminSection(
-                name="full_text",
-                fields=(
-                    _field("features.full_text.enabled"),
-                    _field("features.full_text.budget_min"),
-                    _field("features.full_text.precedence"),
-                ),
-                condition=("features.deep_scan.enabled", True),
-            ),
             domain.AdminSection(
                 name="packed_files",
                 fields=(
@@ -496,10 +479,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
             ),
             domain.AdminSection(
                 name="performance",
-                fields=(
-                    _field("machine.worker"),
-                    _field("machine.worker_depth"),
-                ),
+                fields=(_field("machine.worker"),),
             ),
             domain.AdminSection(
                 name="programs",

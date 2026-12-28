@@ -28,7 +28,6 @@ DOCUMENT_INDEX = "_Document_Index.md"
 PARTIES = "_Parties.md"
 SHEETS = (PAGE, WEB_PAGE, DOCUMENT_INDEX, PARTIES)
 
-_INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _LIST = re.compile(r"_[^<>:\"/\\|?*\x00-\x1f]+\.md")
 _HUMAN = frozenset(n.lower() for n in (human_task.NOTES, human_task.PLACEHOLDER))
 
@@ -50,13 +49,39 @@ def dossier_create(dossier_folder: Path, dossier_name: str) -> Path:
 
 
 def unit(root: Path, rel_path: str) -> Path:
-    """The folder of a free folder: its full path below the root, mirrored as on the server."""
+    """The folder for a path from the server below `root`, each name in it cleaned: a subfolder
+    below the folder of its case, or a free folder (`free_folder`)."""
     return Path(root).joinpath(*_parts(rel_path))
+
+
+def free_folder(root: Path, rel_path: str) -> Path:
+    """The folder of a free folder: its full path below the root, mirrored as on the server. If its
+    source had cases before, the dossier of the same name is its folder; that name is not cleaned
+    (`dossier`)."""
+    folder = unit(root, rel_path)
+    stored = Path(root) / rel_path
+    if stored == folder or "/" in rel_path or not is_there(stored):
+        return folder
+    return stored
+
+
+def is_there(folder: Path) -> bool:
+    """Whether this folder is there under exactly this name."""
+    if not _opens(folder) or not os.path.isdir(files.long(folder)):
+        return False
+    # Every system carries a cleaned name; only for others the listing is worth its price.
+    return unit(folder.parent, folder.name) == folder or folder.name in _names(folder.parent)
+
+
+def _opens(folder: Path) -> bool:
+    """Whether the path leads to this folder. Windows drops a dot or a space at the end and opens
+    another one, even if the listing has both."""
+    return os.path.basename(files.long(folder)) == folder.name
 
 
 def free_folder_create(root: Path, rel_path: str) -> Path:
     """Creates the folder of a free folder (and the root if it is missing)."""
-    folder = unit(root, rel_path)
+    folder = free_folder(root, rel_path)
     _create(Path(root).parent, folder)
     return folder
 
@@ -67,8 +92,7 @@ def subfolder_create(dossier_folder: Path, rel_paths: Iterable[str], placeholder
 
     A subfolder that vanishes on the server stays.
     """
-    folder = [Path(dossier_folder).joinpath(*_parts(rel_path)) for rel_path in rel_paths]
-    for subfolder in folder:
+    for subfolder in [unit(dossier_folder, rel_path) for rel_path in rel_paths]:
         _create(Path(dossier_folder), subfolder)
         human_task.placeholder_create(subfolder, placeholder_text)
 
@@ -91,7 +115,7 @@ def free_folder_remove(root: Path, rel_path: str) -> bool:
     """Deletes the folder of a free folder completely and then the empty intermediate folders
     above it, up to the
     root (which stays). `False` if the folder was not there."""
-    folder = unit(root, rel_path)
+    folder = free_folder(root, rel_path)
     if not os.path.isdir(files.long(folder)):
         return False
     shutil.rmtree(files.long(folder))
@@ -198,7 +222,8 @@ def _empty_remove(
 
 def _subfolder_names(folder: Path) -> list[str]:
     with os.scandir(files.long(folder)) as entries:
-        return sorted(e.name for e in entries if e.is_dir(follow_symlinks=False))
+        names = sorted(e.name for e in entries if e.is_dir(follow_symlinks=False))
+    return [name for name in names if _opens(folder / name)]
 
 
 def _placeholders(texts: Iterable[str]) -> set[str]:
@@ -225,17 +250,20 @@ def _name(name: str) -> str:
         not isinstance(name, str)
         or not name.strip()
         or name in (".", "..")
-        or _INVALID.search(name)
+        or rel_path_text.FORBIDDEN_IN_FILE_NAMES.search(name)
     ):
         raise ValueError(f"not a folder name: {name!r}")
     return name
 
 
 def _parts(rel_path: str) -> list[str]:
-    """The segments of a path with `/` or `\\`; each a valid folder name."""
-    if not isinstance(rel_path, str) or rel_path_text.volume(rel_path):
+    """The folder names in the memory for a path from the server with `/`. A name that Linux allows
+    and Windows does not is cleaned like that of a file (`own_name`), each by itself."""
+    parts = rel_path.split("/")
+    if rel_path_text.absolute(f"{rel_path}/") or not {"", ".", ".."}.isdisjoint(parts):
         raise ValueError(f"not a path below the folder: {rel_path!r}")
-    return [_name(part) for part in re.split(r"[\\/]", rel_path)]
+    # The `_` in front keeps a space at the beginning: Windows allows it there.
+    return [rel_path_text.own_name(f"_{part}", part)[1:] for part in parts]
 
 
 # --- Sheets -----------------------------------------------------------------------------------

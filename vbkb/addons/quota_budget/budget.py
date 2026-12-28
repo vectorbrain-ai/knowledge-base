@@ -90,18 +90,7 @@ def budget(settings) -> Budget:
 
 def rest(settings) -> time_rule.Rest:
     """The legacy window (`times.*`) from the settings of the round."""
-    quiet = time_rule.Rest(
-        start=settings.value("times.quiet_window_start"),
-        end=settings.value("times.quiet_window_end"),
-        rest_days=frozenset(settings.value("times.rest_days")),
-        holiday=frozenset(date.fromisoformat(day) for day in settings.value("times.holiday")),
-    )
-    return time_rule.legacy_rest(
-        quiet,
-        start=settings.value("times.legacy_window_start"),
-        end=settings.value("times.legacy_window_end"),
-        rest_days=frozenset(settings.value("times.legacy_rest_days")),
-    )
+    return time_rule.legacy_from(settings.value)
 
 
 def own_window(settings) -> bool:

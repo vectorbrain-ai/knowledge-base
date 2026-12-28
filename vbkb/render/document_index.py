@@ -11,13 +11,12 @@ from datetime import date, datetime
 from typing import Any, Protocol
 
 from vbkb import domain
-from vbkb.base import clock
+from vbkb.base import clock, rel_path_text
 from vbkb.render import wording
 from vbkb.rules import document_rule
 
 # The texts of the index come from the catalog (`document_index.*`); data values (tags, state, type,
 # date, keywords, remarks) stand as they are.
-ARCHIVE_SEPARATOR = " › "
 # Keyword on every generated sheet: a data format in the memory, English in every language.
 AUTOMATIC_TAG = "automatic"
 
@@ -234,10 +233,10 @@ def _folder_and_name(file: domain.ManifestEntry) -> tuple[str, str]:
     folder of the archive."""
     if file.archive is None:
         return file.rel_path.rpartition("/")[0], file.name
-    archive, _, inside = file.rel_path.rpartition(ARCHIVE_SEPARATOR)
+    archive, _, inside = file.rel_path.rpartition(rel_path_text.ARCHIVE_SEPARATOR)
     folder_inside, _, name = inside.rpartition("/")
     if folder_inside:
-        return f"{archive}{ARCHIVE_SEPARATOR}{folder_inside}", name
+        return f"{archive}{rel_path_text.ARCHIVE_SEPARATOR}{folder_inside}", name
     return archive.rpartition("/")[0], name
 
 

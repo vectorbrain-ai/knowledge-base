@@ -232,6 +232,22 @@ def test_forget_empties():
     assert log.failure_by_products() == [("new", "afterwards")]
 
 
+def test_forget_only_the_reported_ones():
+    """The tick reports beside the reading: a failure between its report and forgetting stays,
+    also one with the same text."""
+    for reason in ("a", "b"):
+        with log.by_product("page", "vbkb.test"):
+            raise ValueError(reason)
+    reported = log.failure_by_products()
+    for reason in ("b", "c"):
+        with log.by_product("page", "vbkb.test"):
+            raise ValueError(reason)
+
+    log.forget_by_products([("page", "already pushed out"), *reported])
+
+    assert log.failure_by_products() == [("page", "b"), ("page", "c")]
+
+
 def test_failed_by_products_at_most_the_last_ones():
     for number in range(log.BY_PRODUCT_AT_MOST + 5):
         with log.by_product(f"Seite {number}", "vbkb.test"):

@@ -1,7 +1,7 @@
 """Time rule: quiet window, rest days, holidays, legacy window, "active" and "sweep due".
 
-Pure: time, settings and system events are passed in. `quiet_rest` and `wake_from` fill `Rest` and
-`Wake` from a function that gives the value of a setting.
+Pure: time, settings and system events are passed in. `quiet_rest`, `legacy_from` and `wake_from`
+fill `Rest` and `Wake` from a function that gives the value of a setting.
 
 The day of a daily share runs 24 hours from the start of the quiet window (`day_key`,
 `next_day`); the quota calculators share these helpers and `next_window_start`.
@@ -206,23 +206,27 @@ def quiet_rest(value: Callable[[str], Any]) -> Rest:
     )
 
 
+def legacy_from(value: Callable[[str], Any]) -> Rest:
+    """The legacy window (`legacy_rest`) from the settings; `value` as in `quiet_rest`."""
+    return legacy_rest(
+        quiet_rest(value),
+        start=value("times.legacy_window_start"),
+        end=value("times.legacy_window_end"),
+        rest_days=frozenset(value("times.legacy_rest_days")),
+    )
+
+
 def wake_from(value: Callable[[str], Any]) -> Wake:
     """The settings of the wake plan, the only place that fills `Wake` from them; `value` as in
     `quiet_rest`. The night is the legacy window, without hours of its own the quiet window.
     Does not ask whether energy saving mode is on: `energy_saving(quiet_rest(value))`."""
-    free_days = frozenset(value("times.legacy_rest_days"))
-    night = legacy_rest(
-        quiet_rest(value),
-        start=value("times.legacy_window_start"),
-        end=value("times.legacy_window_end"),
-        rest_days=free_days,
-    )
+    night = legacy_from(value)
     return Wake(
         every_h=value("times.wake_every_h"),
         start=value("times.wake_window_start"),
         end=value("times.wake_window_end"),
         free_day_every_h=value("times.wake_free_day_every_h"),
-        free_days=free_days,
+        free_days=frozenset(value("times.legacy_rest_days")),
         night_every_h=value("times.wake_night_every_h"),
         night_start=night.start,
         night_end=night.end,

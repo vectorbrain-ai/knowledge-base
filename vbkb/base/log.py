@@ -20,7 +20,7 @@ import os
 import shutil
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from vbkb.base import clock, files
@@ -129,10 +129,13 @@ def failure_by_products() -> list[tuple[str, str]]:
         return list(_failed)
 
 
-def forget_by_products() -> None:
-    """Empties the list; afterwards only the new ones count."""
+def forget_by_products(reported: Iterable[tuple[str, str]] | None = None) -> None:
+    """Takes the reported ones off the list, so that what another thread added since stays;
+    without them it empties the list."""
     with _failed_lock:
-        _failed.clear()
+        for entry in list(_failed) if reported is None else reported:
+            with contextlib.suppress(ValueError):  # already pushed out by newer ones
+                _failed.remove(entry)
 
 
 # --- Log file --------------------------------------------------------------------------------

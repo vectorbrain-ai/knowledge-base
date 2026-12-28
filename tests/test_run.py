@@ -8,10 +8,8 @@ Start and end are in the system log. `RunImpossible` ends here as a result.
 import dataclasses
 import json
 import logging
-import os
 import re
 import shutil
-import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -522,6 +520,34 @@ def test_number_folder_name_and_dossier_id_find_exactly_one(world):
     }
 
 
+def test_finding_by_number_name_and_dossier_id(world):
+    """All hits by name, none → empty; the dossier ID of a dossier (key) and of a folder without a
+    case, which only its manifest knows."""
+    general = _free_folder_config(world)
+    (general / "Geräte").mkdir()
+    (general / "Geräte" / "Liste.txt").write_text("Liste\n", encoding="utf-8")
+    world.case("Projekt", "1370 B")
+    world.case("Projekt", "1370 A")
+    run.sweep(world.config)
+    round_ = module_directory.for_round(settings.start(world.config))
+    location = locations.compose(round_)
+
+    def find(search: str) -> list[str]:
+        return [k.case.folder_name for k in run.find(round_, location, search)]
+
+    assert find("1370") == ["1370 A", "1370 B"]
+    assert find("1370 B") == ["1370 B"]
+    dossier_id = dossier_key.read(location.dossier_folder("Projekt") / "1370 B").dossier_id
+    assert find(dossier_id) == ["1370 B"]
+    stock = manifest.stock(world.test_locations.work_dir).values()
+    (unit,) = [e for e in stock if e.header.type == "Allgemein"]
+    assert find(unit.header.dossier_id) == ["Geräte"]
+    assert find("4711") == []
+    result = world.read(unit.header.dossier_id)
+    assert result.outcome is run.Outcome.WAS_READ
+    assert result.dossier.name == "Geräte"
+
+
 def test_ambiguous_number_names_the_folders_and_reads_nothing(world):
     """Ambiguous → the folder names (never a dossier ID), nothing runs."""
     for rel_path in ("1370 A Halle", "1370 B Halle"):
@@ -684,7 +710,8 @@ def _free_folder_config(world: World) -> Path:
 
 def test_free_folder_is_found_under_its_name(world):
     """Folder without a case: on the own volume the free folder is named like its folder, on the
-    volume of a case type "<volume> – <folder>"; it only gets the document index."""
+    volume of a case type "<volume> – <folder>"; it only gets the document index and the
+    full-text sheets."""
     general = _free_folder_config(world)
     (general / "Vorlagen").mkdir()
     (general / "Vorlagen" / "Kopf.txt").write_text("Briefkopf\n", encoding="utf-8")
@@ -698,8 +725,11 @@ def test_free_folder_is_found_under_its_name(world):
     assert templates.outcome is house_rules.outcome is run.Outcome.WAS_READ
     assert templates.dossier == memory / "Vorlagen"
     assert house_rules.dossier == memory / "Projekte – Hausordnung"
-    for unit in (templates.dossier, house_rules.dossier):
-        assert sorted(p.name for p in unit.iterdir()) == [dossier_sheets.DOCUMENT_INDEX]
+    for unit, sheet in (
+        (templates.dossier, "Analysis_Kopf.txt.md"),
+        (house_rules.dossier, "Analysis_Regeln.txt.md"),
+    ):
+        assert {p.name for p in unit.iterdir()} == {dossier_sheets.DOCUMENT_INDEX, sheet}
     assert world.dossiers("Projekt") == []
     assert world.read("Hausordnung").outcome is run.Outcome.UNKNOWN
 
@@ -1085,9 +1115,9 @@ def test_given_up_case_is_reread_by_hand(world, monkeypatch):
     assert len(world.once_more()) == 2
 
 
-def test_read_error_when_listing_without_count_and_without_nochmal(world, monkeypatch):
+def test_read_error_when_listing_without_count_and_without_nochmal(world, monkeypatch, caplog):
     """Read error when listing → skipped, without counting; a "nochmal" without an
-    attempt does not exist."""
+    attempt does not exist. The log line names the reason."""
     world.case("Projekt", "1001_Halle")
     places.feed(
         monkeypatch,
@@ -1099,8 +1129,11 @@ def test_read_error_when_listing_without_count_and_without_nochmal(world, monkey
 
     assert result.outcome is run.Outcome.FAILED
     assert "Zugriff verweigert" in result.notice
+    assert result.error is None
     assert world.attempts() == [] and world.once_more() == []
     assert world.events()[-1].event is domain.Event.RUN_FINISH
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len([line for line in lines if "Zugriff verweigert" in line]) == 1
 
 
 def test_run_impossible_mid_run_ends_the_run(world, monkeypatch):
@@ -1170,28 +1203,3 @@ def test_lock_file_lies_under_running_in_the_work_dir(tmp_path):
     file = run.lock_file(tmp_path)
     assert file.parent == tmp_path / "running"
     assert file.name.endswith(".lock")
-
-
-_KEY_EASTERN = """
-from datetime import datetime
-from vbkb.flows import run
-values = [None, datetime(1970, 1, 2), datetime(1969, 12, 31, 23, 0), datetime(2030, 3, 4)]
-print(sorted(range(len(values)), key=lambda i: (*run._newest_initially(values[i]), i)))
-"""
-
-
-def test_order_computes_without_local_time_also_east_of_utc():
-    """The order of the due cases does not compute via local time; in
-    UTC+1 an empty case (or a time around 1970) does not break anything. The subprocess gets
-    the time zone because Windows reads it only at start."""
-    environment = {**os.environ, "TZ": "MEZ-1"}
-    result = subprocess.run(
-        [sys.executable, "-c", _KEY_EASTERN],
-        cwd=Path(__file__).resolve().parent.parent,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "[3, 1, 2, 0]"

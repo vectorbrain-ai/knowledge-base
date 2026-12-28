@@ -50,7 +50,7 @@ from vbkb.config import (
 from vbkb.render import wording
 from vbkb.rules import name_rule
 from vbkb.storage import file_store
-from vbkb.tasks import alert, reader, start_check
+from vbkb.tasks import alert, start_check
 
 # Programs of the config → what is missing on this machine without them
 PROGRAMS: dict[str, str] = {
@@ -110,7 +110,7 @@ def check(
     values = loaded.values
     round_ = round_unchecked(Path(config), loaded)
     return (
-        *self_check.check(loaded, depth_extensions=reader.EXTENSION_FULL),
+        *self_check.check(loaded),
         *_warnings(_alert(values)),
         *_warnings(_programs(values, programs)),
         *_warnings(_languages(values, programs)),

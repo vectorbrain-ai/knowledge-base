@@ -49,8 +49,7 @@ def _store(round_: settings.Settings, dossier: Path, dossier_id: str, text: str 
         text is not None or not dossier_parts.errors_there(dossier)
     ):
         return False
-    lists = [round_.value("features.sidecar.file_name")] if round_.enabled("sidecar") else []
-    values = dossier_publish.values(round_, lists=lists)
+    values = dossier_publish.values(round_)
     dossier_publish.change(
         dossier,
         lambda _: dossier_parts.Change(texts={dossier_parts.ERRORS: text}),

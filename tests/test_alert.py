@@ -236,7 +236,7 @@ def test_quota_mail_at_once_and_all_clear(world):
     text = world.replace.mails[0].text
     assert "Der Kontingentrechner scheitert seit 23.11.2026 10:00 (ZeroDivisionError" in text
     assert "Die KI schreibt keine Akten von selbst" in text
-    assert "Anforderungen der Mitarbeiter, Einlesen und Tiefenscan laufen weiter" in text
+    assert "Anforderungen der Mitarbeiter und das Einlesen laufen weiter" in text
     assert "Bitte am Scan-Rechner nachsehen lassen." in text
     world.past(TRIGGER.QUOTA)
     assert world.to(minutes=5) == [HEADER + "behoben: Kontingentrechner gestört"]

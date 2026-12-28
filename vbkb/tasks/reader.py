@@ -1,10 +1,9 @@
-"""Reader per file format: reads the beginning or the whole text of a file.
+"""Reader per file format: reads the whole text of a file.
 
-The beginning (reading in) is truncated to `read.text_truncate` and for scans reads at most
-`read.ocr_pages` pages by text recognition; the full text (deep scan) truncates only at
-`read.depth_truncate` and recognizes all pages. One reader per extension: PDF via pdftotext,
-pages without text via pypdfium2 (PDFium) and Tesseract; Word via python-docx, old Word via
-LibreOffice; Excel via openpyxl and xlrd; mails via `email` and olefile; plain text itself. An
+The text is truncated only at `read.text_max_char`; of the pages without text of their own, the
+first `read.ocr_pages` per file are recognized (0 = all). One reader per extension: PDF via
+pdftotext, pages without text via pypdfium2 (PDFium) and Tesseract; Word via python-docx, old Word
+via LibreOffice; Excel via openpyxl and xlrd; mails via `email` and olefile; plain text itself. An
 extension without a reader yields only the name with a warning, an empty file empty text; neither
 is an error.
 
@@ -32,7 +31,6 @@ import html.parser
 import importlib
 import io
 import os
-import re
 import secrets
 import shutil
 import struct
@@ -45,16 +43,15 @@ from types import ModuleType
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import checksum, clock, files, log, processes, variables
+from vbkb.base import checksum, clock, files, log, processes, rel_path_text, variables
 from vbkb.config import settings
 from vbkb.render import wording
 from vbkb.storage import text_cache
 
-MAIL_EXTENSIONS = frozenset({"msg", "eml"})
-EXTENSION_FULL = frozenset({"pdf", "docx", "xlsx", "xlsm", "xls", "doc", "txt", "csv", "md"})
-EXTENSION_BEGINNING = EXTENSION_FULL | MAIL_EXTENSIONS
+EXTENSIONS = frozenset(
+    {"pdf", "docx", "xlsx", "xlsm", "xls", "doc", "txt", "csv", "md", "msg", "eml"}
+)
 
-OCR_MODE_FULL = "alle-seiten"
 OCR_DPI = 300
 INCH_PER_POINT = 1 / 72
 OFFICE_LOCK_FILE = "~$"
@@ -101,11 +98,10 @@ _load_lock = threading.Lock()
 class WasRead:
     """What the reader delivers from a file; empty means not present.
 
-    `truncated` means: text truncated or not all pages recognized. `ocr_pages` are the pages read
-    by text recognition, `dimension_inch` (width, height) the size of a plan; mail fields only for
-    mails, `ocr_mode` only for the full text of a PDF. `content` is, for a mail, the attachments as
-    files, as `attachment_fetch` fetches them out; `attachments` by contrast names every
-    attachment of the top level as it stands in the mail.
+    `truncated` means: text truncated or not all pages recognized. `ocr_limit` as in
+    `text_cache.Entry`; mail fields only for mails.
+    `content` is, for a mail, the attachments as files, as `attachment_fetch` fetches them out;
+    `attachments` by contrast names every attachment of the top level as it stands in the mail.
     """
 
     kind: str
@@ -113,9 +109,7 @@ class WasRead:
     text: str = ""
     truncated: bool = False
     warning: str | None = None
-    ocr_pages: tuple[int, ...] = ()
-    dimension_inch: tuple[float, float] | None = None
-    ocr_mode: str | None = None
+    ocr_limit: int | None = None
     subject: str | None = None
     sender: str | None = None
     date_mail: datetime | None = None
@@ -151,11 +145,9 @@ _soffice = _SofficeState()
 # --- Entry point -----------------------------------------------------------------------------
 
 
-def has_reader(extension: str, depth: str = text_cache.BEGINNING) -> bool:
-    """Whether there is a reader of this depth for the extension (without dot, case does not
-    matter)."""
-    extension = extension.lower().lstrip(".")
-    return extension in (EXTENSION_FULL if depth == text_cache.FULL else EXTENSION_BEGINNING)
+def has_reader(extension: str) -> bool:
+    """Whether there is a reader for the extension (without dot, case does not matter)."""
+    return extension.lower().lstrip(".") in EXTENSIONS
 
 
 def truncate(text: str | None, limit: int) -> tuple[str, bool]:
@@ -168,35 +160,33 @@ def truncate(text: str | None, limit: int) -> tuple[str, bool]:
     return text, False
 
 
-def read(path: Path, *, depth: str, values: settings.Settings) -> WasRead:
-    """Reads the beginning (`text_cache.BEGINNING`) or the whole text (`text_cache.FULL`)."""
-    if depth not in text_cache.DEPTHS:
-        raise ValueError(f"not a read depth: {depth!r}")
+def read(path: Path, *, values: settings.Settings) -> WasRead:
+    """Reads the whole text of a file."""
     path = Path(path)
     extension = path.suffix[1:].lower()
     kind = _kind(extension)
     if path.name.startswith(OFFICE_LOCK_FILE):
         return WasRead(kind=kind, text_source="lock_file", warning="Office lock file - not read")
-    if not has_reader(extension, depth):
+    if not has_reader(extension):
         warning = f"no text extractor for .{extension}" if extension else "no text extractor"
         return WasRead(kind=kind, text_source="ohne-leser", warning=warning)
     if os.stat(files.long(path)).st_size == 0:
         return WasRead(kind=kind, text_source="leere-datei")
     if extension == "pdf":
-        return _pdf(path, depth, values)
+        return _pdf(path, values)
     if extension == "docx":
-        return _docx(path, depth, values)
+        return _docx(path, values)
     if extension in ("xlsx", "xlsm"):
-        return _xlsx(path, depth, values)
+        return _xlsx(path, values)
     if extension == "xls":
-        return _xls(path, depth, values)
+        return _xls(path, values)
     if extension == "doc":
-        return _doc(path, depth, values)
+        return _doc(path, values)
     if extension == "eml":
-        return _eml(path, depth, values)
+        return _eml(path, values)
     if extension == "msg":
-        return _msg(path, depth, values)
-    return _plain_text(path, depth, values, extension)
+        return _msg(path, values)
+    return _plain_text(path, values, extension)
 
 
 def _kind(extension: str) -> str:
@@ -207,13 +197,8 @@ def _kind(extension: str) -> str:
     return extension or "ohne-endung"
 
 
-def _limit(depth: str, values: settings.Settings) -> int:
-    key = "read.text_truncate" if depth == text_cache.BEGINNING else "read.depth_truncate"
-    return values.value(key)
-
-
-def _truncated(was_read: WasRead, depth: str, values: settings.Settings) -> WasRead:
-    text, truncated = truncate(was_read.text, _limit(depth, values))
+def _truncated(was_read: WasRead, values: settings.Settings) -> WasRead:
+    text, truncated = truncate(was_read.text, values.value("read.text_max_char"))
     return dataclasses.replace(was_read, text=text, truncated=was_read.truncated or truncated)
 
 
@@ -324,67 +309,45 @@ class _Page:
         return wording.text("reader.dimension", width=self.width_inch, height=self.height_inch)
 
 
-def _pdf(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _pdf(path: Path, values: settings.Settings) -> WasRead:
     """Text via pdftotext; a scan (too little text) by text recognition, a plan not at all.
 
-    In a typed PDF every page with too little text, but with an image, is recognized.
+    In a typed PDF the pages with too little text, but with an image, are recognized.
     """
     text = _pdftotext(path, values)
     threshold = values.value("read.scan_threshold_char")
-    ocr_mode = OCR_MODE_FULL if depth == text_cache.FULL else None
     if _char(text) < threshold:
-        return _truncated(_scan(path, depth, values, ocr_mode), depth, values)
+        return _truncated(_scan(path, values), values)
     page_texts = text.split("\f")
     if page_texts and page_texts[-1] == "":
         page_texts.pop()
     arm = [n for n, t in enumerate(page_texts, start=1) if _char(t) < threshold]
-    was_read = WasRead(kind="text-pdf", text_source="pdftotext", text=text, ocr_mode=ocr_mode)
+    was_read = WasRead(kind="text-pdf", text_source="pdftotext", text=text)
     if not arm:
-        return _truncated(was_read, depth, values)
-    _, pages = _pdf_pages(path, arm)
+        return _truncated(was_read, values)
+    pages = _pdf_pages(path, arm)
     candidates = [pages[n] for n in arm if n in pages and pages[n].with_image]
-    at_most = len(candidates)
-    if depth == text_cache.BEGINNING:
-        at_most = min(at_most, values.value("read.ocr_pages"))
-    detect, warnings = _ocr(path, candidates[:at_most], values)
+    detect, fields = _ocr(path, candidates, values)
     for number, page_text in detect.items():
         page_texts[number - 1] = page_text
-    was_read = dataclasses.replace(
-        was_read,
-        text="".join(f"{t}\f" for t in page_texts),
-        truncated=len(candidates) > at_most,
-        warning=_connection(warnings),
-        ocr_pages=tuple(detect),
-    )
-    return _truncated(was_read, depth, values)
+    text = "".join(f"{t}\f" for t in page_texts)
+    return _truncated(dataclasses.replace(was_read, text=text, **fields), values)
 
 
-def _scan(path: Path, depth: str, values, ocr_mode: str | None) -> WasRead:
-    """A scan: page 1 is measured (plan or not), the first pages are recognized."""
-    beginning = depth == text_cache.BEGINNING
-    window = range(1, values.value("read.ocr_pages") + 1) if beginning else None
-    count, pages = _pdf_pages(path, window)
+def _scan(path: Path, values: settings.Settings) -> WasRead:
+    """A scan: page 1 is measured (plan or not), then the pages are recognized."""
+    pages = _pdf_pages(path)
     limit = values.value("read.ocr_max_edge_inch")
     first = pages.get(1)
     if first is not None and first.large(limit):
         return WasRead(
             kind="scan-plan",
             text_source="kein-ocr-grossformat",
-            dimension_inch=(first.width_inch, first.height_inch),
             warning=wording.text("reader.large_format", dimension=first.dimension()),
-            ocr_mode=ocr_mode,
         )
     candidates = [page for _, page in sorted(pages.items()) if page.with_image]
-    detect, warnings = _ocr(path, candidates, values)
-    return WasRead(
-        kind="scan-pdf",
-        text_source="ocr",
-        text="".join(detect.values()),
-        truncated=count > len(pages),
-        warning=_connection(warnings),
-        ocr_pages=tuple(detect),
-        ocr_mode=ocr_mode,
-    )
+    detect, fields = _ocr(path, candidates, values)
+    return WasRead(kind="scan-pdf", text_source="ocr", text="".join(detect.values()), **fields)
 
 
 def _pdftotext(path: Path, values: settings.Settings) -> str:
@@ -423,9 +386,9 @@ def _pdf_document(path: Path) -> Iterator[tuple[ModuleType, Any]]:
             document.close()
 
 
-def _pdf_pages(path: Path, numbers: Iterable[int] | None) -> tuple[int, dict[int, _Page]]:
-    """Page count and size (crop box, rotation included) including "has an image" of the named
-    pages (`None` = all); a drawing (vector graphic, such as a plan) counts like an image, also
+def _pdf_pages(path: Path, numbers: Iterable[int] | None = None) -> dict[int, _Page]:
+    """Size (crop box, rotation included) including "has an image" of the named pages (`None` =
+    all); a drawing (vector graphic, such as a plan) counts like an image, also
     inside a form object, only an empty page does not."""
     with _pdf_document(path) as (pdfium, document):
         drawn = (pdfium.raw.FPDF_PAGEOBJ_IMAGE, pdfium.raw.FPDF_PAGEOBJ_PATH)
@@ -445,17 +408,17 @@ def _pdf_pages(path: Path, numbers: Iterable[int] | None) -> tuple[int, dict[int
                     )
                 finally:
                     page.close()
-    return count, pages
+    return pages
 
 
 def _ocr(
     path: Path, candidates: list[_Page], values: settings.Settings
-) -> tuple[dict[int, str], list[str]]:
-    """Recognizes the pages in turn, per page `===== Page N =====` (fixed English, the text goes
-    to the AI) and its text; at most one page image lies on disk at a time. Large-format pages
-    are only noted.
+) -> tuple[dict[int, str], dict[str, Any]]:
+    """Recognizes the first `read.ocr_pages` pages in turn, per page `===== Page N =====` (fixed
+    English, the text goes to the AI) and its text; at most one page image lies on disk at a
+    time. Large-format pages are only noted and do not count towards the limit.
 
-    Returns the recognized texts by page and the warnings.
+    Returns the recognized texts by page and the fields of `WasRead` that follow from them.
     """
     limit = values.value("read.ocr_max_edge_inch")
     detect: dict[int, str] = {}
@@ -470,8 +433,18 @@ def _ocr(
             )
         else:
             too_read.append(page)
+    at_most = values.value("read.ocr_pages")
+    cut = 0 < at_most < len(too_read)
+    if cut:
+        warnings.append(wording.text("reader.ocr_pages_cut", limit=at_most, count=len(too_read)))
+        too_read = too_read[:at_most]
+    fields = {
+        "truncated": cut,
+        "ocr_limit": at_most if cut else None,
+        "warning": "; ".join(warnings) or None,
+    }
     if not too_read:
-        return detect, warnings
+        return detect, fields
     with _workplace(values) as folder:
         for page in too_read:
             image = folder / f"page_{page.number}.pgm"
@@ -483,7 +456,7 @@ def _ocr(
             if not text.endswith("\n"):
                 text += "\n"
             detect[page.number] = f"===== Page {page.number} =====\n{text}"
-    return detect, warnings
+    return detect, fields
 
 
 def _page_image(path: Path, number: int, image: Path) -> None:
@@ -530,14 +503,10 @@ def _tesseract(image: Path, values: settings.Settings) -> str:
     return result.output.decode("utf-8", "replace")
 
 
-def _connection(warnings: list[str]) -> str | None:
-    return "; ".join(warnings) or None
-
-
 # --- Word ------------------------------------------------------------------------------------
 
 
-def _docx(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _docx(path: Path, values: settings.Settings) -> WasRead:
     """Paragraphs and tables in their order; per table row the cells separated by tab."""
     docx = _library("docx")
     with open(files.long(path), "rb") as stream:
@@ -549,19 +518,19 @@ def _docx(path: Path, depth: str, values: settings.Settings) -> WasRead:
         else:
             lines.append(part.text)
     was_read = WasRead(kind="docx", text_source="python-docx", text="\n".join(lines))
-    return _truncated(was_read, depth, values)
+    return _truncated(was_read, values)
 
 
 # --- Tables ----------------------------------------------------------------------------------
 
 
-def _xlsx(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _xlsx(path: Path, values: settings.Settings) -> WasRead:
     """Last saved cell values, no formulas."""
     with open(files.long(path), "rb") as stream:
-        return _xlsx_stream(stream, "xlsx", depth, values)
+        return _xlsx_stream(stream, "xlsx", values)
 
 
-def _xlsx_stream(stream: Any, kind: str, depth: str, values: settings.Settings) -> WasRead:
+def _xlsx_stream(stream: Any, kind: str, values: settings.Settings) -> WasRead:
     openpyxl = _library("openpyxl")
     cap = values.value("read.xlsx_max_lines")
     workbook = openpyxl.load_workbook(stream, read_only=True, data_only=True)
@@ -573,17 +542,17 @@ def _xlsx_stream(stream: Any, kind: str, depth: str, values: settings.Settings) 
         lines, overall = _table_lines(sheets, cap)
     finally:
         workbook.close()
-    return _table(kind, "openpyxl", lines, overall, cap, depth, values)
+    return _table(kind, "openpyxl", lines, overall, cap, values)
 
 
-def _xls(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _xls(path: Path, values: settings.Settings) -> WasRead:
     """Old Excel; date and time as for xlsx as date text, whole numbers without `.0`.
 
     If the content is an XLSX (ZIP signature), openpyxl reads it; the type stays `xls`."""
     with open(files.long(path), "rb") as stream:
         data = stream.read()
     if data.startswith(ZIP_IDENTIFIER):
-        return _xlsx_stream(io.BytesIO(data), "xls", depth, values)
+        return _xlsx_stream(io.BytesIO(data), "xls", values)
     xlrd = _library("xlrd")
     cap = values.value("read.xlsx_max_lines")
     workbook = xlrd.open_workbook(file_contents=data, on_demand=True)
@@ -595,7 +564,7 @@ def _xls(path: Path, depth: str, values: settings.Settings) -> WasRead:
         lines, overall = _table_lines(sheets, cap)
     finally:
         workbook.release_resources()
-    return _table("xls", "xlrd", lines, overall, cap, depth, values)
+    return _table("xls", "xlrd", lines, overall, cap, values)
 
 
 def _xls_rows(xlrd: ModuleType, workbook: Any, number: int) -> Iterator[list[Any]]:
@@ -661,7 +630,6 @@ def _table(
     lines: list[str],
     overall: int,
     cap: int,
-    depth: str,
     values: settings.Settings,
 ) -> WasRead:
     if overall > cap:
@@ -670,7 +638,7 @@ def _table(
             text_source=source,
             warning=(f"bulk data table ({overall} rows with content) - not dumped; only noted"),
         )
-    return _truncated(WasRead(kind=kind, text_source=source, text="\n".join(lines)), depth, values)
+    return _truncated(WasRead(kind=kind, text_source=source, text="\n".join(lines)), values)
 
 
 # --- Plain text ------------------------------------------------------------------------------
@@ -704,24 +672,20 @@ def _line_ends(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _plain_text(path: Path, depth: str, values, extension: str) -> WasRead:
-    """Up to `read.plain_text_max_bytes`; for the beginning only as much as the truncation needs (a
-    character has at most 4 bytes)."""
-    largest = values.value("read.plain_text_max_bytes")
-    if depth == text_cache.BEGINNING:
-        largest = min(largest, 4 * _limit(depth, values) + 4)
-    data, truncate = _header(path, largest)
+def _plain_text(path: Path, values: settings.Settings, extension: str) -> WasRead:
+    """Up to `read.plain_text_max_bytes`."""
+    data, truncate = _header(path, values.value("read.plain_text_max_bytes"))
     text, charset = _decipher(data, truncate)
     was_read = WasRead(
         kind=extension, text_source=f"klartext-{charset}", text=text, truncated=truncate
     )
-    return _truncated(was_read, depth, values)
+    return _truncated(was_read, values)
 
 
 # --- Mails -----------------------------------------------------------------------------------
 
 
-def _eml(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _eml(path: Path, values: settings.Settings) -> WasRead:
     message = _eml_message(path)
     sender = None
     header = message["from"]
@@ -748,7 +712,7 @@ def _eml(path: Path, depth: str, values: settings.Settings) -> WasRead:
     )
     layer = functools.partial(_eml_layer, message)
     was_read = _with_content(was_read, _enumerate(message, layer, values), path)
-    return _truncated(was_read, depth, values)
+    return _truncated(was_read, values)
 
 
 def _eml_message(path: Path) -> Any:
@@ -968,7 +932,7 @@ _PT_SYSTIME = 0x0040
 _FILETIME_NULL = datetime(1601, 1, 1, tzinfo=UTC)
 
 
-def _msg(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _msg(path: Path, values: settings.Settings) -> WasRead:
     olefile = _library("olefile")
     with open(files.long(path), "rb") as stream:
         storage = olefile.OleFileIO(stream)
@@ -977,7 +941,7 @@ def _msg(path: Path, depth: str, values: settings.Settings) -> WasRead:
             enumerate_ = _enumerate("", functools.partial(_msg_layer, storage), values)
         finally:
             storage.close()
-    return _truncated(_with_content(was_read, enumerate_, path), depth, values)
+    return _truncated(_with_content(was_read, enumerate_, path), values)
 
 
 def _msg_read(storage: Any) -> WasRead:
@@ -1119,7 +1083,6 @@ class _Enumerate:
 
 
 _Layer = Callable[[Any], tuple[str, list[_Part]]]
-_FORBIDDEN_IN_FILE_NAMES = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
 
 def attachment_fetch(
@@ -1229,12 +1192,12 @@ def _unique(names: list[str]) -> list[str]:
 
 
 def _attachment_store(data: bytes, target: Path, number: int, rel_path: str) -> Path:
-    """An attachment into a subfolder of its own, under the last part of its path; characters that
-    no file name can carry become `_` (the extension stays)."""
+    """An attachment into a subfolder of its own, under the last part of its path as a valid file
+    name (the extension stays)."""
     folder = target / str(number)
     os.mkdir(files.long(folder))
-    name = _FORBIDDEN_IN_FILE_NAMES.sub("_", rel_path.rpartition("/")[2]).strip().rstrip(".")
-    file = folder / (name if name not in ("", "..") else wording.text(ATTACHMENT_WITHOUT_NAMES))
+    name = rel_path_text.file_name(rel_path.rpartition("/")[2])
+    file = folder / (name or wording.text(ATTACHMENT_WITHOUT_NAMES))
     with open(files.long(file), "wb") as disabled:
         disabled.write(data)
     return file
@@ -1310,11 +1273,11 @@ def _msg_layer(storage: Any, folder: str) -> tuple[str, list[_Part]]:
 # --- Old Word via LibreOffice ----------------------------------------------------------------
 
 
-def _doc(path: Path, depth: str, values: settings.Settings) -> WasRead:
+def _doc(path: Path, values: settings.Settings) -> WasRead:
     text = doc_convert(path, values)
     if text is None:
         raise domain.Environment(GAP_DOC)
-    return _truncated(WasRead(kind="doc", text_source="libreoffice", text=text), depth, values)
+    return _truncated(WasRead(kind="doc", text_source="libreoffice", text=text), values)
 
 
 def doc_convert(path: Path, values: settings.Settings) -> str | None:

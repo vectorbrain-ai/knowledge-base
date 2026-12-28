@@ -77,12 +77,12 @@ class Environment:
             text=text,
         )
 
-    def run(self, run_type: str, *, cases: int = 0, kind="case", error=None) -> str:
+    def run(self, run_type: str, *, cases: int = 0, error=None) -> str:
         """A finished run with this many cases (one attempt each with result `ok`)."""
         identifier = self.identifier(run_type)
         self._event(EVENT.RUN_BEGIN, run_type, identifier)
         for number in range(cases):
-            self.attempt(f"{identifier}-{number}", f"Ordner {number}", identifier, kind=kind)
+            self.attempt(f"{identifier}-{number}", f"Ordner {number}", identifier)
         self._event(EVENT.RUN_FINISH, run_type, identifier, error)
         return identifier
 
@@ -188,14 +188,15 @@ def test_processed_counts_the_cases_of_the_run(env):
     assert env.pulse()["base_scan"]["process"] == 1
 
 
-def test_traces_do_not_overwrite_each_other(env, fake_clock):
+def test_pulse_has_no_deep_scan_key(env, fake_clock):
+    """A run that serves requests reads like any other: it counts for the baseline scan."""
     env.run("poll", cases=2)
     fake_clock.before_places(timedelta(hours=2))
-    env.run("deep_scan", cases=1, kind="depth_case")
+    env.run("deep_scan", cases=1)
     env.pulse_write()
     content = env.pulse()
-    assert content["base_scan"] == {"time": "2026-10-05T09:55:00", "process": 2}
-    assert content["deep_scan"] == {"time": "2026-10-05T11:55:00", "process": 1}
+    assert content["base_scan"] == {"time": "2026-10-05T11:55:00", "process": 1}
+    assert "deep_scan" not in content
 
 
 def test_every_run_type_of_the_import_is_the_baseline_scan(env, fake_clock):
@@ -208,9 +209,7 @@ def test_every_run_type_of_the_import_is_the_baseline_scan(env, fake_clock):
 
 def test_without_run_the_traces_are_missing(env):
     env.pulse_write()
-    content = env.pulse()
-    assert "base_scan" not in content
-    assert "deep_scan" not in content
+    assert "base_scan" not in env.pulse()
 
 
 def test_failed_run_does_not_advance_the_trace(env, fake_clock):

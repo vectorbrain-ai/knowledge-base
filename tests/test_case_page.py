@@ -54,7 +54,6 @@ def _state(**fields):
         "parties_base": None,
         "still_not_incorporated": None,
         "count_documents": 12,
-        "deep_scan_state": None,
         "tags": ["company", "case"],
     }
     state.update(fields)
@@ -187,12 +186,11 @@ def test_a1_header_in_fixed_order_type_first(tmp_path):
         "folder_path: 'P:\\Projekte\\4711 Musterhalle'",
         "incorporated_until: 2026-12-01",
         "count_documents: 12",
-        "deep_scan_state: 2026-12-07T02:14:09",
         "tags: [company, case]",
     ]
 
 
-def test_a2_company_header_fields_even_without_value_and_without_deep_scan(tmp_path):
+def test_a2_company_header_fields_even_without_value(tmp_path):
     shape = _shape(
         tmp_path,
         header=[{"name": "auftraggeber", "type": "text"}, {"name": "condition", "type": "text"}],
@@ -201,7 +199,6 @@ def test_a2_company_header_fields_even_without_value_and_without_deep_scan(tmp_p
     assert 'auftraggeber: ""' in lines
     assert 'condition: "läuft"' in lines
     assert "incorporated_until: null" in lines
-    assert not [z for z in lines if z.startswith("deep_scan_state")]
 
 
 def test_header_missing_or_broken_company_fields_empty(tmp_path):
@@ -250,12 +247,10 @@ def test_a27_changes_worked_in_until_in_the_header(tmp_path):
 
 def test_excluded_in_the_header_and_as_a_box(tmp_path):
     shape = _shape(tmp_path)
-    state = _state(excluded="2026-12-07", deep_scan_state="2026-12-06T01:00:00")
+    state = _state(excluded="2026-12-07")
     text = _page(shape, state=state, parts={"about_what": {"description": "Halle"}})
     lines = _header_lines(text)
-    assert lines.index("deep_scan_state: 2026-12-06T01:00:00") + 1 == lines.index(
-        "excluded: 2026-12-07"
-    )
+    assert lines.index("count_documents: 12") + 1 == lines.index("excluded: 2026-12-07")
     trunk = text.split("> [!info] Status: **Projekt**\n\n", 1)[1]
     assert trunk.startswith("> [!warning] Vorgang ausgeschlossen (07.12.2026)\n> ")
     assert "Seite, die Teile und die Notizen bleiben" in trunk.split("\n\n")[0]

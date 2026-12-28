@@ -142,7 +142,6 @@ const RUN_TYPES = {
   poll: "admin.ui.overview.run.poll",
   sweep: "admin.ui.overview.run.sweep",
   deep_scan: "admin.ui.overview.run.deep_scan",
-  full_text: "admin.ui.overview.run.full_text",
 };
 // The settings the plan of the week is calculated from (`logic.PLAN_KEYS`).
 const PLAN_KEYS = new Set([

@@ -613,6 +613,6 @@ def test_errors_line_in_german():
     assert one == (
         "Nicht ausgewertet: 1 Dokument oder Notiz. Die Auswertung dieser Akte ist zweimal "
         "gescheitert (22.12.2026, die KI hat zu lange gebraucht) und ruht deshalb. Stichwörter und "
-        "Angaben daraus fehlen. Bitte einmal einen neuen Tiefenscan anfordern. Kommt diese Zeile "
-        "danach wieder, bitte den Administrator informieren.\n"
+        "Angaben daraus fehlen. Bitte einmal anfordern, dass der Vorgang neu gelesen wird. Kommt "
+        "diese Zeile danach wieder, bitte den Administrator informieren.\n"
     )

@@ -25,7 +25,7 @@ from vbkb.render.wording import de as wording_de
 from vbkb.render.wording import en as wording_en
 from vbkb.render.wording import en_gb as wording_en_gb
 from vbkb.render.wording import es as wording_es
-from vbkb.rules import change
+from vbkb.rules import change, document_rule
 from vbkb.storage import (
     ai_cache,
     ai_ledger,
@@ -75,7 +75,6 @@ VALUES = document_ai.Values(
 CATEGORY = domain.AiCategory.MAINTENANCE
 ERROR_TYPE = domain.AiErrorType
 ENTRY_PATH = re.compile(r"^### Entry \d+\nPath: (.*)$", re.M)
-DEEP_SCAN = "2026-11-22T02:00:00"
 
 
 def _total(text: str) -> str:
@@ -156,6 +155,7 @@ class World:
         self.round = settings.for_round(settings.start(self.locations.config))
         self.book = ledger.open_ledger(self.round.start.log_folder)
         self.files: dict[str, dict[str, dict[str, Any]]] = {}
+        self.keywords_read: set[str] = set()
         self.jobs: list[Job] = []
         self.answers: list[Responder] = []
         self.standard: Responder = regular()
@@ -170,17 +170,20 @@ class World:
     def folder(self, number: int = 4711) -> Path:
         return dossier_assignment.dossier_folder(self.round, TYPE, f"{number} Vorgang")
 
-    def dossier(self, number: int = 4711, *, deep_scan: bool = True, state: bool = True) -> None:
+    def dossier(
+        self, number: int = 4711, *, keywords_read: bool = False, state: bool = True
+    ) -> None:
+        """`keywords_read`: the keywords of its files are already stored, only facts are open."""
         folder = self.folder(number)
         folder.mkdir(parents=True)
         if state:
             new = dossier_parts.new_state(
                 self.round, kind=TYPE, num=str(number), name="Vorgang", folder_path=folder
             )
-            if deep_scan:
-                new["deep_scan_state"] = DEEP_SCAN
             dossier_parts.state_create(folder, new)
         self.files.setdefault(str(number), {})
+        if keywords_read:
+            self.keywords_read.add(str(number))
         self.manifest_write(number)
 
     def file(
@@ -189,31 +192,35 @@ class World:
         content: str | None = "Text",
         *,
         number: int = 4711,
-        full: str | None = None,
         total: str | None = None,
         date: datetime = CHANGE,
         entry: dict[str, Any] | None = None,
         **line: Any,
     ) -> str:
-        """A file of the case; `inhalt` the beginning (`None` = no entry), `voll` the full text of
-        the deep scan."""
-        total = total or _total(f"{rel_path}/{content}/{full}")
-        for depth, value in ((text_cache.BEGINNING, content), (text_cache.FULL, full)):
-            if value is not None:
-                text_cache.store(
-                    self.work_dir,
-                    depth,
-                    total,
-                    text_cache.Entry(
-                        kind="txt",
-                        text_source="plain_text",
-                        text=value,
-                        truncated=False,
-                        **(entry or {}),
-                    ),
-                )
-        self.files[str(number)][rel_path] = {"total": total, "date": date, **line}
+        """A file of the case; `content` its text (`None` = no entry)."""
+        total = total or _total(f"{rel_path}/{content}")
+        if content is not None:
+            text_cache.store(
+                self.work_dir,
+                total,
+                text_cache.Entry(
+                    kind="txt",
+                    text_source="plain_text",
+                    text=content,
+                    truncated=False,
+                    **(entry or {}),
+                ),
+            )
+        self.files[str(number)][rel_path] = {
+            "total": total,
+            "date": date,
+            "text_source": None if content is None else "plain_text",
+            "with_text": document_rule.has_text(content),
+            **line,
+        }
         self.manifest_write(number)
+        if str(number) in self.keywords_read:
+            ai_cache.keywords_save(self.book, checksum=total, keywords=["stored"], model="m")
         return total
 
     def manifest_write(self, number: int = 4711) -> None:
@@ -272,7 +279,6 @@ class World:
         number: int = 4711,
         run: str = RUN,
         values: document_ai.Values = VALUES,
-        keywords: bool = True,
         facts: bool = True,
         **more: Any,
     ) -> document_ai.Result:
@@ -286,10 +292,13 @@ class World:
             run=run,
             names=lambda _: f"{number} Vorgang",
             values=values,
-            keywords=keywords,
             facts=facts,
             **more,
         )
+
+    def open(self, **more: Any) -> int:
+        """How many entries are still open: what a run would ask now."""
+        return self.run(dry=True, **more).documents
 
     def keywords(self) -> dict[str, ai_cache.Keywords]:
         return ai_cache.keywords_load(self.book)
@@ -646,17 +655,17 @@ def test_revocation_appointment_via_mark():
 # --- Text of the document ------------------------------------------------------------------------
 
 
-def test_text_deep_before_manifest(world):
+def test_text_of_the_cache_goes_into_the_job(world):
     world.dossier()
-    total = world.file("Vertrag/v.txt", "Anfang gekappt", full="Der ganze Text am 01.12.2026")
+    total = world.file("Vertrag/v.txt", "Der ganze Text am 01.12.2026")
     was_read = document_ai.text_read(world.work_dir, total)
-    assert was_read.full and was_read.text == "Der ganze Text am 01.12.2026"
+    assert was_read.text == "Der ganze Text am 01.12.2026"
     world.run(regular(facts={"appointments": [{"type": "Lieferung", "from": "2026-12-01"}]}))
     [job] = world.jobs
-    assert "Der ganze Text" in job and "Anfang gekappt" not in job
+    assert "Der ganze Text" in job
     assert "Date: 2026-11-20" in job  # file date goes along
     line = world.facts()[total]
-    assert line.full and line.facts["appointments"][0]["from"] == "2026-12-01"
+    assert line.facts["appointments"][0]["from"] == "2026-12-01"
 
 
 def test_run_month_appointment_proven_in_the_text_stays(world):
@@ -677,12 +686,11 @@ def test_run_month_appointment_proven_in_the_text_stays(world):
     assert [t["from"] for t in appointments] == ["2025-05"]
 
 
-def test_text_empty_deep_entry_does_not_count_and_mail_body(world):
+def test_only_an_entry_with_text_counts(world):
     world.dossier()
-    total = world.file("Mails/m.msg", "Rumpf der Mail", full="   ")
-    was_read = document_ai.text_read(world.work_dir, total)
-    assert not was_read.full and was_read.text == "Rumpf der Mail"
-    empty = world.file("Mails/leer.msg", "", full="")
+    total = world.file("Mails/m.msg", "Rumpf der Mail")
+    assert document_ai.text_read(world.work_dir, total).text == "Rumpf der Mail"
+    empty = world.file("Mails/leer.msg", "  ")
     assert document_ai.text_read(world.work_dir, empty) is None
     assert document_ai.text_read(world.work_dir, _total("nothing")) is None
 
@@ -769,8 +777,8 @@ def test_dry_builds_bundles_without_ai_and_without_store(world):
 
 
 def test_dry_counts_facts_too(world):
-    world.dossier(deep_scan=False)
-    world.file("D/a.txt", None, full="nur im Tiefenspeicher")
+    world.dossier(keywords_read=True)
+    world.file("D/a.txt", "Text")
     result = world.run(dry=True)
     assert result.documents == 1 and world.facts() == {}
 
@@ -784,7 +792,7 @@ def test_process_writes_index_and_html(world):
     world.file("Vertrag/v.txt", "Vertrag über eine Lieferung")
     result = world.run(regular(keywords=["Lieferung", "Vertrag"]))
     assert result.error is None and not result.halt
-    assert result.index and world.index().is_file()
+    assert world.index().is_file()
     assert "Lieferung, Vertrag" in world.index().read_text(encoding="utf-8")
     assert result.page and world.web_page().is_file()
     assert ai_ledger.run_end(world.work_dir) == []
@@ -828,7 +836,7 @@ def test_error_path_returns_a_complete_result(world):
     world.file("D/a.txt", "A")
     result = world.run()
     assert result == document_ai.Result(error=document_ai.WITHOUT_STATE)
-    assert not result.halt and not result.index and not result.page
+    assert not result.halt and not result.page
     assert not world.index().exists()
 
 
@@ -837,7 +845,7 @@ def test_process_broken_bundle_stays_open(world):
     total = world.file("D/a.txt", "A")
     result = world.run(text("das ist keine Antwort"))
     assert not result.halt and total not in world.keywords()
-    assert result.open == 1
+    assert world.open() == 1
     [attempt] = world.attempts()
     assert attempt.result is domain.Result.ERROR
 
@@ -930,7 +938,6 @@ def test_index_without_the_number_if_facts_are_switched_off(world):
         checksum=total,
         facts={},
         job="earlier",
-        full=False,
         total_look_up=False,
         model="example",
     )
@@ -970,10 +977,10 @@ def test_broken_line_loses_only_itself(world):
 
 
 def test_cut_off_answer_asks_once_more_with_the_last_document(world):
-    world.dossier()
+    world.dossier(keywords_read=True)
     a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
     raw = "=== 1\ndocument_type: Vertrag\n=== 2\ndocument_type: Rechnung\nnumber: Nr. | N-"
-    world.run(text(raw), regular(facts={"document_type": "Angebot"}), with_keyword=False)
+    world.run(text(raw), regular(facts={"document_type": "Angebot"}))
     assert [totals(j) for j in world.jobs] == [[a, b, c], [b, c]]
     types = {t: line.facts["document_type"] for t, line in world.facts().items()}
     assert types == {a: "Vertrag", b: "Angebot", c: "Angebot"}
@@ -981,14 +988,14 @@ def test_cut_off_answer_asks_once_more_with_the_last_document(world):
 
 def test_cut_off_follow_up_keeps_what_is_readable_and_leaves_the_rest_open(world, caplog):
     """What the AI did not get to is not "without facts": the follow-up is a failed attempt."""
-    world.dossier()
+    world.dossier(keywords_read=True)
     a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
     again = "=== 1\ndocument_type: Rechnung\nnumber: Nr. | N-7\namount: Summe | 1.2"
     with caplog.at_level(logging.WARNING, logger="vbkb"):
-        result = world.run(text("=== 1\ndocument_type: Ver"), text(again), with_keyword=False)
+        world.run(text("=== 1\ndocument_type: Ver"), text(again))
     assert [totals(j) for j in world.jobs] == [[a, b, c], [a, b, c]]
     facts = world.facts()
-    assert set(facts) == {a} and result.open == 2
+    assert set(facts) == {a} and world.open() == 2
     assert facts[a].facts["document_type"] == "Rechnung"
     assert facts[a].facts["numbers"] == [{"type": "Nr.", "value": "N-7"}]
     assert facts[a].facts["amounts"] == []  # the last line is half an amount
@@ -997,34 +1004,34 @@ def test_cut_off_follow_up_keeps_what_is_readable_and_leaves_the_rest_open(world
 
 
 def test_follow_up_cut_off_right_after_a_head_leaves_that_document_open(world):
-    world.dossier()
+    world.dossier(keywords_read=True)
     a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
     again = "=== 1\ndocument_type: Rechnung\n=== 2"
-    result = world.run(text("=== end"), text(again), with_keyword=False)
-    assert set(world.facts()) == {a} and result.open == 2
+    world.run(text("=== end"), text(again))
+    assert set(world.facts()) == {a} and world.open() == 2
 
 
 @pytest.mark.parametrize("again", ["=== 1", "=== 1\ndocument_type: Ver"])
 def test_follow_up_about_one_document_that_leaves_nothing_readable_keeps_it_open(world, again):
     """The usual case after a break-off: only the last document is asked again."""
-    world.dossier()
+    world.dossier(keywords_read=True)
     a, b = (world.file(f"D/{name}.txt", name) for name in "ab")
     first = "=== 1\ndocument_type: Rechnung\n=== 2\ndocument_type: Ver"
-    result = world.run(text(first), text(again), with_keyword=False)
+    world.run(text(first), text(again))
     assert [totals(j) for j in world.jobs] == [[a, b], [b]]
-    assert set(world.facts()) == {a} and result.open == 1
+    assert set(world.facts()) == {a} and world.open() == 1
     assert [v.result for v in world.attempts()] == [domain.Result.OK, domain.Result.ERROR]
 
 
 def test_follow_up_cut_off_in_the_last_document_counts(world):
     """The AI got to every document: what is readable counts, what is missing is "without"."""
-    world.dossier()
+    world.dossier(keywords_read=True)
     a, b, c = (world.file(f"D/{name}.txt", name) for name in "abc")
     again = "=== 1\ndocument_type: Rechnung\n=== 3\ndocument_type: Vertrag\nnumber: Nr. | N-"
-    result = world.run(text("=== end"), text(again), with_keyword=False)
+    world.run(text("=== end"), text(again))
     facts = world.facts()
     assert [facts[t].facts.get("document_type") for t in (a, b, c)] == ["Rechnung", None, "Vertrag"]
-    assert facts[b].facts == {} and facts[c].facts["numbers"] == [] and result.open == 0
+    assert facts[b].facts == {} and facts[c].facts["numbers"] == [] and world.open() == 0
     assert [v.result for v in world.attempts()] == [domain.Result.OK] * 2
 
 
@@ -1064,7 +1071,7 @@ def test_empty_keywords_line_is_an_answer(world):
 
 
 def test_reference_and_renamed_location_field(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     a = world.file("D/a.txt", "A")
     values = document_ai.Values(location="place_of_work", reference="Gehört zu?")
     raw = "=== 1\nreference: Angebot 7\nplace_of_work: Weg 1 | 12345 | Musterstadt\n=== end"
@@ -1082,8 +1089,8 @@ def test_reference_and_renamed_location_field(world):
 def test_only_the_closing_line_asks_once_more_then_without(world):
     world.dossier()
     a = world.file("D/a.txt", "A")
-    result = world.run(text("=== end"), text("=== end"))
-    assert len(world.jobs) == 2 and result.open == 0
+    world.run(text("=== end"), text("=== end"))
+    assert len(world.jobs) == 2 and world.open() == 0
     assert world.facts()[a].facts == {} and world.keywords()[a].without
 
 
@@ -1093,8 +1100,8 @@ def test_only_the_closing_line_asks_once_more_then_without(world):
 def test_answer_without_a_head_is_a_failed_attempt(world, raw):
     world.dossier()
     world.file("D/a.txt", "A")
-    result = world.run(text(raw))
-    assert world.facts() == {} and world.keywords() == {} and result.open == 1
+    world.run(text(raw))
+    assert world.facts() == {} and world.keywords() == {} and world.open() == 1
     assert [v.result for v in world.attempts()] == [domain.Result.ERROR]
 
 
@@ -1108,7 +1115,7 @@ def test_unusable_answer_leaves_bundle_open_next_one_runs(world):
     result = world.run(text("{broken"), facts=False, values=values)
     save = world.keywords()
     assert second in save and not set(only_then) & set(save)
-    assert not result.halt and result.open == 2
+    assert not result.halt and world.open(facts=False) == 2
 
 
 def test_error_result_without_stop_reason_leaves_bundle_open(world):
@@ -1153,7 +1160,7 @@ def test_max_bundles_limits_the_run(world):
         location=LOCATION, date_patterns=GERMAN_DATES, bundle_max_documents=1
     )
     result = world.run(facts=False, values=values, max_bundle=2)
-    assert len(world.jobs) == 2 and result.bundle == 2 and result.open == 3
+    assert len(world.jobs) == 2 and result.bundle == 2 and world.open(facts=False) == 3
 
 
 def test_stop_error_nothing_lost(world):
@@ -1238,45 +1245,59 @@ def test_keywords_present_facts_open(world):
     assert total in world.facts()
 
 
-def test_with_keywords_false_reads_only_facts(world):
+def test_keywords_only_job_is_bundled_by_its_excerpts(world):
+    """Whole texts of 1 MB each go into one bundle, and the job is the one of the whole texts."""
     world.dossier()
-    total = world.file("D/a.txt", "A")
-    world.run(with_keyword=False)
-    [job] = world.jobs
-    assert "## Keywords" not in job and total not in world.keywords()
-    assert total in world.facts()
-
-
-def test_without_deep_scan_no_keywords(world):
-    world.dossier(deep_scan=False)
-    total = world.file("D/a.txt", "A")
-    world.run()
-    assert total not in world.keywords() and total in world.facts()
-
-
-def test_beginning_read_then_full_text_read_again(world):
-    world.dossier()
-    total = world.file("D/a.txt", "Anfang", total=_total("a"))
-    world.run()
-    assert not world.facts()[total].full
-    world.run(run=RUN_2)
-    assert len(world.jobs) == 1  # without full text not every night
-    text_cache.store(
-        world.work_dir,
-        text_cache.FULL,
-        total,
-        text_cache.Entry(kind="txt", text_source="plain_text", text="Ganzer Text", truncated=False),
+    documents = []
+    for num in range(30):
+        # Whitespace to fold; the shift puts a blank, a word or its end at the cut
+        whole = "x" * (num // 2) + " " + "Lieferung \n\t Montage  " * 45_000
+        mail = {"subject": "Hallo", "sender": "a@b.de"} if num % 2 else {}
+        total = world.file(f"D/{num:02d}.txt", whole, **mail)
+        documents.append(
+            ai_jobs.Document(
+                checksum=total,
+                rel_path=f"D/{num:02d}.txt",
+                kind="txt",
+                date="2026-11-20",
+                text=whole,
+                mail=ai_jobs.MailField(from_="a@b.de", subject="Hallo", date="") if mail else None,
+                change=CHANGE.date(),
+            )
+        )
+    result = world.run(facts=False)
+    assert result.bundle == 1 and len(world.keywords()) == 30
+    expected = ai_jobs.document_job(
+        documents,
+        keywords=VALUES.keyword,
+        company=ai_jobs.Company(
+            name=world.round.value("company.name"), tag=world.round.value("company.tag")
+        ),
+        extract_char=VALUES.extract_char,
+        read_day=WAS_READ.date(),
+        date_field_days=VALUES.date_field_days,
     )
-    world.run(run=RUN_2)
-    assert len(world.jobs) == 2 and "Ganzer Text" in world.jobs[1]
-    assert "## Keywords" not in world.jobs[1]
-    assert world.facts()[total].full
-    world.run(run=RUN_2)
-    assert len(world.jobs) == 2
+    assert world.jobs == [expected.text]
+
+
+def test_facts_of_another_version_are_open_once_and_stay_in_the_index_until_then(world):
+    world.dossier(keywords_read=True)
+    total = world.file("D/a.txt", "A")
+    old = {"numbers": [{"type": "Nr.", "value": "N-7"}]}
+    world.run(regular(facts=old))
+    index = world.index().read_text(encoding="utf-8")
+    assert "ohne Angaben" not in index
+    different = dataclasses.replace(VALUES, hints=("Summen netto.",))
+    world.run(error(ERROR_TYPE.QUOTA), values=different, run=RUN_2)
+    assert world.facts()[total].facts["numbers"] == old["numbers"]
+    assert world.index().read_text(encoding="utf-8") == index
+    world.run(regular(facts=old), values=different, run=RUN_2)
+    asked = len(world.jobs)
+    assert world.run(values=different, run=RUN_2).already == 1 and len(world.jobs) == asked == 3
 
 
 def test_other_version_is_read_again_in_the_normal_run(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     total = world.file("D/a.txt", "A")
     world.run()
     old = world.facts()[total]
@@ -1288,24 +1309,9 @@ def test_other_version_is_read_again_in_the_normal_run(world):
     assert world.run(values=different, run=RUN_2, dry=True).documents == 1
     assert world.facts()[total] == old
     result = world.run(values=different, run=RUN_2)
-    assert len(world.jobs) == 2 and result.facts == 1 and result.open == 0
+    assert len(world.jobs) == 2 and result.facts == 1 and world.open(values=different) == 0
     assert "- Summen netto." in world.jobs[1]
     assert world.facts()[total].job == ai_jobs.version(different.facts_value())
-
-
-def test_other_version_reads_the_full_text(world):
-    world.dossier(deep_scan=False)
-    total = world.file("D/a.txt", "Anfang", full="Ganzer Text")
-    world.run()
-    assert world.facts()[total].full
-    world.run(
-        values=document_ai.Values(
-            location=LOCATION, date_patterns=GERMAN_DATES, case="Vorgangs einer Anfrage"
-        ),
-        run=RUN_2,
-    )
-    assert len(world.jobs) == 2 and "Ganzer Text" in world.jobs[1]
-    assert world.facts()[total].full
 
 
 def test_broken_answer_leaves_facts_open(world):
@@ -1373,11 +1379,11 @@ def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
     assert loaded["keywords_load"] == [set(), {own}]
     asked = len(world.jobs)
     result = world.run(run=RUN_2)
-    assert len(world.jobs) == asked and result.already == 2 and result.open == 0
+    assert len(world.jobs) == asked and result.already == 2 and world.open() == 0
 
 
 def test_note_of_another_version_is_read_again(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     world.notes(NOTES)
     [note] = human_task.note_read(world.folder(), task_list.notes_blocks())
     world.run()
@@ -1403,44 +1409,19 @@ def test_unreadable_notes_file_aborts_the_run(world, monkeypatch):
     assert world.facts() == {} and world.keywords() == {} and world.jobs == []
 
 
-# --- Text cache: only where needed ---------------------------------------------------------------
+# --- Documents without text ----------------------------------------------------------------------
 
 
-def test_deep_cache_only_for_documents_without_a_full_row(world, monkeypatch):
-    world.dossier(deep_scan=False)
-    full = world.file("D/voll.txt", "Anfang", full="Volltext")
-    world.run()
-    assert world.facts()[full].full
-    was_read: list[tuple[str, str]] = []
-    read = text_cache.read
-
-    def observe(folder, depth, total):
-        was_read.append((depth, total))
-        return read(folder, depth, total)
-
-    monkeypatch.setattr(text_cache, "read", observe)
-    world.run(run=RUN_2)
-    assert (text_cache.FULL, full) not in was_read
-
-
-def test_deep_entry_without_text_does_not_open_every_night(world):
+def test_document_without_text_is_not_open(world):
+    """As in the task list: nothing is asked and nothing is stored for it."""
     world.dossier()
-    total = world.file("D/a.txt", "Anfang", full="")
-    world.run()
-    assert not world.facts()[total].full
-    world.run(run=RUN_2)
-    assert len(world.jobs) == 1
-
-
-def test_cache_entry_without_text_does_not_open_every_night(world):
-    world.dossier()
-    total = world.file("D/leer.txt", "  ")
-    assert world.run(dry=True).documents == 0
+    world.file("D/leer.txt", "  ")
     result = world.run()
-    assert result.without_text == 1 and world.jobs == []
-    assert world.facts()[total].facts == {}
-    world.run(run=RUN_2)
-    assert world.run(run=RUN_2).without_text == 0 and world.jobs == []
+    assert (result.documents, world.open()) == (0, 0) and world.jobs == []
+    assert world.facts() == {} and world.keywords() == {}
+    switch = task_list.Switch(facts=True, facts_value=VALUES.facts_value())
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=switch, run=RUN)
+    assert domain.AiStep.DOCUMENTS not in [p.step for p in items.item]
 
 
 # --- Follow-up reading of the offer total ---------------------------------------------------------
@@ -1498,7 +1479,6 @@ def _quote_was_read(world: World, rel_path: str = "A/angebot.txt", **more: Any) 
         checksum=total,
         facts=QUOTE,
         job=ai_jobs.version(LOOK_UP.facts_value()),
-        full=False,
         total_look_up=False,
         model="m",
     )
@@ -1506,7 +1486,7 @@ def _quote_was_read(world: World, rel_path: str = "A/angebot.txt", **more: Any) 
 
 
 def test_follow_up_due_after_store(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     contract = world.file("V/v.txt", "Vertrag")
     cache = dict(world.facts())
@@ -1515,7 +1495,7 @@ def test_follow_up_due_after_store(world):
     case = manifest.read(world.work_dir, world.dossier_id(4711))
 
     def due(facts, types=LOOK_UP.total_from) -> list[str]:
-        lines = task_list.look_up_due(world.work_dir, case, facts, types)
+        lines = task_list.look_up_due(case, facts, types)
         return [line.checksum for line in lines]
 
     assert due(cache) == [quote]
@@ -1530,7 +1510,7 @@ def test_follow_up_due_after_store(world):
 def test_follow_up_skips_what_has_no_text(world):
     """A quote without readable text is not part of the state: the attempts of the other one
     count for the same state as on the task list."""
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     empty = world.file("A/leer.txt", "  ")
     ai_cache.facts_save(
@@ -1538,7 +1518,6 @@ def test_follow_up_skips_what_has_no_text(world):
         checksum=empty,
         facts=QUOTE,
         job=ai_jobs.version(LOOK_UP.facts_value()),
-        full=False,
         total_look_up=False,
         model="m",
     )
@@ -1550,17 +1529,16 @@ def test_follow_up_skips_what_has_no_text(world):
 
 
 def test_item_of_the_look_up_alone(world):
-    """The item without documents asks the look-up and nothing else: a document that is open, be
-    it unread or because its full text is new, gets no bundle and no attempt."""
-    world.dossier(deep_scan=False)
+    """The item without documents asks the look-up and nothing else: an unread
+    document gets no bundle and no attempt."""
+    world.dossier(keywords_read=True)
     _quote_was_read(world)
-    other = world.file("V/v.txt", "Vertrag", full="Vertrag, ganz")
+    other = world.file("V/v.txt", "Vertrag")
     ai_cache.facts_save(
         world.book,
         checksum=other,
         facts={"document_type": "Vertrag"},
         job=ai_jobs.version(LOOK_UP.facts_value()),
-        full=False,
         total_look_up=False,
         model="m",
     )
@@ -1582,13 +1560,14 @@ def test_item_of_the_look_up_alone(world):
         values=LOOK_UP,
         switch=switch,
     )
-    assert (result.look_up, result.bundle, result.documents, result.open) == (1, 1, 0, 2)
+    assert (result.look_up, result.bundle, result.documents) == (1, 1, 0)
+    assert world.open(values=LOOK_UP) == 1
     [asked] = world.attempts()
     assert (asked.result, asked.unit.inputs) == (domain.Result.OK, item.inputs)
 
 
 def test_total_read_afterwards_only_for_total_off(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = world.file("A/angebot.txt", "Angebot über 12.000 €")
     contract = world.file("V/vertrag.txt", "Vertrag")
 
@@ -1609,7 +1588,7 @@ def test_total_read_afterwards_only_for_total_off(world):
 
 
 def test_total_without_amount_stays_as_it_is_even_after_the_follow_up(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     world.run(look_up([]), values=LOOK_UP)
     assert world.facts()[quote].total_look_up
@@ -1619,7 +1598,7 @@ def test_total_without_amount_stays_as_it_is_even_after_the_follow_up(world):
 
 
 def test_old_row_without_amount_without_new_documents_is_followed_up(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     result = world.run(look_up([{"type": "Angebotssumme", "value": "12.000 €"}]), values=LOOK_UP)
     [job] = world.jobs
@@ -1628,7 +1607,7 @@ def test_old_row_without_amount_without_new_documents_is_followed_up(world):
 
 
 def test_halt_in_the_follow_up_next_run_follows_up(world, caplog):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     with caplog.at_level(logging.WARNING, logger="vbkb"):
         result = world.run(error(ERROR_TYPE.QUOTA), values=LOOK_UP)
@@ -1639,7 +1618,7 @@ def test_halt_in_the_follow_up_next_run_follows_up(world, caplog):
 
 
 def test_broken_follow_up_answer_next_run_follows_up(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     world.run(text("broken"), values=LOOK_UP)
     assert not world.facts()[quote].total_look_up
@@ -1648,7 +1627,7 @@ def test_broken_follow_up_answer_next_run_follows_up(world):
 
 
 def test_broken_follow_up_is_an_error_and_has_an_attempt_limit(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     _quote_was_read(world)
     world.run(text("broken"), values=LOOK_UP)
     world.run(text("broken"), run=RUN_2, values=LOOK_UP)
@@ -1662,7 +1641,7 @@ AMOUNT_LINE = "amount: Angebotssumme | 12.000 € | yes"
 
 
 def _three_quotes(world: World) -> list[str]:
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     return [_quote_was_read(world, f"A/{name}.txt") for name in "abc"]
 
 
@@ -1683,7 +1662,7 @@ def test_look_up_without_the_document_asks_once_more_then_counts_as_looked_up(wo
 
 
 def test_look_up_with_only_the_head_is_answered(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     world.run(text("=== 1\n=== end"), values=LOOK_UP)
     assert len(world.jobs) == 1 and world.facts()[quote].total_look_up
@@ -1692,7 +1671,7 @@ def test_look_up_with_only_the_head_is_answered(world):
 def test_look_up_cut_off_asks_again_and_stores_no_amount_twice(world):
     """The document in which the answer broke off is asked about again as a whole; nothing of it
     is stored before. What it already had stays."""
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     a, b = (_quote_was_read(world, f"A/{name}.txt") for name in "ab")
     before = {"type": "Angebotssumme", "value": "", "net": "no"}
     ai_cache.facts_save(
@@ -1700,7 +1679,6 @@ def test_look_up_cut_off_asks_again_and_stores_no_amount_twice(world):
         checksum=b,
         facts={**QUOTE, "amounts": [before]},
         job=ai_jobs.version(LOOK_UP.facts_value()),
-        full=False,
         total_look_up=False,
         model="m",
     )
@@ -1761,7 +1739,7 @@ def test_look_up_whose_second_question_fails_stays_open(world, second):
 
 
 def test_look_up_logs_only_the_number_of_unreadable_lines(world, caplog):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
     raw = f"=== 1\n{AMOUNT_LINE}\nGeheim\nnumber: Geheim | 1\n=== end"
     with caplog.at_level(logging.WARNING, logger="vbkb"):
@@ -1772,15 +1750,15 @@ def test_look_up_logs_only_the_number_of_unreadable_lines(world, caplog):
 
 
 def test_follow_up_only_for_documents_of_the_manifest(world):
-    world.dossier(deep_scan=False)
-    world.dossier(4712, deep_scan=False)
+    world.dossier(keywords_read=True)
+    world.dossier(4712, keywords_read=True)
     _quote_was_read(world, "A/fremd.txt", number=4712)
     world.run(values=LOOK_UP)
     assert world.jobs == []
 
 
 def test_follow_up_splits_at_the_bundle_limit(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     for num in range(3):
         _quote_was_read(world, f"A/quote{num}.txt")
     values = dataclasses.replace(LOOK_UP, bundle_max_documents=2)
@@ -1792,7 +1770,7 @@ def test_follow_up_splits_at_the_bundle_limit(world):
 
 
 def test_execute_takes_the_item_of_the_task_list(world):
-    world.dossier(deep_scan=False)
+    world.dossier(keywords_read=True)
     total = world.file("Vertrag/v.txt", "Vertrag")
     switch = task_list.Switch(facts=True)
     items = task_list.build(world.round, world.book, now=NIGHT, switch=switch, run=RUN)

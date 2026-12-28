@@ -559,8 +559,8 @@ _awake_warned = False
 @contextlib.contextmanager
 def awake_held() -> Iterator[None]:
     """Keeps the computer awake as long as the block runs; nested, only the outer one takes and
-    releases, also after an error. Under Linux a lock that cannot be taken is a warning (one until
-    it works again) and the block runs without; under Windows it is an `OSError`."""
+    releases, also after an error. A hold that cannot be taken is a warning (one until it works
+    again) and the block runs without; one that cannot be released is a warning too."""
     global _awake_depth
     with _awake_lock:
         if _awake_depth == 0:
@@ -602,11 +602,11 @@ def _execution_condition(flags: int) -> None:
 
 def _awake_take() -> None:
     global _idle_lock, _awake_warned
-    if WINDOWS:
-        _execution_condition(IT_CONTINUOUS | IT_SYSTEM_REQUIRED)
-        return
     try:
-        _idle_lock = _idle_lock_take()
+        if WINDOWS:
+            _execution_condition(IT_CONTINUOUS | IT_SYSTEM_REQUIRED)
+        else:
+            _idle_lock = _idle_lock_take()
     except OSError as error:
         if not _awake_warned:
             _log.warning("The machine is not kept awake (%s); the work goes on.", error)
@@ -617,12 +617,15 @@ def _awake_take() -> None:
 
 def _awake_release() -> None:
     global _idle_lock
-    if WINDOWS:
-        _execution_condition(IT_CONTINUOUS)
-        return
-    process, _idle_lock = _idle_lock, None
-    if process is not None:
-        _idle_lock_end(process)
+    try:
+        if WINDOWS:
+            _execution_condition(IT_CONTINUOUS)
+            return
+        process, _idle_lock = _idle_lock, None
+        if process is not None:
+            _idle_lock_end(process)
+    except OSError as error:
+        _log.warning("The awake hold is not released (%s).", error)
 
 
 def _idle_lock_take() -> subprocess.Popen:

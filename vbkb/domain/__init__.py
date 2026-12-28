@@ -63,9 +63,7 @@ class AttemptType(enum.StrEnum):
     """What an attempt works on; each type has one unit."""
 
     READ = "read"
-    DEPTH = "depth"
     CASE = "case"
-    DEPTH_CASE = "depth_case"
     AI = "ai"
 
 
@@ -135,7 +133,7 @@ class Severity(enum.StrEnum):
 
 
 class RequestType(enum.StrEnum):
-    """Deep scan ("once more, read everything") or dossier request ("bring the dossier up to
+    """Deep scan request ("read this case now") or dossier request ("bring the dossier up to
     date")."""
 
     DEEP_SCAN = "deep_scan"
@@ -189,7 +187,8 @@ class Case:
 
 @_fixed
 class Attachment:
-    """Attachment of a mail; it is not read, only named."""
+    """Attachment of a mail as the mail names it; with building block `archives` its content is
+    read as a file of its own."""
 
     name: str
     checksum: str
@@ -198,7 +197,8 @@ class Attachment:
 @_fixed
 class ManifestEntry:
     """A file in the manifest, also a series member; without text (that is in the text cache).
-    Fields that only some files have are empty until they are set."""
+    `with_text`: a text was read and contains more than whitespace. Fields that only some files
+    have are empty until they are set."""
 
     rel_path: str
     name: str
@@ -209,13 +209,12 @@ class ManifestEntry:
     kind: str
     phase_hint: str | None = None
     text_source: str | None = None
+    with_text: bool = False
     truncated: bool = False
     warning: str | None = None
     remark: str | None = None
     series: str | None = None
     archive: str | None = None
-    ocr_pages: tuple[int, ...] = ()
-    dimension_inch: tuple[float, float] | None = None
     subject: str | None = None
     sender: str | None = None
     date_mail: datetime | None = None
@@ -224,7 +223,7 @@ class ManifestEntry:
 
 @_fixed
 class AttemptFile:
-    """Unit of an attempt of type `read` or `depth`: the content of a file."""
+    """Unit of an attempt of type `read`: the content of a file."""
 
     rel_path: str
     checksum: str
@@ -232,7 +231,7 @@ class AttemptFile:
 
 @_fixed
 class AttemptCase:
-    """Unit of an attempt of type `case` or `depth_case`: a whole case."""
+    """Unit of an attempt of type `case`: a whole case."""
 
     folder_name: str
     state: str

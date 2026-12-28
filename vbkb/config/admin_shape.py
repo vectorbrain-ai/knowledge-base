@@ -48,7 +48,7 @@ CORE_PAGES = (
     "faults",
     "sources",
     "reading",
-    "deep_scan",
+    "packed_files",
     "dossier",
     "notices",
     "company",

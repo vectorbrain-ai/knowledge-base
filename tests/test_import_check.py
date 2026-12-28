@@ -399,10 +399,9 @@ FILE_STORE_SPELLINGS = frozenset({"os.rename", "os.unlink"})
 FILE_STORE_WRITER = "addons.mobile_upload"
 
 ONLY_FROM: dict[str, frozenset[str]] = {
-    # `case_read` only for `EXTENSION_BEGINNING` (extensions with a text reader for the series
-    # rule); reading goes solely through the read pipeline. `overall_check` only for
-    # `EXTENSION_FULL` (report extensions of the deep scan without a reader).
-    "tasks.reader": frozenset({"tasks.read_pipeline", "tasks.case_read", "tasks.overall_check"}),
+    # `case_read` only for `EXTENSIONS` (extensions with a text reader for the series
+    # rule); reading goes solely through the read pipeline.
+    "tasks.reader": frozenset({"tasks.read_pipeline", "tasks.case_read"}),
     # The page arises only in the gate, always whole from the parts.
     "render.case_page": frozenset({"tasks.dossier_publish"}),
     AI_CALL: frozenset({"tasks.ai_session", "addons.questions.answer"})
@@ -466,7 +465,6 @@ LEDGER_WRITER = (
             "flows.run",
             # Requests: "again" per request and runs in the system log like the run.
             "flows.requests",
-            "flows.deep_scan_trace",
             "storage.ai_ledger",
             "storage.ai_cache",
             "storage.channel_storage",
@@ -786,11 +784,6 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "(`locks` ist eine Fundament-Schicht ohne Dateinamen); bis "
         "es eines gibt, kennt nur der Lauf den Namen der Einlese-Sperre.",
     ),
-    ("file_name", "vbkb/flows/deep_scan_trace.py"): (
-        1,
-        "`TIEFENSCAN_SPERRE`: wie `EINLESE_SPERRE` im Lauf — die Sperrdateien unter `laufend\\` "
-        "haben noch kein Ablage-Modul; nur die Tiefenscan-Spur kennt den Namen ihrer Sperre.",
-    ),
     ("file_name", "vbkb/flows/service.py"): (
         2,
         "`DAUERBETRIEB_SPERRE` und `PROTOKOLL`: die Sperre unter `laufend\\` wie `EINLESE_SPERRE` "
@@ -888,10 +881,9 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "owns them.",
     ),
     ("legacy", "vbkb/cli/admin/logic.py"): (
-        4,
-        "`ARCHIVE` and `Admin.plan`: four settings are named after resting cases "
-        "(`ai.legacy_prepare`, `times.legacy_window_start`, `times.legacy_window_end`, "
-        "`times.legacy_rest_days`). No converter and no old format.",
+        1,
+        "`ARCHIVE`: the setting `ai.legacy_prepare` is named after resting cases. No converter "
+        "and no old format.",
     ),
     ("addon_load", "vbkb/config/module_directory.py"): (
         2,
@@ -3316,7 +3308,7 @@ def test_reader_and_ai_call_only_from_the_intended_modules(tmp_path):
             "vbkb/tasks/read_pipeline.py": (
                 '"""Liest Dateien."""\n\nfrom vbkb.tasks import reader\n'
             ),
-            "vbkb/tasks/deep_scan.py": '"""Liest tief."""\n\nfrom vbkb.tasks import reader\n',
+            "vbkb/tasks/different.py": '"""Liest selbst."""\n\nfrom vbkb.tasks import reader\n',
             "vbkb/tasks/ai_session.py": '"""Führt eine KI-Einheit."""\n\n'
             "from vbkb.tasks import ai_call\n",
             "vbkb/tasks/dossier_session.py": '"""Befüllt die Akte."""\n\n'
@@ -3324,7 +3316,7 @@ def test_reader_and_ai_call_only_from_the_intended_modules(tmp_path):
         },
     )
     assert _locations(check(tmp_path), "gate") == [
-        "vbkb/tasks/deep_scan.py",
+        "vbkb/tasks/different.py",
         "vbkb/tasks/dossier_session.py",
     ]
 

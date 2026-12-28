@@ -24,7 +24,7 @@ HUB = domain.RequestType.HUB
 IDENTIFIER = "PC-07_meier"
 ENTRY = {
     "type": "notice",
-    "title": "Tiefenscan 4779 angefordert · wartet",
+    "title": "Vorgang 4779: Lesen angefordert · wartet",
     "sender": "Scanner Halle 2",
     "time": "2030-03-04T08:00:00+01:00",
 }

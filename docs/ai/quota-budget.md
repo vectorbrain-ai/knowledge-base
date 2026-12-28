@@ -66,7 +66,7 @@ Core keys used: `times.quiet_window_start`, `times.quiet_window_end`, `times.res
 `times.holiday`, `times.legacy_window_start`, `times.legacy_window_end`,
 `times.legacy_rest_days`; `settings.start.work_dir`.
 
-**Window for archived cases** (`budget.rest` → `time_rule.legacy_rest`): with
+**Window for archived cases** (`budget.rest` → `time_rule.legacy_from`): with
 `times.legacy_window_start` equal to `…_end` (default) it is the time window with its rest days
 and holidays; otherwise they have hours of their own, free all day on `times.legacy_rest_days`
 and the holidays (`budget.own_window`), and the rest days do not count.
@@ -84,7 +84,7 @@ and the holidays (`budget.own_window`), and the rest days do not count.
 
 Time window and day are not copied: the brake and the budget use the same pure helpers of the
 rules layer. `Rest(start, end, rest_days, holiday)` holds a window (built by
-`budget.rest(settings)` and `brake.rest(settings)`, for archived cases through `legacy_rest`);
+`budget.rest(settings)` and `brake.rest(settings)`, for archived cases through `legacy_from`);
 `is_rest_day`, `in_quiet_window` (rest days
 and holidays count as whole window; a window may run over midnight), `day_key`, `next_day`,
 `next_window_start` (searched per started hour, at most `SEARCH_AT_MOST` = 8 days ahead, else
