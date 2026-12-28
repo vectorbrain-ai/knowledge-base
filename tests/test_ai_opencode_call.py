@@ -156,7 +156,6 @@ def test_dossier_rules_in_the_order_of_the_finding():
 def test_dossier_only_reads_working_copy_and_memory(task_type):
     """Read working copy and memory yes, edit nowhere, outside nothing."""
     rules = _agent_rules(call.run_config(task_type, memory=MEMORY, providers={}), "vbkb-file")
-    assert _allowed(rules, "read", WORK / "core_documents.md", WORK)
     for action in ("read", "glob", "grep"):
         assert _allowed(rules, action, WORK / "core_texts" / "01.txt", WORK)
     assert _allowed(rules, "read", MEMORY / "note.md", WORK)

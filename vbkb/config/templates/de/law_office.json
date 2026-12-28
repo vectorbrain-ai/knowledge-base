@@ -7,6 +7,13 @@
   "Abschnitte mit der Herkunft „KI aus den Dokumenten“ schreibt die KI nur aus den Kerndokumenten. Sie liest zuerst deren Anfang und sucht im Rest nur gezielt nach. Sachverhalt, Streitpunkte, Streitwert, Kosten und offene Punkte können deshalb unvollständig sein. Rechnungen, Kostenentscheidungen und Schreiben der Versicherung fehlen in der Akte, wenn sie nicht als Kerndokumente zählen. Tragen Sie auf der Seite „Einlesen“ unter „Wortlisten der Firma“ in der Zeile „Kerndokumente“ Wortteile ein, die in Ihren Dateinamen oder im Ordner direkt darüber vorkommen, das Wichtigste zuerst, etwa: klage, erwiderung, schrifts, berufung, urteil, beschl, vergleich, bescheid, widerspr, vollmacht, kündigung, vertr, streitwert, kosten, rechnung, vorschuss, deckung. Heißen Ihre Dateien „Kuendigung“, auch diese Schreibweise."
  ],
  "settings": {
+  "features.facts.keywords": [
+   "Verjährung",
+   "Kündigung",
+   "Rechtsmittel",
+   "Streitwert",
+   "Zustellung"
+  ],
   "dossier.page": [
    {
     "title": "Bearbeitung durch den Scan-Rechner",

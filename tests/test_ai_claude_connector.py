@@ -165,14 +165,12 @@ def test_toolless_session_reports_limits_model_and_size(round_, replace, noted):
     assert ai_ledger.run_end(round_.start.work_dir) == []
 
 
-def test_dossier_session_counts_the_excerpt(round_, replace, noted):
-    """The session with tools also reads the windows; its size is the job plus the excerpt of the
-    core documents in the working copy."""
-    copy = working_copy.folder(round_.start.work_dir, DOSSIER)
-    copy.mkdir(parents=True)
-    (copy / working_copy.CORE_DOCUMENTS).write_bytes(b"k" * 6000)
+def test_dossier_session_reports_the_size_of_the_job(round_, replace, noted):
+    """The session with tools also reads the windows; the whole texts in the working copy do not
+    count."""
+    working_copy.texts_write(round_.start.work_dir, DOSSIER, {1: "k" * 9000})
     _preset(replace, _measure(state_5h=0.5))
-    _call(round_, noted, "initial_fill", "a" * 100, category=CATEGORY.REQUEST)
+    _call(round_, noted, "initial_fill", "a" * 6000, category=CATEGORY.REQUEST)
     [answer] = noted.answers
     assert (answer.model, answer.sent_kb) == ("sonnet", 6)
     assert answer.limits[0] == _limit_of("5h", 50.0, RESET_5H, False, FIVE_HOURS)
@@ -259,17 +257,6 @@ def test_the_budget_counts_nothing_of_the_subscription(locations, replace):
     [finding] = calculator.check(round_)
     assert finding.text == budget_wording.text("quota_budget.check.silent")
     assert finding.severity is domain.Severity.FAULT
-
-
-def test_excerpt_only_counts_for_a_session_with_tools(round_, replace, noted):
-    """A session without tools sends only the job, even with an excerpt in the working copy."""
-    copy = working_copy.folder(round_.start.work_dir, DOSSIER)
-    copy.mkdir(parents=True)
-    (copy / working_copy.CORE_DOCUMENTS).write_bytes(b"k" * 6000)
-    _preset(replace, _measure())
-    _call(round_, noted, "documents", "a" * 100)
-    [answer] = noted.answers
-    assert answer.sent_kb == 1
 
 
 def test_rejected_window_is_full_and_rejected(round_, replace, noted):

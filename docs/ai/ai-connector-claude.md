@@ -205,8 +205,7 @@ Steps (`vbkb/addons/ai_claude/__init__.py` `launch`):
    dossier ID is `ValueError`.
 2. The windows of the output (`output.Window`) become `domain.AiLimit`s: `5h` with a length of
    5 hours, `week` with 7 days; each with state, reset and `rejected`. `model` and `sent_kb`
-   (`text_quantity_kb()`: job bytes, plus the size of `core_documents.md` in the working copy for
-   dossier sessions; ceil to KB; `OSError` while measuring → warning, `sent_kb=None`) are filled too.
+   (`AiJob.size_kb`, filled in by the gate) are filled too.
    Only windows `claude` reported appear in `limits`.
 3. Return `run.answer` with `limits`, `model`, `sent_kb` and `calculated_cost` (`run.cost`,
    the `total_cost_usd` of the result line; `None` without one); `cost` stays empty. The core
@@ -488,7 +487,7 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 
 - Reads `<work_dir>\running\ai\<N>.lock` via `ai_ledger.run_end()` (written by the core gate).
 - Runs non-tool sessions in `<work_dir>\running\ai\`; dossier sessions in the dossier's working
-  copy (reads `core_documents.md` size); `inquiry` in the memory.
+  copy; `inquiry` in the memory.
 - Reads `<ai_claude.folder>\.credentials.json` (existence only).
 - The brake writes `<work_dir>\quota_brake.json` (see above).
 

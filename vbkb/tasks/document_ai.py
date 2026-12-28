@@ -15,7 +15,8 @@ One run on a case:
    config; per bundle one session through `ai_session`. The AI answers in lines
    (`rules.answer_lines`); an unreadable line drops out alone and is only counted in the log. If
    documents are missing in the answer or it broke off in the last one, it is asked once more;
-   if they are missing again, they count as "without". If the second answer breaks off before the
+   if they are missing again, they count as "without", but facts of an earlier reading stay and
+   only get the new version of the job. If the second answer breaks off before the
    last document, what is readable is stored, but it is a failed attempt and the rest stays open.
    An unusable answer leaves only its bundle open; a halt (circuit breaker, refusal, AI switched
    off) ends the run, what was stored stays.
@@ -47,7 +48,7 @@ from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import registry, settings
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines, document_rule, facts_list
+from vbkb.rules import answer_lines, document_rule, facts_list, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -65,6 +66,9 @@ ABBREVIATION_LENGTH = 3
 SEPARATOR = " … "
 # Room for from, subject and date of a mail before its excerpt.
 HEADER_CHAR = 500
+# Characters on both sides of a keyword in a document that is no core document. Fixed: in its small
+# room, longer surroundings find less.
+OTHER_WINDOW_CHAR = 200
 WITHOUT_MANIFEST = "case manifest missing"
 WITHOUT_DOSSIER = "case without dossier"
 WITHOUT_STATE = "dossier state missing or invalid"
@@ -81,7 +85,9 @@ class Values:
     """The values of the features `keywords` and `facts`, passed in by the
     caller. `location` is the key of the location field of the stored facts.
     Keywords, month names, date forms and the types for the total depend on the language: they
-    come from the loaded config (`features.facts.*`); empty here = none."""
+    come from the loaded config (`features.facts.*`); empty here = none.
+    `core_room`: the room for the places of the keywords in a core document
+    (`task_list.core_room`); `passages_char`: what they have together in any other document."""
 
     location: str
     bundle_max_documents: int = 30
@@ -99,17 +105,34 @@ class Values:
     year_until: int = YEAR_UNTIL
     timeline_starting_at: int = 15
     beginning_char: int = 2000
-    window_char: int = 200
-    excerpt_max_char: int = 3000
+    core_room: word_places.Room = word_places.Room(
+        before=registry.ENTRIES["features.facts.core_passage_before_char"].default,
+        after=registry.ENTRIES["features.facts.core_passage_after_char"].default,
+        at_most=registry.ENTRIES["features.facts.core_passages_char"].default,
+    )
+    passages_char: int = registry.ENTRIES["features.facts.passages_char"].default
     end_char: int = 600
     date_field_days: int = 5
     total_from: tuple[str, ...] = ()
     look_up_max_char: int = 60_000
 
     @property
+    def other_room(self) -> word_places.Room:
+        """The room in a document that is no core document."""
+        return word_places.Room(
+            before=OTHER_WINDOW_CHAR, after=OTHER_WINDOW_CHAR, at_most=self.passages_char
+        )
+
+    @property
+    def core_edition(self) -> str:
+        """The edition of the keywords for core documents, for the task list and the reading."""
+        return word_places.edition(self.keywords, self.core_room)
+
+    @property
     def extract_at_most(self) -> int:
         """The length that an excerpt for facts has at most (including separators)."""
-        return self.beginning_char + self.excerpt_max_char + self.end_char + len(SEPARATOR)
+        room = max(self.core_room.at_most, self.passages_char)
+        return self.beginning_char + room + self.end_char + len(SEPARATOR)
 
     def facts_value(self) -> ai_jobs.FactsValue:
         """The values of the facts part in the job; its version is also computed from them."""
@@ -333,41 +356,37 @@ def marks(
 # --- Excerpt ---------------------------------------------------------------------------------
 
 
-def extract(text: str, values: Values) -> str:
-    """The excerpt for the facts: a short text whole, a long one as beginning, excerpts around
-    the keywords (together at most `excerpt_max_char`) and end, hard truncated."""
+@_fixed
+class Excerpt:
+    """What of a text goes into the job for the facts. `edition`: that of the keywords and their
+    room (`word_places.edition`) if the text was too long to go whole, also if none of them was
+    found; empty for a whole text."""
+
+    text: str
+    edition: str
+
+
+def extract(text: str, values: Values, *, core: bool) -> Excerpt:
+    """The excerpt for the facts: a short text whole, a long one as beginning, places around
+    the keywords (in the room for a core document or for any other) and end, hard truncated."""
     beginning, end = values.beginning_char, values.end_char
-    if len(text) <= beginning + values.excerpt_max_char + end:
-        return text
-    inside_from, inside_until = beginning, len(text) - end
-    places: list[tuple[int, int]] = []
-    for word in values.keywords:
-        if not word.strip():
-            continue
-        for hit in re.finditer(re.escape(word.strip()), text[inside_from:inside_until], re.I):
-            from_ = max(inside_from, inside_from + hit.start() - values.window_char)
-            until = min(inside_until, inside_from + hit.end() + values.window_char)
-            places.append((from_, until))
-    pieces: list[str] = []
-    remainder = values.excerpt_max_char
-    for from_, until in _merge(places):
-        slot = remainder - len(SEPARATOR)
-        if slot <= 0:
-            break
-        piece = text[from_ : min(until, from_ + slot)]
-        pieces.append(piece)
-        remainder -= len(piece) + len(SEPARATOR)
-    return SEPARATOR.join([text[:beginning], *pieces, text[inside_until:]])
-
-
-def _merge(places: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    result: list[tuple[int, int]] = []
-    for from_, until in sorted(places):
-        if result and from_ <= result[-1][1]:
-            result[-1] = (result[-1][0], max(result[-1][1], until))
-        else:
-            result.append((from_, until))
-    return result
+    room = values.core_room if core else values.other_room
+    if len(text) <= beginning + room.at_most + end:
+        return Excerpt(text=text, edition="")
+    until = len(text) - end
+    places = word_places.find(
+        text,
+        values.keywords,
+        room,
+        from_=beginning,
+        until=until,
+        separator=len(SEPARATOR),
+    )
+    pieces = (text[place.from_ : place.until] for place in places)
+    return Excerpt(
+        text=SEPARATOR.join([text[:beginning], *pieces, text[until:]]),
+        edition=word_places.edition(values.keywords, room),
+    )
 
 
 # --- Reading the answer ----------------------------------------------------------------------
@@ -607,7 +626,8 @@ def text_read(work_dir: Path, total: str) -> text_cache.Entry | None:
 
 @_fixed
 class _Entry:
-    """A document or note entry that is asked."""
+    """A document or note entry that is asked; `excerpt`: what of its text goes into the job for
+    the facts, if they are asked; `earlier`: its facts from an earlier reading."""
 
     total: str
     rel_path: str
@@ -616,12 +636,16 @@ class _Entry:
     text: text_cache.Entry | None
     note: bool
     keyword: bool
-    facts: bool
+    excerpt: Excerpt | None
+    earlier: ai_cache.Facts | None
     change: date | None = None
     sender: str | None = None
     subject: str | None = None
     date_mail: datetime | None = None
-    note_text: str = ""
+
+    @property
+    def facts(self) -> bool:
+        return self.excerpt is not None
 
 
 @dataclasses.dataclass
@@ -732,6 +756,8 @@ def edit(
         cache_facts=cache_facts,
         facts=facts,
         version=version,
+        core_terms=round_.value("read.core_documents"),
+        values=values,
     )
     if only_look_up:
         entries = []
@@ -805,19 +831,30 @@ def _open_ones(
     cache_facts: Mapping[str, ai_cache.Facts],
     facts: bool,
     version: str,
+    core_terms: Iterable[str],
+    values: Values,
 ) -> tuple[list[_Entry], int]:
     """The open entries and the number of the already answered ones."""
+    cores = {core.checksum for core in document_rule.core_documents(case.files, core_terms)}
+    words = values.core_edition
 
-    def open_questions(total: str) -> tuple[bool, bool]:
+    def open_questions(total: str, *, core: bool) -> tuple[bool, bool]:
         return task_list.open_questions(
-            total, keywords=cache_keywords, facts=cache_facts, with_facts=facts, edition=version
+            total,
+            keywords=cache_keywords,
+            facts=cache_facts,
+            with_facts=facts,
+            edition=version,
+            words=words,
+            core=core,
         )
 
     entries: list[_Entry] = []
     already = 0
     for line in document_rule.documents(case.files):
         total = line.checksum
-        need_keywords, need_facts = open_questions(total)
+        core = total in cores
+        need_keywords, need_facts = open_questions(total, core=core)
         if not (need_keywords or need_facts):
             already += 1
             continue
@@ -833,7 +870,8 @@ def _open_ones(
                 text=text,
                 note=False,
                 keyword=need_keywords,
-                facts=need_facts,
+                excerpt=extract(text.text, values, core=core) if need_facts else None,
+                earlier=cache_facts.get(total),
                 change=line.date.date(),
                 sender=text.sender or line.sender,
                 subject=text.subject or line.subject,
@@ -842,7 +880,7 @@ def _open_ones(
         )
     if facts:
         for note in human_task.as_documents(notes):
-            _, need_facts = open_questions(note.checksum)
+            _, need_facts = open_questions(note.checksum, core=False)
             if not need_facts:
                 already += 1
                 continue
@@ -858,8 +896,8 @@ def _open_ones(
                     text=None,
                     note=True,
                     keyword=False,
-                    facts=True,
-                    note_text=note.text,
+                    excerpt=extract(note.text, values, core=False),
+                    earlier=cache_facts.get(note.checksum),
                 )
             )
     return entries, already
@@ -892,7 +930,7 @@ def _groups(
             kind = _KEYWORDS
         else:
             kind = _FACTS
-        types[kind].append(_document(entry, values, with_facts=kind != _KEYWORDS))
+        types[kind].append(_document(entry, values))
     return [
         (
             kind,
@@ -907,14 +945,13 @@ def _groups(
     ]
 
 
-def _document(entry: _Entry, values: Values, *, with_facts: bool) -> ai_jobs.Document:
-    text = entry.note_text if entry.note else entry.text.text
-    if with_facts:
-        text = extract(text, values)
+def _document(entry: _Entry, values: Values) -> ai_jobs.Document:
+    if entry.excerpt is not None:
+        text = entry.excerpt.text
     else:
         # So that the bundles are measured by what is sent. One character more: a blank at the cut
         # would otherwise be stripped as the end of the text.
-        text = ai_jobs.fold(text)[: values.extract_char + 1]
+        text = ai_jobs.fold(entry.text.text)[: values.extract_char + 1]
     date = entry.date
     day = date.date() if isinstance(date, datetime) else date
     mail = None
@@ -976,6 +1013,7 @@ def _bundle_questions(
     )
     if again is None or condition.halt:
         return
+    kept = 0
     for total, parts in again.items():
         entry = to[total]
         if _KEYWORDS in parts:
@@ -984,7 +1022,10 @@ def _bundle_questions(
             )
             condition.keywords += 1
         if _FACTS in parts:
-            _facts_save(condition, entry, {})
+            _facts_save(condition, entry, None)
+            kept += bool(entry.earlier and entry.earlier.facts)
+    if kept:
+        _log.warning("[AI] Documents: %d left out twice, earlier facts kept.", kept)
 
 
 def _questions(
@@ -1090,14 +1131,17 @@ def _question(entry: _Entry, with_keywords: bool, with_facts: bool) -> set[str]:
     return question
 
 
-def _facts_save(condition: _Run, entry: _Entry, facts: Mapping[str, Any]) -> None:
+def _facts_save(condition: _Run, entry: _Entry, facts: Mapping[str, Any] | None) -> None:
+    """Stores the facts with the version of the job and the edition of the excerpt. `None`: the AI
+    left the entry out; as its text is the same, the earlier facts stay, if there are any."""
+    earlier = entry.earlier if facts is None else None
     ai_cache.facts_save(
         condition.book,
         checksum=entry.total,
-        facts=facts,
-        job=condition.version,
-        total_look_up=False,
-        model=condition.model,
+        facts=earlier.facts if earlier else facts or {},
+        job=task_list.facts_job(condition.version, entry.excerpt.edition),
+        total_look_up=earlier.total_look_up if earlier else False,
+        model=earlier.model if earlier else condition.model,
     )
     condition.facts += 1
 

@@ -234,8 +234,7 @@ def _dossier() -> ai_jobs.Dossier:
         number="1",
         shape=SHAPE,
         index_file="_Document_Index.md",
-        core_document_file="core_documents.md",
-        core_text_folder="core_texts",
+        core=ai_jobs.core_extract([], max_kb=150),
     )
 
 
@@ -641,8 +640,7 @@ def test_playback_reads_real_recording(tmp_path):
         number="6436",
         shape=REAL_SHAPE,
         index_file="_Document_Index.md",
-        core_document_file="core_documents.md",
-        core_text_folder="core_texts",
+        core=ai_jobs.core_extract([], max_kb=150),
     )
 
     def answer(job: str, name: str) -> dict:

@@ -5,17 +5,19 @@ refill. It only reads; the program builds the parts from the lines of its answer
 Sequence per item of the task list:
 
 1. Read dossier, manifest and notes; the core documents (precedence of the config, only with
-   text) from the manifest as it is now. The update gets only the core documents that are not in
-   the base, initial fill and refill all.
-2. Create the working copy with the core document extract up to `ai.core_document_max_kb`, and
-   nothing else. For the update the job shows today's content of the parts it may change and of
+   text) from the manifest as it is now. For the update only those that are not in the base are
+   new, for initial fill and refill all.
+2. Build the job with the extract of the new core documents up to `ai.core_document_max_kb`
+   (beginning and places of the keywords); the others it only names, by their rank among all. The
+   working copy holds the whole text of each that is not complete in the job, and nothing else.
+   For the update the job shows today's content of the parts it may change and of
    the valid header, each without the fields the config no longer knows (with a line in the log).
    A part that a refill order has noted keeps those fields in the dossier: the refill may still
    need them. If not all core documents fit into the extract, or the base names one that is gone,
    the refill shows today's content of its parts as well, with these fields, so that nothing from
    the documents the AI does not see gets lost.
 3. Snapshot of the real dossier (`_Parts`), then the session via `ai_session` (attempt,
-   quota calculator, circuit breakers); the size for the quota calculator is job plus extract.
+   quota calculator, circuit breakers).
 4. Evaluate: if the AI wrote in the real dossier, it is restored — error "session wrote into the
    dossier". Otherwise the answer is read (`_check`). Initial fill and refill take every part that
    was delivered; the rest stays missing and is refilled, and only an answer without any part is an
@@ -25,10 +27,13 @@ Sequence per item of the task list:
    Within a block what cannot be read never removes anything; a changed text beside it is an error
    (`_supplement`).
 5. Adopt via `dossier_publish` under the dossier lock: parts, the "Nicht möglich" line removed,
-   the state last; then the web page. Initial fill and update set `base` (all core documents of
-   the session, sorted), `incorporated_until` (day of the manifest of the session) and
-   `still_not_incorporated` (by the manifest of now); the refill changes none of them. Initial fill
-   and refill take the parts they write off the note of the refill orders (`dossier_refill`).
+   the state last; then the web page. Incorporated is only what stood in the job: initial fill and
+   update set `base` (all core documents of the session without the new ones that did not fit,
+   sorted) and `incorporated_until` (day of the manifest of the session); the refill only takes
+   out of `base` what did not fit. The next update brings the rest; it comes to an end, because
+   every session takes at least one new document and every refill delivers at least one part. With
+   `base` goes `still_not_incorporated` (by the manifest of now). Initial fill and refill take the
+   parts they write off the note of the refill orders (`dossier_refill`).
    Inventory and number of documents are set only by reading in.
 6. Always: restore the dossier if nothing was adopted, and discard the copy — also on an abort
    that continues afterwards.
@@ -51,7 +56,7 @@ from vbkb import domain
 from vbkb.base import files, log
 from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines, document_rule
+from vbkb.rules import answer_lines, document_rule, word_places
 from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
@@ -105,14 +110,13 @@ class SessionEnd:
 
 @_fixed
 class _Core:
-    """A core document of the session with its text."""
+    """A core document of the session: `number` is its rank, `text` its `_whole_text`."""
 
+    number: int
     checksum: str
     rel_path: str
     date: Any
     text: str
-    sender: str | None
-    subject: str | None
 
 
 @_fixed
@@ -234,7 +238,7 @@ def execute(
     publish = False
     try:
         prepare = _prepare(round_, shape, item, was_read)
-        del was_read  # holds the whole core texts; they lie in the working copy now
+        del was_read  # holds the whole core texts; the session needs them only in the working copy
         if isinstance(prepare, _Prepare):
             snapshot = Snapshot.include(item.dossier, protected_names(shape))
 
@@ -267,7 +271,6 @@ def execute(
             job=job,
             evaluate=evaluate,
             names=names,
-            size_kb=prepare.size_kb if isinstance(prepare, _Prepare) else None,
         )
     finally:
         if snapshot is not None and not publish:
@@ -317,20 +320,24 @@ def _cores(round_: settings.Settings, case: manifest.Manifest) -> tuple[_Core, .
     the text cache is an `OSError`: left out, the document would be due again after every
     session."""
     lines = {line.rel_path: line for line in case.files}
+    candidates = document_rule.core_documents(case.files, round_.value("read.core_documents"))
     cores = []
-    for candidate in document_rule.core_documents(case.files, round_.value("read.core_documents")):
+    for number, candidate in enumerate(candidates, start=1):
         entry = text_cache.require(
             round_.start.work_dir, candidate.checksum, name=candidate.rel_path
         )
         line = lines[candidate.rel_path]
         cores.append(
             _Core(
+                number=number,
                 checksum=candidate.checksum,
                 rel_path=candidate.rel_path,
                 date=candidate.date,
-                text=entry.text,
-                sender=entry.sender or line.sender,
-                subject=entry.subject or line.subject,
+                text=_whole_text(
+                    entry.text,
+                    sender=entry.sender or line.sender,
+                    subject=entry.subject or line.subject,
+                ),
             )
         )
     return tuple(cores)
@@ -357,18 +364,16 @@ def _allowed(
 
 @_fixed
 class _Prepare:
-    """The prepared session: job, size for the quota calculator, allowed parts, whether the header
-    belongs to it, and today's content of both (name → value): for the update without foreign
-    fields, except in parts noted for the refill; for the refill with them, and only if not all
-    core documents fit into the extract or one of the base is gone."""
+    """The prepared session: job, allowed parts, whether the header belongs to it, and today's
+    content of both (name → value): for the update without foreign fields, except in parts noted
+    for the refill; for the refill with them, and only if not all core documents fit into the
+    extract or one of the base is gone. `state`: what a success enters in the state."""
 
     job: domain.AiJob
-    size_kb: int
     allowed: tuple[str, ...]
     with_header: bool
     today: Mapping[str, Any]
-    base: tuple[str, ...]
-    incorporated_until: str | None
+    state: Mapping[str, Any]
 
 
 def _prepare(
@@ -377,8 +382,8 @@ def _prepare(
     item: task_list.Item,
     was_read: _Dossier,
 ) -> "_Prepare | str":
-    """Create copy and extract and build the job; a reason (text) if the dossier is not suitable
-    for it (that then counts as an error of the session)."""
+    """Create the copy and build the job with the extract; a reason (text) if the dossier is not
+    suitable for it (that then counts as an error of the session)."""
     if was_read.state is None:
         return "Dossier state missing or invalid"
     if was_read.case is None:
@@ -393,34 +398,38 @@ def _prepare(
         for name in (*allowed, *([dossier_parts.HEADER] if header_valid else [])):
             value = was_read.parts[name]
             today[name] = value if name in noted else _known(item.name, name, value, fields[name])
+    base = set(was_read.state.get("base") or ())
+    known = base if step is domain.AiStep.UPDATE else set()
+    keywords = round_.value("features.facts.keywords")
+    room = task_list.core_room(round_)
+    documents = [
+        _core_document(core, keywords, room, new=core.checksum not in known)
+        for core in was_read.cores
+    ]
+    max_kb = round_.value("ai.core_document_max_kb")
+    extract = ai_jobs.core_extract(documents, max_kb=max_kb)
+    left_out = {
+        core.checksum: document.name
+        for core, document in zip(was_read.cores, documents, strict=True)
+        if document.new and document.number not in extract.included
+    }
+    if left_out:
+        names = ", ".join(left_out.values())
+        _log.info("[AI] %s: not included (over %s KB): %s", item.name, max_kb, names)
     work_dir = round_.start.work_dir
     working_copy.create(work_dir, item.dossier_id)
-    if step is domain.AiStep.UPDATE:
-        base = set(was_read.state.get("base") or ())
-        extract_cores = [k for k in was_read.cores if k.checksum not in base]
-    else:
-        extract_cores = list(was_read.cores)
-    extract = working_copy.extract_write(
-        work_dir,
-        item.dossier_id,
-        [_extract_document(core) for core in extract_cores],
-        beginning_char=document_rule.BEGINNING_CHAR,
-        upper_limit_kb=round_.value("ai.core_document_max_kb"),
-    )
-    if extract.not_include:
-        _log.info(
-            "[AI] %s: not included (over %s KB): %s",
-            item.name,
-            round_.value("ai.core_document_max_kb"),
-            ", ".join(extract.not_include),
-        )
+    texts = {
+        core.number: core.text
+        for core, document in zip(was_read.cores, documents, strict=True)
+        if not (document.complete and core.number in extract.included)
+    }
+    working_copy.texts_write(work_dir, item.dossier_id, texts)
 
     dossier = ai_jobs.Dossier(
         number=was_read.state.get("num") or was_read.case.header.folder_name,
         shape=shape,
         index_file=os.fspath(Path(item.dossier) / dossier_sheets.DOCUMENT_INDEX),
-        core_document_file=working_copy.CORE_DOCUMENTS,
-        core_text_folder=working_copy.TEXTS,
+        core=extract,
         company=ai_jobs.Company(name=round_.value("company.name"), tag=round_.value("company.tag")),
         skill=round_.value(
             "ai.skill_refresh" if step is domain.AiStep.UPDATE else "ai.skill_initial_fill"
@@ -429,6 +438,7 @@ def _prepare(
         hints=tuple(round_.value("features.facts.hint_dossier")),
     )
     with_header = True
+    state = _incorporated(was_read, left_out)
     if step is domain.AiStep.INITIAL_FILL:
         text = ai_jobs.initial_fill(dossier)
     elif step is domain.AiStep.UPDATE:
@@ -441,8 +451,9 @@ def _prepare(
         )
     else:
         with_header = dossier_parts.HEADER in item.parts
-        gone = set(was_read.state.get("base") or ()) - {k.checksum for k in was_read.cores}
-        if extract.not_include or gone:
+        # Its parts lack what did not fit: the update brings it.
+        state = {"base": sorted(base - left_out.keys())} if base & left_out.keys() else {}
+        if left_out or base - {core.checksum for core in was_read.cores}:
             today = {
                 name: was_read.parts[name]
                 for name in allowed
@@ -454,16 +465,21 @@ def _prepare(
             header_missing=with_header,
             today=today,
         )
-    size = len(text.encode("utf-8")) + len(files.read_bytes(extract.path) or b"")
     return _Prepare(
         job=domain.AiJob(task_type=str(step), text=text),
-        size_kb=-(-size // working_copy.BYTE_PER_KB),
         allowed=tuple(t for t in allowed if t != dossier_parts.HEADER),
         with_header=with_header,
         today=today,
-        base=tuple(sorted(k.checksum for k in was_read.cores)),
-        incorporated_until=was_read.case.header.was_read.date().isoformat(),
+        state=state,
     )
+
+
+def _incorporated(was_read: _Dossier, left_out: Collection[str] = ()) -> dict[str, Any]:
+    """Base and day for the state: all core documents of the session but those left out."""
+    return {
+        "base": sorted(c.checksum for c in was_read.cores if c.checksum not in left_out),
+        "incorporated_until": was_read.case.header.was_read.date().isoformat(),
+    }
 
 
 def _fields(shape: page_shape.PageShape) -> dict[str, Sequence[page_shape.Field]]:
@@ -507,15 +523,39 @@ def _only_allowed(shape: page_shape.PageShape, allowed: Iterable[str]) -> page_s
     )
 
 
-def _extract_document(core: _Core) -> working_copy.ExtractDocument:
+def _whole_text(text: str, *, sender: str | None, subject: str | None) -> str:
+    """The text of a core document, for a mail with sender and subject before it."""
     header = [
         f"{what}: {value.strip()}"
-        for what, value in (("Von", core.sender), ("Betreff", core.subject))
+        for what, value in (("From", sender), ("Subject", subject))
         if value and value.strip()
     ]
-    text = "\n".join(header) + "\n\n" + core.text if header else core.text
-    return working_copy.ExtractDocument(
-        name=core.rel_path.rsplit("/", 1)[-1], rel_path=core.rel_path, text=text
+    return "\n".join(header) + "\n\n" + text if header else text
+
+
+def _core_document(
+    core: _Core, keywords: Iterable[str], room: word_places.Room, *, new: bool
+) -> ai_jobs.CoreDocument:
+    """The core document for the extract. One that is not new is only named and needs no places."""
+    text = core.text
+    beginning = text[: document_rule.BEGINNING_CHAR]
+    places = word_places.find(
+        text,
+        keywords if new else (),
+        room,
+        from_=len(beginning),
+        until=len(text),
+        separator=1,  # the line break
+    )
+    return ai_jobs.CoreDocument(
+        number=core.number,
+        date=core.date.date().isoformat(),
+        name=core.rel_path.rsplit("/", 1)[-1],
+        rel_path=core.rel_path,
+        beginning=beginning,
+        places=tuple((place.word, text[place.from_ : place.until]) for place in places),
+        length=len(text),
+        new=new,
     )
 
 
@@ -551,14 +591,8 @@ def _check(
     else:
         parts = _delivered(item, [head.name for head in heads], blocks, prepare.today)
         remove = _replaced(item.name, shape, prepare.today, parts)
-    state: dict[str, Any] = {}
-    if item.step is not domain.AiStep.REFILL:
-        state = {
-            "base": list(prepare.base),
-            "incorporated_until": prepare.incorporated_until,
-        }
     reason = ("remove: " + "; ".join(remove))[:REASON_LENGTH] if remove else None
-    return _Adopt(parts=parts, state=state, remove=reason)
+    return _Adopt(parts=parts, state=prepare.state, remove=reason)
 
 
 def _delivered(
@@ -790,13 +824,7 @@ def _without_ai(
 ) -> SessionEnd:
     """Update without a part it may write: no AI, only base and day advance (as a succeeded
     attempt, so that the dossier is not due again)."""
-    adopt = _Adopt(
-        parts={},
-        state={
-            "base": sorted(k.checksum for k in was_read.cores),
-            "incorporated_until": was_read.case.header.was_read.date().isoformat(),
-        },
-    )
+    adopt = _Adopt(parts={}, state=_incorporated(was_read))
     unit = domain.AttemptAi(step=item.step, inputs=item.inputs)
     with attempt.attempt(
         book, kind=domain.AttemptType.AI, dossier_id=item.dossier_id, run=run, unit=unit

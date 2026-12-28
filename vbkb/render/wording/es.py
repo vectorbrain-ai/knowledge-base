@@ -1949,10 +1949,9 @@ TEXTS: dict[str, str] = {
         "Si una sesión de IA tarda más de estos segundos, se interrumpe y cuenta como fallida."
     ),
     "config.ai.core_document_max_kb": (
-        "Los extractos de los documentos clave contienen como máximo estos KB de texto por sesión; "
-        "de cada documento figura ahí el principio o, si ya no cabe, solo el nombre. Lo que no "
-        "cabe completo en los extractos está al lado como texto completo, y la IA puede "
-        "consultarlo."
+        "La IA recibe como máximo estos KB de texto de los documentos clave por sesión. Lo que no "
+        "cabe sigue en la sesión siguiente. Para modelos con una ventana de contexto pequeña, "
+        "introduce 100 como máximo."
     ),
     "config.ai.skill_initial_fill": (
         "Skill que sigue la IA para redactar un expediente por primera vez; `{{tag}}` = etiqueta "
@@ -2252,17 +2251,45 @@ TEXTS: dict[str, str] = {
         "a company`)."
     ),
     "config.features.facts.reference": (
-        "Indica a la IA qué debe anotar como referencia de cada documento; vacío = sin referencia."
+        "Indica a la IA qué debe anotar como referencia de cada documento; vacío = sin referencia. "
+        "Tras un cambio, la IA vuelve a leer todos los documentos. Eso consume mucha cuota."
     ),
     "config.features.facts.hints": (
-        "Indicaciones adicionales para la IA al leer los datos de los documentos y los datos clave."
+        "Particularidades de tu empresa, por ejemplo qué significa una abreviatura. Tras un "
+        "cambio, la IA vuelve a leer todos los documentos. Eso consume mucha cuota."
     ),
     "config.features.facts.hint_dossier": (
-        "Indicaciones adicionales para la IA en la tarea del expediente."
+        "Cómo debe redactar la IA y en qué debe fijarse. Vale para los expedientes que se escriban "
+        "después."
     ),
     "config.features.facts.keywords": (
-        "De los documentos largos, la IA solo recibe el principio, el final y extractos alrededor "
-        "de estas palabras. Por defecto: del archivo de idioma."
+        "Palabras que en tu empresa definen un caso, por ejemplo «plazo» o «rescisión». El "
+        "programa las busca en los documentos largos y le muestra a la IA esos pasajes. Palabras "
+        "sueltas, no frases. Tras un cambio, la IA vuelve a leer los documentos clave largos y "
+        "completa los datos clave. Los textos terminados de los expedientes se conservan "
+        "hasta que encargues «volver a rellenar»."
+    ),
+    "config.features.facts.core_passages_char": (
+        "Los pasajes con tus palabras clave suman como máximo estos caracteres por documento "
+        "clave, al leer y al escribir el expediente; 0 = ningún pasaje. Más caracteres consumen "
+        "más cuota. Tras un cambio, la IA vuelve a leer los documentos clave largos. Los textos "
+        "terminados de los expedientes se conservan hasta que encargues «volver a rellenar»."
+    ),
+    "config.features.facts.core_passage_before_char": (
+        "En los documentos clave, la IA ve también estos caracteres antes de la palabra clave. "
+        "Tras un cambio, la IA vuelve a leer los documentos clave largos. Los textos terminados de "
+        "los expedientes se conservan hasta que encargues «volver a rellenar»."
+    ),
+    "config.features.facts.core_passage_after_char": (
+        "En los documentos clave, la IA ve también estos caracteres después de la palabra clave. "
+        "Los pasajes más largos muestran más contexto, pero caben menos. Tras un cambio, la IA "
+        "vuelve a leer los documentos clave largos. Los textos terminados de los expedientes se "
+        "conservan hasta que encargues «volver a rellenar»."
+    ),
+    "config.features.facts.passages_char": (
+        "Los pasajes con tus palabras clave suman como máximo estos caracteres en cada uno de los "
+        "demás documentos; 0 = ningún pasaje. Más caracteres consumen mucha cuota, porque afecta a "
+        "la mayoría de los documentos. Un cambio vale para los documentos que se lean después."
     ),
     "config.features.facts.total_from": (
         "Tipos de documento cuyo total se vuelve a buscar cuando falta. Por defecto: del archivo "
@@ -3019,14 +3046,23 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.roles": "Roles",
     "admin.label.features.facts.single_role": "Roles con una sola empresa",
     "admin.label.features.facts.own_roles": "Roles de tu propia empresa",
-    "admin.section.dossier.hints.title": "Indicaciones a la IA",
+    "admin.section.dossier.hints.title": "Lo que importa en tu empresa",
     "admin.section.dossier.hints.text": (
-        "Frases que recibe la IA al leer los documentos o al escribir el expediente. Útiles para "
-        "particularidades de tu empresa que no puede conocer."
+        "Aquí indicas qué es lo importante en tus documentos. Debajo de cada campo se explica qué "
+        "provoca un cambio."
     ),
-    "admin.label.features.facts.hints": "Al leer los documentos",
-    "admin.label.features.facts.hint_dossier": "Al escribir el expediente",
+    "admin.label.features.facts.keywords": "Palabras clave",
+    "admin.label.features.facts.hints": "Indicaciones para leer los documentos",
+    "admin.label.features.facts.hint_dossier": "Indicaciones para escribir el expediente",
     "admin.label.features.facts.reference": "Referencia por documento",
+    "admin.label.features.facts.core_passages_char": "Documentos clave: espacio para pasajes",
+    "admin.unit.features.facts.core_passages_char": "caracteres",
+    "admin.label.features.facts.core_passage_before_char": "Documentos clave: antes de la palabra",
+    "admin.unit.features.facts.core_passage_before_char": "caracteres",
+    "admin.label.features.facts.core_passage_after_char": "Documentos clave: después de la palabra",
+    "admin.unit.features.facts.core_passage_after_char": "caracteres",
+    "admin.label.features.facts.passages_char": "Otros documentos: espacio para pasajes",
+    "admin.unit.features.facts.passages_char": "caracteres",
     "admin.section.dossier.parties.title": "Lista de partes",
     "admin.section.dossier.parties.text": (
         "Una lista propia por proyecto, independiente de las secciones de la página del proyecto. "
@@ -3079,7 +3115,6 @@ TEXTS: dict[str, str] = {
         "Términos fijos entre los que elige la IA. Solo así aparece siempre la misma palabra y se "
         "puede buscar con seguridad."
     ),
-    "admin.label.features.facts.keywords": "Extractos alrededor de estas palabras",
     "admin.label.features.facts.total_from": "Buscar el total en",
     "admin.label.features.facts.legal_forms": "Formas jurídicas que se ignoran al comparar",
     "admin.label.features.facts.similar": "Misma empresa a partir de una similitud de",
@@ -3761,7 +3796,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.see.used": "Tiene efecto en:",
     "admin.ui.editor.see.used_when_on": "Solo tiene efecto cuando la lista está activada:",
     "admin.ui.editor.see.searched": "Se busca:",
-    "admin.ui.editor.see.found": "Ayudan estos patrones de búsqueda:",
+    "admin.ui.editor.see.found": "Ayuda este patrón de búsqueda:",
     "admin.ui.editor.legend.section": "Sección",
     "admin.ui.editor.legend.section.text": "un título en la página del proyecto",
     "admin.ui.editor.legend.snippet": "Fragmento",
@@ -3799,9 +3834,11 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.reading.title": "Cómo lee la IA los documentos",
     "admin.ui.editor.reading.note": (
         "Antes de crear un expediente, la IA lee cada documento por separado y anota los datos."
-        " Estos ajustes valen para los fragmentos «IA a partir de los datos». Solo «Al escribir el "
-        "expediente» vale, en cambio, para los fragmentos «IA a partir de los documentos» y para "
-        "la cabecera del expediente."
+        " Estos ajustes valen para los fragmentos «IA a partir de los datos». «Palabras clave», "
+        "«Documentos clave: espacio para pasajes», «Documentos clave: antes de la palabra» y "
+        "«Documentos clave: después de la palabra» valen también para los fragmentos «IA a partir "
+        "de los documentos» y para la cabecera del expediente; «Indicaciones para escribir el "
+        "expediente» vale solo ahí."
     ),
     "admin.ui.editor.section.title": "Título",
     "admin.ui.editor.section.source": "¿De dónde viene el contenido?",
@@ -3926,10 +3963,8 @@ TEXTS: dict[str, str] = {
         "entran las citas cuya fecha se ha encontrado. En «IA a partir de los documentos» y en la "
         "cabecera del expediente, el programa no lo comprueba."
     ),
-    "admin.ui.editor.pattern.keywords": "Palabras clave en documentos largos",
     "admin.ui.editor.pattern.for_dates": "para citas",
     "admin.ui.editor.pattern.for_parties": "para partes",
-    "admin.ui.editor.pattern.for_reading": "para la lectura",
     "admin.ui.editor.pattern.whole": "Así busca el programa",
     "admin.ui.editor.pattern.try": "Probarlo con un texto",
     "admin.ui.editor.pattern.hits": "Coincidencias: {{n}}",
@@ -4094,7 +4129,8 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.template.ask": "¿Usar la estructura «{{name}}»?",
     "admin.ui.editor.template.replaces": (
         "Esto sustituye todas las secciones, los campos de cabecera y las listas de valores. La"
-        " lista de partes y sus listas de valores se conservan."
+        " lista de partes y sus listas de valores se conservan. Las palabras clave de la plantilla"
+        " se añaden a las tuyas."
     ),
     "admin.ui.editor.template.dossiers": (
         "Si ya hay expedientes terminados, después de guardar la IA escribe en cada uno todos los "

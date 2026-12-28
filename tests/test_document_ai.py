@@ -19,13 +19,13 @@ from tests.environment import playback
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.base import checksum, clock
-from vbkb.config import settings
+from vbkb.config import registry, settings
 from vbkb.render import ai_jobs
 from vbkb.render.wording import de as wording_de
 from vbkb.render.wording import en as wording_en
 from vbkb.render.wording import en_gb as wording_en_gb
 from vbkb.render.wording import es as wording_es
-from vbkb.rules import change, document_rule
+from vbkb.rules import change, document_rule, word_places
 from vbkb.storage import (
     ai_cache,
     ai_ledger,
@@ -45,6 +45,7 @@ NIGHT = datetime(2026, 11, 23, 23, 0)
 RUN = "ki_runde-20261123T230000-abcdef"
 RUN_2 = "ki_runde-20261124T230000-abcdef"
 LOCATION = "location"
+CONFIG = {"read": {"core_documents": ["Vertrag"]}}
 # German values as in the config of a German company, set explicitly (the defaults in the
 # register are English).
 GERMAN_MONTHS = (
@@ -151,7 +152,7 @@ class World:
 
     def __init__(self, root: Path, fake_clock: FakeClock) -> None:
         self.fake_clock = fake_clock
-        self.locations = test_locations.fresh_locations(root, example=False, config={})
+        self.locations = test_locations.fresh_locations(root, example=False, config=CONFIG)
         self.round = settings.for_round(settings.start(self.locations.config))
         self.book = ledger.open_ledger(self.round.start.log_folder)
         self.files: dict[str, dict[str, dict[str, Any]]] = {}
@@ -441,21 +442,84 @@ def test_excerpt_beginning_snippets_end():
         date_patterns=GERMAN_DATES,
         keywords=GERMAN_KEYWORDS,
         beginning_char=50,
-        window_char=10,
-        excerpt_max_char=60,
+        core_room=word_places.Room(before=10, after=20, at_most=80),
+        passages_char=60,
         end_char=20,
     )
     short = "kurz " * 20
-    assert document_ai.extract(short, values) == short
-    long = "A" * 50 + "x" * 200 + "Frist bis morgen" + "y" * 300 + "Summe 100" + "z" * 300
-    long += "E" * 20
-    extract = document_ai.extract(long, values)
+    whole = document_ai.Excerpt(text=short, edition="")
+    assert document_ai.extract(short, values, core=True) == whole
+    long = "A" * 50 + "x" * 200 + "Frist" + "y" * 300 + "Summe" + "z" * 300 + "E" * 20
+    excerpt = document_ai.extract(long, values, core=True)
+    extract = excerpt.text
+    assert excerpt.edition == values.core_edition
     assert extract.startswith("A" * 50) and extract.endswith("E" * 20)
-    assert "xFrist bis" in extract and "Summe 100" in extract
-    assert "x" * 11 not in extract  # only the window around the keyword
+    assert f" … {'x' * 10}Frist{'y' * 20} … " in extract
+    assert f" … {'y' * 10}Summe{'z' * 20} … " in extract
     assert len(extract) <= values.extract_at_most
     very_long = "Frist " * 5000
-    assert len(document_ai.extract(very_long, values)) <= values.extract_at_most
+    for core in (True, False):
+        assert len(document_ai.extract(very_long, values, core=core).text) <= values.extract_at_most
+
+
+def test_other_documents_keep_their_own_room_and_surroundings():
+    long = "a" * 5000 + "Frist" + "b" * 20_000
+    values = dataclasses.replace(VALUES, keywords=("Frist",))
+    other = document_ai.extract(long, values, core=False)
+    core = document_ai.extract(long, values, core=True)
+    assert f" … {'a' * 200}Frist{'b' * 200} … " in other.text
+    assert f" … {'a' * 200}Frist{'b' * 600} … " in core.text
+    assert "" != other.edition != core.edition == values.core_edition
+    # Between the two limits only the core document goes whole.
+    middle = long[:10_000]
+    assert document_ai.extract(middle, values, core=False).edition == other.edition
+    assert document_ai.extract(middle, values, core=True) == document_ai.Excerpt(
+        text=middle, edition=""
+    )
+
+
+def test_room_zero_gives_beginning_and_end_only():
+    values = dataclasses.replace(
+        VALUES,
+        keywords=("Frist",),
+        core_room=dataclasses.replace(VALUES.core_room, at_most=0),
+        passages_char=0,
+    )
+    long = "a" * 2000 + "Frist " * 100 + "e" * 600
+    for core in (True, False):
+        found = document_ai.extract(long, values, core=core).text
+        assert found == "a" * 2000 + document_ai.SEPARATOR + "e" * 600
+
+
+@pytest.mark.parametrize("room", ["core_room", "passages_char"])
+def test_largest_excerpt_is_neither_cut_nor_over_the_bundle(room):
+    """The larger of the two rooms counts for the length in the job."""
+    largest = registry.ENTRIES["features.facts.core_passages_char"].largest
+    assert largest == registry.ENTRIES["features.facts.passages_char"].largest
+    small = dataclasses.replace(VALUES.core_room, at_most=0)
+    values = dataclasses.replace(VALUES, keywords=("Frist",), core_room=small, passages_char=0)
+    value = largest if room == "passages_char" else dataclasses.replace(small, at_most=largest)
+    values = dataclasses.replace(values, **{room: value})
+    found = document_ai.extract("Frist " * 50_000, values, core=room == "core_room").text
+    assert largest < len(found) <= values.extract_at_most
+    assert values.extract_at_most + document_ai.HEADER_CHAR <= values.bundle_max_char
+
+
+def test_short_text_goes_whole_and_not_by_words():
+    at_most = VALUES.beginning_char + VALUES.core_room.at_most + VALUES.end_char
+    whole = document_ai.extract("Frist ".ljust(at_most, "x"), VALUES, core=True)
+    assert len(whole.text) == at_most and not whole.edition
+    # One character more is too long, also without a single hit.
+    long = document_ai.extract("x" * (at_most + 1), VALUES, core=True)
+    assert long.edition == VALUES.core_edition
+    assert long.text == "x" * 2000 + document_ai.SEPARATOR + "x" * 600
+
+
+def test_rare_keyword_far_behind_reaches_the_facts_job(world):
+    world.dossier(keywords_read=True)
+    world.file("D/a.txt", "x" * 3000 + "Datum 1. " * 2000 + "y" * 5000 + "Summe 4711" + "z" * 5000)
+    world.run()
+    assert "Summe 4711" in world.jobs[0]
 
 
 def test_date_field_only_near_the_reading_day():
@@ -1312,6 +1376,148 @@ def test_other_version_is_read_again_in_the_normal_run(world):
     assert len(world.jobs) == 2 and result.facts == 1 and world.open(values=different) == 0
     assert "- Summen netto." in world.jobs[1]
     assert world.facts()[total].job == ai_jobs.version(different.facts_value())
+
+
+def _switch(values: document_ai.Values) -> task_list.Switch:
+    return task_list.Switch(
+        facts=True,
+        facts_value=values.facts_value(),
+        words=values.core_edition,
+        total_from=values.total_from,
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"keywords": ("Abnahme",)},
+        {"core_room": dataclasses.replace(VALUES.core_room, before=300)},
+        {"core_room": dataclasses.replace(VALUES.core_room, after=300)},
+        {"core_room": dataclasses.replace(VALUES.core_room, at_most=5000)},
+        # Now the core document goes whole.
+        {"core_room": dataclasses.replace(VALUES.core_room, at_most=20_000)},
+    ],
+)
+def test_task_list_and_documents_step_agree(world, change):
+    """A changed list or value makes the long core document due; after the reading nothing is."""
+    world.dossier(keywords_read=True)
+    long = "x" * (VALUES.extract_at_most + 1)
+    core = world.file("D/Vertrag lang.txt", long)
+    others = [
+        world.file("D/Vertrag kurz.txt", "kurz"),
+        world.file("D/Brief lang.txt", long + "x"),
+        world.file("D/Brief kurz.txt", "Brief"),
+    ]
+    world.notes(f"# Notizen\n\n## Änderungen an der Akte\n- 2026-11-20 10:00 Anna: {long}\n")
+    world.run()
+    version = ai_jobs.version(VALUES.facts_value())
+    before = world.facts()
+    by_core = f"{version}:{VALUES.core_edition}"
+    by_other = f"{version}:{word_places.edition(VALUES.keywords, VALUES.other_room)}"
+    (note,) = before.keys() - {core, *others}
+    assert [before[t].job for t in (core, *others)] == [by_core, version, by_other, version]
+    assert before[note].job == by_other
+
+    changed = dataclasses.replace(VALUES, passages_char=2000, **change)
+
+    def due(run: str) -> list[tuple[str, ...]]:
+        items = task_list.build(
+            world.round, world.book, now=NIGHT, switch=_switch(changed), run=run
+        )
+        return [p.documents for p in items.item if p.step is domain.AiStep.DOCUMENTS]
+
+    assert due(RUN_2) == [(core,)]
+    asked = len(world.jobs)
+    world.run(values=changed, run=RUN_2)
+    assert [totals(job) for job in world.jobs[asked:]] == [[core]]
+    after = world.facts()
+    whole = len(long) <= 2000 + changed.core_room.at_most + 600
+    assert after[core].job == (version if whole else f"{version}:{changed.core_edition}")
+    assert {t: after[t] for t in (*others, note)} == {t: before[t] for t in (*others, note)}
+    assert due("ki_runde-20261125T230000-abcdef") == [] and world.open(values=changed) == 0
+
+
+def test_document_read_as_another_one_is_read_again_as_core_document(world):
+    """The edition of the smaller room does not fit, whether the text now goes whole or not."""
+    world.dossier(keywords_read=True)
+    long = [world.file(f"D/Brief {n}.txt", "x" * n) for n in (6000, 20_000)]
+    short = world.file("D/Brief.txt", "x" * 5000)
+    world.run()
+    cache = world.facts()
+    version = ai_jobs.version(VALUES.facts_value())
+
+    def is_open(total: str, *, core: bool) -> bool:
+        return task_list.open_questions(
+            total,
+            keywords={},
+            facts=cache,
+            with_facts=True,
+            edition=version,
+            words=VALUES.core_edition,
+            core=core,
+        )[1]
+
+    assert [is_open(total, core=True) for total in (*long, short)] == [True, True, False]
+    assert not any(is_open(total, core=False) for total in (*long, short))
+
+
+def test_long_text_without_an_answer_keeps_the_list(world):
+    """Stored as "without" it still opens when the list changes."""
+    world.dossier(keywords_read=True)
+    core = world.file("D/Vertrag.txt", "x" * (VALUES.extract_at_most + 1))
+    world.run(text("=== end"), text("=== end"))
+    assert world.facts()[core].facts == {}
+    assert world.open() == 0
+    assert world.open(values=dataclasses.replace(VALUES, keywords=())) == 1
+
+
+@pytest.mark.parametrize("looked_up", [True, False])
+@pytest.mark.parametrize("change", [{"keywords": ("Abnahme",)}, {"hints": ("Summen netto.",)}])
+def test_read_again_and_left_out_twice_keeps_the_earlier_facts(world, caplog, change, looked_up):
+    world.dossier(keywords_read=True)
+    core = world.file("D/Vertrag.txt", "x" * (VALUES.extract_at_most + 1))
+    ai_cache.facts_save(
+        world.book,
+        checksum=core,
+        facts=QUOTE,
+        job=f"{ai_jobs.version(VALUES.facts_value())}:{VALUES.core_edition}",
+        total_look_up=looked_up,
+        model="earlier",
+    )
+    changed = dataclasses.replace(VALUES, **change)
+    assert world.open(values=changed) == 1
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        world.run(regular(without={core}), regular(without={core}), values=changed)
+    line = world.facts()[core]
+    assert (line.facts, line.total_look_up, line.model) == (QUOTE, looked_up, "earlier")
+    assert line.job == f"{ai_jobs.version(changed.facts_value())}:{changed.core_edition}"
+    assert "[AI] Documents: 1 left out twice, earlier facts kept." in caplog.text
+    world.run(values=changed, run=RUN_2)
+    assert len(world.jobs) == 2
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=_switch(changed), run=RUN_2)
+    assert domain.AiStep.DOCUMENTS not in [p.step for p in items.item]
+
+
+def test_note_read_again_and_left_out_twice_keeps_the_earlier_facts(world):
+    world.dossier(keywords_read=True)
+    world.notes(NOTES)
+    world.run()
+    [before] = world.facts().values()
+    changed = dataclasses.replace(VALUES, hints=("Summen netto.",))
+    world.run(text("=== end"), text("=== end"), values=changed, run=RUN_2)
+    [after] = world.facts().values()
+    assert before.facts and after.facts == before.facts
+    assert after.job == ai_jobs.version(changed.facts_value()) and world.open(values=changed) == 0
+
+
+def test_look_up_of_the_total_keeps_the_edition(world):
+    world.dossier(keywords_read=True)
+    quote = world.file("D/Vertrag.txt", "x" * (LOOK_UP.extract_at_most + 1))
+    world.run(regular(facts=QUOTE), look_up([]), values=LOOK_UP)
+    line = world.facts()[quote]
+    version = ai_jobs.version(LOOK_UP.facts_value())
+    assert line.total_look_up and line.job == f"{version}:{LOOK_UP.core_edition}"
+    assert world.open(values=LOOK_UP) == 0
 
 
 def test_broken_answer_leaves_facts_open(world):

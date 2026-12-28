@@ -22,7 +22,7 @@ from vbkb.base import catalog, checksum, clock
 from vbkb.config import locations, registry, settings
 from vbkb.flows import ai_round
 from vbkb.render import ai_jobs
-from vbkb.rules import change, document_rule, facts_list, tally_rule, time_rule
+from vbkb.rules import change, document_rule, facts_list, tally_rule, time_rule, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -1266,7 +1266,37 @@ def test_open_questions(world: World, keywords, job, with_facts, edition, expect
         facts=ai_cache.facts_load(world.book),
         with_facts=with_facts,
         edition=edition,
+        words="w2",
+        core=True,
     )
+
+
+@pytest.mark.parametrize(
+    ("job", "edition", "core", "expected"),
+    [
+        ("v1:w1", "v1", True, True),
+        ("v1:w1", "v1", False, False),
+        ("v1:w2", "v1", True, False),
+        ("v1", "v1", True, False),
+        ("v1:w2", "v2", False, True),
+        ("v1:w1", None, True, False),
+    ],
+)
+def test_list_of_words_counts_only_for_long_core_documents(
+    world: World, job, edition, core, expected
+):
+    total = _total("x")
+    world.facts(total, job=job)
+    _, facts = task_list.open_questions(
+        total,
+        keywords={},
+        facts=ai_cache.facts_load(world.book),
+        with_facts=True,
+        edition=edition,
+        words="w2",
+        core=core,
+    )
+    assert facts is expected
 
 
 def test_only_facts_open_gives_documents_and_key_facts(world: World):
@@ -1304,6 +1334,56 @@ def test_other_version_of_the_facts_is_open(world: World):
     world.facts(letter, job=now)
     world.facts(note.checksum, {}, job=now)
     assert STEP.DOCUMENTS not in _steps(world.items(NIGHT, WITH_EDITION), dossier)
+
+
+ROOM = word_places.Room(before=200, after=600, at_most=10_000)
+
+
+def _with_words(*words: str, room: word_places.Room = ROOM) -> task_list.Switch:
+    return dataclasses.replace(WITH_EDITION, words=word_places.edition(words, room))
+
+
+def _four_documents(world: World) -> tuple[str, tuple[str, ...]]:
+    """Read with the list "Frist", "Termin": a long and a short core document, a long and a short
+    other one, and a long note."""
+    names = "Vertrag lang.txt", "Vertrag kurz.txt", "Brief lang.txt", "Brief kurz.txt"
+    dossier = world.dossier(3301, {name: name for name in names}, filled=True)
+    (note,) = world.notes(3301, "- 2026-11-20 10:00 Anna: Lieferung verschoben.")
+    now = ai_jobs.version(EDITION_VALUES)
+    long = f"{now}:{word_places.edition(['Frist', 'Termin'], ROOM)}"
+    for name in names:
+        world.facts(world.total(3301, name), job=long if "lang" in name else now)
+    world.facts(note.checksum, {}, job=long)
+    return dossier, (*(world.total(3301, name) for name in names), note.checksum)
+
+
+def test_changed_list_opens_only_long_core_documents(world: World):
+    dossier, (long_core, *_) = _four_documents(world)
+    item = _item(world.items(NIGHT, _with_words("Frist")), dossier, STEP.DOCUMENTS)
+    assert item.documents == (long_core,)
+
+
+@pytest.mark.parametrize("value", ["before", "after", "at_most"])
+def test_changed_core_value_opens_only_long_core_documents(world: World, value):
+    dossier, (long_core, *_) = _four_documents(world)
+    room = dataclasses.replace(ROOM, **{value: 900})
+    switch = _with_words("Frist", "Termin", room=room)
+    item = _item(world.items(NIGHT, switch), dossier, STEP.DOCUMENTS)
+    assert item.documents == (long_core,)
+
+
+def test_reordering_or_case_opens_nothing(world: World):
+    dossier, _ = _four_documents(world)
+    switch = _with_words("TERMIN", "frist", "Frist")
+    assert STEP.DOCUMENTS not in _steps(world.items(NIGHT, switch), dossier)
+
+
+def test_changed_hint_still_opens_everything(world: World):
+    dossier, totals = _four_documents(world)
+    different = dataclasses.replace(EDITION_VALUES, hints=("Summen brutto.",))
+    switch = dataclasses.replace(_with_words("Frist", "Termin"), facts_value=different)
+    item = _item(world.items(NIGHT, switch), dossier, STEP.DOCUMENTS)
+    assert set(item.documents) == set(totals)
 
 
 def test_without_facts_open_as_before_even_with_version(world: World):

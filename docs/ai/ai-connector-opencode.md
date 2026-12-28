@@ -108,9 +108,7 @@ Steps (`vbkb/addons/ai_opencode/__init__.py` `launch`):
 2. `call.launch(settings, job, dossier_id=job.dossier_id)` returns the `AiAnswer` (see below),
    always with `model` (the chosen one, `None` if none is entered) and `cost` if opencode reported
    one.
-3. `sent_kb` = `text_quantity_kb()`: job bytes (UTF-8), plus the size of `core_documents.md` in
-   the working copy for dossier sessions; ceil to KB. `OSError` while measuring → warning,
-   `sent_kb=None`.
+3. `sent_kb` = `AiJob.size_kb`, filled in by the gate.
 4. No `limits`: opencode reports none. The calculator counts with `cost`.
 
 ### Starting `opencode` (`vbkb/addons/ai_opencode/call.py`)
@@ -313,7 +311,7 @@ Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.sta
 - Writes and removes per session `<work_dir>\running\ai\opencode-XXXX\` (`opencode.json`,
   `config\`); opencode may write into the latter during the run.
 - Runs non-tool sessions in `<work_dir>\running\ai\`, dossier sessions in the dossier's working
-  copy (reads `core_documents.md` size), `inquiry` in the memory.
+  copy, `inquiry` in the memory.
 - Reads the user's global `opencode.json(c)` (providers only) and, in `check`, the central
   configuration and the folder `~/.agents/skills/` (existence only).
 - The calculator writes `<work_dir>\quota_budget.json` ([quota-budget.md](quota-budget.md)).

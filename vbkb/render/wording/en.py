@@ -1857,10 +1857,9 @@ TEXTS: dict[str, str] = {
         "failed."
     ),
     "config.ai.core_document_max_kb": (
-        "The excerpts of the core documents hold at most this many KB of text per session; of each "
-        "document they show the beginning or, if even that no longer fits, only the name. What "
-        "does not fit into the excerpts completely lies beside them as the whole text, and the AI "
-        "can look things up there."
+        "The AI gets at most this many KB of text from the core documents per session. What does "
+        "not fit follows in the next session. For models with a small context window enter 100 at "
+        "most."
     ),
     "config.ai.skill_initial_fill": (
         "Skill the AI follows to write a dossier for the first time; `{{tag}}` = company tag. "
@@ -2145,15 +2144,43 @@ TEXTS: dict[str, str] = {
         "Word for the case in the AI job, as it reads after “of the” (default `case of a company`)."
     ),
     "config.features.facts.reference": (
-        "Tells the AI what to record as the reference for each document; empty = no reference."
+        "Tells the AI what to record as the reference for each document; empty = no reference. "
+        "After a change the AI reads all documents again. That uses a lot of quota."
     ),
     "config.features.facts.hints": (
-        "Extra hints for the AI when reading the facts and the key facts."
+        "Particularities of your company, such as what an abbreviation means. After a change the "
+        "AI reads all documents again. That uses a lot of quota."
     ),
-    "config.features.facts.hint_dossier": "Extra hints for the AI in the dossier job.",
+    "config.features.facts.hint_dossier": (
+        "How the AI should phrase things and what it should watch for. Applies to dossiers written "
+        "after that."
+    ),
     "config.features.facts.keywords": (
-        "Of long documents the AI only gets the beginning, the end and excerpts around these "
-        "words. Default: from the language file."
+        "Words that define a case for you, for example “deadline” or “termination”. The program "
+        "looks for them in long documents and shows the AI those places. Single words, no "
+        "sentences. After a change the AI reads long core documents again and adds to the key "
+        "facts. Finished texts in the dossiers stay until you order “fill anew”."
+    ),
+    "config.features.facts.core_passages_char": (
+        "The passages with your keywords have at most this many characters together per core "
+        "document, for reading and for writing the dossier; 0 = no passages. More characters use "
+        "more quota. After a change the AI reads long core documents again. Finished texts in the "
+        "dossiers stay until you order “fill anew”."
+    ),
+    "config.features.facts.core_passage_before_char": (
+        "In core documents the AI also sees this many characters before the keyword. After a "
+        "change the AI reads long core documents again. Finished texts in the dossiers stay until "
+        "you order “fill anew”."
+    ),
+    "config.features.facts.core_passage_after_char": (
+        "In core documents the AI also sees this many characters after the keyword. Longer "
+        "passages show more context, but fewer of them fit in. After a change the AI reads long "
+        "core documents again. Finished texts in the dossiers stay until you order “fill anew”."
+    ),
+    "config.features.facts.passages_char": (
+        "The passages with your keywords have at most this many characters together in every other "
+        "document; 0 = no passages. More characters use a lot of quota, because this concerns most "
+        "documents. A change applies to documents that are read after it."
     ),
     "config.features.facts.total_from": (
         "Document types whose total is looked up again when it is missing."
@@ -2874,14 +2901,23 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.roles": "Roles",
     "admin.label.features.facts.single_role": "Roles with only one company",
     "admin.label.features.facts.own_roles": "Roles of your own company",
-    "admin.section.dossier.hints.title": "Hints to the AI",
+    "admin.section.dossier.hints.title": "What matters to your company",
     "admin.section.dossier.hints.text": (
-        "Sentences the AI is given when reading the documents or when writing the dossier. Good "
-        "for particularities of your company that it cannot know."
+        "Here you say what matters in your documents. Below each field it says what a change sets "
+        "off."
     ),
-    "admin.label.features.facts.hints": "When reading the documents",
-    "admin.label.features.facts.hint_dossier": "When writing the dossier",
+    "admin.label.features.facts.keywords": "Keywords",
+    "admin.label.features.facts.hints": "Hints for reading the documents",
+    "admin.label.features.facts.hint_dossier": "Hints for writing the dossier",
     "admin.label.features.facts.reference": "Reference per document",
+    "admin.label.features.facts.core_passages_char": "Core documents: room for passages",
+    "admin.unit.features.facts.core_passages_char": "characters",
+    "admin.label.features.facts.core_passage_before_char": "Core documents: text before the word",
+    "admin.unit.features.facts.core_passage_before_char": "characters",
+    "admin.label.features.facts.core_passage_after_char": "Core documents: text after the word",
+    "admin.unit.features.facts.core_passage_after_char": "characters",
+    "admin.label.features.facts.passages_char": "Other documents: room for passages",
+    "admin.unit.features.facts.passages_char": "characters",
     "admin.section.dossier.parties.title": "List of parties",
     "admin.section.dossier.parties.text": (
         "A list of its own per project, independent of the sections of the project page. The "
@@ -2931,7 +2967,6 @@ TEXTS: dict[str, str] = {
         "Fixed terms the AI chooses from. Only then is the same word used everywhere, and only "
         "then can it be searched for reliably."
     ),
-    "admin.label.features.facts.keywords": "Excerpts around these words",
     "admin.label.features.facts.total_from": "Look up the total for",
     "admin.label.features.facts.legal_forms": "Legal forms ignored when comparing",
     "admin.label.features.facts.similar": "Same company from similarity",
@@ -3578,7 +3613,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.see.used": "Takes effect in:",
     "admin.ui.editor.see.used_when_on": "Only takes effect once the list is switched on:",
     "admin.ui.editor.see.searched": "It searches for:",
-    "admin.ui.editor.see.found": "These search patterns help with it:",
+    "admin.ui.editor.see.found": "This search pattern helps with it:",
     "admin.ui.editor.legend.section": "Section",
     "admin.ui.editor.legend.section.text": "a heading on the project page",
     "admin.ui.editor.legend.snippet": "Snippet",
@@ -3613,8 +3648,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.reading.title": "How the AI reads documents",
     "admin.ui.editor.reading.note": (
         "Before a dossier is written, the AI reads each document on its own and records facts. "
-        "These settings apply to snippets “AI from the facts”. Only “When writing the dossier” "
-        "applies instead to snippets “AI from the documents” and to the head of the dossier."
+        "These settings apply to snippets “AI from the facts”. “Keywords”, “Core documents: room "
+        "for passages”, “Core documents: text before the word” and “Core documents: text after "
+        "the word” also apply to snippets “AI from the documents” and to the head of the dossier; "
+        "“Hints for writing the dossier” applies only there."
     ),
     "admin.ui.editor.section.title": "Heading",
     "admin.ui.editor.section.source": "Where does the content come from?",
@@ -3738,10 +3775,8 @@ TEXTS: dict[str, str] = {
         "include appointments whose date was found. For “AI from the documents” and in the head of "
         "the dossier the program does not check this."
     ),
-    "admin.ui.editor.pattern.keywords": "Keywords in long documents",
     "admin.ui.editor.pattern.for_dates": "for appointments",
     "admin.ui.editor.pattern.for_parties": "for parties",
-    "admin.ui.editor.pattern.for_reading": "for reading",
     "admin.ui.editor.pattern.whole": "This is what the program searches for",
     "admin.ui.editor.pattern.try": "Try it on a text",
     "admin.ui.editor.pattern.hits": "Matches: {{n}}",
@@ -3896,7 +3931,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.template.ask": "Take over structure “{{name}}”?",
     "admin.ui.editor.template.replaces": (
         "This replaces all sections, header fields and value lists. The list of parties and its"
-        " value lists stay."
+        " value lists stay. Keywords of the template are added to yours."
     ),
     "admin.ui.editor.template.dossiers": (
         "If there are finished dossiers already, after saving the AI writes all new snippets and "

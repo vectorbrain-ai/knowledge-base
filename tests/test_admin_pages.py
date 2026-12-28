@@ -176,7 +176,21 @@ def test_dossier_is_set_up_on_one_page():
     prefixes = ("dossier.", "features.facts.", "features.parties.", "features.quote_search.")
     overview = {"times.active_days", "times.overview_days", "times.incident_days"}
     assert set(found) == {key for key in registry.ENTRIES if key.startswith(prefixes)} | overview
-    assert len(found) == len(set(found)) == 43
+    assert len(found) == len(set(found)) == 47
+
+
+def test_what_matters_to_the_company_begins_with_the_keywords():
+    fields = _section("dossier", "hints").fields
+    assert [(field.key, field.advanced) for field in fields] == [
+        ("features.facts.keywords", False),
+        ("features.facts.hints", False),
+        ("features.facts.hint_dossier", False),
+        ("features.facts.reference", True),
+        ("features.facts.core_passages_char", True),
+        ("features.facts.core_passage_before_char", True),
+        ("features.facts.core_passage_after_char", True),
+        ("features.facts.passages_char", True),
+    ]
 
 
 def test_words_of_the_structure_check_have_their_own_section():

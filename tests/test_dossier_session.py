@@ -7,7 +7,6 @@ dossier); the items come from the task list, just as the AI round gets them.
 import dataclasses
 import json
 import logging
-import math
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -34,7 +33,6 @@ from vbkb.storage import (
     working_copy,
 )
 from vbkb.tasks import (
-    ai_session,
     dossier_assignment,
     dossier_publish,
     dossier_session,
@@ -450,14 +448,12 @@ def test_initial_fill_publishes_and_sets_state(world):
     assert not world.copy.exists()
     [attempt] = world.attempts()
     assert (attempt.result, attempt.unit.step) == (RESULT.OK, STEP.INITIAL_FILL)
-    # The task: initial fill, the copy empty except for the extract with the core document.
+    # The task: initial fill with the core document in it; the copy is empty.
     [job] = world.jobs
     assert job.task_type == "initial_fill"
     assert "case 4711" in job.text and DOSSIER_ID not in job.text
-    assert working_copy.CORE_DOCUMENTS in job.text
-    [copy] = world.copies
-    assert list(copy) == [working_copy.CORE_DOCUMENTS]
-    extract = copy[working_copy.CORE_DOCUMENTS].decode("utf-8")
+    assert world.copies == [{}]
+    extract = _extract(world)
     assert "Vertrag über die Lieferung." in extract and "bild.jpg" not in extract
 
 
@@ -490,8 +486,7 @@ def test_core_document_only_in_archive_enters_the_basis(world):
 
     assert end.result is RESULT.OK
     assert world.was_read_parts().state["base"] == [total]
-    [copy] = world.copies
-    assert "Vertrag im Archiv." in copy[working_copy.CORE_DOCUMENTS].decode("utf-8")
+    assert "Vertrag im Archiv." in _extract(world)
     assert STEP.UPDATE not in world.steps()
 
 
@@ -553,8 +548,8 @@ def _filled_with_new_core(world: World, **parts: Any) -> None:
 
 
 def test_update_only_allowed_parts(world):
-    """Only "Lage" is updated, the parts not named stay. The session gets only the extract of
-    the new core document."""
+    """Only "Lage" is updated, the parts not named stay. Only the new core document stands in the
+    job with its text."""
     _filled_with_new_core(world)
     beforehand = world.was_read_parts()
     new_situation = {**SITUATION, "state": "Montage im Dezember"}
@@ -572,17 +567,17 @@ def test_update_only_allowed_parts(world):
     [job] = world.jobs
     assert job.task_type == "update"
     assert "=== situation" in job.text and "short_image" not in job.text
-    extract = world.copies[0][working_copy.CORE_DOCUMENTS].decode("utf-8")
+    extract = _extract(world)
     assert "Montage im Dezember" in extract and "Vertrag über die Lieferung." not in extract
     assert STEP.UPDATE not in world.steps()
 
 
 def test_update_gets_todays_text_in_the_job(world):
     """The content of today stands in the job, in the lines of the answer; the working copy
-    holds only the extract."""
+    holds only whole texts."""
     _filled_with_new_core(world)
     world.session(world.item(STEP.UPDATE), _nothing)
-    assert list(world.copies[0]) == [working_copy.CORE_DOCUMENTS]
+    assert list(world.copies[0]) == ["core_texts/01.txt"]
     text = world.jobs[0].text
     assert "\nstate: läuft\npoints: Abnahme | 2026-12-01\n" in text
     assert "\ncondition: open\n" in text
@@ -926,6 +921,8 @@ def test_correction_rewrites_all_text_sections(world):
     text = world.jobs[0].text
     assert "Die Montage ist das Wichtigste am Auftrag." in text
     assert "=== short_image" in text
+    assert "No new core documents." in _extract(world)
+    assert _texts(world) == {"core_texts/01.txt": "Vertrag über die Lieferung."}
     assert STEP.UPDATE not in world.steps()
 
 
@@ -1524,7 +1521,70 @@ def test_restore_only_single_files(world):
 
 
 def _extract(world: World) -> str:
-    return world.copies[0][working_copy.CORE_DOCUMENTS].decode("utf-8")
+    """The section of the core documents in the first job."""
+    return world.jobs[0].text.split("\n## Core documents\n")[1].split("\n## Parts\n")[0]
+
+
+def _texts(world: World) -> dict[str, str]:
+    return {name: data.decode("utf-8") for name, data in world.copies[0].items()}
+
+
+def test_every_included_beginning_is_in_the_job_text(tmp_path, fake_clock):
+    """Numbered by rank; beside the beginning the places of the keywords further back."""
+    facts = {"keywords": ["Kündigung"]}
+    world = _world(tmp_path, fake_clock, {"features": {"facts": facts}})
+    long = "a" * 30_000 + " Die Kündigung ist bis Mai möglich. " + "b" * 5000
+    try:
+        world.dossier({CONTRACT: long, JOB: "Nachtrag."})
+        world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
+    finally:
+        ledger.close(world.book)
+    first, second = _extract(world).split("### Document ")[1:]
+    day = CHANGE.date().isoformat()
+    assert first.startswith(f"1 — {day} — Vertrag 4711.txt\nSource: {CONTRACT} · Whole text: ")
+    assert long[: document_rule.BEGINNING_CHAR] in first
+    assert "\n[Kündigung] … " in first and "Die Kündigung ist bis Mai möglich." in first
+    assert second.startswith(f"2 — {day} — Auftrag Nachtrag.txt\n")
+    assert "Complete below.\n\nNachtrag.\n" in second
+    assert _texts(world) == {"core_texts/01.txt": long}
+
+
+@pytest.mark.parametrize(
+    ("values", "cut"),
+    [
+        ({}, "a" * 200 + "Frist" + "b" * 600),
+        (
+            {"core_passage_before_char": 10, "core_passage_after_char": 30},
+            "a" * 10 + "Frist" + "b" * 30,
+        ),
+        ({"core_passages_char": 0}, None),
+    ],
+)
+def test_places_in_the_job_follow_the_settings(tmp_path, fake_clock, values, cut):
+    """`passages_char` is for the facts of other documents only."""
+    facts = {"keywords": ["Frist"], "passages_char": 0, **values}
+    world = _world(tmp_path, fake_clock, {"features": {"facts": facts}})
+    try:
+        world.dossier({CONTRACT: "a" * 10_000 + "Frist" + "b" * 10_000})
+        world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
+    finally:
+        ledger.close(world.book)
+    extract = _extract(world)
+    if cut is None:
+        assert "Frist" not in extract
+    else:
+        assert f"[Frist] … {cut} …" in extract
+
+
+def test_update_lists_the_incorporated_documents_with_their_number(world):
+    """The number is the rank among all core documents, also of the one that is new."""
+    _filled_with_new_core(world)
+    world.session(world.item(STEP.UPDATE), _nothing)
+    extract = _extract(world)
+    assert f"### Document 2 — {NEW.date().isoformat()} — Auftrag Nachtrag.txt" in extract
+    _, _, further = extract.partition("### Further core documents")
+    assert f"- Document 1 — {CHANGE.date().isoformat()} — Vertrag 4711.txt" in further
+    assert "Document 2" not in further
 
 
 def test_mail_with_text_counts_and_brings_the_head(world):
@@ -1549,7 +1609,7 @@ def test_mail_with_text_counts_and_brings_the_head(world):
     )
     world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
     extract = _extract(world)
-    assert "Von: kunde@example.org" in extract and "Betreff: Auftrag Lieferung" in extract
+    assert "From: kunde@example.org" in extract and "Subject: Auftrag Lieferung" in extract
     assert "Bitte liefern Sie bis Freitag." in extract
     assert "Auftrag leer.eml" not in extract
     assert world.was_read_parts().state["base"] == [total]
@@ -1575,15 +1635,7 @@ def test_core_documents_bring_their_beginning(world):
     assert text.removesuffix("Ende") in extract and "aEnde" not in extract
 
 
-def test_whole_text_from_archive_and_mail_lies_in_the_copy_until_the_end(world, monkeypatch):
-    sizes = []
-    execute = ai_session.execute
-
-    def measured(*args, size_kb, **more):
-        sizes.append(size_kb)
-        return execute(*args, size_kb=size_kb, **more)
-
-    monkeypatch.setattr(ai_session, "execute", measured)
+def test_whole_text_from_archive_and_mail_lies_in_the_copy_until_the_end(world):
     whole = "a" * 100_000 + "Ende"
     world.dossier({PHOTO: None})
     world.file("Paket.zip › Unterlagen/Vertrag 4711.txt", whole, archive="Paket.zip")
@@ -1591,18 +1643,16 @@ def test_whole_text_from_archive_and_mail_lies_in_the_copy_until_the_end(world, 
     world.file("Auftrag/Auftrag.eml", whole + " Mail", entry=mail)
     end = world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
     assert end.result is RESULT.OK
-    [copy] = world.copies
-    texts = {name: data.decode("utf-8") for name, data in copy.items() if "/" in name}
+    texts = _texts(world)
     assert sorted(texts) == ["core_texts/01.txt", "core_texts/02.txt"]
-    assert sorted(texts.values()) == sorted([whole, f"Von: kunde@example.org\n\n{whole} Mail"])
+    assert sorted(texts.values()) == sorted([whole, f"From: kunde@example.org\n\n{whole} Mail"])
     extract = _extract(world)
     assert "Ende" not in extract
     for name, text in texts.items():
         assert f"Whole text: `{name}` ({len(text)} characters)" in extract
     assert "`core_texts`" in world.jobs[0].text
-    # Only the job and the extract count, not the whole texts.
-    sent = len(world.jobs[0].text.encode("utf-8")) + len(copy[working_copy.CORE_DOCUMENTS])
-    assert sizes == [math.ceil(sent / 1024)] and sizes[0] < 20
+    # The extract counts, the whole texts do not.
+    assert 8 < world.jobs[0].size_kb < 20
     assert not world.copy.exists()
 
 
@@ -1612,37 +1662,162 @@ def test_empty_term_list_no_core_documents(tmp_path, fake_clock):
         world.dossier()
         world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
         extract = _extract(world)
-        assert working_copy.NONE_DOCUMENT in extract and "Vertrag über" not in extract
+        assert "No document of the dossier is a core document." in extract
+        assert "Vertrag über" not in extract
         assert world.was_read_parts().state["base"] == []
     finally:
         ledger.close(world.book)
 
 
-def test_upper_limit_caps_and_lists_the_rest_with_names(tmp_path, fake_clock):
+def test_whole_texts_of_all_not_complete_documents_lie_beside(tmp_path, fake_clock, caplog):
+    """What does not fit is only named, in the job and in the log."""
     world = _world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": 1}})
     try:
         world.dossier({CONTRACT: "V" * 700, JOB: "A" * 700})
-        world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
+        with caplog.at_level(logging.INFO):
+            world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
         extract = _extract(world)
-        include, _, remainder = extract.partition("## Not included")
+        include, _, remainder = extract.partition("### Further core documents")
         assert "V" * 700 in include and "A" * 700 not in extract
-        assert "- Auftrag Nachtrag.txt" in remainder
-        # The basis still names both (otherwise the dossier would return every night).
-        assert len(world.was_read_parts().state["base"]) == 2
+        assert "- Document 2 — " in remainder and "Auftrag Nachtrag.txt" in remainder
+        assert _texts(world) == {"core_texts/02.txt": "A" * 700}
+        assert "not included (over 1 KB): Auftrag Nachtrag.txt" in caplog.text
     finally:
         ledger.close(world.book)
 
 
-def test_too_large_document_does_not_block_the_smaller_ones_behind_it(tmp_path, fake_clock):
+def test_document_over_the_limit_goes_in_alone(tmp_path, fake_clock):
+    """The first one always goes in, so that every session gets ahead."""
     world = _world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": 1}})
     try:
         world.dossier({CONTRACT: "V" * 2000, JOB: "Kleiner Nachtrag."})
         world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
-        include, _, remainder = _extract(world).partition("## Not included")
-        assert "Kleiner Nachtrag." in include
-        assert "- Vertrag 4711.txt" in remainder
+        include, _, remainder = _extract(world).partition("### Further core documents")
+        assert "V" * 2000 in include and "Kleiner Nachtrag." not in include
+        assert "Auftrag Nachtrag.txt" in remainder
     finally:
         ledger.close(world.book)
+
+
+# --- Incorporated is only what stood in the job ------------------------------------------------
+
+LETTERS = {
+    CONTRACT: "V" * 700,
+    "Auftrag/Auftrag 1.txt": "A" * 700,
+    "Auftrag/Auftrag 2.txt": "B" * 700,
+}
+
+
+@pytest.fixture
+def limited(tmp_path, fake_clock):
+    """Builds the world with this limit for the core documents."""
+    built: list[World] = []
+
+    def build(max_kb: int) -> World:
+        built.append(_world(tmp_path, fake_clock, {"ai": {"core_document_max_kb": max_kb}}))
+        return built[-1]
+
+    yield build
+    for world in built:
+        ledger.close(world.book)
+
+
+def _until_nothing_is_due(world: World, refill: Writer = _nothing) -> list[domain.AiStep]:
+    """One session per round, always the first of the list; the steps in their order."""
+    answers = {STEP.INITIAL_FILL: _writes(**ALL), STEP.UPDATE: _nothing, STEP.REFILL: refill}
+    steps: list[domain.AiStep] = []
+    while items := world.items().item:
+        assert len(steps) < 12, "no end"
+        step = items[0].step
+        run = f"ki_runde-{len(steps)}"
+        assert world.session(items[0], answers[step], run=run).result is RESULT.OK
+        steps.append(step)
+    return steps
+
+
+def test_document_that_did_not_fit_stays_due(limited):
+    world = limited(2)
+    world.dossier(LETTERS)
+    first, second, third = world.cores()
+    assert world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL)).result is RESULT.OK
+    state = world.was_read_parts().state
+    assert state["base"] == sorted([first, second])
+    assert state["incorporated_until"] == WAS_READ.date().isoformat()
+    assert state["still_not_incorporated"] == CHANGE.date().isoformat()
+    page = dossier_sheets.page(world.folder).read_text(encoding="utf-8")
+    assert f"still_not_incorporated: {CHANGE.date().isoformat()}" in page
+    assert world.item(STEP.UPDATE).core_documents == (third,)
+
+    assert world.session(world.item(STEP.UPDATE), _nothing, run=RUN_2).result is RESULT.OK
+    state = world.was_read_parts().state
+    assert state["base"] == sorted([first, second, third])
+    assert state["still_not_incorporated"] is None
+    assert world.steps() == []
+
+
+@pytest.mark.parametrize("large", range(4))
+def test_sessions_reach_the_end_even_with_the_smallest_limit(limited, large):
+    """One document per session, also one that alone is over the limit, wherever it stands."""
+    world = limited(1)
+    names = [CONTRACT, *(f"Auftrag/Auftrag {n}.txt" for n in range(1, 4))]
+    letters = "VABC"
+    world.dossier(
+        {name: letters[n] * (5000 if n == large else 700) for n, name in enumerate(names)}
+    )
+    assert _until_nothing_is_due(world) == [STEP.INITIAL_FILL, *[STEP.UPDATE] * 3]
+    state = world.was_read_parts().state
+    assert state["base"] == sorted(world.cores())
+    assert state["still_not_incorporated"] is None
+    for job, letter in zip(world.jobs, letters, strict=True):
+        assert [other for other in letters if other * 700 in job.text] == [letter]
+
+
+def test_refill_gives_back_what_it_did_not_see(limited):
+    """What it did not see leaves the basis, nothing else changes there: a document that is gone
+    stays in it, a new one that the refill saw does not get into it."""
+    world = limited(2)
+    world.dossier(LETTERS, filled=True, parts={"situation": None})
+    first, second, third = world.cores()
+    world.state(base=sorted([first, third, _total("gone")]))
+    end = world.session(world.item(STEP.REFILL), _writes(situation=SITUATION))
+    assert end.result is RESULT.OK
+    state = world.was_read_parts().state
+    assert state["base"] == sorted([first, _total("gone")])
+    assert state["incorporated_until"] == CHANGE.date().isoformat()
+    assert state["still_not_incorporated"] == CHANGE.date().isoformat()
+    assert world.item(STEP.UPDATE).core_documents == (second, third)
+
+
+def test_refill_and_update_come_to_an_end(limited):
+    """Every refill delivers a part, so the documents it gives back come back only as often as
+    there are parts: here two, one after the other."""
+    world = limited(1)
+    world.dossier(LETTERS, filled=True)
+    world.state(rewrite=["key_figures", "situation"])
+
+    def one_by_one(_dossier: Path) -> str:
+        noted = world.was_read_parts().state["rewrite"][0]
+        return "\n".join([*_blocks(**{noted: ALL[noted]}), END])
+
+    turn = [STEP.REFILL, STEP.UPDATE, STEP.UPDATE]
+    assert _until_nothing_is_due(world, one_by_one) == turn * 2
+    state = world.was_read_parts().state
+    assert state["base"] == sorted(world.cores()) and state["rewrite"] == []
+
+
+def test_failed_session_books_nothing(limited):
+    world = limited(1)
+    world.dossier(LETTERS)
+    broken = _text("finished")
+    assert world.session(world.item(STEP.INITIAL_FILL), broken).result is RESULT.ERROR
+    assert not dossier_parts.is_filled(world.was_read_parts().state)
+
+    world.parts(**{**ALL, "situation": None})
+    world.state(base=sorted(world.cores()[:2]))
+    beforehand = world.was_read_parts().state
+    for step in (STEP.UPDATE, STEP.REFILL):
+        assert world.session(world.item(step), broken).result is RESULT.ERROR
+        assert world.was_read_parts().state == beforehand
 
 
 def test_delta_text_against_basis_takes_the_entries_from_the_stock(world):

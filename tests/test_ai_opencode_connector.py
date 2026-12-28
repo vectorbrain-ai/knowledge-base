@@ -124,23 +124,14 @@ def test_answer_reports_model_size_and_cost(round_, stand_in):
     assert ai_ledger.run_end(round_.start.work_dir) == []
 
 
-def test_dossier_session_counts_the_excerpt(round_, stand_in):
-    copy = working_copy.folder(round_.start.work_dir, DOSSIER)
-    copy.mkdir(parents=True)
-    (copy / working_copy.CORE_DOCUMENTS).write_bytes(b"k" * 6000)
+def test_dossier_session_runs_in_its_copy_and_reports_the_size_of_the_job(round_, stand_in):
+    """The whole texts in the working copy do not count."""
+    working_copy.texts_write(round_.start.work_dir, DOSSIER, {1: "k" * 9000})
     stand_in.preset(rec.ANSWER)
-    _call(round_, "initial_fill", "a" * 100, category=CATEGORY.REQUEST)
+    _, [answer] = _call(round_, "initial_fill", "a" * 6000, category=CATEGORY.REQUEST)
     [transcript] = stand_in.calls()
     assert transcript["arguments"][-1] == "vbkb-file"
-    assert transcript["work_dir"] == str(copy)
-
-
-def test_dossier_session_size(round_, stand_in):
-    copy = working_copy.folder(round_.start.work_dir, DOSSIER)
-    copy.mkdir(parents=True)
-    (copy / working_copy.CORE_DOCUMENTS).write_bytes(b"k" * 6000)
-    stand_in.preset(rec.ANSWER)
-    _, [answer] = _call(round_, "initial_fill", "a" * 100, category=CATEGORY.REQUEST)
+    assert transcript["work_dir"] == str(working_copy.folder(round_.start.work_dir, DOSSIER))
     assert answer.sent_kb == 6
 
 

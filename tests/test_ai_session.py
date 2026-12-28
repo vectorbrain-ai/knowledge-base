@@ -150,7 +150,7 @@ def test_success_records_ok_and_returns_the_value(round_, book):
     )
     assert session.circuit_breaker is None and not session.round_end
     assert started == [
-        dataclasses.replace(JOB, dossier_id="a00000003301", category=CATEGORY.REQUEST)
+        dataclasses.replace(JOB, dossier_id="a00000003301", category=CATEGORY.REQUEST, size_kb=1)
     ]
     [attempt] = _attempts(book)
     assert attempt.id == session.attempt_id
@@ -369,7 +369,8 @@ def test_hallo_has_category_request_own_kind_and_no_dossier(round_, book):
     connector, started = _connector(answer)
     connector = dataclasses.replace(connector, may_launch=may_launch)
     ai_session.hello(round_, book, connector)
-    assert started == [dataclasses.replace(circuit_breakers.HELLO, category=CATEGORY.REQUEST)]
+    filled = {"category": CATEGORY.REQUEST, "size_kb": circuit_breakers.HELLO_KB}
+    assert started == [dataclasses.replace(circuit_breakers.HELLO, **filled)]
     assert seen == {
         "question": (CATEGORY.REQUEST, circuit_breakers.HELLO_KB),
         "running": (None, CATEGORY.REQUEST),

@@ -277,6 +277,30 @@ def test_back_to_the_default_resets_only_what_was_asked_for():
     assert "reset.has(key)])" in body
 
 
+@pytest.mark.parametrize(
+    ("own", "brought", "joined"),
+    [
+        (["One", "Two"], ["Three"], ["One", "Two", "Three"]),
+        (["One", "Two"], ["two", "ÜBER", "über"], ["One", "Two", "ÜBER"]),
+        ([], ["One"], ["One"]),
+        (["One", "one"], [], ["One", "one"]),  # the own words stay as they are
+    ],
+)
+def test_template_adds_its_keywords_to_the_own_ones(own, brought, joined):
+    if not shutil.which("node"):
+        pytest.skip("needs Node.js")
+    script = _file("editor.js")
+    same_name = re.search(r"^  const sameName = .*;$", script, re.M)[0]
+    function = re.search(r"^  function joinWords\(.*?^  }", script, re.M | re.S)[0]
+    given = f"{json.dumps(own)}, {json.dumps(brought)}"
+    code = f"{same_name}\n{function}\nconsole.log(JSON.stringify(joinWords({given})));"
+    done = subprocess.run(["node", "-"], input=code.encode(), capture_output=True, timeout=60)
+    assert done.returncode == 0, done.stderr.decode()
+    assert json.loads(done.stdout) == joined
+    (body,) = re.findall(r"^  function takeWhole\(.*?^  }", script, re.M | re.S)
+    assert "set([KEYWORDS], joinWords(valueOf(KEYWORDS), chosen.settings[KEYWORDS] || []));" in body
+
+
 def test_moving_into_the_parties_promises_no_filling():
     (body,) = re.findall(r"^  function move\(.*?^  }", _file("editor.js"), re.M | re.S)
     assert body.index("if (target[0] === PARTIES) return") < body.index("said.moved_field")

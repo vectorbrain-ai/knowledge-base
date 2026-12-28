@@ -6,8 +6,8 @@ the quota calculator of `ai.quota`, which decides whether a session may start, r
 fills the display. The connector itself knows two calls and its setup questions:
 
 - `launch`: starts `opencode` (`call`) and translates the answer into text or error type.
-  Besides, the answer reports what the session taught: the model of the task type, the size sent
-  in KB (`text_quantity_kb`) and the cost in dollars (sum over the steps; empty if opencode
+  Besides, the answer reports what the session taught: the model of the task type, the size of
+  the job in KB and the cost in dollars (sum over the steps; empty if opencode
   reported none). It reports no limits. The dossier of the session stands in the job
   (`AiJob.dossier_id`). It keeps no state of its own.
 - `check`: notices for the overall check — program or model missing, a free model, and what can
@@ -25,35 +25,12 @@ import dataclasses
 
 from vbkb import domain
 from vbkb.addons.ai_opencode import call, check, defaults, questions, wording
-from vbkb.base import log
-from vbkb.storage import working_copy
-
-KB = 1024
-_log = log.logger(__name__)
 
 
 def launch(settings, job: domain.AiJob) -> domain.AiAnswer:
     """Starts a session; the answer carries the model, the size sent and the cost."""
     answer = call.launch(settings, job, dossier_id=job.dossier_id)
-    try:
-        sent_kb = text_quantity_kb(settings, job, job.dossier_id)
-    except OSError as error:
-        # The session is done: its answer counts more than the measured size.
-        _log.warning("Size of the job not measured: %s", error)
-        sent_kb = None
-    return dataclasses.replace(answer, sent_kb=sent_kb)
-
-
-def text_quantity_kb(settings, job: domain.AiJob, dossier_id: str | None) -> int:
-    """The job in KB (UTF-8, a started KB counts in full); for a dossier session together with the
-    excerpt of the core documents in its working copy."""
-    size = len(job.text.encode("utf-8"))
-    if call.with_tool(job.task_type) and dossier_id is not None:
-        folder = working_copy.folder(settings.start.work_dir, dossier_id)
-        extract = folder / working_copy.CORE_DOCUMENTS
-        if extract.is_file():
-            size += extract.stat().st_size
-    return -(-size // KB)
+    return dataclasses.replace(answer, sent_kb=job.size_kb)
 
 
 # The rows of the table on the page, in the order shown

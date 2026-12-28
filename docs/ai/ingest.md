@@ -335,7 +335,7 @@ flowchart TD
 - `values(round_, lists=…)` reads `dossier.field_type`, `dossier.web_folder`, `dossier.list_columns` and the locations.
 - `web_page(...)` writes `_Project.html` from the manifest, page, parties and AI-cache keywords. Ingest does not call it directly, because the manifest is written after publishing. `web_output.maintain` calls it after the run. There is no web page without a manifest, and none for an `excluded` dossier. See [rendering.md](rendering.md).
 
-`vbkb/tasks/dossier_session.py` and `vbkb/storage/working_copy.py` (`<work_dir>/running/session/<dossier ID>/`, `core_documents.md`) belong to the AI round. They write AI parts through the same `dossier_publish` gate and are not called by ingest. See [ai-round.md](ai-round.md).
+`vbkb/tasks/dossier_session.py` and `vbkb/storage/working_copy.py` (`<work_dir>/running/session/<dossier ID>/`) belong to the AI round. They write AI parts through the same `dossier_publish` gate and are not called by ingest. See [ai-round.md](ai-round.md).
 
 ## Locks, files and ledger
 

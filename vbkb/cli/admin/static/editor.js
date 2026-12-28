@@ -152,7 +152,7 @@ const editor = (() => {
   }
 
   // The snippet or field as it is saved, found by its names; nothing if it is new.
-  const sameName = (one, other) => one.toLowerCase() === other.toLowerCase(); // file names
+  const sameName = (one, other) => one.toLowerCase() === other.toLowerCase();
   const savedSnippet = (part) =>
     snippetsOf(state.values[PAGE]).find((snippet) => sameName(snippet.part, part));
   // `path` leads to the list the fields stand in.
@@ -532,7 +532,7 @@ const editor = (() => {
         settingsGroup("hints", "features.facts.hints"),
         settingsGroup("recognition", "features.facts.total_from"),
       ],
-      body: () => seeAlso(t("admin.ui.editor.see.found"), "dates", "keywords"),
+      body: () => seeAlso(t("admin.ui.editor.see.found"), "dates"),
     });
   }
 
@@ -543,7 +543,6 @@ const editor = (() => {
       const lead = isOn ? t("admin.ui.editor.see.used") : t("admin.ui.editor.see.used_when_on");
       return seeAlso(lead, "parties");
     };
-    const forReading = () => seeAlso(t("admin.ui.editor.see.used"), "reading");
     const dates = make({
       id: "dates",
       kind: "pattern",
@@ -559,7 +558,7 @@ const editor = (() => {
         }),
       ),
       accepts: { kind: "pattern", path: [DATE_FORMS] },
-      body: forReading,
+      body: () => seeAlso(t("admin.ui.editor.see.used"), "reading"),
     });
     const postalCode = make({
       id: "postal-code",
@@ -582,15 +581,7 @@ const editor = (() => {
         forParties(),
       ],
     });
-    const keywords = make({
-      id: "keywords",
-      kind: "pattern",
-      title: t("admin.ui.editor.pattern.keywords"),
-      tag: t("admin.ui.editor.pattern.for_reading"),
-      keys: [KEYWORDS],
-      body: forReading,
-    });
-    return branch("patterns", DATE_FORMS, { kids: [dates, postalCode, address, keywords] });
+    return branch("patterns", DATE_FORMS, { kids: [dates, postalCode, address] });
   }
 
   // The settings of this page that no other branch shows, such as those of an add-on: none can be
@@ -2012,6 +2003,13 @@ const editor = (() => {
     focusRow();
   }
 
+  // The own words, then those brought that are not among them; the case does not count.
+  function joinWords(own, brought) {
+    const all = [...own];
+    for (const word of brought) if (!all.some((known) => sameName(known, word))) all.push(word);
+    return all;
+  }
+
   // The parties list stays as it is, so its lists stay too.
   function takeWhole(chosen) {
     const used = listsIn(valueOf(PARTIES));
@@ -2022,6 +2020,7 @@ const editor = (() => {
         set([PAGE], copy(chosen.settings[PAGE]).map((section) => withLists(section, names)));
         set([HEADER], fieldsWithLists(copy(chosen.settings[HEADER]), names));
         set([LISTS], all);
+        set([KEYWORDS], joinWords(valueOf(KEYWORDS), chosen.settings[KEYWORDS] || []));
       },
       { text: t("admin.ui.editor.said.template", { name: chosen.title }), select: "page" },
     );
@@ -2103,6 +2102,7 @@ const editor = (() => {
         id: "editor-whole",
         class: "button main",
       }),
+      settings[KEYWORDS] ? [h("h4", {}, label(KEYWORDS)), h("p", {}, settings[KEYWORDS].join(", "))] : null,
       settings[HEADER].length ? [h("h4", {}, label(HEADER)), h("ul", {}, settings[HEADER].map(fieldLine))] : null,
       sections,
     ];

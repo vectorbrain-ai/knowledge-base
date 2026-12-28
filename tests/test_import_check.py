@@ -60,12 +60,8 @@ MAY_USE: dict[str, frozenset[str]] = {
 # without `vbkb.`. An entry is added when the add-on is built and names only real modules
 # (otherwise the rule would silently check nothing after a rename).
 ADDON_RELEASE: dict[str, frozenset[str]] = {
-    # The Claude connector: terms of the extension point, read running sessions (the own
-    # dossier) and the working copy (size of the excerpt); the log for a size that could not be
-    # measured.
-    "addons.ai_claude": frozenset(
-        {"domain", "storage.working_copy", "storage.ai_ledger", "base.log"}
-    ),
+    # The Claude connector: terms of the extension point.
+    "addons.ai_claude": frozenset({"domain"}),
     "addons.ai_claude.call": frozenset(
         {"domain", "storage.working_copy", "storage.ai_ledger", "base.processes"}
     ),
@@ -78,11 +74,8 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     "addons.ai_claude.defaults": frozenset({"domain", "base.processes"}),
     # Its texts: the catalog of the display texts per language.
     "addons.ai_claude.wording": frozenset({"base.catalog"}),
-    # The opencode connector: terms of the extension point, read running sessions (the own
-    # dossier) and the working copy (size of the excerpt); the log for a size not measured.
-    "addons.ai_opencode": frozenset(
-        {"domain", "storage.working_copy", "storage.ai_ledger", "base.log"}
-    ),
+    # The opencode connector: terms of the extension point.
+    "addons.ai_opencode": frozenset({"domain"}),
     # Its call: start and observe the program, the folders of the session (working copy,
     # running sessions); the log for providers of the user that could not be taken over.
     "addons.ai_opencode.call": frozenset(

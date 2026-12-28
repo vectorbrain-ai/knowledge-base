@@ -365,9 +365,14 @@ PAGES: tuple[domain.AdminPage, ...] = (
             domain.AdminSection(
                 name="hints",
                 fields=(
+                    _field("features.facts.keywords"),
                     _field("features.facts.hints"),
                     _field("features.facts.hint_dossier"),
-                    _field("features.facts.reference"),
+                    _field("features.facts.reference", advanced=True),
+                    _field("features.facts.core_passages_char", advanced=True),
+                    _field("features.facts.core_passage_before_char", advanced=True),
+                    _field("features.facts.core_passage_after_char", advanced=True),
+                    _field("features.facts.passages_char", advanced=True),
                 ),
             ),
             domain.AdminSection(
@@ -387,7 +392,6 @@ PAGES: tuple[domain.AdminPage, ...] = (
                     _field("features.facts.date_patterns", advanced=True),
                     _field("features.facts.months", advanced=True),
                     _field("features.parties.postal_code_pattern", advanced=True),
-                    _field("features.facts.keywords", advanced=True),
                 ),
                 advanced=True,
             ),

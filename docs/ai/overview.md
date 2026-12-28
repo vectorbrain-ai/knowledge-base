@@ -169,7 +169,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 | notice | feedback file per workstation `anf-<type>-<case>.json` | `storage/notice_folder.py`, `tasks/feedback.py` |
 | session | one AI job = one attempt of type `ai`; category `request` > `maintenance` > `legacy` | `tasks/ai_session.py`, `domain.AiCategory` |
 | agent | one thread of the AI process when sessions run side by side: works through the items of one dossier in one category; never two on one dossier | `flows/ai_round.py` `_SideBySide`, `_Agent`, `flows/ai_agents.py` `Pool` |
-| working copy | folder `<work_dir>/running/session/<dossier ID>/` of a dossier session, filled with the core document extract; the AI only reads | `storage/working_copy.py`, `tasks/dossier_session.py` |
+| working copy | folder `<work_dir>/running/session/<dossier ID>/` of a dossier session, filled with whole texts of core documents; the AI only reads | `storage/working_copy.py`, `tasks/dossier_session.py` |
 | answer lines | the plain-text form of AI answers (blocks `=== <head>` with `<field>: <value>` lines, closed by `=== end`); job section and reader come from one field table | `rules/answer_lines.py` |
 | error line | `_Parts/errors.md`, written by the program while the documents step of a dossier is given up | `tasks/document_errors.py` |
 | publish gate | the only path that writes dossier parts and rebuilds `_Project.md`, under `_Parts/.lock`, with rollback | `tasks/dossier_publish.py` `change` |

@@ -97,7 +97,6 @@ def execute(
     job: Callable[[], domain.AiJob],
     evaluate: Callable[[str], Any],
     names: Callable[[str], str],
-    size_kb: int | None = None,
 ) -> Session:
     """A session as an attempt; `job` builds the job inside the attempt, `evaluate` checks and
     adopts the answer (raises `UnitError` if it is no good), `names` gives for a
@@ -122,7 +121,6 @@ def execute(
                     category=category,
                     job=job,
                     evaluate=evaluate,
-                    size_kb=size_kb,
                 )
         except (domain.Environment, domain.UnitError) as error:
             with _report:
@@ -152,15 +150,12 @@ def _work(
     category: domain.AiCategory,
     job: Callable[[], domain.AiJob],
     evaluate: Callable[[str], Any],
-    size_kb: int | None,
 ) -> Any:
     """The work inside the attempt: job, call, evaluation; whatever does not succeed is
     classified as an exception."""
     task = job()
     begin = clock.monotonic()
-    answer = ai_call.call(
-        settings, connector, task, category=category, dossier_id=dossier_id, size_kb=size_kb
-    )
+    answer = ai_call.call(settings, connector, task, category=category, dossier_id=dossier_id)
     history.outcome, history.until = answer.outcome, answer.until
     if answer.outcome is ai_call.Outcome.ANSWER:
         return evaluate(answer.text)
@@ -259,7 +254,6 @@ def hello(settings, book: ledger.Ledger, connector: domain.AiConnector | None) -
         circuit_breakers.protected(book, connector),
         circuit_breakers.HELLO,
         category=domain.AiCategory.REQUEST,
-        size_kb=circuit_breakers.HELLO_KB,
     )
     answered = answer.outcome is ai_call.Outcome.ANSWER and bool(answer.text.strip())
     if answered:

@@ -84,8 +84,9 @@ def test_connector_gets_settings_category_size_and_the_job_with_dossier_and_cate
     assert state is round_ and category is CATEGORY.REQUEST and size == 1
     state, job, _ = seen["start"]
     assert state is round_
-    assert job == dataclasses.replace(JOB, dossier_id=DOSSIER, category=CATEGORY.REQUEST)
-    assert JOB.dossier_id is None and JOB.category is None
+    filled = {"dossier_id": DOSSIER, "category": CATEGORY.REQUEST, "size_kb": 1}
+    assert job == dataclasses.replace(JOB, **filled)
+    assert JOB.dossier_id is None and JOB.category is None and JOB.size_kb is None
 
 
 def test_the_question_names_the_task_type(round_):
@@ -98,8 +99,8 @@ def test_the_question_names_the_task_type(round_):
 
     connector = dataclasses.replace(connector_example.CONNECTOR, may_launch=may_launch)
     job = domain.AiJob(task_type="documents", text="Lies die Unterlagen.")
-    ai_call.call(round_, connector, job, category=CATEGORY.LEGACY, size_kb=80)
-    assert asked == [("legacy", 80, "documents")]
+    ai_call.call(round_, connector, job, category=CATEGORY.LEGACY)
+    assert asked == [("legacy", 1, "documents")]
 
 
 def test_running_session_only_during_the_start(round_):
@@ -224,14 +225,7 @@ def test_size_is_job_kb_rounded_up(round_, text, size):
     job = domain.AiJob(task_type="keywords", text=text)
     ai_call.call(round_, connector, job, category=CATEGORY.MAINTENANCE)
     assert seen["question"][2] == size
-
-
-def test_size_given_by_caller(round_):
-    """A dossier session reads more than the job (core documents, index): then the caller states
-    the size itself."""
-    connector, seen = _observe(round_)
-    ai_call.call(round_, connector, JOB, category=CATEGORY.MAINTENANCE, size_kb=640)
-    assert seen["question"][2] == 640
+    assert seen["start"][1].size_kb == size
 
 
 def test_unknown_category_is_an_error_before_any_question(round_):

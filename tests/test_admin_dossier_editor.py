@@ -21,6 +21,7 @@ FILES = sorted(dossier_templates.FOLDER.glob("*/*.json"))
 PAGE, HEADER, LISTS = page_shape.PAGE, page_shape.HEADER, page_shape.VALUE_LISTS
 PARTIES = "features.parties.enabled"
 PARTY_FIELDS = "features.parties.fields"
+KEYWORDS = "features.facts.keywords"
 
 
 class World:
@@ -144,6 +145,8 @@ def test_new_file_is_a_new_template_and_a_broken_one_is_left_out(tmp_path, monke
         ),
         "f_wrong_type": json.dumps({**good, "settings": {**good["settings"], HEADER: "no"}}),
         "g_unknown_field": json.dumps({**good, "settings": {**good["settings"], PAGE: [{"x": 1}]}}),
+        "h_setting_missing": json.dumps({**good, "settings": {PAGE: [], KEYWORDS: ["One"]}}),
+        "i_no_words": json.dumps({**good, "settings": {**good["settings"], KEYWORDS: "One"}}),
     }
     (tmp_path / "en").mkdir()
     for name, text in {"a_good": json.dumps(good), **broken}.items():
@@ -152,6 +155,21 @@ def test_new_file_is_a_new_template_and_a_broken_one_is_left_out(tmp_path, monke
     assert (found["name"], found["notes"]) == ("a_good", [])
     assert found["settings"][PAGE][0]["snippet"][0]["update"] is True  # the default is filled in
     assert dossier_templates.of_language("es") == []
+
+
+@pytest.mark.parametrize("words", [{}, {KEYWORDS: ["One", "Two"]}])
+def test_template_may_bring_keywords(words, tmp_path):
+    settings = {PAGE: [], HEADER: [], LISTS: [], **words}
+    file = tmp_path / "own.json"
+    file.write_text(json.dumps({"title": "T", "text": "x", "settings": settings}), encoding="utf-8")
+    assert dossier_templates.read(file)["settings"] == settings
+
+
+@pytest.mark.parametrize("file", FILES, ids=lambda file: f"{file.parent.name}-{file.stem}")
+def test_supplied_template_brings_words_the_default_does_not_have(file):
+    words = dossier_templates.read(file)["settings"][KEYWORDS]
+    default = registry.default_value(KEYWORDS, registry.ENTRIES[KEYWORDS], file.parent.name)
+    assert len({word.casefold() for word in (*words, *default)}) == len(words) + len(default) == 10
 
 
 # --- Rules and patterns -----------------------------------------------------------------------
@@ -269,6 +287,7 @@ def test_notes_say_for_which_source_they_hold(language):
     reading = texts["admin.ui.editor.reading.note"]
     assert ai in reading and facts in reading
     assert texts["admin.label.features.facts.hint_dossier"] in reading
+    assert texts["admin.label.features.facts.keywords"] in reading
     assert ai in texts["admin.ui.editor.pattern.dates.note"]
     for key in (
         "admin.page.reading.title",

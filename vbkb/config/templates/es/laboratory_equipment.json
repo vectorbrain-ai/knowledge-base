@@ -8,6 +8,13 @@
   "Las palabras deben estar escritas como en tus archivos, también con sus acentos: «modificación» no encuentra «modificacion», pero «modificaci» encuentra las dos, y «albar» encuentra «albarán» y «albaran». «Puesta en marcha» tampoco encuentra «puesta_en_marcha». Si tus archivos solo llevan una abreviatura, escríbela con el guion, por ejemplo «om-» para «OM-01». Añade los nombres de tus subcontratas habituales, para que la IA lea también sus documentos, y las palabras con las que tu empresa nombra las pruebas y las actas."
  ],
  "settings": {
+  "features.facts.keywords": [
+   "Garantía",
+   "Penalización",
+   "Plazo de entrega",
+   "Validez",
+   "Forma de pago"
+  ],
   "dossier.page": [
    {
     "title": "Editado por el equipo de escaneo",

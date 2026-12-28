@@ -238,9 +238,10 @@ def features(round_: settings.Settings) -> Features:
     facts list are built once and go to the task list and to the key facts, so that due date
     and fingerprint compute the same; they come from `features.facts.*`. From the same section
     the reading of the facts gets the allowed terms (the same four lists as the rules, so that job
-    and facts list compute with the same terms), word for the case, reference, hints, keywords,
-    the types for the follow-up reading of the total (also in the task list, which makes up for
-    one that was cut off), the month names and the date forms; the key facts get word and hints."""
+    and facts list compute with the same terms), word for the case, reference, hints, keywords
+    and the room for their places, the types for the follow-up reading of the total (also in the
+    task list, which makes up for one that was cut off), the month names and the date forms; the
+    key facts get word and hints."""
     shape = page_shape.shape(round_)
     rules = _rules(round_)
     facts = _facts(round_)
@@ -259,6 +260,8 @@ def features(round_: settings.Settings) -> Features:
         total_from=facts.total_from,
         months=facts.months,
         date_patterns=facts.date_patterns,
+        core_room=task_list.core_room(round_),
+        passages_char=round_.value("features.facts.passages_char"),
     )
     return Features(
         switch=task_list.Switch(
@@ -266,6 +269,7 @@ def features(round_: settings.Settings) -> Features:
             parties=round_.enabled("parties"),
             rules=rules,
             facts_value=value_documents.facts_value(),
+            words=value_documents.core_edition,
             total_from=facts.total_from,
         ),
         value_documents=value_documents,

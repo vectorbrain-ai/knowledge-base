@@ -4,7 +4,7 @@ The connector is passed in (without a connector the AI counts as switched off). 
 start the gate asks it whether the session may run now; if it says no, nothing starts, there is
 no running session, and the reason reads "wartet …". If it says yes, the session is entered
 as running in `ai_ledger`, the connector starts it, and afterwards — also after an error — it
-is entered out again. The job reaches the connector with the dossier and category of the call,
+is entered out again. The job reaches the connector with dossier, category and size of the call,
 so several sessions can run in one process. The answer or error type goes unchanged to the
 caller; what they mean for the attempt, circuit breaker and fault is decided by the caller. The
 connector itself remembers the consumption.
@@ -26,8 +26,6 @@ from vbkb.base import log
 from vbkb.config import settings as settings_module
 from vbkb.render import wording
 from vbkb.storage import ai_ledger
-
-KB = 1024
 
 _log = log.logger(__name__)
 # Held from the question to the connector until the session is entered, never during a session.
@@ -63,21 +61,20 @@ def call(
     *,
     category: domain.AiCategory,
     dossier_id: str | None = None,
-    size_kb: int | None = None,
 ) -> Result:
     """Calls the AI through the connector with a job of the `category`.
 
-    `dossier_id` is empty for work without a dossier. `size_kb` is the amount of text by which
-    the connector decides; without it, the job in KB (UTF-8, a started KB counts in full). A
-    foreign category or a dossier ID that is none is a `ValueError` before any start.
+    `dossier_id` is empty for work without a dossier. The connector decides by the size of the
+    job in KB (UTF-8). A foreign category or a dossier ID that is none is a `ValueError` before
+    any start.
     """
     category = domain.AiCategory(category)
     if connector is None:
         _log.info("AI session %s: AI disabled (no connector).", job.task_type)
         return Result(outcome=Outcome.DISABLED, reason=wording.text("fault.ai_from"))
-    size = _size(job) if size_kb is None else size_kb
-
-    job = dataclasses.replace(job, dossier_id=dossier_id, category=category)
+    # A started KB counts in full: a short job is 1, an empty one 0.
+    size = -(-len(job.text.encode("utf-8")) // domain.BYTE_PER_KB)
+    job = dataclasses.replace(job, dossier_id=dossier_id, category=category, size_kb=size)
 
     login: ai_ledger.Login | None = None
     with _gate:
@@ -118,8 +115,3 @@ def call(
         )
         return Result(outcome=Outcome.ERROR, error_type=error_type, reason=answer.reason)
     return Result(outcome=Outcome.ANSWER, text=answer.text)
-
-
-def _size(job: domain.AiJob) -> int:
-    """The job in KB, a started KB counts in full: a short job is 1, an empty one 0."""
-    return -(-len(job.text.encode("utf-8")) // KB)

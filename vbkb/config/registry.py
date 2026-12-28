@@ -399,6 +399,11 @@ _ENTRIES: dict[str, Entry] = {
     "features.facts.hints": _list([]),
     "features.facts.hint_dossier": _list([]),
     "features.facts.keywords": _by_language(Type.ITEMS),
+    # The largest room leaves an excerpt smaller than a bundle (`document_ai.Values`).
+    "features.facts.core_passages_char": _figure(10_000, smallest=0, largest=50_000),
+    "features.facts.core_passage_before_char": _figure(200, smallest=0, largest=1000),
+    "features.facts.core_passage_after_char": _figure(600, smallest=0, largest=5000),
+    "features.facts.passages_char": _figure(3000, smallest=0, largest=50_000),
     "features.facts.total_from": _by_language(Type.ITEMS),
     "features.facts.months": _by_language(Type.ITEMS),
     "features.facts.date_patterns": _by_language(Type.DATE_PATTERNS),

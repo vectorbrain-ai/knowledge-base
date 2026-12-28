@@ -7,6 +7,13 @@
   "Abschnitte mit der Herkunft „KI aus den Dokumenten“ schreibt die KI nur aus den Kerndokumenten. Sie liest zuerst deren Anfang und sucht im Rest nur gezielt nach. Listen wie Nachträge oder Mängel können deshalb unvollständig sein. Tragen Sie auf der Seite „Einlesen“ unter „Wortlisten der Firma“ in der Zeile „Kerndokumente“ Wortteile ein, die in Ihren Dateinamen oder im Ordner direkt darüber vorkommen, das Wichtigste zuerst, etwa: vertr, auftr, nachtr, angebot, schlussrechnung, bürgschaft, abnahme, mängel, mangel, behinderung, bedenken, anfrag, ausschreib. Heißen Ihre Dateien „Maengel“ oder „Buergschaft“, auch diese Schreibweise."
  ],
  "settings": {
+  "features.facts.keywords": [
+   "Vertragsstrafe",
+   "Gewährleistung",
+   "Fertigstellung",
+   "Sicherheitseinbehalt",
+   "Zahlungsziel"
+  ],
   "dossier.page": [
    {
     "title": "Bearbeitung durch den Scan-Rechner",

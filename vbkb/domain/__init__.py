@@ -20,6 +20,11 @@ _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
 # How many AI sessions run side by side at most, whatever the quota calculator says.
 AGENTS_AT_MOST = 20
+BYTE_PER_KB = 1024
+# In the working copy of a dossier session: the folder of the whole texts of the core documents,
+# and the file of the one with this number (two digits, from 100 on three).
+CORE_TEXTS = "core_texts"
+CORE_TEXT = CORE_TEXTS + "/{:02d}.txt"
 
 # --- Error classes ----------------------------------------------------------------------------
 
@@ -429,13 +434,14 @@ class AiJob:
     """A job for the AI: plain text (or JSON as text) and the task type by which a connector
     picks its model, for instance.
 
-    `dossier_id` (empty for work without a dossier) and `category` are filled in by the gate
-    (`tasks.ai_call`); connector and quota calculator read them here."""
+    `dossier_id` (empty for work without a dossier), `category` and `size_kb` (the text in KB) are
+    filled in by the gate (`tasks.ai_call`); connector and quota calculator read them here."""
 
     task_type: str
     text: str
     dossier_id: str | None = None
     category: AiCategory | None = None
+    size_kb: int | None = None
 
 
 @_fixed

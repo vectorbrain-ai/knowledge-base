@@ -31,7 +31,7 @@ from vbkb.flows import ai_round, requests
 from vbkb.flows import run as run_module
 from vbkb.render import ai_jobs
 from vbkb.render.wording import de as wording_de
-from vbkb.rules import facts_list, fault_state
+from vbkb.rules import facts_list, fault_state, word_places
 from vbkb.storage import (
     ai_cache,
     ai_ledger,
@@ -1712,6 +1712,10 @@ def test_facts_values_from_the_config(tmp_path, monkeypatch):
                 "case": "Auftrags",
                 "reference": "Auftragsnummer",
                 "appointment_types": ["Abgabe", "Lieferung"],
+                "core_passages_char": 7000,
+                "core_passage_before_char": 70,
+                "core_passage_after_char": 700,
+                "passages_char": 1700,
             }
         },
     )
@@ -1723,6 +1727,9 @@ def test_facts_values_from_the_config(tmp_path, monkeypatch):
     assert documents.lists.roles is None
     assert documents.lists.appointment_types == built.value_key_facts.rules.appointment_types
     assert built.switch.facts_value == documents.facts_value()
+    room = word_places.Room(before=70, after=700, at_most=7000)
+    assert (documents.core_room, documents.passages_char) == (room, 1700)
+    assert built.switch.words == word_places.edition(documents.keywords, room)
     assert built.switch.total_from == documents.total_from != ()
     reason = built.value_key_facts
     assert reason.hints == ("Nur unterschriebene Fassungen zählen.",)

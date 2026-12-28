@@ -53,7 +53,9 @@ rules of the facts list are passed by the caller (`Switch`).
 
 What is open for a document or a note is decided by `open_questions`, here and in `document_ai`.
 The version of the facts job is computed once per list (`ai_jobs.version` over the facts value in
-the `Switch`). A note of another version raises nothing.
+the `Switch`). A note of another version raises nothing. Facts of a long text also carry the
+edition of the keywords and values that chose the excerpt; it counts for core documents only
+(`Switch.words`).
 
 If no document and no note is open, the documents step is due all the same as long as the
 look-up of a total is (`look_up_due`, the same rule as in `document_ai`): the time was over,
@@ -76,7 +78,7 @@ from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import locations, page_shape, settings
 from vbkb.render import ai_jobs, side_sheets, wording
-from vbkb.rules import document_rule, facts_list, tally_rule, time_rule
+from vbkb.rules import document_rule, facts_list, tally_rule, time_rule, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -151,13 +153,15 @@ class Switch:
     """The building blocks the task list knows: key facts, parties; plus the rules of the
     facts list — the same with which the key facts write the fingerprint, otherwise the dossier
     would be due again after every succeeded session. `facts_value`: the values with which the
-    documents read their facts; without them the version does not count. `total_from`: the
-    document types whose missing total is looked up; empty = no look-up."""
+    documents read their facts; without them the version does not count. `words`: the edition of
+    the keywords for core documents (`document_ai.Values.core_edition`). `total_from`: the document
+    types whose missing total is looked up; empty = no look-up."""
 
     facts: bool = False
     parties: bool = False
     rules: facts_list.Rules = facts_list.Rules()
     facts_value: ai_jobs.FactsValue | None = None
+    words: str = ""
     total_from: tuple[str, ...] = ()
 
 
@@ -687,6 +691,21 @@ class _Dossier:
     edit: str | None
 
 
+def core_room(round_: settings.Settings) -> word_places.Room:
+    """The room for the places of the keywords in a core document, for its facts and the dossier."""
+    return word_places.Room(
+        before=round_.value("features.facts.core_passage_before_char"),
+        after=round_.value("features.facts.core_passage_after_char"),
+        at_most=round_.value("features.facts.core_passages_char"),
+    )
+
+
+def facts_job(version: str, chosen_by: str) -> str:
+    """What stands in `job` of stored facts, read by `open_questions`: the version of the job and,
+    if the keywords chose the excerpt, behind a colon the edition of their list."""
+    return f"{version}:{chosen_by}" if chosen_by else version
+
+
 def open_questions(
     total: str,
     *,
@@ -694,12 +713,22 @@ def open_questions(
     facts: Mapping[str, ai_cache.Facts],
     with_facts: bool,
     edition: str | None,
+    words: str,
+    core: bool,
 ) -> tuple[bool, bool]:
     """Whether keywords and whether facts of a content are still to be asked. Facts read with
-    another version of the job (`edition`; `None`: the version does not count) are open again. The
-    task list and `document_ai` both ask here: if they differed, a dossier would stay due."""
+    another version of the job (`edition`; `None`: the version does not count) are open again;
+    those of a core document (`core`) also if another list of keywords or other values than those
+    of `words` chose the excerpt (`facts_job`). The task list and `document_ai` both ask here: if
+    they differed, a dossier would stay due."""
     line = facts.get(total)
-    facts_open = line is None or (edition is not None and line.job != edition)
+    if line is None:
+        facts_open = True
+    elif edition is None:
+        facts_open = False
+    else:
+        version, _, chosen_by = line.job.partition(":")
+        facts_open = version != edition or (core and chosen_by not in ("", words))
     return total not in keywords, with_facts and facts_open
 
 
@@ -715,10 +744,13 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
 
     # Documents: keywords and facts, plus the notes (only facts).
     notes = human_task.as_documents(dossier.notes)
-    questions = {d.checksum: context.open_questions(d.checksum) for d in dossier.documents}
+    questions = {
+        d.checksum: context.open_questions(d.checksum, core=d.checksum in dossier.cores)
+        for d in dossier.documents
+    }
     without_keyword = [total for total, (keywords, _) in questions.items() if keywords]
     without_facts = [total for total, (_, facts) in questions.items() if facts]
-    notes_open = [n.checksum for n in notes if context.open_questions(n.checksum)[1]]
+    notes_open = [n.checksum for n in notes if context.open_questions(n.checksum, core=False)[1]]
     # Notes of another version are open but raise nothing.
     note_open = [total for total in notes_open if total not in context.facts]
     note_different = [total for total in notes_open if total in context.facts]
@@ -1124,13 +1156,15 @@ class _Context:
         marks = [f"refill:{part}:{mark}" for part, mark in self.refill if part in missing]
         return [*(f"teil:{t}" for t in missing), *marks]
 
-    def open_questions(self, total: str) -> tuple[bool, bool]:
+    def open_questions(self, total: str, *, core: bool) -> tuple[bool, bool]:
         return open_questions(
             total,
             keywords=self.keywords,
             facts=self.facts,
             with_facts=self.switch.facts,
             edition=self.edition,
+            words=self.switch.words,
+            core=core,
         )
 
     def tally(self, dossier_id: str, step: _Step) -> tally_rule.Tally:

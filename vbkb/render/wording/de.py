@@ -1925,10 +1925,9 @@ TEXTS: dict[str, str] = {
         "gescheitert."
     ),
     "config.ai.core_document_max_kb": (
-        "So viele KB Text enthalten die Auszüge der Kerndokumente je Sitzung höchstens; von jedem "
-        "Dokument steht dort der Anfang oder, wenn auch der nicht mehr hineinpasst, nur der Name. "
-        "Was nicht vollständig in die Auszüge passt, liegt als ganzer Text daneben, und die KI "
-        "kann darin nachlesen."
+        "So viele KB Text aus den Kerndokumenten bekommt die KI je Sitzung höchstens. Was nicht "
+        "hineinpasst, folgt in der nächsten Sitzung. Für Modelle mit kleinem Textfenster "
+        "höchstens 100 eintragen."
     ),
     "config.ai.skill_initial_fill": (
         "Skill, nach dem die KI eine Akte erstmals schreibt; `{{tag}}` = Firmenschlagwort. "
@@ -2211,15 +2210,44 @@ TEXTS: dict[str, str] = {
         "(Vorgabe `case of a company`)."
     ),
     "config.features.facts.reference": (
-        "Sagt der KI, was sie zu jedem Dokument als Bezug festhalten soll; leer = kein Bezug."
+        "Sagt der KI, was sie zu jedem Dokument als Bezug festhalten soll; leer = kein Bezug. Nach "
+        "einer Änderung liest die KI alle Dokumente neu. Das kostet viel Kontingent."
     ),
     "config.features.facts.hints": (
-        "Zusatzhinweise an die KI beim Lesen der Angaben und der Grundangaben."
+        "Eigenheiten Ihrer Firma, etwa was eine Abkürzung bedeutet. Nach einer Änderung liest die "
+        "KI alle Dokumente neu. Das kostet viel Kontingent."
     ),
-    "config.features.facts.hint_dossier": "Zusatzhinweise an die KI im Akten-Auftrag.",
+    "config.features.facts.hint_dossier": (
+        "Wie die KI formulieren und worauf sie achten soll. Gilt für Akten, die danach geschrieben "
+        "werden."
+    ),
     "config.features.facts.keywords": (
-        "Von langen Dokumenten bekommt die KI nur Anfang, Ende und Ausschnitte rund um diese "
-        "Wörter. Vorgabe: aus der Sprachdatei."
+        "Wörter, die bei Ihnen einen Vorgang ausmachen, zum Beispiel „Frist“ oder „Kündigung“. Das "
+        "Programm sucht sie in langen Dokumenten und legt der KI die Stellen vor. Einzelne Wörter, "
+        "keine Sätze. Nach einer Änderung liest die KI lange Kerndokumente neu und ergänzt die "
+        "Eckdaten. Fertige Texte in den Akten bleiben, bis Sie „neu befüllen“ auslösen."
+    ),
+    "config.features.facts.core_passages_char": (
+        "Höchstens so viele Zeichen haben die Stellen mit Ihren Schlüsselwörtern je Kerndokument "
+        "zusammen, beim Lesen und beim Schreiben der Akte; 0 = keine Stellen. Mehr Zeichen kosten "
+        "mehr Kontingent. Nach einer Änderung liest die KI lange Kerndokumente neu. Fertige Texte "
+        "in den Akten bleiben, bis Sie „neu befüllen“ auslösen."
+    ),
+    "config.features.facts.core_passage_before_char": (
+        "So viele Zeichen vor dem Schlüsselwort sieht die KI in Kerndokumenten mit. Nach einer "
+        "Änderung liest die KI lange Kerndokumente neu. Fertige Texte in den Akten bleiben, bis "
+        "Sie „neu befüllen“ auslösen."
+    ),
+    "config.features.facts.core_passage_after_char": (
+        "So viele Zeichen nach dem Schlüsselwort sieht die KI in Kerndokumenten mit. Längere "
+        "Stellen zeigen mehr Zusammenhang, dafür passen weniger hinein. Nach einer Änderung liest "
+        "die KI lange Kerndokumente neu. Fertige Texte in den Akten bleiben, bis Sie „neu "
+        "befüllen“ auslösen."
+    ),
+    "config.features.facts.passages_char": (
+        "Höchstens so viele Zeichen haben die Stellen mit Ihren Schlüsselwörtern in jedem übrigen "
+        "Dokument zusammen; 0 = keine Stellen. Mehr Zeichen kosten viel Kontingent, weil es die "
+        "meisten Dokumente betrifft. Eine Änderung gilt für Dokumente, die danach gelesen werden."
     ),
     "config.features.facts.total_from": (
         "Dokumentarten, deren Summe nachgelesen wird, wenn sie fehlt. Vorgabe: aus der Sprachdatei."
@@ -2953,14 +2981,23 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.roles": "Rollen",
     "admin.label.features.facts.single_role": "Rollen mit nur einer Firma",
     "admin.label.features.facts.own_roles": "Rollen des eigenen Betriebs",
-    "admin.section.dossier.hints.title": "Hinweise an die KI",
+    "admin.section.dossier.hints.title": "Was Ihrer Firma wichtig ist",
     "admin.section.dossier.hints.text": (
-        "Sätze, die die KI beim Lesen der Dokumente oder beim Schreiben der Akte mitbekommt. Gut "
-        "für Eigenheiten Ihrer Firma, die sie nicht wissen kann."
+        "Hier sagen Sie, worauf es in Ihren Unterlagen ankommt. Unter jedem Feld steht, was eine "
+        "Änderung auslöst."
     ),
-    "admin.label.features.facts.hints": "Beim Lesen der Dokumente",
-    "admin.label.features.facts.hint_dossier": "Beim Schreiben der Akte",
+    "admin.label.features.facts.keywords": "Schlüsselwörter",
+    "admin.label.features.facts.hints": "Hinweise beim Lesen der Dokumente",
+    "admin.label.features.facts.hint_dossier": "Hinweise beim Schreiben der Akte",
     "admin.label.features.facts.reference": "Bezug je Dokument",
+    "admin.label.features.facts.core_passages_char": "Kerndokumente: Platz für Stellen",
+    "admin.unit.features.facts.core_passages_char": "Zeichen",
+    "admin.label.features.facts.core_passage_before_char": "Kerndokumente: Text vor dem Wort",
+    "admin.unit.features.facts.core_passage_before_char": "Zeichen",
+    "admin.label.features.facts.core_passage_after_char": "Kerndokumente: Text nach dem Wort",
+    "admin.unit.features.facts.core_passage_after_char": "Zeichen",
+    "admin.label.features.facts.passages_char": "Übrige Dokumente: Platz für Stellen",
+    "admin.unit.features.facts.passages_char": "Zeichen",
     "admin.section.dossier.parties.title": "Beteiligtenliste",
     "admin.section.dossier.parties.text": (
         "Eine eigene Liste je Projekt, unabhängig von den Abschnitten der Projektseite. Das "
@@ -3010,7 +3047,6 @@ TEXTS: dict[str, str] = {
         "Feste Begriffe, aus denen die KI wählt. Nur so steht überall dasselbe Wort, und nur so "
         "lässt sich sicher danach suchen."
     ),
-    "admin.label.features.facts.keywords": "Ausschnitte rund um diese Wörter",
     "admin.label.features.facts.total_from": "Summe nachlesen bei",
     "admin.label.features.facts.legal_forms": "Rechtsformen, die beim Vergleich nicht zählen",
     "admin.label.features.facts.similar": "Gleiche Firma ab Ähnlichkeit",
@@ -3690,7 +3726,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.see.used": "Wirkt bei:",
     "admin.ui.editor.see.used_when_on": "Wirkt erst, wenn die Liste eingeschaltet ist:",
     "admin.ui.editor.see.searched": "Gesucht wird nach:",
-    "admin.ui.editor.see.found": "Dabei helfen diese Suchmuster:",
+    "admin.ui.editor.see.found": "Dabei hilft dieses Suchmuster:",
     "admin.ui.editor.legend.section": "Abschnitt",
     "admin.ui.editor.legend.section.text": "eine Überschrift auf der Projektseite",
     "admin.ui.editor.legend.snippet": "Schnipsel",
@@ -3727,8 +3763,10 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.reading.title": "Wie die KI Dokumente liest",
     "admin.ui.editor.reading.note": (
         "Bevor eine Akte entsteht, liest die KI jedes Dokument einzeln und hält Angaben fest. "
-        "Diese Einstellungen gelten für Schnipsel „KI aus den Angaben“. Nur „Beim Schreiben der "
-        "Akte“ gilt stattdessen für Schnipsel „KI aus den Dokumenten“ und für den Kopf der Akte."
+        "Diese Einstellungen gelten für Schnipsel „KI aus den Angaben“. „Schlüsselwörter“, "
+        "„Kerndokumente: Platz für Stellen“, „Kerndokumente: Text vor dem Wort“ und "
+        "„Kerndokumente: Text nach dem Wort“ gelten außerdem für Schnipsel „KI aus den "
+        "Dokumenten“ und für den Kopf der Akte, „Hinweise beim Schreiben der Akte“ gilt nur dort."
     ),
     "admin.ui.editor.section.title": "Überschrift",
     "admin.ui.editor.section.source": "Woher kommt der Inhalt?",
@@ -3856,10 +3894,8 @@ TEXTS: dict[str, str] = {
         "deren Datum gefunden wurde. Bei „KI aus den Dokumenten“ und im Kopf der Akte prüft das "
         "Programm das nicht."
     ),
-    "admin.ui.editor.pattern.keywords": "Stichwörter in langen Dokumenten",
     "admin.ui.editor.pattern.for_dates": "für Termine",
     "admin.ui.editor.pattern.for_parties": "für Beteiligte",
-    "admin.ui.editor.pattern.for_reading": "für das Lesen",
     "admin.ui.editor.pattern.whole": "So sucht das Programm",
     "admin.ui.editor.pattern.try": "An einem Text ausprobieren",
     "admin.ui.editor.pattern.hits": "Treffer: {{n}}",
@@ -4026,7 +4062,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.template.ask": "Aufbau „{{name}}“ übernehmen?",
     "admin.ui.editor.template.replaces": (
         "Das ersetzt alle Abschnitte, Kopffelder und Wertelisten. Die Beteiligtenliste und ihre"
-        " Wertelisten bleiben."
+        " Wertelisten bleiben. Schlüsselwörter der Vorlage kommen zu Ihren hinzu."
     ),
     "admin.ui.editor.template.dossiers": (
         "Gibt es schon fertige Akten, schreibt die KI nach dem Speichern in jeder davon alle neuen "

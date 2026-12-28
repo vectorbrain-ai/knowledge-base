@@ -207,7 +207,9 @@ def test_task_type_inquiry_category_request_without_dossier(world):
     assert category is CATEGORY.REQUEST and size >= 1
     [job] = seen["starts"]
     text = answer.job(round_, QUESTION)
-    assert job == domain.AiJob(task_type="inquiry", text=text, category=CATEGORY.REQUEST)
+    assert job == domain.AiJob(
+        task_type="inquiry", text=text, category=CATEGORY.REQUEST, size_kb=size
+    )
     [session] = seen["running"]
     assert (session.category, session.dossier_id) == (CATEGORY.REQUEST, None)
     assert ai_ledger.run_end(round_.start.work_dir) == []
@@ -479,7 +481,7 @@ def test_inquiry_returns_the_raw_text_for_other_jobs(world):
     connector, seen = _observe(text=' {"target": "Projekte/1001/Verträge"} ')
     assert answer.inquiry(round_, connector, "Wohin?") == '{"target": "Projekte/1001/Verträge"}'
     assert seen["starts"] == [
-        domain.AiJob(task_type="inquiry", text="Wohin?", category=CATEGORY.REQUEST)
+        domain.AiJob(task_type="inquiry", text="Wohin?", category=CATEGORY.REQUEST, size_kb=1)
     ]
     with pytest.raises(domain.Environment):
         answer.inquiry(round_, None, "Wohin?")

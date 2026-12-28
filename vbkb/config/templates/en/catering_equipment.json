@@ -7,6 +7,13 @@
   "The AI writes sections with the origin “AI from the documents” only from the core documents. It reads the beginning of each first and searches the rest only for specific points. Lists such as change orders, punch list items or suppliers may therefore be incomplete. On the page “Reading”, under “Word lists of the company”, in the row “Core documents”, enter words or parts of words that occur in your file names or in the name of the folder the file is in, the most important first, for example: acknowledg, purchase order, change order, final invoice, quot, proposal, terms, punch, startup, start-up, turnover, credit memo, dispute, past due, delay, subcontract, packing slip, inquir, request for. Add the names of the subcontractors you use regularly, so that the AI reads their documents too. All words must be spelled as in your file names: “purchase order” does not find “purchase_order”. If your orders are only called “PO-1234”, enter “po-” with the hyphen, because “po” also occurs in “report”."
  ],
  "settings": {
+  "features.facts.keywords": [
+   "Warranty",
+   "Penalty",
+   "Delivery date",
+   "Retention",
+   "Payment terms"
+  ],
   "dossier.page": [
    {
     "title": "Edited by the scan computer",

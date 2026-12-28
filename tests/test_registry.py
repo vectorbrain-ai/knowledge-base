@@ -598,6 +598,11 @@ def test_facts_values_in_the_registry_with_the_defaults_of_the_features():
     documents = document_ai.Values(location="location")
     for name in ("case", "reference", "hints"):
         assert default[f"features.facts.{name}"] == getattr(documents, name), name
+    room = documents.core_room
+    assert default["features.facts.core_passages_char"] == room.at_most == 10_000
+    assert default["features.facts.core_passage_before_char"] == room.before == 200
+    assert default["features.facts.core_passage_after_char"] == room.after == 600
+    assert default["features.facts.passages_char"] == documents.passages_char == 3000
     # Depend on the language: no fixed default, the task gets them from the loaded config.
     for name in ("keywords", "total_from", "months", "date_patterns"):
         assert registry.ENTRIES[f"features.facts.{name}"].language_defaults, name
@@ -665,6 +670,11 @@ def test_cutoff_date_is_a_single_day_empty_by_default():
         ("features.quote_search.coverage", -0.1),
         ("features.quote_search.rarely_limit", -1),
         ("features.parties.context_char", -1),
+        ("features.facts.core_passages_char", -1),
+        ("features.facts.core_passages_char", 50_001),
+        ("features.facts.core_passage_before_char", 1001),
+        ("features.facts.core_passage_after_char", 5001),
+        ("features.facts.passages_char", 50_001),
         ("features.notices.retain_days", -1),
         ("features.parties.postal_code_pattern", "(offen"),
         ("features.archives.enabled", "yes"),

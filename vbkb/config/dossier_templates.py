@@ -6,8 +6,8 @@ another one. Its fields:
 
 - `title`, `text`: its name and one or two sentences about it.
 - `notes`: a list of sentences to read before it is taken over; may be missing.
-- `settings`: values for exactly the settings in `SETTINGS`, written as in the config; missing
-  fields get their default.
+- `settings`: values for all settings in `SETTINGS` and, if wanted, those in `OPTIONAL`, written as
+  in the config; missing fields get their default. Keywords are added to those of the company.
 
 A template with a mistake is left out with a warning in the log.
 """
@@ -21,6 +21,7 @@ from vbkb.config import load, page_shape, registry
 
 FOLDER = Path(__file__).resolve().parent / "templates"
 SETTINGS = (page_shape.PAGE, page_shape.HEADER, page_shape.VALUE_LISTS)
+OPTIONAL = ("features.facts.keywords",)
 
 _log = log.logger(__name__)
 
@@ -47,11 +48,12 @@ def read(file: Path) -> dict[str, Any]:
     if not all(isinstance(text, str) and text.strip() for text in texts):
         raise ValueError("title, text and notes must be texts")
     settings = raw.get("settings")
-    if not isinstance(settings, Mapping) or set(settings) != set(SETTINGS):
-        raise ValueError(f"settings must be exactly {', '.join(SETTINGS)}")
+    if not isinstance(settings, Mapping) or set(settings) - set(OPTIONAL) != set(SETTINGS):
+        needed, optional = ", ".join(SETTINGS), ", ".join(OPTIONAL)
+        raise ValueError(f"settings must be exactly {needed}; only {optional} may be added")
     values = {}
-    for key in SETTINGS:
-        check = load.value_check(key, registry.ENTRIES[key], settings[key], expand=False)
+    for key, value in settings.items():
+        check = load.value_check(key, registry.ENTRIES[key], value, expand=False)
         if mistakes := (*check.error, *check.warnings):
             raise ValueError("; ".join(mistakes))
         values[key] = check.value
