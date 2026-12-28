@@ -270,6 +270,26 @@ Go through it in this order, one question per message, each point explained in o
    - **Series**, `read.series_enabled`: propose off (`false`) for a law office or an accounting firm,
      where files with similar names differ in content; otherwise it stays on.
 
+   **Old cases, full text only**, only with cases and AI, once, in a message of its own and before
+   the AI works for the first time: "Did the company change its filing at some point, for example
+   with new software or a new law? Is the full text enough for the cases from before, without a
+   written dossier?" The structure check names no date for it, the company knows it. No such change,
+   or dossiers wanted for all: `ai.legacy_prepare_from` stays empty. Otherwise ask for the day:
+   - **Say what counts:** the date the newest file of a case was last changed, not the year in the
+     name of its folder; the day itself counts as new. Older cases are read, and
+     whoever works on one works with its full text. But a search across all cases ("all jobs with
+     Meier") goes through the dossiers and does not find them. A single old case gets its dossier
+     when the staff want it (their AI offers it when they work on the case), or by itself when a newer
+     file is added.
+   - **Check the dates first:** a move to another server can have set them anew. Look at the date of
+     a few files in two or three old cases, only the date (`(Get-Item -LiteralPath
+     '<file>').LastWriteTime`, Linux `stat -c %y '<file>'`), never in a locked folder. Names not
+     allowed: the administrator looks alone and tells you only whether the dates fit the age of the
+     cases. If they do not, the setting cannot tell old from new: say so and leave it empty.
+   - **Set it:** `vbkb set ai.legacy_prepare_from <YYYY-MM-DD> --reason "…"`, after a no to "Names"
+     the administrator does it. `ai.legacy_prepare` stays on. From then on the quota report counts
+     these cases on their own as "full text only" (German "nur Volltext").
+
 Then:
 
 9. **`setup.json`** of the scan machine (template above): `machine_type: "scan"`, `memory`,
@@ -344,11 +364,13 @@ Then:
       says "continue with the setup" and agrees to the amount. Time for it: two reports of `vbkb
       ai-run --quota-report`, an hour apart, name the same number under "Running, not yet prepared"
       (German "Laufend, noch nicht aufbereitet") and the open "Archived cases" (German "Archive")
-      have risen in between; or half a day without a change and no fault on the start page.
+      have risen in between, or, with `ai.legacy_prepare_from` set, those with "full text only"
+      (German "nur Volltext"); or half a day without a change and no fault on the start page.
     - **(AI) How much the AI starts with.** Name the number of cases and the amount of text in the
       line "Running, not yet prepared" (only cases with documents, and the text of their core
       documents) and say that these are prepared first and may use up the budget or the
-      subscription; the archived cases follow by themselves. Ask whether to start with that many.
+      subscription; the archived cases follow by themselves, with `ai.legacy_prepare_from` (step 8)
+      only those from that day on. Ask whether to start with that many.
       - **Fewer:** a smaller `times.active_days`; the rest then counts as archived. The yes counts
         only once the report shows the smaller number. Note the value; the default comes back once
         these cases are prepared. All files carry the date of the copying: propose `1`, which helps

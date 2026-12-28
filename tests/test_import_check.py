@@ -848,10 +848,11 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "Stelle über den Abläufen zu Ausgabe und Rückgabewert, statt als Traceback zu enden.",
     ),
     ("legacy", "vbkb/cli/admin/pages.py"): (
-        4,
-        "`PAGES`: Die Seiten nennen die Einstellungen beim Schlüssel; vier heißen nach ruhenden "
+        5,
+        "`PAGES`: Die Seiten nennen die Einstellungen beim Schlüssel; fünf heißen nach ruhenden "
         "Vorgängen (`times.legacy_window_start`, `times.legacy_window_end`, "
-        "`times.legacy_rest_days`, `ai.legacy_prepare`). Kein Wandler und kein altes Format.",
+        "`times.legacy_rest_days`, `ai.legacy_prepare`, `ai.legacy_prepare_from`). Kein Wandler "
+        "und kein altes Format.",
     ),
     ("catch", "vbkb/cli/admin/overview.py"): (
         1,

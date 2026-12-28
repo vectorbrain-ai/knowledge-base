@@ -130,6 +130,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 name="sessions",
                 fields=(
                     _field("ai.legacy_prepare"),
+                    _field("ai.legacy_prepare_from"),
                     _field("ai.deadline_s"),
                     _field("ai.core_document_max_kb", advanced=True),
                     _field("ai.new_check_min", advanced=True),

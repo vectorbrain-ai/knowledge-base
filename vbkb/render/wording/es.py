@@ -664,22 +664,21 @@ TEXTS: dict[str, str] = {
     "web.dossier.still_not": "Documentos desde {date} aún no importados",
     "web.dossier.without_keywords": "aún sin palabras clave",
     "web.dossier.none_directory": (
-        "Este caso aún no tiene índice de palabras clave. Se crea automáticamente en "
-        "cuanto la IA procese el caso."
+        "Este caso no tiene índice de palabras clave. Aun así, puedes buscar en su texto completo."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 documento aún no está en el índice de palabras clave. Las palabras clave se añaden "
-        "automáticamente en cuanto la IA procese el caso."
+        "1 documento no está en el índice de palabras clave. Aun así, puedes buscar en su texto "
+        "completo."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} documentos aún no están en el índice de palabras clave. Las palabras clave se "
-        "añaden automáticamente en cuanto la IA procese el caso."
+        "{count} documentos no están en el índice de palabras clave. Aun así, puedes buscar en "
+        "su texto completo."
     ),
     "web.index_ref": "[[INDEX|Resumen del proyecto (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
     "case_page.status": "Estado",
     "case_page.filed_under": "Archivado en",
-    "case_page.skeleton": "Aún sin preparar — el equipo de escaneo rellena este expediente.",
+    "case_page.skeleton": "Aún sin preparar — la IA no ha rellenado este expediente.",
     "case_page.still_not_captured": "aún sin registrar",
     "case_page.excluded": "Caso excluido ({date})",
     "case_page.excluded_text": (
@@ -1004,6 +1003,10 @@ TEXTS: dict[str, str] = {
     "ai_report.refill_one": "Por completar: 1 expediente",
     "ai_report.refill": "Por completar: {count} expedientes",
     "ai_report.legacy": "Casos archivados: {filled} cargados, {open} abiertos; {forecast}",
+    "ai_report.legacy_cutoff": (
+        "Casos archivados: {filled} cargados, {open} abiertos, {only_text} solo con texto "
+        "completo; {forecast}"
+    ),
     "ai_report.abandoned": "Expedientes abandonados:",
     "ai_report.abandoned_none": "Expedientes abandonados: ninguno",
     "ai_report.forecast.nothing_open": "nada abierto",
@@ -1060,6 +1063,9 @@ TEXTS: dict[str, str] = {
         "sí solos (ai.legacy_prepare está desactivado)."
     ),
     "web.ai.legacy_state": "{filled} cargados, {open} abiertos; {forecast}",
+    "web.ai.legacy_state_cutoff": (
+        "{filled} cargados, {open} abiertos, {only_text} solo con texto completo; {forecast}"
+    ),
     "web.ai.connector": "Conector de IA: {name}",
     "web.ai.fusszeile": (
         "Arriba, el estado del equipo de escaneo; debajo, la indicación del conector de la IA. Se "
@@ -1680,6 +1686,7 @@ TEXTS: dict[str, str] = {
     "config_reference.type.selection": "Selección",
     "config_reference.type.object": "Lista de objetos",
     "config_reference.type.figure_list": "Lista de números enteros",
+    "config_reference.type.day": "Día (AAAA-MM-DD, vacío = ninguno)",
     "config_reference.type.data_list": "Lista de días (AAAA-MM-DD)",
     "config_reference.type.date_patterns": "Lista de expresiones regulares para una fecha",
     "config_reference.allowed": "permitido: {words}",
@@ -1925,7 +1932,18 @@ TEXTS: dict[str, str] = {
     ),
     "config.ai.legacy_prepare": (
         "La IA prepara por sí sola los casos archivados sin expediente. Si está desactivado, un "
-        "caso así solo recibe un expediente cuando alguien lo pide o cambia algo en el caso."
+        "caso así solo recibe un expediente cuando alguien lo pide, o cuando cambia algo en el "
+        "caso y la IA llega a tiempo: después de un cambio solo le toca mientras cuenta como "
+        "activo (por defecto, 7 días); luego vuelve a quedar archivado."
+    ),
+    "config.ai.legacy_prepare_from": (
+        "Fecha límite para los expedientes: la IA no prepara por sí sola los casos archivados sin "
+        "expediente cuyo archivo más reciente se modificó por última vez antes de este día. Su "
+        "texto completo se conserva, pero no aparecen al buscar en todos los expedientes. La IA "
+        "sigue poniendo al día los expedientes terminados. Si se añade un "
+        "archivo de este día o posterior, el caso recibe un expediente. Cuenta la fecha de "
+        "modificación del archivo, no el nombre de la carpeta. Vacío significa sin fecha límite. "
+        "Solo tiene efecto mientras la IA prepara por sí sola los casos archivados."
     ),
     "config.ai.deadline_s": (
         "Si una sesión de IA tarda más de estos segundos, se interrumpe y cuenta como fallida."
@@ -2633,6 +2651,7 @@ TEXTS: dict[str, str] = {
         "expediente escrito."
     ),
     "admin.label.ai.legacy_prepare": "Preparar por sí sola los casos archivados sin expediente",
+    "admin.label.ai.legacy_prepare_from": "De ellos, solo casos con archivos a partir del",
     "admin.label.ai.deadline_s": "Plazo máximo por sesión",
     "admin.unit.ai.deadline_s": "segundos",
     "admin.label.ai.core_document_max_kb": "Extractos de los documentos clave por sesión",
@@ -3375,6 +3394,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.overview.ai.parties": "Expedientes con partes pendientes de actualizar",
     "admin.ui.overview.ai.archives": "Casos archivados",
     "admin.ui.overview.ai.archives_of": "{{filled}} preparados, {{open}} abiertos",
+    "admin.ui.overview.ai.archives_only_text": "{{n}} solo con texto completo",
     "admin.ui.overview.ai.archives_off": (
         "los casos archivados sin expediente no se preparan por sí solos"
     ),

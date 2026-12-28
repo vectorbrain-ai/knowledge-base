@@ -1660,11 +1660,13 @@ def _requests(inbox_location: Path) -> list[str]:
 def _dossier_part(round_: settings.Settings, book: ledger.Ledger, now: datetime) -> list[str]:
     """The running cases not prepared yet, the dossiers to be refilled, state and forecast of the
     dormant cases and the given-up dossiers. Cases without documents are neither prepared nor
-    refilled, so the first two leave them out."""
+    refilled, so the first two leave them out. Dormant cases from before the cutoff date count on
+    their own, not as open."""
     active_days = round_.value("times.active_days")
+    cutoff = time_rule.cutoff_from(round_.value)
     shape = page_shape.shape(round_)
     names = [s.part for s in shape.snippet("ai")] + [dossier_parts.HEADER]
-    filled = open_ = running = running_kb = refill = 0
+    filled = open_ = only_text = running = running_kb = refill = 0
     abandon: list[str] = []
     for entry in manifest.stock(round_.start.work_dir).values():
         if entry.header.dossier is None:
@@ -1699,13 +1701,18 @@ def _dossier_part(round_: settings.Settings, book: ledger.Ledger, now: datetime)
             continue
         if is_filled:
             filled += 1
+        elif time_rule.before_cutoff(entry.newest, cutoff):
+            only_text += 1
         else:
             open_ += 1
     forecast = _forecast(round_, book, now, open_)
+    legacy = {"filled": filled, "open": open_, "forecast": forecast}
     lines = [
         _counted("ai_report.running", running, size=running_kb),
         _counted("ai_report.refill", refill),
-        wording.text("ai_report.legacy", filled=filled, open=open_, forecast=forecast),
+        wording.text("ai_report.legacy", **legacy)
+        if cutoff is None
+        else wording.text("ai_report.legacy_cutoff", only_text=only_text, **legacy),
     ]
     lines += (
         [wording.text("ai_report.abandoned_none")]

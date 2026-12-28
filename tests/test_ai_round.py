@@ -2301,6 +2301,22 @@ def test_quota_report_backlog_and_forecast(tmp_path, monkeypatch):
     assert "KI-Anschluss: keiner — KI abgeschaltet" in without
 
 
+def test_quota_report_counts_cases_before_the_cutoff_date_on_their_own(tmp_path, monkeypatch):
+    """Neither open nor in the forecast; without a cutoff date the number is not there."""
+    world = _world(tmp_path, monkeypatch)
+    world.case(3301, time_=DORMANT)
+    world.case(3302, time_=DORMANT - timedelta(days=1))
+
+    def report() -> str:
+        return ai_round.quota_report(world.location.config, load=world.ai.load).text
+
+    assert "Archive: 0 befüllt, 2 offen; " in report()
+    world.location.config_change({"ai": {"legacy_prepare_from": DORMANT.date().isoformat()}})
+    assert "Archive: 0 befüllt, 1 offen, 1 nur Volltext; " in report()
+    world.location.config_change({"ai": {"legacy_prepare_from": "2026-06-01"}})
+    assert "Archive: 0 befüllt, 0 offen, 2 nur Volltext; nichts offen" in report()
+
+
 def test_quota_report_english(world):
     """With `language: en` the report comes in English, the date as an ISO date."""
     world.case(3301)

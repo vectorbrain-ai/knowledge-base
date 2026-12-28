@@ -89,7 +89,27 @@ that you cannot translate it here and name `folder_path` as the path on the scan
 - **The file is missing:** the scan machine writes it early in its first complete sweep after setup, and
   only with `features.folder_directory.enabled` (default on). Say so in one sentence and search
   only the memory.
-- **Still no hit:** go on with the next two sections.
+- **Still no hit:** go on with the next three sections.
+
+## Search across all cases
+
+For a question across cases ("which job was that in Hamburg with Meier?", "what have we done with
+this surveyor before?"), and whenever neither a case name nor the directory gave a hit. **This is what
+the dossiers are for:** the case page holds the key data of a case in fixed fields. Grep one dossier
+folder at a time, never the whole memory, any case, first only the names of the files with a hit, in
+`_Project.md`, and in `_Parties.md` where it exists.
+
+**Several words:** Grep the rarest first, mostly the name, then the others only in the cases it hit.
+**Too many hits or a cut-off list:** a more exact pattern, or the same Grep per part of the case
+folders; never take the first ones for all. Open the lines around each hit to see what the name has
+to do with the case. Answer with number, name and where it is filed. Several cases fit: show the
+list.
+
+**Never go through the full texts of all cases on your own:** every hit has to be read to know what it
+means, and that is slow and expensive. If the case pages give nothing, or the user needs really all
+cases, say that cases without a written dossier (section "Open a case") are missing in this search, and
+ask whether to search the full texts too. Only on a yes Grep the `Analysis_*.md`, with the most exact
+pattern the user can give.
 
 ## Find something in free folders
 
@@ -130,7 +150,8 @@ memory and say that you cannot tell the original here.
 
 ## No hit: once more without accents
 
-Only for a name without a hit in the memory, the directory and the free folders. One Grep over
+Only for a name without a hit in the case names, the directory, the case pages and the free folders.
+One Grep over
 `_Folder_Directory.txt` and over the `_Document_Index.md` of the free folders, any case; compare the
 names of the free folders the same way. Write each letter that can carry a mark as all its forms plus
 `\p{M}*`, whether the user typed the mark or not. "Maria" becomes
@@ -143,8 +164,9 @@ with a single hit your answer is only a question: "Nothing under 'Pena', but the
 the one you mean?" Then stop, without contents, also if the question is cancelled. Only after the
 yes, look in the memory as for every hit in the directory ("Find a case").
 
-**Nothing anywhere** — only after all three searches (cases with the directory, free folders, without
-accents): tell the user the case or document may not be in the file store yet, and stop.
+**Nothing anywhere** — only after all four searches (cases with the directory, case pages, free folders,
+without accents): tell the user the case or document may not be in the file store yet, offer the
+search in the full texts of all cases (above), and stop.
 
 ## Open a case: is anything missing?
 
@@ -168,6 +190,24 @@ unreadable files together: one message, one question. Only on yes request a deep
 `vbkb-deep-scan`); the one request gives both new attempts. If the user already did that and it is
 back: administrator.
 
+**Working on one known case, work with its full texts.** The case page is for finding the case and for
+an overview; what counts in detail stands in the documents ("Find a document").
+
+**No written dossier.** `_Project.md` then has the line "Not prepared yet …" ("Noch nicht aufbereitet
+…", "Aún sin preparar …") and no sections. That is no fault, and with an old case it can stay that
+way. Do not stop there: say in one sentence that there is no dossier yet, and get what the user needs
+from the full texts. Asked about the case in general, put its key data together: the subfolders from
+the `##` headings of `_Document_Index.md`, then the documents that usually hold the facts (order or
+contract, offer, latest letters, minutes, final invoice), found by file name or with a Grep over the
+`Analysis_*.md` of this case. Name the document for every fact, and say what you did not find. Write
+none of it into the memory.
+
+**Then offer the dossier**, once per case and conversation, at the end of your answer: "Shall I have a
+dossier created for the project?" (German: "Soll ich eine Akte für das Projekt erzeugen?"). It makes the
+case findable across all cases from then on. Only on a yes, with the skill `vbkb-deep-scan`. First check
+there whether the AI part is on; if not, do not ask. Do not ask either if a request is already
+pending (say so instead), or if `_Parts/edit.md` has the line "Not possible: …".
+
 ## Find a document
 
 1. **`_Document_Index.md` of the case or free folder — never load it whole.** Grep for keyword, name or date,
@@ -182,9 +222,10 @@ back: administrator.
    folders", then subfolder and file, without further comment.
 4. **No hit, but documents without full text:** they have not been read yet or are of a kind the scan
    machine cannot read. Say so and look into the originals. It reads new cases by itself; only if the
-   whole case has no `Analysis_*.md` and cannot wait, offer a deep scan (skill `vbkb-deep-scan`), only
-   on the user's yes. Missing keywords are no reason for one: the AI adds them later by itself, if the
-   company uses the AI part of vbkb; otherwise there are none.
+   whole case has no `Analysis_*.md` and cannot wait, offer to have it read now (skill
+   `vbkb-deep-scan`, it says which request fits), only on the user's yes. Missing keywords are no reason for one, and do not promise that they will come:
+   the AI adds them only if the company uses the AI part of vbkb, and an old case may stay with its
+   full text only, because the company has set that. Search the full texts (step 2) instead.
 
 Answer with folder and file name. Content only as far as the page, the index or a full text
 gives it; invent nothing.

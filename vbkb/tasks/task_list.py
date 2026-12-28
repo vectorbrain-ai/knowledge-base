@@ -20,6 +20,9 @@ there is no queue and no memo list.
 7. resting, never prepared: documents and key facts — category `legacy`, only with
    `ai.legacy_prepare`.
 
+Levels 6 and 7 leave out the cases whose newest file is from before the cutoff date
+(`ai.legacy_prepare_from`, `time_rule.before_cutoff`): they keep their full text only.
+
 Levels 2 to 4 are on the list in the quiet window, levels 5 to 7 in the quiet window or in the
 legacy window (`time_rule.legacy_rest`). The list only opens; whether the legacy may start now
 is decided by the connector.
@@ -126,7 +129,8 @@ CATEGORY = {
     Level.LEGACY_INITIAL_FILL: domain.AiCategory.LEGACY,
     Level.LEGACY_DOCUMENTS: domain.AiCategory.LEGACY,
 }
-# The levels of resting cases never prepared; only with `ai.legacy_prepare`.
+# The levels of resting cases never prepared; only with `ai.legacy_prepare` and not from before
+# `ai.legacy_prepare_from`.
 _NEVER_PREPARED = frozenset({Level.LEGACY_INITIAL_FILL, Level.LEGACY_DOCUMENTS})
 
 
@@ -344,10 +348,11 @@ def _night_items(
 ) -> list[Item]:
     """The items of levels 2 to 7 whose category is in `categories`, sorted; without the
     dossiers in `serve` and the steps in `allocate`. Levels 6 and 7 only with
-    `ai.legacy_prepare`."""
+    `ai.legacy_prepare` and not from before the cutoff date."""
     at_night: list[Item] = []
     active_days = round_.value("times.active_days")
     prepare = round_.value("ai.legacy_prepare")
+    cutoff = time_rule.cutoff_from(round_.value)
     for dossier_id, entry in stock.items():
         if dossier_id in serve or entry.header.dossier is None:
             continue
@@ -355,11 +360,12 @@ def _night_items(
         if dossier is None:
             continue
         active = time_rule.is_active(dossier.change, now, active_days)
+        rests = not prepare or time_rule.before_cutoff(dossier.change, cutoff)
         for step in _due(dossier, context):
             if (dossier_id, step.step) in allocate or not context.may(dossier_id, step):
                 continue
             level = _level(step, active=active, prepared=dossier_parts.is_filled(dossier.state))
-            if level in _NEVER_PREPARED and not prepare:
+            if level in _NEVER_PREPARED and rests:
                 continue
             if CATEGORY[level] not in categories:
                 continue
@@ -370,7 +376,8 @@ def _night_items(
 def initial_fills(round_: settings.Settings, book: ledger.Ledger, *, now: datetime) -> int:
     """How many initial fills of resting cases the task list would plan (level 6, same rule as
     `build`), at any time of day: without dossiers without documents and given-up ones; none
-    without `ai.legacy_prepare`. Those of running cases are maintenance and do not count.
+    without `ai.legacy_prepare` or from before the cutoff date. Those of running cases are
+    maintenance and do not count.
     Dossier requests are not taken off. For the AI page: does an initial fill wait for the
     brake?"""
     context = _Context.load(round_, book, switch=Switch(), run=None)

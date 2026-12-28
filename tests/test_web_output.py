@@ -1107,6 +1107,26 @@ def test_initial_fill_of_a_resting_case_waits_only_with_preparing_the_legacy(wor
     assert "0 befüllt, 1 offen" in page
 
 
+def test_cases_before_the_cutoff_date_count_on_their_own(world):
+    """Neither open nor in the forecast, and nothing waits for the brake; the number stands there
+    only with a cutoff date. The cutoff date itself (that of the files, `TIME`) counts as new."""
+    _skeleton(world, active=False)
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    open_ = "0 befüllt, 1 offen; fertig in etwa: nicht abzuschätzen"
+    page = _ai_page(world, _ai(world, no))
+    assert open_ in page and "nur Volltext" not in page
+
+    world.location.config_change({"ai": {"legacy_prepare_from": "2030-03-04"}})
+    page = _ai_page(world, _ai(world, no))
+    assert "0 befüllt, 1 offen, 0 nur Volltext; fertig in etwa: nicht abzuschätzen" in page
+    assert "Archive warten" in page
+
+    world.location.config_change({"ai": {"legacy_prepare_from": "2030-03-05"}})
+    page = _ai_page(world, _ai(world, no))
+    assert "0 befüllt, 0 offen, 1 nur Volltext; nichts offen" in page
+    assert "Archive warten" not in page
+
+
 def test_initial_fill_line_missing_for_a_dossier_without_documents(world):
     """An empty case folder gets a dossier that stays unfilled, but the task list never
     plans its initial fill → no line, also with `ai.legacy_prepare`."""

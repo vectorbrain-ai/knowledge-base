@@ -371,10 +371,12 @@ class _AiDossiers:
 def _ai_dossiers(round_: settings.Settings, book: ledger.Ledger, now: datetime) -> _AiDossiers:
     """Over all dossiers: how many filled dossiers have to catch up their parties (building block
     `parties`: occurrences changed or no list) and state and forecast of the resting
-    cases. A dossier that cannot be read does not count (line in the log)."""
+    cases; those from before the cutoff date count on their own, not as open. A dossier that
+    cannot be read does not count (line in the log)."""
     active_days = round_.value("times.active_days")
+    cutoff = time_rule.cutoff_from(round_.value)
     names = [dossier_parts.PARTIES] if round_.enabled("parties") else []
-    parties = filled = open_ = 0
+    parties = filled = open_ = only_text = 0
     for entry in manifest.stock(round_.start.work_dir).values():
         header = entry.header
         if header.dossier is None:
@@ -402,11 +404,18 @@ def _ai_dossiers(round_: settings.Settings, book: ledger.Ledger, now: datetime) 
             continue
         if is_filled:
             filled += 1
+        elif time_rule.before_cutoff(entry.newest, cutoff):
+            only_text += 1
         else:
             open_ += 1
     return _AiDossiers(
         parties=parties,
-        legacy=web_pages.AiLegacy(filled=filled, open=open_, forecast=_forecast(book, now, open_)),
+        legacy=web_pages.AiLegacy(
+            filled=filled,
+            open=open_,
+            forecast=_forecast(book, now, open_),
+            only_text=None if cutoff is None else only_text,
+        ),
     )
 
 

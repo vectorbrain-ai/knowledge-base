@@ -475,6 +475,68 @@ def test_legacy_only_with_legacy_prepare(tmp_path: Path, fake_clock: FakeClock):
     ledger.close(world.book)
 
 
+def _with_cutoff(root: Path, fake_clock: FakeClock, day: str, **ai: Any) -> World:
+    return World(root, fake_clock, {"ai": {"legacy_prepare_from": day, **ai}})
+
+
+def test_cutoff_date_leaves_out_what_is_older(tmp_path: Path, fake_clock: FakeClock):
+    """Levels 6 and 7 only from the cutoff date on, which itself counts as new; the count for
+    the AI page goes by the same rule. Without a cutoff date all of them come."""
+    day = datetime(2026, 1, 27)
+    for cutoff in ("2026-01-27", ""):
+        world = _with_cutoff(tmp_path / (cutoff or "none"), fake_clock, cutoff)
+        before = world.dossier(3301, change=day - timedelta(minutes=1))
+        same = world.dossier(3302, change=day)
+        after = world.dossier(3303, change=day + timedelta(days=1))
+        expected = [after, same] if cutoff else [after, same, before]
+        assert _short(world.items(NIGHT, FACTS)) == [
+            *[(d, STEP.INITIAL_FILL, 6) for d in expected],
+            *[(d, STEP.DOCUMENTS, 7) for d in expected],
+            *[(d, STEP.KEY_FACTS, 7) for d in expected],
+        ]
+        count = task_list.initial_fills(world.round, world.book, now=DAY)
+        assert count == len(expected)
+        ledger.close(world.book)
+
+
+def test_cutoff_date_holds_neither_requests_nor_running_nor_prepared_cases(
+    tmp_path: Path, fake_clock: FakeClock
+):
+    """A cutoff date after all files: only the resting case never prepared is left out."""
+    world = _with_cutoff(tmp_path, fake_clock, "2026-12-31")
+    world.dossier(3301, change=RESTING)
+    requested = world.dossier(3302, change=RESTING)
+    world.request("3302.json", dossier_id=requested)
+    running = world.dossier(3303)
+    prepared = world.dossier(3304, filled=True, base=[], change=RESTING)
+    assert _short(world.items()) == [
+        (requested, STEP.INITIAL_FILL, 1),
+        (running, STEP.INITIAL_FILL, 4),
+        (prepared, STEP.UPDATE, 5),
+    ]
+    ledger.close(world.book)
+
+
+def test_old_case_with_a_new_file_stays_due(tmp_path: Path, fake_clock: FakeClock):
+    """A file from after the cutoff date came into an old case: it is still on the list long after
+    `times.active_days`, until the AI has got to it."""
+    world = _with_cutoff(tmp_path, fake_clock, "2026-01-01")
+    taken_up = world.dossier(3301, change=datetime(2019, 5, 6))
+    assert world.items().item == ()
+    world.file(3301, "Nachtrag.txt", "Nachtrag.", date=CHANGE)
+    assert _short(world.items()) == [(taken_up, STEP.INITIAL_FILL, 4)]
+    later = NIGHT + timedelta(days=100)
+    assert _short(world.items(later)) == [(taken_up, STEP.INITIAL_FILL, 6)]
+    ledger.close(world.book)
+
+
+def test_cutoff_date_changes_nothing_without_legacy_prepare(tmp_path: Path, fake_clock: FakeClock):
+    world = _with_cutoff(tmp_path, fake_clock, "2026-01-01", legacy_prepare=False)
+    world.dossier(3301, change=RESTING)  # after the cutoff date, but it rests like all others
+    assert world.items().item == ()
+    ledger.close(world.book)
+
+
 def test_refill_of_a_resting_case_is_legacy(world: World):
     dossier = world.dossier(3301, filled=True, change=RESTING, parts={"key_figures": None})
     (item,) = world.items().item

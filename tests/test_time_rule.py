@@ -182,6 +182,36 @@ def test_active_without_file_is_not_active():
     assert time_rule.is_active(None, around(8, 10), 75) is False
 
 
+# --- Cutoff date for dossiers -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("newest", "before"),
+    [
+        (around(7, 23, 59), True),  # the day before, up to its last minute
+        (around(8, 0), False),  # the cutoff date itself is new, from its first minute
+        (around(8, 23, 59), False),
+        (around(9, 0), False),
+        (datetime(1970, 1, 1), True),
+        (None, False),  # without a file as without a cutoff date
+    ],
+)
+def test_before_the_cutoff_date(newest, before):
+    assert time_rule.before_cutoff(newest, date(2026, 12, 8)) is before
+
+
+def test_without_a_cutoff_date_nothing_is_before_it():
+    assert time_rule.before_cutoff(datetime(1970, 1, 1), None) is False
+    assert time_rule.before_cutoff(None, None) is False
+
+
+def test_cutoff_date_from_the_settings():
+    values = {"ai.legacy_prepare_from": ""}
+    assert time_rule.cutoff_from(values.__getitem__) is None
+    values["ai.legacy_prepare_from"] = "2026-12-08"
+    assert time_rule.cutoff_from(values.__getitem__) == date(2026, 12, 8)
+
+
 # --- Sweep due (system log) -------------------------------------------------------------------
 
 

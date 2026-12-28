@@ -12,7 +12,7 @@ from vbkb.render import case_page, web_pages, wording
 
 INSTRUCTION = "Schreib auf, was dazu bekannt ist."
 REFS = ("_Notes", "_Document_Index", "_Parties")
-MARK = "%% Noch nicht aufbereitet — der Scan-Rechner füllt diese Akte. %%"
+MARK = "%% Noch nicht aufbereitet — die KI hat diese Akte noch nicht gefüllt. %%"
 GERMAN_PAGE = test_locations.GERMAN_PAGE
 
 
@@ -900,7 +900,7 @@ def test_skeleton_and_status_en(tmp_path):
     text = _page(shape)
     assert text.endswith(
         "> [!info] Status: **Projekt**\n\n"
-        "%% Not prepared yet — the scan computer fills this dossier. %%\n"
+        "%% Not prepared yet — the AI has not filled this dossier. %%\n"
     )
     assert case_page.skeleton() in text
 

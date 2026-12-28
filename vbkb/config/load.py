@@ -43,6 +43,7 @@ _EXPECTED = {
     registry.Type.SELECTION: "text",
     registry.Type.OBJECT: "list of objects",
     registry.Type.FIGURE_LIST: "list of whole numbers",
+    registry.Type.DAY: "day (YYYY-MM-DD) as text",
     registry.Type.DATA_LIST: "list of days (YYYY-MM-DD)",
     registry.Type.DATE_PATTERNS: "list of regular expressions as texts",
 }
@@ -238,6 +239,7 @@ def _value(
         registry.Type.PATH,
         registry.Type.PATTERN,
         registry.Type.SELECTION,
+        registry.Type.DAY,
     ):
         if not isinstance(value, str):
             return _wrong(name, kind, value, error)
@@ -251,6 +253,8 @@ def _value(
         if kind is registry.Type.SELECTION and value not in entry.selection:
             allowed = ", ".join(entry.selection)
             error.append(f"{name}: “{value}” is not allowed (allowed: {allowed})")
+        if kind is registry.Type.DAY and value and not _is_day(value):
+            error.append(_no_day(name, value))
         return value
     if kind is registry.Type.FIGURE:
         if isinstance(value, bool) or not isinstance(value, int):
@@ -275,7 +279,7 @@ def _value(
             return _wrong(name, kind, value, error)
         for day in value:
             if not _is_day(day):
-                error.append(f"{name}: “{day}” is not a day in the form YYYY-MM-DD")
+                error.append(_no_day(name, day))
         return list(value)
     if kind is registry.Type.SWITCH:
         if not isinstance(value, bool):
@@ -322,6 +326,10 @@ def _date_pattern_error(pattern: str) -> str:
     if not {"day", "year"} <= groups or len(groups & {"month", "month_name"}) != 1:
         return "needs the groups day, year and either month or month_name"
     return ""
+
+
+def _no_day(name: str, text: str) -> str:
+    return f"{name}: “{text}” is not a day in the form YYYY-MM-DD"
 
 
 def _is_day(text: str) -> bool:

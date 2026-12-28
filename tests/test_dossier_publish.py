@@ -96,7 +96,7 @@ def test_skeleton_shows_only_the_marker(tmp_path):
     assert (
         _page(dossier)
         .rstrip("\n")
-        .endswith("%% Noch nicht aufbereitet — der Scan-Rechner füllt diese Akte. %%")
+        .endswith("%% Noch nicht aufbereitet — die KI hat diese Akte noch nicht gefüllt. %%")
     )
 
 

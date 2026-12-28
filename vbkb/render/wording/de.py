@@ -682,22 +682,22 @@ TEXTS: dict[str, str] = {
     "web.dossier.still_not": "Unterlagen vom {date} noch nicht eingearbeitet",
     "web.dossier.without_keywords": "noch ohne Stichwörter",
     "web.dossier.none_directory": (
-        "Für diesen Vorgang gibt es noch kein Stichwortverzeichnis. Es entsteht von selbst, "
-        "sobald die KI den Vorgang bearbeitet."
+        "Für diesen Vorgang gibt es kein Stichwortverzeichnis. Der Volltext lässt sich trotzdem "
+        "durchsuchen."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 Dokument ist noch nicht im Stichwortverzeichnis. Die Stichwörter kommen von selbst, "
-        "sobald die KI den Vorgang bearbeitet."
+        "1 Dokument ist nicht im Stichwortverzeichnis. Der Volltext lässt sich trotzdem "
+        "durchsuchen."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} Dokumente sind noch nicht im Stichwortverzeichnis. Die Stichwörter kommen von "
-        "selbst, sobald die KI den Vorgang bearbeitet."
+        "{count} Dokumente sind nicht im Stichwortverzeichnis. Der Volltext lässt sich trotzdem "
+        "durchsuchen."
     ),
     "web.index_ref": "[[INDEX|Projektübersicht (INDEX)]]",
     # --- Projektseite `_Project.md`: Status, Platzhalter, Kästen ------------------------------
     "case_page.status": "Status",
     "case_page.filed_under": "Abgelegt unter",
-    "case_page.skeleton": "Noch nicht aufbereitet — der Scan-Rechner füllt diese Akte.",
+    "case_page.skeleton": "Noch nicht aufbereitet — die KI hat diese Akte noch nicht gefüllt.",
     "case_page.still_not_captured": "noch nicht erfasst",
     "case_page.excluded": "Vorgang ausgeschlossen ({date})",
     "case_page.excluded_text": (
@@ -1028,6 +1028,9 @@ TEXTS: dict[str, str] = {
     "ai_report.refill_one": "Nachzufüllen: 1 Akte",
     "ai_report.refill": "Nachzufüllen: {count} Akten",
     "ai_report.legacy": "Archive: {filled} befüllt, {open} offen; {forecast}",
+    "ai_report.legacy_cutoff": (
+        "Archive: {filled} befüllt, {open} offen, {only_text} nur Volltext; {forecast}"
+    ),
     "ai_report.abandoned": "Aufgegebene Akten:",
     "ai_report.abandoned_none": "Aufgegebene Akten: keine",
     "ai_report.forecast.nothing_open": "nichts offen",
@@ -1084,6 +1087,9 @@ TEXTS: dict[str, str] = {
         "aufbereitet (ai.legacy_prepare ist aus)."
     ),
     "web.ai.legacy_state": "{filled} befüllt, {open} offen; {forecast}",
+    "web.ai.legacy_state_cutoff": (
+        "{filled} befüllt, {open} offen, {only_text} nur Volltext; {forecast}"
+    ),
     "web.ai.connector": "KI-Anschluss: {name}",
     "web.ai.fusszeile": (
         "Oben der Stand des Scan-Rechners, darunter die Anzeige des KI-Anschlusses. "
@@ -1677,6 +1683,7 @@ TEXTS: dict[str, str] = {
     "config_reference.type.selection": "Auswahl",
     "config_reference.type.object": "Liste von Objekten",
     "config_reference.type.figure_list": "Liste ganzer Zahlen",
+    "config_reference.type.day": "Tag (JJJJ-MM-TT, leer = keiner)",
     "config_reference.type.data_list": "Liste von Tagen (JJJJ-MM-TT)",
     "config_reference.type.date_patterns": "Liste regulärer Ausdrücke für ein Datum",
     "config_reference.allowed": "erlaubt: {words}",
@@ -1901,8 +1908,17 @@ TEXTS: dict[str, str] = {
     ),
     "config.ai.legacy_prepare": (
         "Die KI bereitet ruhende Vorgänge ohne Akte von selbst auf. Ist das aus, bekommt ein "
-        "solcher Vorgang erst eine Akte, wenn jemand sie anfordert oder sich im Vorgang etwas "
-        "ändert."
+        "solcher Vorgang nur dann eine Akte, wenn jemand sie anfordert oder wenn sich im Vorgang "
+        "etwas ändert und die KI ihn rechtzeitig schafft: Nach einer Änderung kommt er nur dran, "
+        "solange er als aktiv gilt (Vorgabe: 7 Tage), danach ruht er wieder."
+    ),
+    "config.ai.legacy_prepare_from": (
+        "Stichtag für Akten: Ruhende Vorgänge ohne Akte, deren neueste Datei vor diesem Tag "
+        "zuletzt geändert wurde, bereitet die KI nicht von selbst auf. Ihr Volltext bleibt "
+        "erhalten, in der Suche über alle Akten fehlen sie aber. Fertige Akten pflegt die KI "
+        "weiter. Kommt eine Datei ab dem Stichtag dazu, bekommt der Vorgang eine Akte. Es zählt "
+        "das Änderungsdatum der Datei, nicht der Name des Ordners. Leer gilt "
+        "kein Stichtag. Wirkt nur, solange die KI ruhende Vorgänge von selbst aufbereitet."
     ),
     "config.ai.deadline_s": (
         "Dauert eine KI-Sitzung länger als so viele Sekunden, wird sie abgebrochen und gilt als "
@@ -2577,6 +2593,7 @@ TEXTS: dict[str, str] = {
         "selbst aufbereitet."
     ),
     "admin.label.ai.legacy_prepare": "Ruhende Vorgänge ohne Akte von selbst aufbereiten",
+    "admin.label.ai.legacy_prepare_from": "Davon nur Vorgänge mit Dateien ab dem",
     "admin.label.ai.deadline_s": "Zeitlimit je Sitzung",
     "admin.unit.ai.deadline_s": "Sekunden",
     "admin.label.ai.core_document_max_kb": "Auszüge der Kerndokumente je Sitzung",
@@ -3304,6 +3321,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.overview.ai.parties": "Akten, deren Beteiligte nachzuholen sind",
     "admin.ui.overview.ai.archives": "Archive",
     "admin.ui.overview.ai.archives_of": "{{filled}} aufbereitet, {{open}} offen",
+    "admin.ui.overview.ai.archives_only_text": "{{n}} nur Volltext",
     "admin.ui.overview.ai.archives_off": "Archive ohne Akte werden nicht von selbst aufbereitet",
     "admin.ui.overview.ai.change": "KI einstellen",
     "admin.ui.overview.modules.title": "Module",

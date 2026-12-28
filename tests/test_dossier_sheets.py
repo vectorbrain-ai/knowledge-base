@@ -240,7 +240,8 @@ def _dossier(tmp_path) -> Path:
 def test_create_page_is_exclusive(tmp_path):
     dossier = _dossier(tmp_path)
     skeleton = (
-        "---\ntype: X\n---\n\n%% Noch nicht aufbereitet — der Scan-Rechner füllt diese Akte. %%\n"
+        "---\ntype: X\n---\n\n"
+        "%% Noch nicht aufbereitet — die KI hat diese Akte noch nicht gefüllt. %%\n"
     )
     assert dossier_sheets.page_create(dossier, skeleton) is True
     assert dossier_sheets.page_create(dossier, "anders\n") is False

@@ -615,6 +615,16 @@ def test_lists_of_numbers_and_dates_have_their_own_types():
     assert registry.ENTRIES["times.holiday"].type is registry.Type.DATA_LIST
 
 
+def test_cutoff_date_is_a_single_day_empty_by_default():
+    entry = registry.ENTRIES["ai.legacy_prepare_from"]
+    assert entry.type is registry.Type.DAY and entry.default == ""
+    assert load.value_check("ai.legacy_prepare_from", entry, "2025-01-01").value == "2025-01-01"
+    check = load.value_check("ai.legacy_prepare_from", entry, "01.01.2025")
+    assert check.error == (
+        "ai.legacy_prepare_from: “01.01.2025” is not a day in the form YYYY-MM-DD",
+    )
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -627,6 +637,10 @@ def test_lists_of_numbers_and_dates_have_their_own_types():
         ("times.rest_days", [5.5]),
         ("times.holiday", ["24.12.2026"]),
         ("times.holiday", ["2026-02-30"]),
+        ("ai.legacy_prepare_from", "2026-02-30"),
+        ("ai.legacy_prepare_from", "2026"),
+        ("ai.legacy_prepare_from", 2026),
+        ("ai.legacy_prepare_from", ["2026-01-01"]),
         ("times.legacy_window_start", 24),
         ("times.legacy_window_end", -1),
         ("times.legacy_rest_days", [7]),
@@ -681,6 +695,8 @@ def test_nonsensical_value_is_an_error_with_the_name(name, value):
         ("times.rest_days", []),
         ("times.rest_days", [0, 6]),
         ("times.holiday", ["2026-12-25", "2027-01-01"]),
+        ("ai.legacy_prepare_from", ""),
+        ("ai.legacy_prepare_from", "2024-02-29"),
         ("times.legacy_window_start", 23),
         ("times.legacy_window_end", 0),
         ("times.legacy_rest_days", []),

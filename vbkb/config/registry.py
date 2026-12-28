@@ -50,6 +50,7 @@ class Type(enum.StrEnum):
     SELECTION = "selection"  # only the allowed words
     OBJECT = "object"  # list of objects with the fields of a part
     FIGURE_LIST = "figure_list"  # list of whole numbers
+    DAY = "day"  # Text; one day as YYYY-MM-DD, empty = none
     DATA_LIST = "data_list"  # list of days as YYYY-MM-DD
     DATE_PATTERNS = "date_patterns"  # list of regular expressions for a date, see `MONTH_NAME`
 
@@ -113,6 +114,10 @@ def _comma(default: float, **limits: float) -> Entry:
 
 def _figures(default: list[int], **limits: float) -> Entry:
     return _e(Type.FIGURE_LIST, default, **limits)
+
+
+def _day() -> Entry:
+    return _e(Type.DAY, "")
 
 
 def _data() -> Entry:
@@ -309,6 +314,7 @@ _ENTRIES: dict[str, Entry] = {
     "ai.connector": _text("opencode"),
     "ai.quota": _text("budget"),
     "ai.legacy_prepare": _switch(True),
+    "ai.legacy_prepare_from": _day(),
     "ai.deadline_s": _figure(7200, smallest=1),
     "ai.core_document_max_kb": _figure(150, smallest=1),
     "ai.skill_initial_fill": _by_language(Type.TEXT),

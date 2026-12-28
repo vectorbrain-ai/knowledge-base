@@ -659,22 +659,20 @@ TEXTS: dict[str, str] = {
     "web.dossier.still_not": "Papers from {date} not yet incorporated",
     "web.dossier.without_keywords": "no keywords yet",
     "web.dossier.none_directory": (
-        "There is no keyword index for this case yet. It is created automatically as "
-        "soon as the AI works on the case."
+        "There is no keyword index for this case. Its full text can be searched all the same."
     ),
     "web.dossier.nachzuegler_a": (
-        "1 document is not in the keyword index yet. The keywords are added automatically as "
-        "soon as the AI works on the case."
+        "1 document is not in the keyword index. Its full text can be searched all the same."
     ),
     "web.dossier.nachzuegler_more": (
-        "{count} documents are not in the keyword index yet. The keywords are added "
-        "automatically as soon as the AI works on the case."
+        "{count} documents are not in the keyword index. Their full text can be searched all "
+        "the same."
     ),
     "web.index_ref": "[[INDEX|Project overview (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
     "case_page.status": "Status",
     "case_page.filed_under": "Filed under",
-    "case_page.skeleton": "Not prepared yet — the scan computer fills this dossier.",
+    "case_page.skeleton": "Not prepared yet — the AI has not filled this dossier.",
     "case_page.still_not_captured": "not captured yet",
     "case_page.excluded": "Case excluded ({date})",
     "case_page.excluded_text": (
@@ -990,6 +988,9 @@ TEXTS: dict[str, str] = {
     "ai_report.refill_one": "To be refilled: 1 dossier",
     "ai_report.refill": "To be refilled: {count} dossiers",
     "ai_report.legacy": "Archived cases: {filled} filled, {open} open; {forecast}",
+    "ai_report.legacy_cutoff": (
+        "Archived cases: {filled} filled, {open} open, {only_text} full text only; {forecast}"
+    ),
     "ai_report.abandoned": "Abandoned dossiers:",
     "ai_report.abandoned_none": "Abandoned dossiers: none",
     "ai_report.forecast.nothing_open": "nothing open",
@@ -1044,6 +1045,9 @@ TEXTS: dict[str, str] = {
         "their own (ai.legacy_prepare is off)."
     ),
     "web.ai.legacy_state": "{filled} filled, {open} open; {forecast}",
+    "web.ai.legacy_state_cutoff": (
+        "{filled} filled, {open} open, {only_text} full text only; {forecast}"
+    ),
     "web.ai.connector": "AI connector: {name}",
     "web.ai.fusszeile": (
         "At the top the state of the scan computer, below it the display of the AI connector. "
@@ -1619,6 +1623,7 @@ TEXTS: dict[str, str] = {
     "config_reference.type.selection": "Selection",
     "config_reference.type.object": "List of objects",
     "config_reference.type.figure_list": "List of whole numbers",
+    "config_reference.type.day": "Day (YYYY-MM-DD, empty = none)",
     "config_reference.type.data_list": "List of days (YYYY-MM-DD)",
     "config_reference.type.date_patterns": "List of regular expressions for a date",
     "config_reference.allowed": "allowed: {words}",
@@ -1834,7 +1839,18 @@ TEXTS: dict[str, str] = {
     ),
     "config.ai.legacy_prepare": (
         "The AI prepares dormant cases without a dossier on its own. If this is off, such a case "
-        "only gets a dossier when somebody requests it or something changes in the case."
+        "only gets a dossier when somebody requests it, or when something changes in the case and "
+        "the AI gets to it in time: after a change it has its turn only while it counts as active "
+        "(default: 7 days), then it rests again."
+    ),
+    "config.ai.legacy_prepare_from": (
+        "Cutoff date for dossiers: dormant cases without a dossier whose newest file was last "
+        "changed before this day are not prepared by the AI on its own. Their full text "
+        "stays, but a search across all dossiers does not find them. Finished dossiers are "
+        "still kept up to date. If a file from this day or later is added, the case gets a "
+        "dossier. What counts is the date the file was changed, not the name of the folder. "
+        "Empty means no cutoff date. Only has an effect while the AI prepares dormant cases on "
+        "its own."
     ),
     "config.ai.deadline_s": (
         "If an AI session takes longer than this many seconds, it is broken off and counts as "
@@ -2501,6 +2517,7 @@ TEXTS: dict[str, str] = {
         "yet."
     ),
     "admin.label.ai.legacy_prepare": "Prepare dormant cases without a dossier on its own",
+    "admin.label.ai.legacy_prepare_from": "Of these only cases with files from",
     "admin.label.ai.deadline_s": "Time limit per session",
     "admin.unit.ai.deadline_s": "seconds",
     "admin.label.ai.core_document_max_kb": "Excerpts of the core documents per session",
@@ -3216,6 +3233,7 @@ TEXTS: dict[str, str] = {
     "admin.ui.overview.ai.parties": "Dossiers whose parties are to be caught up on",
     "admin.ui.overview.ai.archives": "Archived cases",
     "admin.ui.overview.ai.archives_of": "{{filled}} prepared, {{open}} open",
+    "admin.ui.overview.ai.archives_only_text": "{{n}} full text only",
     "admin.ui.overview.ai.archives_off": (
         "archived cases without a dossier are not prepared on their own"
     ),

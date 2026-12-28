@@ -1,7 +1,9 @@
-"""Time rule: quiet window, rest days, holidays, legacy window, "active" and "sweep due".
+"""Time rule: quiet window, rest days, holidays, legacy window, "active", cutoff date and
+"sweep due".
 
-Pure: time, settings and system events are passed in. `quiet_rest`, `legacy_from` and `wake_from`
-fill `Rest` and `Wake` from a function that gives the value of a setting.
+Pure: time, settings and system events are passed in. `quiet_rest`, `legacy_from`, `wake_from` and
+`cutoff_from` fill `Rest`, `Wake` and the cutoff date from a function that gives the value of a
+setting.
 
 The day of a daily share runs 24 hours from the start of the quiet window (`day_key`,
 `next_day`); the quota calculators share these helpers and `next_window_start`.
@@ -170,6 +172,17 @@ def is_active(newest_file: datetime | None, now: datetime, active_days: int) -> 
     return now - newest_file <= timedelta(days=active_days)
 
 
+def before_cutoff(newest_file: datetime | None, cutoff: date | None) -> bool:
+    """Whether the newest file of a case is from before the cutoff date (`cutoff_from`), whose own
+    day counts as new. Never without a cutoff date or without a file.
+
+    A resting case never prepared that lies before it gets its full text, but no dossier on its
+    own; for running, prepared and requested cases do not ask."""
+    if newest_file is None or cutoff is None:
+        return False
+    return newest_file.date() < cutoff
+
+
 def sweep_due(now: datetime, times: Rest, last_sweep: datetime | None) -> bool:
     """Whether a sweep is due now in the quiet window; `last_sweep` stands in the system log."""
     if not in_quiet_window(now, times):
@@ -204,6 +217,13 @@ def quiet_rest(value: Callable[[str], Any]) -> Rest:
         rest_days=frozenset(value("times.rest_days")),
         holiday=frozenset(date.fromisoformat(day) for day in value("times.holiday")),
     )
+
+
+def cutoff_from(value: Callable[[str], Any]) -> date | None:
+    """The cutoff date for `before_cutoff` from `ai.legacy_prepare_from`, none if that is empty;
+    `value` as in `quiet_rest`."""
+    day = value("ai.legacy_prepare_from")
+    return date.fromisoformat(day) if day else None
 
 
 def legacy_from(value: Callable[[str], Any]) -> Rest:

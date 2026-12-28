@@ -474,6 +474,7 @@ const CONTROLS = {
   selection: selectionControl,
   list: listControl,
   date_patterns: listControl,
+  day: dayControl,
   data_list: listControl,
   object: objectControl,
   figure_list: (spot) => (isDays(spot.key) ? daysControl(spot) : listControl(spot)),
@@ -653,6 +654,32 @@ function daysControl(spot) {
     box.append(button(t(text), press, attributes));
   });
   return box;
+}
+
+// One day, or none: emptied, the field gives an empty text.
+function dayControl(spot) {
+  const input = h("input", named(spot, { type: "date", max: "9999-12-31" }));
+  let taken = spot.value ?? "";
+  input.value = taken;
+  // Half a date reads as empty, and while the year is being typed the browser already reports days
+  // such as 0002-12-24.
+  const halfTyped = () => input.validity.badInput || (input.value !== "" && input.value < "1000");
+  const enter = () => {
+    if (halfTyped() || input.value === taken) return;
+    taken = input.value;
+    spot.set(taken, spot.id);
+  };
+  // Emptied part by part, the browser reports a change only for the first part; the rest is taken
+  // over here.
+  const leave = () => {
+    if (!halfTyped()) return enter();
+    input.value = taken;
+    spot.reject(t("admin.ui.field.kept", { value: taken || t("admin.ui.value.empty") }));
+  };
+  unfinished.set(input, () => halfTyped() || input.value !== taken);
+  input.addEventListener("change", () => whenSettled(enter));
+  input.addEventListener("blur", () => whenSettled(leave));
+  return input;
 }
 
 // Words, days or numbers as small boxes, with an input for the next one.
@@ -2431,6 +2458,8 @@ function aiWork({ run_end: sessions, requests, maintenance, parties, initial_fil
   );
   const waiting = requests.map(({ dossier, wait }) => h("span", { class: "sub" }, dossier, waits(wait)));
   const rest = legacy ? t("admin.ui.overview.ai.archives_of", { filled: legacy.filled, open: legacy.open }) : t("admin.ui.overview.ai.archives_off");
+  // Only with a cutoff date.
+  const onlyText = legacy?.only_text != null ? t("admin.ui.overview.ai.archives_only_text", { n: legacy.only_text }) : null;
   return factList(
     factLine(t("admin.ui.overview.ai.sessions"), [String(sessions.length), running]),
     factLine(t("admin.ui.overview.ai.requests"), [String(requests.length), waiting]),
@@ -2438,6 +2467,7 @@ function aiWork({ run_end: sessions, requests, maintenance, parties, initial_fil
     parties ? factLine(t("admin.ui.overview.ai.parties"), String(parties)) : null,
     factLine(t("admin.ui.overview.ai.archives"), [
       rest,
+      onlyText ? h("span", { class: "sub" }, onlyText) : null,
       legacy?.forecast ? h("span", { class: "sub" }, legacy.forecast) : null,
       waits(archives),
     ]),

@@ -591,11 +591,13 @@ class AiRequest:
 
 @dataclass(frozen=True)
 class AiLegacy:
-    """The dormant cases, when "prepare legacy" is on: filled, open, forecast."""
+    """The dormant cases, when "prepare legacy" is on: filled, open, forecast; `only_text`: those
+    from before the cutoff date, which are neither (empty: no cutoff date is set)."""
 
     filled: int
     open: int
     forecast: str
+    only_text: int | None = None
 
 
 @dataclass(frozen=True)
@@ -726,11 +728,13 @@ def ai_page(*, names: Names, page: AiPage, now: datetime) -> str:
     if page.legacy is None:
         legacy = wording.text("web.ai.legacy_rests")
     else:
+        cutoff = page.legacy.only_text is not None
         legacy = wording.text(
-            "web.ai.legacy_state",
+            "web.ai.legacy_state_cutoff" if cutoff else "web.ai.legacy_state",
             filled=page.legacy.filled,
             open=page.legacy.open,
             forecast=page.legacy.forecast,
+            only_text=page.legacy.only_text,
         )
     parts.append(paragraph(wording.text("web.ai.legacy"), legacy))
 

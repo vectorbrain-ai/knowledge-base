@@ -171,6 +171,50 @@ def test_every_type_has_a_control():
     assert controls >= {kind.value for kind in registry.Type}
 
 
+@pytest.mark.parametrize(
+    ("typed", "incomplete", "left_incomplete", "taken"),
+    [
+        ("2025-01-01", False, False, ["2025-01-01"]),
+        ("", False, False, [""]),  # emptied: no cutoff date any more
+        # Emptied part by part: the browser reports only the first part, the rest still stands.
+        ("", True, False, [""]),
+        ("", True, True, []),  # half a date reads as empty, but is none
+        ("0002-12-24", False, False, []),  # the year is still being typed
+        ("2024-06-30", False, False, []),  # unchanged
+    ],
+)
+def test_field_for_a_day_can_be_emptied(typed, incomplete, left_incomplete, taken):
+    if not shutil.which("node"):
+        pytest.skip("needs Node.js")
+    code = f"""
+const heard = {{}};
+const input = {{ validity: {{ badInput: false }} }};
+input.addEventListener = (name, act) => (heard[name] = act);
+const h = () => input;
+const named = () => ({{}});
+const whenSettled = (work) => work();
+const unfinished = new WeakMap();
+const t = (key) => key;
+{_plain_function("dayControl")}
+const sets = [];
+const set = (value) => sets.push(value);
+dayControl({{ id: "x", value: "2024-06-30", set, reject: () => {{}} }});
+input.value = {json.dumps(typed)};
+input.validity.badInput = {json.dumps(incomplete)};
+heard.change();
+input.validity.badInput = {json.dumps(left_incomplete)};
+heard.blur();
+console.log(JSON.stringify([sets, input.value]));
+"""
+    done = subprocess.run(["node", "-"], input=code.encode(), capture_output=True, timeout=60)
+    assert done.returncode == 0, done.stderr.decode()
+    assert json.loads(done.stdout) == [taken, taken[0] if taken else "2024-06-30"]
+
+
+def test_overview_names_the_cases_with_full_text_only():
+    assert "legacy.only_text" in _plain_function("aiWork")
+
+
 def test_every_widget_has_a_view():
     drawn = set(re.findall(r"^  (\w+):", _block("WIDGETS"), re.M))
     used = {section.widget for page in pages.PAGES for section in page.sections} - {""}

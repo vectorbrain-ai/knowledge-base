@@ -779,9 +779,10 @@ def test_all_in_directory_no_note_empty_list_counts_as_done():
 def test_without_directory_note_twice_on_top_and_above_the_file_list():
     page = _keyword_dossier([_file("a.pdf", "1")], {}, {"1"})
     hint = (
-        "Für diesen Vorgang gibt es noch kein Stichwortverzeichnis. Es entsteht von selbst, "
-        "sobald die KI den Vorgang bearbeitet."
+        "Für diesen Vorgang gibt es kein Stichwortverzeichnis. Der Volltext lässt sich trotzdem "
+        "durchsuchen."
     )
+    assert "von selbst" not in page  # an old case may never get one (`ai.legacy_prepare_from`)
     assert page.count(hint) == 2
     assert "noch ohne Stichwörter" not in page
 
@@ -791,15 +792,15 @@ def test_partial_note_counts_and_marks_the_latecomers():
     files = [_file(f"{n}.pdf", n) for n in "1234"]
     page = _keyword_dossier(files, {"1": ["x"], "2": ["y"]}, set("1234"))
     more = (
-        '<p class="hint">2 Dokumente sind noch nicht im Stichwortverzeichnis. Die Stichwörter '
-        "kommen von selbst, sobald die KI den Vorgang bearbeitet.</p>"
+        '<p class="hint">2 Dokumente sind nicht im Stichwortverzeichnis. Der Volltext lässt '
+        "sich trotzdem durchsuchen.</p>"
     )
     assert page.count(more) == 2
     assert page.count("noch ohne Stichwörter") == 2
     page = _keyword_dossier(files, {"1": ["x"], "2": ["y"], "3": ["z"]}, set("1234"))
     one = (
-        '<p class="hint">1 Dokument ist noch nicht im Stichwortverzeichnis. Die Stichwörter '
-        "kommen von selbst, sobald die KI den Vorgang bearbeitet.</p>"
+        '<p class="hint">1 Dokument ist nicht im Stichwortverzeichnis. Der Volltext lässt '
+        "sich trotzdem durchsuchen.</p>"
     )
     assert page.count(one) == 2
     assert page.count("noch ohne Stichwörter") == 1
@@ -1145,7 +1146,7 @@ def test_free_folder_shows_only_the_files_tab_active():
 
 def test_note_above_the_case_view_and_below_the_files_heading():
     page = _keyword_dossier([_file("a.pdf", "1")], {}, {"1"})
-    hint = '<p class="hint">Für diesen Vorgang gibt es noch kein Stichwortverzeichnis.'
+    hint = '<p class="hint">Für diesen Vorgang gibt es kein Stichwortverzeichnis.'
     assert f'<div id="view-hub" class="view active">{hint}' in page
     assert f"dedupliziert)</h2>{hint}" in page
 
