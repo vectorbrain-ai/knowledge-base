@@ -8,6 +8,7 @@ start page.
 import dataclasses
 import json
 import re
+import unicodedata
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -257,6 +258,27 @@ def test_list_shows_only_given_cases_titled_by_type():
     assert "Eingearbeitet bis" in page
 
 
+def test_filed_under_only_when_a_case_has_a_folder_above():
+    first, second = _lines(("1", "Scheidung"), ("2", "Halle"))
+    nfd = unicodedata.normalize("NFD", "2024 › Müller, Anna")
+    columns = [web_pages.Column("customer", "Auftraggeber")]
+    lines = [dataclasses.replace(first, filed_under=nfd), second]
+    page = _list(kind="Projekt", lines=lines, columns=columns)
+    assert "<th>Name</th><th>Abgelegt unter</th><th>Auftraggeber</th>" in page
+    assert f"<td>{nfd}</td>" in page
+    assert 'data-search="1 scheidung 2024 › müller, anna "' in page
+    assert "Nr, Name, Abgelegt unter oder Auftraggeber suchen" in page
+    assert [z.count("<td") for z in page.split("<tr")[2:]] == [6, 6]
+    assert "Abgelegt unter" not in _list(kind="Projekt", lines=[first, second], columns=columns)
+
+
+def test_filed_under_is_shown_literally_in_the_list():
+    (line,) = _lines(("1", "A"))
+    line = dataclasses.replace(line, filed_under="<b>*x*</b> [[y]]")
+    page = _list(kind="Projekt", lines=[line])
+    assert "<td>&lt;b&gt;*x*&lt;/b&gt; [[y]]</td>" in page
+
+
 def test_list_escapes_names():
     lines = [web_pages.Line("1", "<b>&\"x'", "../P/1/_Project.html")]
     page = _list(kind="P", lines=lines)
@@ -454,6 +476,12 @@ def test_markdown_escapes_everything():
     assert "<u>" not in result
     assert "&lt;script&gt;" in result
     assert "<code>&lt;i&gt;</code>" in result
+
+
+def test_markdown_shows_a_numeric_character_reference_as_its_character():
+    assert web_pages.markdown_html("&#42;x&#42; `&#42;`") == (
+        "<p>&#42;x&#42; <code>&amp;#42;</code></p>"
+    )
 
 
 def test_markdown_nested_list_and_headings():
@@ -939,6 +967,28 @@ def test_list_in_the_shape_of_the_recording():
     ) in page
     assert page.index(">6440<") < page.index(">6378<")
     assert "th._asc" in page  # columns sortable as in the recording
+
+
+def test_search_ignores_the_unicode_form():
+    """Search text and what is typed are compared in normal form; ß stays, as in the browser."""
+    name = unicodedata.normalize("NFD", "Maß Vergütung")
+    event = web_pages.activity(_ledger(), now=NOW, days=30)[0]
+    series = SimpleNamespace(
+        rel_path=name,
+        count=3,
+        pattern="a_#.pdf",
+        period=SimpleNamespace(from_=NOW.date(), until=NOW.date()),
+    )
+    typed = ".value.toLowerCase().normalize('NFC')"
+    events = [dataclasses.replace(event, folder_name=name)]
+    for page, wanted, times in (
+        (_list(kind="Projekt", lines=_lines(("1", name))), "1 maß vergütung", 1),
+        (_activity(events=events, days=30), "maß vergütung", 1),
+        (_dossier(files=[_file(f"{name}/a.pdf")], series_list=[series]), "maß vergütung", 2),
+    ):
+        assert page.count(f'data-search="{wanted}') == times
+        assert typed in page
+    assert name in page  # shown and linked as on the server
 
 
 def test_activity_with_timeline_and_filter_by_type():

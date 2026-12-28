@@ -84,7 +84,8 @@ def _sources(values: Mapping[str, Any]) -> Iterator[str]:
         pattern = source["number_pattern"]
         if not source["only_text"]:
             if not pattern:
-                yield _required(f"{location}.number_pattern")
+                if source["without_number"] != "as_case":
+                    yield _required(f"{location}.number_pattern")
             elif "number" not in re.compile(pattern).groupindex:
                 yield (
                     f"{location}.number_pattern: group (?P<number>…) missing — the source "
@@ -224,6 +225,15 @@ def _lists(values: Mapping[str, Any]) -> Iterator[str]:
                 f"dossier.refill[{i}]: dossier.page has no part „{order['part']}“ — the entry "
                 "has no effect"
             )
+    if (
+        not values["read.core_documents"]
+        and values["ai.connector"]
+        and any(not source["only_text"] for source in values["storage.sources"])
+        and any(section["source"] == "ai" for section in values["dossier.page"])
+    ):
+        yield (
+            "read.core_documents is empty — new documents do not lead to an update of the dossiers"
+        )
 
 
 # --- Features ---------------------------------------------------------------------------------

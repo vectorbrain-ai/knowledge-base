@@ -29,6 +29,8 @@
     "max_mb": 50,
     "_per_day": "Whole number (at least 0). A person may store at most this many files per calendar day, counted separately for mail and Telegram; 0 = none.",
     "per_day": 50,
+    "_blocked_folders": "Switch (true or false). On = files from the road may also go into folders that are blocked or excluded from reading in. Off = the file is not stored there, and the sender is told that the folder does not exist; only the log names the real reason.",
+    "blocked_folders": true,
     "_locked": "List of texts. Mail addresses and Telegram identifiers from which nothing is stored any more. Taking back what a person stored also locks that person, who then appears here too.",
     "locked": []
   }

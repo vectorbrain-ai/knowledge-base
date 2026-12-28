@@ -6,7 +6,10 @@ What the acceptance cases show in the memory (dossier renamed, notes carried alo
 by the work step `dossier_assignment`; here is the decision it builds on.
 """
 
+import unicodedata
 from pathlib import Path, PureWindowsPath
+
+import pytest
 
 from vbkb.config import registry
 from vbkb.rules import key_rule
@@ -27,19 +30,35 @@ SOURCES = [
 ]
 
 
-def key(dossier_id, kind="Projekt", folder_name=None, identifier=None):
+VOLUME, SECOND = Path("/server/Projekte"), Path("/server/Zweites")
+
+
+def volume(path):
+    return next((root for root in (VOLUME, SECOND) if path.is_relative_to(root)), None)
+
+
+def key(dossier_id, kind="Projekt", folder_name=None, identifier=None, root=VOLUME):
     return dossier_key.Key(
         dossier_id=dossier_id,
         number=None,
         type=kind,
-        path=None,
+        path=root / folder_name if root and folder_name else None,
         folder_name=folder_name,
         folder_identifier=identifier,
     )
 
 
-def folder(folder_name, identifier=None, kind="Projekt", known=None):
-    return key_rule.Folder(type=kind, folder_name=folder_name, identifier=identifier, known=known)
+def folder(
+    folder_name, identifier=None, kind="Projekt", known=None, was_read_last=None, root=VOLUME
+):
+    return key_rule.Folder(
+        type=kind,
+        folder_name=folder_name,
+        path=root / folder_name,
+        identifier=identifier,
+        known=known,
+        was_read_last=was_read_last,
+    )
 
 
 def assign(o, *items):
@@ -72,6 +91,20 @@ def test_rel_path_is_case_exact_and_type_is_part_of_it():
     assert assign(folder("6405 Musterdorf", kind="Angebot"), s).rule is R.NEW
 
 
+def test_folders_that_differ_only_in_unicode_form_get_two_dossiers():
+    composed = "6405 M\u00fcnster"
+    decomposed = unicodedata.normalize("NFD", composed)
+    folders = [folder(composed, "7"), folder(decomposed, "8")]
+    first = key(A, folder_name=composed, identifier="7")
+    new = key_rule.distribute(folders, [first], SOURCES, volume=volume)
+    assert [z.rule for z in new] == [R.REL_PATH, R.NEW]
+    both = [first, key(B, folder_name=decomposed, identifier="8")]
+    assert [z.dossier_id for z in key_rule.distribute(folders, both, SOURCES, volume=volume)] == [
+        A,
+        B,
+    ]
+
+
 def test_a13_key_without_identifier_finds_its_path():
     z = assign(folder("3918 Halmstedt", "55"), key(A, folder_name="3918 Halmstedt"))
     assert (z.rule, z.dossier_id) == (R.REL_PATH, A)
@@ -80,10 +113,21 @@ def test_a13_key_without_identifier_finds_its_path():
 def test_two_keys_on_the_same_path_new_dossier():
     z = assign(
         folder("6405 Musterdorf", "7"),
-        key(A, folder_name="6405 Musterdorf", identifier="7"),
+        key(A, folder_name="6405 Musterdorf", identifier="9"),
         key(B, folder_name="6405 Musterdorf"),
     )
     assert z == key_rule.Assignment(rule=R.NEW)
+    both = [key(i, folder_name="6405 Musterdorf", identifier="7") for i in (A, B)]
+    assert assign(folder("6405 Musterdorf", "7"), *both).rule is R.NEW
+
+
+def test_two_keys_on_the_same_path_the_one_with_the_identifier_counts():
+    z = assign(
+        folder("6405 Musterdorf", "7"),
+        key(A, folder_name="6405 Musterdorf", identifier="7"),
+        key(B, folder_name="6405 Musterdorf"),
+    )
+    assert z == key_rule.Assignment(rule=R.REL_PATH, dossier_id=A)
 
 
 def test_a1_a11_renamed_same_number_same_dossier():
@@ -174,7 +218,7 @@ def test_a3_without_key_new_dossier():
 
 
 def distribute(items, *key_list):
-    return key_rule.distribute(items, key_list, SOURCES)
+    return key_rule.distribute(items, key_list, SOURCES, volume=volume)
 
 
 def test_a3_same_number_three_folders_three_dossiers():
@@ -242,6 +286,137 @@ def test_deleted_and_recreated_under_old_name_same_dossier():
     assert distribute([folder("6405 Musterdorf", "9")], s)[0].dossier_id == A
 
 
+def test_identifier_of_another_dossier_never_gets_the_one_on_the_path():
+    s = [
+        key(A, folder_name="001 Beratung", identifier="7"),
+        key(B, folder_name="002 Beratung", identifier="8"),
+    ]
+    assert distribute([folder("001 Beratung", "8")], *s)[0].rule is R.NEW
+
+
+def test_two_dossiers_on_the_path_the_one_with_the_identifier_counts():
+    s = [
+        key(A, folder_name="001 Beratung", identifier="7"),
+        key(B, folder_name="002 Beratung", identifier="8"),
+        key(C, folder_name="001 Beratung", identifier="8"),
+    ]
+    assert distribute([folder("001 Beratung", "8")], *s)[0].dossier_id == C
+
+
+def test_two_dossiers_on_the_path_unknown_identifier_the_one_read_last_counts():
+    """A backup restored after a dossier was displaced: the folder keeps its dossier."""
+    s = [
+        key(A, folder_name="001 Beratung", identifier="7"),
+        key(C, folder_name="001 Beratung", identifier="8"),
+    ]
+    assert distribute([folder("001 Beratung", "108", was_read_last=C)], *s)[0].dossier_id == C
+    other = key(B, folder_name="002 Beratung", identifier="9")
+    assert distribute([folder("001 Beratung", "9", was_read_last=C)], *s, other)[0].rule is R.NEW
+
+
+def test_new_folder_on_the_name_of_a_renamed_one_gets_its_own_dossier():
+    """Without a number the renamed folder does not find its dossier again; its identifier still
+    shows that the folder on the old path is another one."""
+    s = key(A, folder_name="Meyer", identifier="7")
+    new = key_rule.Assignment(rule=R.NEW, owner="Meyer, Anna")
+    items = [folder("Meyer", "8", was_read_last=A), folder("Meyer, Anna", "7")]
+    same_run = distribute(items, s)
+    assert same_run == (new, key_rule.Assignment(rule=R.NEW))
+    assert distribute(items[::-1], s) == same_run[::-1]
+    own = key(B, folder_name="Meyer, Anna", identifier="7")
+    assert distribute(items, s, own) == (new, key_rule.Assignment(rule=R.REL_PATH, dossier_id=B))
+
+
+def test_folder_only_seen_in_this_run_proves_the_rename_and_gets_no_result():
+    s = [
+        key(A, folder_name="Meyer", identifier="7"),
+        key(B, folder_name="Meyer, Anna", identifier="7"),
+    ]
+    here, anna, bo = folder("Meyer", "8"), folder("Meyer, Anna", "7"), folder("Meyer, Bo", "7")
+
+    def with_seen(*seen):
+        return key_rule.distribute([here], s, SOURCES, volume=volume, seen=seen)
+
+    assert with_seen(anna) == (key_rule.Assignment(rule=R.NEW, owner="Meyer, Anna"),)
+    for seen in ((), (anna, bo), (folder("Meyer, Anna", "9"),)):
+        assert with_seen(*seen) == (key_rule.Assignment(rule=R.REL_PATH, dossier_id=A),)
+
+
+def test_renamed_twice_the_folder_of_today_counts():
+    s = [
+        key(A, folder_name="Meyer", identifier="7"),
+        key(B, folder_name="Meyer, Anna", identifier="7"),
+    ]
+    result = distribute([folder("Meyer", "8"), folder("Meyer, Anna-Lena", "7")], *s)
+    assert result[0] == key_rule.Assignment(rule=R.NEW, owner="Meyer, Anna-Lena")
+
+
+@pytest.mark.parametrize(
+    ("items", "more"),
+    [
+        ([folder("Meyer", None), folder("Meyer, Anna", "7")], []),
+        ([folder("Meyer", "8"), folder("Meyer, Anna", None)], []),
+        ([folder("Meyer", "8"), folder("Meyer, Anna", "7", kind="Angebot")], []),
+        ([folder("Meyer", "8")], [key(B, folder_name="Meyer, Anna", identifier="7")]),
+        ([folder("Meyer", "8"), folder("Meyer, Anna", "7"), folder("Meyer, Bo", "7")], []),
+        ([folder("Meyer", "8"), folder("Zaun", "7")], [key(B, folder_name="Zaun", identifier="9")]),
+        ([folder("Meyer", "8"), folder("Zaun", "7")], [key(B, folder_name="Zaun")]),
+        ([folder("Meyer", "8"), folder("Zaun", "9")], [key(B, folder_name="Zaun", identifier="7")]),
+        ([folder("Meyer", "8", known=A), folder("Zaun", "7")], []),
+    ],
+    ids=[
+        "no identifier on the path",
+        "no identifier on the other",
+        "folder of another type",
+        "only a second key, may be the earlier name",
+        "two carry it",
+        "other dossier there before",
+        "dossier without identifier there before",
+        "all identifiers new",
+        "unchanged by its time",
+    ],
+)
+def test_without_proof_of_a_rename_the_folder_keeps_the_dossier_on_its_path(items, more):
+    s = key(A, folder_name="Meyer", identifier="7")
+    assert distribute(items, s, *more)[0].dossier_id == A
+
+
+@pytest.mark.parametrize("last", [SECOND, Path("/server/frueher"), None])
+def test_only_a_folder_on_the_volume_of_the_dossier_proves_a_rename(last):
+    """On another volume, after the volume was renamed or without a path: no proof."""
+    s = key(A, folder_name="Meyer", identifier="7", root=last)
+    items = [folder("Meyer", "8"), folder("Meyer, Anna", "7")]
+    assert distribute(items, s)[0].dossier_id == A
+
+
+def test_same_identifier_on_another_volume_does_not_hide_the_rename():
+    s = key(A, folder_name="Meyer", identifier="7")
+    items = [folder("Meyer", "8"), folder("Meyer, Anna", "7"), folder("Zaun", "7", root=SECOND)]
+    assert distribute(items, s)[0] == key_rule.Assignment(rule=R.NEW, owner="Meyer, Anna")
+
+
+def test_dossier_without_identifier_stays_on_its_path():
+    s = key(A, folder_name="Meyer")
+    assert distribute([folder("Meyer", "8"), folder("Meyer, Anna", "7")], s)[0].dossier_id == A
+
+
+def test_shifted_identifiers_are_no_rename():
+    """A mount that counts its identifiers itself: the last one is not taken for a renamed one."""
+    s = [
+        key(A, folder_name="1001 A", identifier="1"),
+        key(B, folder_name="1002 B", identifier="2"),
+        key(C, folder_name="1003 C", identifier="3"),
+    ]
+    items = [folder("1001 A", "2"), folder("1002 B", "3"), folder("1003 C", "4")]
+    assert [z.dossier_id for z in distribute(items, *s)] == [None, None, C]
+
+
+def test_other_folder_only_when_both_identifiers_are_known():
+    assert key_rule.other_folder("7", "8")
+    assert not key_rule.other_folder("7", "7")
+    assert not key_rule.other_folder(None, "8") and not key_rule.other_folder("7", "")
+
+
 # --- Dossier name by the bracket rule -----------------------------------------------------------
 
 
@@ -295,6 +470,17 @@ def test_marker_fits_each_of_the_three_names_ignoring_case():
         assert key_rule.fits(name, GUARANTEE, A), name
     assert not key_rule.fits(f"4711 Garantiearbeiten ({B})", GUARANTEE, A)
     assert not key_rule.fits("4711 Garantie", GUARANTEE, A)
+
+
+def test_names_are_composed_whatever_form_the_server_has():
+    composed = PureWindowsPath("P:/Projekte/Büro Núñez/4711 Müller")
+    path = PureWindowsPath(unicodedata.normalize("NFD", str(composed)))
+    names = ("4711 Müller", "4711 Müller (Büro Núñez)", f"4711 Müller ({A})")
+    assert key_rule.names(path, A) == key_rule.names(composed, A) == names
+    assert key_rule.dossier_name(path, A, {names[0]: B}) == names[1]
+    for name in names:
+        assert key_rule.fits(name, path, A)
+        assert not key_rule.fits(unicodedata.normalize("NFD", name), path, A)
 
 
 def test_rule_is_pure_and_takes_paths_as_paths():

@@ -49,6 +49,19 @@ DEFAULTS: dict[str, object] = {
         "co",
         "and",
     ],
+    "structure.office_words": [
+        "template",
+        "templates",
+        "office",
+        "staff",
+        "admin",
+        "archive",
+        "misc",
+        "holiday",
+        "holidays",
+        "test",
+    ],
+    "structure.template_words": ["template"],
     "features.parties.postal_code_pattern": r"[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}",
     "dossier.misc_caption": "Misc",
     "ai.skill_initial_fill": "{tag}-initial-fill",
@@ -442,6 +455,7 @@ TEXTS: dict[str, str] = {
     "start_check.not_writable": "not writable",
     "start_check.none_folder": "not a folder",
     "start_check.volume_empty": "empty",
+    "start_check.volume_without_folders": "contains no subfolders",
     "start_check.ledger_unreadable": "ledger not readable",
     # --- Overall check (`vbkb check`): missing secret, foreign check failed ---------------------
     "secret.missing": (
@@ -457,6 +471,15 @@ TEXTS: dict[str, str] = {
     "check.required_missing": "Required value missing: {name}",
     "check.path_incomplete": (
         "{name} is not a complete path: “{text}” — enter it with a drive or root"
+    ),
+    "check.volume_in_volume": (
+        "Data source {inner} ({inner_path}) lies inside data source {outer} ({outer_path}) — "
+        "the files in it may be read twice. Enter the folder under “Excluded folders” of {outer}."
+    ),
+    "check.volume_same_name": (
+        "The volumes {first} and {second} are both called “{name}” — folders with the same name or "
+        "loose files of the second one may be missing from search. Give the second one, {second}, "
+        "a name of its own."
     ),
     "check.quota_missing": "No quota calculator chosen (ai.quota is empty) — the AI is disabled",
     "check.quota_unloadable": (
@@ -480,7 +503,7 @@ TEXTS: dict[str, str] = {
     "reader.attachment_without_name": "Attachment",
     "series.remark.without_text": "sample without text",
     "series.remark.partial": "sample only partly has text",
-    "series.remark.outlier": "probably misplaced",
+    "series.remark.outlier": "single file next to a series",
     "quote_search.ref": "derived from {predecessor} — notes there",
     "quote_search.hint": "per quote search, from one of: {entries}",
     "quote_search.back_ref": "commissioned as {successor}",
@@ -575,6 +598,8 @@ TEXTS: dict[str, str] = {
     "dossier.title_quota": "Dossier {number} · waiting for AI quota",
     "dossier.title_quota_until": "Dossier {number} · waiting for AI quota until {time}",
     "dossier.quota": "It will then carry on by itself. You do not need to do anything.",
+    # --- Free folder made of the files directly in a volume -----------------------------------
+    "free_folder.loose_files": "{volume} (loose files)",
     # --- Page "General": full text state per free folder --------------------------------------
     "full_text.finished": "done",
     "full_text.pending": "pending ({count})",
@@ -622,6 +647,7 @@ TEXTS: dict[str, str] = {
     "web.start_page.locked_more": "{count} locked folders",
     "web.list.num": "No.",
     "web.list.name": "Name",
+    "web.list.filed_under": "Filed under",
     "web.list.documents": "#Docs",
     "web.list.incorporated": "Incorporated up to",
     "web.list.search": "Search {fields} …",
@@ -653,6 +679,7 @@ TEXTS: dict[str, str] = {
     "web.index_ref": "[[INDEX|Project overview (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
     "case_page.status": "Status",
+    "case_page.filed_under": "Filed under",
     "case_page.skeleton": "Not prepared yet — the scan computer fills this dossier.",
     "case_page.still_not_captured": "not captured yet",
     "case_page.excluded": "Case excluded ({date})",
@@ -718,6 +745,224 @@ TEXTS: dict[str, str] = {
     # --- Reconcile: end (output on the scan computer) -----------------------------------------
     "reconcile.notice.failed": "Reconcile failed: {reason}",
     "reconcile.notice.finished": "Reconcile done: {hits} hits, {new} of them new — {location}",
+    # --- Structure test (output on the scan computer) -----------------------------------------
+    "structure.notice.no_volume": (
+        "Structure test not possible: the config ({config}) has no data source with a volume."
+        " Please enter both."
+    ),
+    "structure.notice.no_work_dir": (
+        "Structure test not started: the work folder is not set up yet. Say with `--report <file>`"
+        " where the full report should go."
+    ),
+    "structure.notice.report_without_folder": (
+        "Structure test not started: the folder for the report does not exist: {folder}"
+    ),
+    "structure.notice.report_exists": (
+        "Structure test not started: {file} already exists and is not overwritten. Name a new file"
+        " with `--report`."
+    ),
+    "structure.notice.report_forbidden": (
+        "Structure test not started: {file} lies in the memory or in one of the given volumes. The"
+        " report must not go there, name another place with `--report`."
+    ),
+    "structure.notice.report_not_writable": (
+        "Structure test not started: the report cannot be written here: {place} ({reason}). Name"
+        " another place with `--report`."
+    ),
+    "structure.notice.report_written": "Full report: {file}",
+    "structure.notice.report_not_written": "The full report was not written: {place} ({reason})",
+    "structure.reason.junction": "link, not checked",
+    "structure.report.note": (
+        "Only messages. A suspicion can be wrong: check with the company before moving anything."
+    ),
+    "structure.report.verdict.not_checkable": (
+        "Not checkable: at least one folder was not readable."
+    ),
+    "structure.report.verdict.open": "Still open: something would be missing or read wrongly.",
+    "structure.report.verdict.explained": (
+        "Everything is explained. Please confirm the overview “How you file”."
+    ),
+    "structure.report.verdict.explained_without_cases": "Everything is explained.",
+    "structure.report.account": "Account: {files}, only names read, nothing changed",
+    "structure.report.one_file": "{count} file",
+    "structure.report.files": "{count} files",
+    "structure.report.one_case": "{count} case",
+    "structure.report.cases": "{count} cases",
+    "structure.report.in_cases": "in dossiers ({cases})",
+    "structure.report.in_free_folders": "only searchable, in free folders ({count})",
+    "structure.report.outside": "not read in, because it is set that way",
+    "structure.report.missing": "would be missing",
+    "structure.report.outside_folders": (
+        "Folders excluded or read only on request: {count}. Files in excluded folders are not "
+        "counted."
+    ),
+    "structure.report.section.filing": "How you file (is this right?)",
+    "structure.report.by_number": "recognised by the number",
+    "structure.report.also_without_number": "with or without a number",
+    "structure.report.without_numbers": "without numbers",
+    "structure.report.named_like": "named like {examples}",
+    "structure.report.example": "“{name}” ({count})",
+    "structure.report.usual": "mostly containing {names}",
+    "structure.report.placeholder.year": "[year]",
+    "structure.report.placeholder.number": "[number]",
+    "structure.report.no_common_structure": (
+        "No common structure: the test is worse at noticing misplaced folders here."
+    ),
+    "structure.report.section.missing": "Would be missing",
+    "structure.report.section.wrong": "Would be read in wrongly",
+    "structure.report.section.look": "Please take a look",
+    "structure.report.many_places": "in many places",
+    "structure.report.folders": "{count} folders: {names}",
+    "structure.report.inside": "in it: {names}",
+    "structure.report.also": "among other places: {names}",
+    "structure.report.more": "and {count} more, see the full report",
+    "structure.report.limit": (
+        "Cannot be noticed: a single subfolder or a file in the wrong case."
+    ),
+    "structure.sentence.same_name": (
+        "Called like another volume that is read first. Folders with the same name or loose files "
+        "of this second volume may be missing from search."
+    ),
+    "structure.sentence.loose_files": "Loose files that are not in any case.",
+    "structure.sentence.subfolder_beside": (
+        "Named like a usual subfolder, but lies next to the cases."
+    ),
+    "structure.sentence.subfolder_beside_as_case": (
+        "Named like a usual subfolder, but lies next to the cases and would be read in as a case "
+        "of its own."
+    ),
+    "structure.sentence.unknown_collection_folder": (
+        "Contains cases, but is not entered as a collection folder."
+    ),
+    "structure.sentence.unknown_collection_folder_deeper": (
+        "Contains cases, but they lie further down than the setting says."
+    ),
+    "structure.sentence.case_without_number": (
+        "Structured like a case inside, but the number does not fit."
+    ),
+    "structure.sentence.unknown_folder": "No rule fits, and it does not look like a case.",
+    "structure.sentence.read_twice": "The same files would be read in more than once.",
+    "structure.sentence.not_given": (
+        "Lies next to the given volumes, but was not given itself. The files in it are not counted."
+    ),
+    "structure.sentence.in_itself": "Same name as the case the folder lies in.",
+    "structure.sentence.case_in_case": (
+        "Probably a case of its own, but lies in another one and would go into its dossier."
+    ),
+    "structure.sentence.copy_in_case": (
+        "Probably the copy of another case: same name, but lies in this one and would go into its "
+        "dossier."
+    ),
+    "structure.sentence.collection_folder_as_case": (
+        "Would be read in as one single case, although there are separate cases in it."
+    ),
+    "structure.sentence.collection_folder_as_case_deeper": (
+        "Would be read in as one single case, although there are separate cases in it."
+    ),
+    "structure.sentence.subfolder_as_case": (
+        "A folder for the case itself is missing, so the subfolders would become cases of their "
+        "own."
+    ),
+    "structure.sentence.case_as_free_folder": (
+        "Looks like a case, but would only be read in as a free folder, without a dossier."
+    ),
+    "structure.sentence.copy_as_free_folder": (
+        "Probably the copy of a case: same name, but lies in a free folder."
+    ),
+    "structure.sentence.exists_twice": "The same case probably exists elsewhere too.",
+    "structure.sentence.level_too_high": (
+        "Named like the folders further down, so it probably lies too far up."
+    ),
+    "structure.sentence.level_too_low": (
+        "Named like the folders further up, so it probably lies too far down."
+    ),
+    "structure.sentence.no_case": (
+        "Probably not a case but an office or template folder, yet it would be read in as a case."
+    ),
+    "structure.sentence.looks_different": (
+        "Looks different from the other cases: no usual subfolder, or a name written differently."
+    ),
+    "structure.suggestion.same_name": (
+        "Give this second volume a name of its own (name), not the one that is read first."
+    ),
+    "structure.suggestion.loose_files": (
+        "Put the files into the right case, or leave it if it is meant to be so."
+    ),
+    "structure.suggestion.subfolder_beside": (
+        "If the folder lies in a collection folder, first check the number of levels (depth) of "
+        "that one. If the setting is right, move the content back into the right case, or exclude "
+        "the folder if everyone shares it."
+    ),
+    "structure.suggestion.subfolder_beside_as_case": (
+        "Move the content back into the right case, or exclude the folder if everyone shares it."
+    ),
+    "structure.suggestion.unknown_collection_folder": (
+        "Enter it as a collection folder. Rename it only if someone mistyped the name."
+    ),
+    "structure.suggestion.unknown_collection_folder_deeper": (
+        "First check the number of levels (depth) of the collection folder above it. If it is "
+        "right, move the cases out of the folder so that they lie beside it, or exclude the folder "
+        "if they should not be read in."
+    ),
+    "structure.suggestion.case_without_number": (
+        "First check whether the pattern in the setting (number_pattern) covers this way of "
+        "writing it. Correct or add the number only if it really is wrong or missing."
+    ),
+    "structure.suggestion.unknown_folder": (
+        "First check whether the pattern (number_pattern) and the collection folders in the "
+        "setting fit your filing. If they do, exclude the folder or read it in as a free folder. "
+        "If a case only lacks its number, add it."
+    ),
+    "structure.suggestion.read_twice": (
+        "Compare the volumes of the data sources and narrow down one of them."
+    ),
+    "structure.suggestion.not_given": (
+        "Add it if it should be read in too, or leave it if it is meant to be so."
+    ),
+    "structure.suggestion.in_itself": (
+        "Compare the content first. Only if the inner folder is not needed, move its content up "
+        "one level without overwriting anything. Otherwise leave it as it is."
+    ),
+    "structure.suggestion.case_in_case": (
+        "Move it back to where it belongs, or leave it if it is meant to be so."
+    ),
+    "structure.suggestion.copy_in_case": (
+        "Compare the content with the original first. If it really is the same, the original is "
+        "enough."
+    ),
+    "structure.suggestion.collection_folder_as_case": (
+        "Enter it as a collection folder, or leave it if everything in it belongs to one single "
+        "case."
+    ),
+    "structure.suggestion.collection_folder_as_case_deeper": (
+        "First check the number of levels (depth) of the collection folder above it. If it is "
+        "right, move the cases out of the folder so that they lie beside it, or leave it if "
+        "everything in it belongs to one single case."
+    ),
+    "structure.suggestion.subfolder_as_case": (
+        "First check the number of levels (depth) of the matching collection folder in the "
+        "setting. If it is right, create a folder for the case and move the usual subfolders and "
+        "the loose files into it, but no separate cases."
+    ),
+    "structure.suggestion.case_as_free_folder": (
+        "Move it to the cases, or leave it if it is meant to be so."
+    ),
+    "structure.suggestion.copy_as_free_folder": (
+        "Compare the content with the original first. If it really is the same, the original is "
+        "enough."
+    ),
+    "structure.suggestion.exists_twice": (
+        "Compare the content first. Only if it really is the same, keep one place. Leave different "
+        "cases as they are."
+    ),
+    "structure.suggestion.level_too_high": (
+        "Move it back to where it belongs, or leave it if it is meant to be so."
+    ),
+    "structure.suggestion.level_too_low": (
+        "Move it back to where it belongs, or leave it if it is meant to be so."
+    ),
+    "structure.suggestion.no_case": "Exclude it if it really is not a case.",
+    "structure.suggestion.looks_different": "Take a quick look at it.",
     # --- AI process: end, “AI back on” (output on the scan computer) --------------------------
     "ai_process.lock_failed": "Could not take the lock of the AI process ({reason})",
     "ai_process.occupied": "[AI round] already running ({holder}) — this start ends.",
@@ -969,6 +1214,12 @@ TEXTS: dict[str, str] = {
         "For the content of {dossier} in the memory there is no released folder on the server "
         "any more — it can still be searched."
     ),
+    "reconcile.sentence.loose_files": (
+        "In the area {type} there are files next to the cases instead of in them (files: {files}, "
+        "places: {places}) — they are not ingested, search does not find them."
+    ),
+    "reconcile.extra.at_the_top": "at the top",
+    "reconcile.extra.more_places": "and {count} more",
     "reconcile.extra.rename_from": "probably renamed from {dossier}",
     "reconcile.extra.renamed_to": "probably renamed to {folder}",
     "reconcile.extra.large_small": "same except for upper/lower case: {folder}",
@@ -990,8 +1241,10 @@ TEXTS: dict[str, str] = {
         "the notes of both dossiers are kept."
     ),
     "reconcile.fix.dossier_without_folder": (
-        "A staff member says whether the folder was deleted or moved. The AI on the scan "
-        "computer then links the dossier to the new folder on site or, after asking, retires it."
+        "A staff member says whether the folder was deleted, renamed or moved. If the message "
+        "names a folder, they first check whether it is the same case; if not, they copy "
+        "nothing there. If the folder now has a new dossier, they copy the "
+        "entries from the file _Notes.md of the old dossier into that of the new one."
     ),
     "reconcile.fix.remark_trotz_folder": (
         "After asking, the AI on the scan computer lifts the remark on site; on the next "
@@ -1007,13 +1260,15 @@ TEXTS: dict[str, str] = {
         "instead."
     ),
     "reconcile.fix.without_number": (
-        "A staff member renames the folder on the server so that it starts with the case "
-        "number; it is then picked up on the next ingest. On request the AI names the right "
-        "spelling."
+        "If the folder holds several cases, for example a year or archive folder, the "
+        "administrator enters it on the page “Data sources” under “Collection folders”; it is "
+        "then not renamed. If a case is in it only by mistake, a staff member moves that case up "
+        "one level. If the folder itself is a case, they rename it so that it starts with the "
+        "case number. If it is not to be read, it belongs under “Excluded folders”."
     ),
     "reconcile.fix.number_multiple": (
-        "A staff member checks whether the folders really belong to the same case and merges "
-        "them or gives one the right number. On request the AI shows what is in the folders."
+        "A staff member checks whether one folder is a copy or the number was assigned twice by "
+        "mistake. If the folders belong to different clients or years, there is nothing to do."
     ),
     "reconcile.fix.key_unreadable": (
         "This goes to the administrator: the key of the dossier must be restored by hand "
@@ -1044,9 +1299,17 @@ TEXTS: dict[str, str] = {
         "dossier."
     ),
     "reconcile.fix.free_folder_without_folder": (
-        "The AI on the scan computer checks on site whether the folder is blocked or removed "
-        "and, after asking, takes the content out of the memory. If the folder was blocked by "
-        "mistake, the block is lifted instead."
+        "The folder is blocked or removed, or its drive is no longer entered in the settings. If "
+        "its content should go, the AI on the scan computer, after asking, saves notes and files "
+        "that people added and takes the content out of the memory. In the work folder, under "
+        "“manifests”, it also removes every file whose first line names this folder or one below "
+        "it; otherwise this message comes back. If it was a mistake, the block is lifted or the "
+        "drive is entered again."
+    ),
+    "reconcile.fix.loose_files": (
+        "A staff member puts what belongs to a case into its folder; the next time files are "
+        "ingested, it enters the dossier. What belongs to no case can stay where it is; it is "
+        "then only on the server."
     ),
     # --- Nightly reconcile: report ------------------------------------------------------------
     "reconcile.report.title": "Reconcile {date}",
@@ -1057,6 +1320,14 @@ TEXTS: dict[str, str] = {
     "reconcile.report.folder": "Folders: {count}",
     "reconcile.report.dossiers": "Dossiers: {count}",
     "reconcile.report.dossier_selection": "Dossiers: {count} of {all} (selection)",
+    "reconcile.report.account": (
+        "File store: {case_files} files in {cases} cases, {free_files} in {free_folders} free "
+        "folders; left out on purpose {outside} folders; left over {loose} loose files and "
+        "{unknown} unknown folders; not ingested yet {not_read} folders"
+    ),
+    "reconcile.report.account_limit": (
+        "Without numbers every folder counts as a case; only loose files are left over there."
+    ),
     "reconcile.report.not_check": "not checked: {what}",
     "reconcile.report.not_check_type": "{type} ({reason})",
     "reconcile.report.nothing": "—",
@@ -1124,6 +1395,10 @@ TEXTS: dict[str, str] = {
     ),
     "cli.reconcile.help": (
         "Nightly reconcile: server folders against dossiers and `vbkb check`, write the report."
+    ),
+    "cli.structure.help": (
+        "Structure test before the first reading in: what would be missing? Reads only names, "
+        "changes nothing."
     ),
     "cli.check.help": (
         "Check config, add-ons, AI connector, programs and places; changes nothing."
@@ -1325,6 +1600,7 @@ TEXTS: dict[str, str] = {
     "time.month": "{time:%Y-%m}",
     # --- Numbers ---------------------------------------------------------------------------------
     "number.decimal_mark": ".",
+    "number.thousands_mark": ",",
     # --- Config reference: header, types and limits -------------------------------------------
     "config_reference.header_core": (
         "All settings of the config with default and explanation, generated from the registry; "
@@ -1449,6 +1725,14 @@ TEXTS: dict[str, str] = {
     ),
     "config.storage.blocklist": (
         "Folders that are never ingested; entries are made by a person only."
+    ),
+    "config.structure.office_words": (
+        "Only for the structure check: it reports folders with these words in their name. "
+        "Everything that is not excluded is still read."
+    ),
+    "config.structure.template_words": (
+        "Only for the structure check: it reports folders with these words in their name. "
+        "Everything that is not excluded is still read."
     ),
     "config.times.quiet_window_start": (
         "From this hour (0–23) on, the heavy work runs in continuous operation. In energy saving "
@@ -1656,6 +1940,10 @@ TEXTS: dict[str, str] = {
     "config.read.phases": (
         "If one of the word parts is in the path of a file with text, the document index shows the "
         "abbreviation of the phase next to it. The first match counts."
+    ),
+    "config.read.series_enabled": (
+        "Off: every file is listed on its own in the dossier. Useful when files with similar names "
+        "have different content, for example in a law firm or an accountancy practice."
     ),
     "config.read.threshold_series": (
         "If a folder holds this many similar files, the scan computer checks with a sample whether "
@@ -2359,6 +2647,14 @@ TEXTS: dict[str, str] = {
     "admin.label.storage.blocklist.type": "Case type",
     "admin.label.storage.blocklist.rel_path": "Folder",
     "admin.label.storage.blocklist.identifier": "Folder identifier",
+    "admin.section.sources.structure.title": "Structure check",
+    "admin.section.sources.structure.text": (
+        "The structure check uses the folder names to see whether your filing fits the data "
+        "sources. A word only counts as a whole word; with * at the end the beginning of a word "
+        "counts too: “archive*” also matches “archived”."
+    ),
+    "admin.label.structure.office_words": "Office folders",
+    "admin.label.structure.template_words": "Template folders",
     # Page reading
     "admin.page.reading.title": "Reading",
     "admin.page.reading.intro": (
@@ -2415,6 +2711,7 @@ TEXTS: dict[str, str] = {
         "the number set, the scan computer groups files of the same kind into a series and, when "
         "reading them in, reads only a sample."
     ),
+    "admin.label.read.series_enabled": "Recognise series",
     "admin.label.read.threshold_series": "Series from",
     "admin.unit.read.threshold_series": "files",
     "admin.label.read.threshold_series_folder": "In a series folder already from",

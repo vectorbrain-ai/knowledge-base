@@ -115,6 +115,13 @@ def test_fixed_names():
         assert not re.search("claude|opencode", "".join(messages(language).values()).lower())
 
 
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_way_to_other_folders_names_the_button(language):
+    texts = messages(language)
+    assert texts["edit_with_ai"] in texts["error_no_cases"]
+    assert texts["edit_with_ai"] in texts["not_listed"]
+
+
 def test_text_never_becomes_html():
     assert not re.search(r"innerHTML|insertAdjacentHTML|document\.write", sources(".js"))
 
@@ -618,6 +625,7 @@ def test_unknown_twice_leads_to_the_list():
         [
             "Please choose the project:",
             "<3715 Riverside (Projects)|3820 Harbour (Projects)>",
+            messages("en")["not_listed"],
             "[File]",
         ],
     ]
@@ -644,6 +652,7 @@ def test_without_ai_the_user_chooses_from_the_list():
     assert listed[1:] == [
         "Please choose the project:",
         "<3715 Riverside (Projects)|3820 Harbour (Projects)>",
+        messages("en")["not_listed"],
         "[File]",
     ]
     assert (filed, case) == ("Filed under 3820 Harbour (Projects)", "Projects/3820_Harbour")
@@ -651,6 +660,22 @@ def test_without_ai_the_user_chooses_from_the_list():
     # The AI is not the only reason: the user can still say where the mail belongs.
     reason = messages("en")["error_mail_unreadable"].replace("{folder}", "m1")
     assert unreadable == [f"! {reason}", *listed[1:]]
+
+
+def test_without_any_project_only_the_way_to_other_folders_is_shown():
+    code = """
+    helper.case_find = () => problem("no_cases");
+    const window = await openWindow();
+    await window.start("file_mail");
+    const first = window.shown();
+    // The last project went while the AI was searching.
+    helper.case_find = () => problem("ai_failed", { reason: "x" });
+    helper.case_list = () => [];
+    await window.start("file_mail");
+    const result = [first, window.shown(), asked("case_list").length];
+    """
+    text = f"! {messages('en')['error_no_cases']}"
+    assert run_window(code) == [[text], [text], 1]
 
 
 def test_a_project_out_of_reach_leads_to_the_list():
@@ -674,6 +699,7 @@ def test_a_project_out_of_reach_leads_to_the_list():
             f"! {reason.replace('{folder}', 'P/3715')}",
             "Please choose the project:",
             "<3715 Riverside (Projects)|3820 Harbour (Projects)>",
+            messages("en")["not_listed"],
             "[File]",
         ],
         "Filed under 3820 Harbour (Projects)",

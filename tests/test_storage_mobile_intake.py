@@ -5,12 +5,16 @@ One pass of the watcher of `questions` with a channel stand-in, the test connect
 `claude`) as the AI that only proposes the target, and a file store in the test folder
 (volumes `Projekte` and `Angebote` from `tests.environment.locations`). Checked: valid upload;
 target exists (no overwriting); extension not allowed; macro Office; ZIP stays ZIP; target
-outside; locked identifier; size; cap; without the add-on attachments are silently skipped.
+outside; several folders of the same name; blocked folders; locked identifier; size; cap; without
+the add-on attachments are silently skipped.
 """
 
 import dataclasses
+import importlib
 import io
 import logging
+import os
+import time
 import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -550,6 +554,281 @@ def test_target_outside_nothing_filed(world, target, code):
     assert "nicht abgelegt" in world.answer().lower()
     (line,) = world.lines("TARGET REFUSED")
     assert line.endswith(f": {code}")
+
+
+# --- Several folders of the same name ---------------------------------------------------------
+
+
+def two_folders(world) -> tuple[Path, Path]:
+    return world.folder(kind="Projekt"), world.folder(kind="Angebot")
+
+
+def test_two_folders_without_a_place_nothing_filed_and_both_named(world):
+    folders = two_folders(world)
+    world.message(world.attachment("vertrag.pdf"), text="Leg das unter 1001 Verträge ab")
+    world.ai(TARGET)
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    answer = world.answer()
+    assert all(str(folder) in answer for folder in folders)
+    assert "noch einmal" in answer
+
+
+@pytest.mark.parametrize("text", ["Vertrag, bei den ANGEBOTEN: Angebote", "(angebote) 1001"])
+def test_two_folders_the_place_in_the_message_decides(world, text):
+    _, offer = two_folders(world)
+    world.message(world.attachment("vertrag.pdf"), text=text)
+    world.ai(TARGET)
+    world.run()
+    assert (offer / "vertrag.pdf").read_bytes() == PDF
+    assert world.files("Projekt") == []
+
+
+@pytest.mark.parametrize("text", ["Projekte oder Angebote?", "Angebotene Projektexte"])
+def test_two_folders_a_place_that_fits_both_or_only_in_part_does_not_decide(world, text):
+    two_folders(world)
+    world.message(world.attachment("vertrag.pdf"), text=text)
+    world.ai(TARGET)
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+
+
+def test_a_copied_path_of_the_answer_leads_to_the_target(world):
+    """Also as a reply that quotes the answer with both places without `>`."""
+    for folder in two_folders(world):
+        world.message(world.attachment("a.pdf"), text="Ablegen")
+        world.ai(TARGET)
+        world.run()
+        quote = "Scan-Rechner, 12:00 Uhr\n" + world.answer()
+        world.message(world.attachment("b.pdf"), text=f"Bitte nach {folder}.\n\n{quote}")
+        world.ai(TARGET)
+        world.run()
+        assert [p.name for p in folder.iterdir()] == ["b.pdf"]
+
+
+def from_root(folder: Path) -> str:
+    return folder.relative_to(folder.anchor).as_posix()
+
+
+@pytest.mark.parametrize("form", [str, from_root])
+def test_the_drive_in_the_answer_of_the_ai_never_decides(world, form):
+    """Whether it names a full path or one from the root of the drive: only the message counts."""
+    project, offer = two_folders(world)
+    world.message(world.attachment("vertrag.pdf"), text="Leg das unter 1001 ab")
+    world.ai(form(offer))
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    assert f"„{FOLDER}“" in world.answer()
+    assert str(project) in world.answer() and str(offer) in world.answer()
+    world.message(world.attachment("vertrag.pdf"), text=f"nach {project}")
+    world.ai(form(offer))
+    world.run()
+    assert (project / "vertrag.pdf").is_file() and world.files("Angebot") == []
+
+
+def test_a_full_path_from_the_ai_leads_to_the_only_folder(world):
+    folder = world.folder()
+    world.message(world.attachment("vertrag.pdf"), text=f"nach {folder}")
+    world.ai(str(folder))
+    world.run()
+    assert (folder / "vertrag.pdf").read_bytes() == PDF
+
+
+def test_a_full_path_to_a_missing_folder_never_leads_to_another_drive(world):
+    world.folder(kind="Angebot")
+    missing = world.locations.volume("Projekt") / FOLDER
+    world.message(world.attachment("vertrag.pdf"), text=f"nach {missing}")
+    world.ai(str(missing))
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    assert "gibt es in keinem Laufwerk" in world.answer()
+
+
+def test_a_full_path_out_of_the_drive_is_refused(world):
+    world.folder()
+    (world.locations.file_store / "outside").mkdir()
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(f"{world.locations.volume('Projekt')}/../outside")
+    world.run()
+    assert list((world.locations.file_store / "outside").iterdir()) == []
+    (line,) = world.lines("TARGET REFUSED")
+    assert line.endswith(": up")
+
+
+def test_the_name_of_the_drive_decides_too(world):
+    project, _ = two_folders(world)
+    volumes = world.locations.config_read()["machine"]["volumes"]
+    volumes[0]["name"] = "P – Hallen"
+    world.a_places({"machine": {"volumes": volumes}})
+    world.message(world.attachment("vertrag.pdf"), text="Verträge 1001, p - hallen")
+    world.ai(TARGET)
+    world.run()
+    assert (project / "vertrag.pdf").is_file()
+    assert world.files("Angebot") == []
+
+
+def test_the_same_folder_over_two_drives_counts_once(world, tmp_path):
+    folder = world.folder()
+    second = tmp_path / "second"
+    if os.name == "nt":
+        importlib.import_module("_winapi").CreateJunction(
+            str(world.locations.volume("Projekt")), str(second)
+        )
+    else:
+        second.symlink_to(world.locations.volume("Projekt"), target_is_directory=True)
+    volumes = world.locations.config_read()["machine"]["volumes"]
+    volumes[1]["path"] = str(second)
+    world.a_places({"machine": {"volumes": volumes}})
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    world.run()
+    assert (folder / "vertrag.pdf").read_bytes() == PDF
+
+
+def test_a_drive_that_is_gone_lets_the_message_wait(world, tmp_path):
+    """Whether the folder exists there too, nobody knows."""
+    world.folder()
+    volumes = world.locations.config_read()["machine"]["volumes"]
+    volumes[1]["path"] = str(tmp_path / "gone")
+    world.a_places({"machine": {"volumes": volumes}})
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    balance = world.run()
+    assert balance.abort and balance.mark == "10"
+    assert world.channel.sent == [] and world.files() == []
+
+
+HALLS = ("P:\\Rechnungen", "T:\\Rechnungen", "S:\\Büro\\Rechnungen", "S:\\Büro alt\\Rechnungen")
+SHARES = ("\\\\srv\\Technik\\Rechnungen", "\\\\srv\\Verwaltung\\Rechnungen")
+NESTED = ("S:\\Rechnungen", "S:\\Rechnungen\\Rechnungen")
+TWINS = ("S:\\Müller\\Akten", "S:\\Mueller\\Akten")
+YEARS = ("S:\\2023\\Akten", "S:\\2024\\Akten")
+COMMON = ("S:\\Technik\\Technik Nord", "S:\\Einkauf\\Technik Nord")
+
+
+@pytest.mark.parametrize(
+    ("ways", "text", "meant"),
+    [
+        (HALLS, "Rechnungen auf P: ablegen", [0]),
+        (HALLS, "nach p:/", [0]),
+        (HALLS, "für P ablegen", []),
+        (HALLS, "Rechnung\n\nT: +49 30 1234\nP: huber@example.org", []),
+        (HALLS, "z.P: Rechnungen", []),
+        (HALLS, "im BUERO", [2]),
+        (HALLS, "im Bu\u0308ro", [2]),
+        (HALLS, "im Büro alt", [3]),
+        (HALLS, "Büro und Büro alt", [2, 3]),
+        (HALLS, "Büroklammern", []),
+        (HALLS, "Datei von huber@buero.example", []),
+        (HALLS, "s:\\büro\\rechnungen", [2]),
+        (HALLS, "nicht P: sondern S:\\Büro\n alt\\Rechnungen", [3]),
+        (SHARES, "\\\\srv\\Technik\\Rechnungen, danke", [0]),
+        (SHARES, "srv", []),
+        (NESTED, "S:\\Rechnungen", [0]),
+        (NESTED, "S:\\Rechnungen\\Rechnungen", [1]),
+        (TWINS, "S:\\Mueller\\Akten", [1]),
+        (TWINS, "bei Müller", []),
+        (YEARS, "Akten 2024", [1]),
+        (YEARS, "Akten vom 12.03.2024", []),
+        (COMMON, "unter Technik Nord", []),
+        (COMMON, "unter Technik, Technik Nord", [0]),
+        (("S:\\A\\R", "S:\\B\\R"), "This is a file", []),
+    ],
+)
+def test_which_places_a_message_means(ways, text, meant):
+    hits = [intake._Hit(folder=Path(way), volume=None, ways=[way], drives=[]) for way in ways]
+    assert [hits.index(hit) for hit in intake._meant(text, hits)] == meant
+
+
+def test_a_long_text_without_spaces_is_compared_quickly():
+    hits = [intake._Hit(folder=Path(way), volume=None, ways=[way], drives=[]) for way in YEARS]
+    beginning = time.perf_counter()
+    assert intake._meant("-" * 100_000 + " " + "a-" * 50_000 + " 2024", hits) == [hits[1]]
+    assert time.perf_counter() - beginning < 2
+
+
+# --- Blocked folders --------------------------------------------------------------------------
+
+
+def blocked_folder(world, kind: str = "Projekt", *, may: bool | None = None) -> Path:
+    """The folder of the target, blocked for reading in."""
+    change = {"storage": {"blocklist": [{"type": kind, "rel_path": FOLDER}]}}
+    if may is not None:
+        change["mobile_upload"] = {"blocked_folders": may}
+    world.a_places(change)
+    return world.folder(kind=kind)
+
+
+@pytest.mark.parametrize("may", [None, True])
+def test_blocked_folder_counts_like_any_other(world, may):
+    folder = blocked_folder(world, may=may)
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    world.run()
+    assert (folder / "vertrag.pdf").read_bytes() == PDF
+
+
+def test_blocked_folder_next_to_a_free_one_makes_two(world):
+    folders = (blocked_folder(world), world.folder(kind="Angebot"))
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    assert all(str(folder) in world.answer() for folder in folders)
+
+
+def test_switched_off_a_blocked_folder_is_answered_like_a_missing_one(world):
+    """Word for word; only the log names the reason."""
+    folder = blocked_folder(world, may=False)
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    world.run()
+    blocked = world.answer()
+    assert world.files() == [] and str(folder) not in blocked
+    (line,) = world.lines("TARGET REFUSED")
+    assert line.endswith(": blocked")
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai("1001/Neu")
+    world.run()
+    assert world.answer().replace("1001/Neu", FOLDER) == blocked
+
+
+@pytest.mark.parametrize("form", [lambda folder: FOLDER, str, from_root])
+@pytest.mark.parametrize("text", ["unter Projekte", "nach {}", "Projekte oder Angebote"])
+def test_switched_off_a_named_blocked_folder_is_never_swapped_for_a_free_one(world, text, form):
+    """The answer is the one for a missing folder and does not name the blocked one."""
+    folder = blocked_folder(world, may=False)
+    world.folder(kind="Angebot")
+    world.message(world.attachment("vertrag.pdf"), text=text.format(folder))
+    world.ai(form(folder))
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    assert "gibt es in keinem Laufwerk" in world.answer() and str(folder) not in world.answer()
+    (line,) = world.lines("TARGET REFUSED")
+    assert line.endswith(": blocked")
+
+
+def test_switched_off_after_the_refusal_the_free_place_can_be_named(world):
+    """Also in a reply that quotes the answer with all drives."""
+    blocked_folder(world, may=False)
+    free = world.folder(kind="Angebot")
+    world.message(world.attachment("a.pdf"), text="unter Projekte")
+    world.ai(TARGET)
+    world.run()
+    world.message(world.attachment("b.pdf"), text=f"Dann Angebote. {world.answer()}")
+    world.ai(TARGET)
+    world.run()
+    assert [p.name for p in free.iterdir()] == ["b.pdf"]
+
+
+def test_switched_off_only_the_free_folder_counts(world):
+    blocked_folder(world, may=False)
+    free = world.folder(kind="Angebot")
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    world.run()
+    assert (free / "vertrag.pdf").read_bytes() == PDF
+    assert world.files("Projekt") == []
 
 
 # --- Locked identifier ------------------------------------------------------------------------

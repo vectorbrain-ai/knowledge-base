@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from vbkb import domain
+from vbkb.base import rel_path_text
 from vbkb.render import document_index, reconcile_report, wording
 from vbkb.rules import document_rule
 
@@ -129,6 +130,12 @@ footer{color:var(--mut);font-size:12px;margin-top:28px;text-align:center}
 
 def _e(value: object) -> str:
     return html.escape(str(value), quote=True)
+
+
+def _search_text(*texts: str) -> str:
+    """Text for `data-search`. `lower` instead of `comparable`: it must equal what the page makes of
+    the typed text, and `toLowerCase` leaves "ß" as it is."""
+    return rel_path_text.normal(" ".join(texts).lower())
 
 
 def _script_json(value: object) -> str:
@@ -751,7 +758,7 @@ class Column:
 class Line:
     """A case of the list. `ref`: path to the web page of the dossier, relative to the web
     folder;
-    `values`: header fields of the dossier."""
+    `values`: header fields of the dossier; `filed_under`: the folders above the case."""
 
     num: str
     name: str
@@ -759,6 +766,7 @@ class Line:
     values: Mapping[str, str] = field(default_factory=dict)
     count_documents: int | None = None
     incorporated_until: str | None = None
+    filed_under: str = ""
 
 
 def dossier_ref(names: Names, dossier_folder: str, folder_name: str) -> str:
@@ -773,7 +781,7 @@ _LIST_SCRIPT = """
  document.querySelectorAll('.f-st').forEach(function(c){status[c.value]=c.checked;
    c.addEventListener('change',function(){status[c.value]=c.checked;enabled();});});
  var s=document.getElementById('search');
- if(s)s.addEventListener('input',function(){search=s.value.toLowerCase();enabled();});
+ if(s)s.addEventListener('input',function(){search=s.value.toLowerCase().normalize('NFC');enabled();});
  function enabled(){
   document.querySelectorAll('tbody tr').forEach(function(r){
    var ok=(status[r.dataset.status]!==false)&&(!search||r.dataset.search.indexOf(search)>=0);
@@ -806,39 +814,38 @@ def list_page(
     up to".
     `type`: title of the list. One checkbox per value of the filter column; the search
     finds No.,
-    name and the columns without a filter; a click on the column head sorts."""
+    name, "Filed under" and the columns without a filter; a click on the column head sorts.
+    "Filed under" is only there if a case of the list has a folder above it."""
     filter_column = next((s for s in columns if s.filter), None)
-    search_fields = [wording.text("web.list.num"), wording.text("web.list.name")] + [
-        s.title for s in columns if not s.filter
-    ]
+    with_folder = any(line.filed_under for line in lines)
+    fixed = [wording.text("web.list.num"), wording.text("web.list.name")]
+    if with_folder:
+        fixed.append(wording.text("web.list.filed_under"))
+    search_fields = fixed + [s.title for s in columns if not s.filter]
     together = (
         ", ".join(search_fields[:-1]) + wording.text("web.list.search_and") + search_fields[-1]
         if len(search_fields) > 1
         else search_fields[0]
     )
-    header = "".join(
-        f"<th>{_e(k)}</th>"
-        for k in (
-            wording.text("web.list.num"),
-            wording.text("web.list.name"),
-            *(s.title for s in columns),
-        )
-    )
+    header = "".join(f"<th>{_e(k)}</th>" for k in (*fixed, *(s.title for s in columns)))
     header += f'<th class="num">{_e(wording.text("web.list.documents"))}</th>'
     header += f"<th>{_e(wording.text('web.list.incorporated'))}</th>"
     body = []
     for line in lines:
         values = [line.values.get(s.field, "") for s in columns]
-        search = " ".join(
-            [line.num, line.name]
-            + [w for s, w in zip(columns, values, strict=True) if not s.filter]
-        ).lower()
+        folder = [line.filed_under] if with_folder else []
+        search = _search_text(
+            line.num,
+            line.name,
+            *folder,
+            *(w for s, w in zip(columns, values, strict=True) if not s.filter),
+        )
         filter_value = line.values.get(filter_column.field, "") if filter_column else ""
         cells = [
             f"<td>{_e(line.num)}</td>",
             f'<td><a href="{_e(_href(line.ref))}" target="_blank" rel="noopener">'
             f"{_e(line.name)}</a></td>",
-            *(f"<td>{_e(w)}</td>" for w in values),
+            *(f"<td>{_e(w)}</td>" for w in (*folder, *values)),
             '<td class="num">'
             + ("" if line.count_documents is None else _e(line.count_documents))
             + "</td>",
@@ -938,7 +945,7 @@ _ACTIVITY_SCRIPT = """
  document.querySelectorAll('.f-type').forEach(function(c){types[c.value]=c.checked;
    c.addEventListener('change',function(){types[c.value]=c.checked;enabled();});});
  var s=document.getElementById('search');
- if(s)s.addEventListener('input',function(){search=s.value.toLowerCase();enabled();});
+ if(s)s.addEventListener('input',function(){search=s.value.toLowerCase().normalize('NFC');enabled();});
  function enabled(){
   document.querySelectorAll('.ev').forEach(function(ev){
    var ok=(types[ev.dataset.type]!==false)&&(!search||ev.dataset.search.indexOf(search)>=0);
@@ -1004,7 +1011,8 @@ def activity_page(
             if e.dossier_id in refs:
                 name = f'<a href="{_e(_href(refs[e.dossier_id]))}" target="_blank">{name}</a>'
             lines.append(
-                f'<div class="ev" data-type="{kind}" data-search="{_e(e.folder_name.lower())}">'
+                f'<div class="ev" data-type="{kind}" '
+                f'data-search="{_e(_search_text(e.folder_name))}">'
                 f'<span class="time">{e.time:%H:%M}</span><span class="badge b-{kind}">'
                 f"{_e(wording.text(f'web.activity.{kind}'))}</span><span>{name}</span></div>"
             )
@@ -1069,6 +1077,7 @@ def general_page(*, names: Names, units: Sequence[FreeFolder]) -> str:
 _WIKILINK = re.compile(r"\[\[([^\]|#]*)(?:[#|]([^\]]*))?\]\]")
 _COMMENT = re.compile(r"%%.*?%%", re.DOTALL)
 _CODE = re.compile(r"`([^`]+)`")
+_REFERENCE = re.compile(r"&amp;(#\d+;)")  # `&#42;`, after escaping: a character without effect
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
 _ITALIC = re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])")
 _HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -1085,7 +1094,7 @@ def _inline(line: str) -> str:
         if number % 2:
             result.append(f"<code>{_e(piece)}</code>")
             continue
-        masked = _e(piece)
+        masked = _REFERENCE.sub(r"&\1", _e(piece))
         masked = _BOLD.sub(r"<strong>\1</strong>", masked)
         result.append(_ITALIC.sub(r"<em>\1</em>", masked))
     return "".join(result)
@@ -1350,7 +1359,7 @@ _DOSSIER_SCRIPT = """
  });
  var s=document.getElementById('search');
  if(s)s.addEventListener('input',function(){
-  var q=s.value.toLowerCase();
+  var q=s.value.toLowerCase().normalize('NFC');
   document.querySelectorAll('.doc').forEach(function(d){
    d.style.display=(!q||d.dataset.search.indexOf(q)>=0)?'':'none';});
   document.querySelectorAll('.grp').forEach(function(g){
@@ -1671,7 +1680,7 @@ def _documents(
         elif file.checksum in with_text and file.checksum not in keywords and keywords:
             without = wording.text("web.dossier.without_keywords")
             parts.append(f'<span class="without-kw">{_e(without)}</span>')
-        search = " ".join([file.rel_path, *words]).lower()
+        search = _search_text(file.rel_path, *words)
         groups.setdefault(_folder_of_first_layer(located), []).append(
             f'<div class="doc" data-search="{_e(search)}">{"".join(parts)}</div>'
         )
@@ -1690,7 +1699,7 @@ def _documents(
         ref = file_address(folder)
         data[ref] = data_rel_path(folder)
         series_parts.append(
-            f'<div class="doc" data-search="{_e(s.rel_path.lower())}"><a href="{_e(ref)}">'
+            f'<div class="doc" data-search="{_e(_search_text(s.rel_path))}"><a href="{_e(ref)}">'
             f'{ICON_FOLDER} {_e(s.rel_path or stem_folder)}</a><span class="app">'
             f"{_e(wording.text('web.dossier.series', count=s.count, pattern=s.pattern))}"
             f"</span></div>"

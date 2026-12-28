@@ -12,6 +12,7 @@ import logging
 import os
 import shutil
 import sys
+import types
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -26,7 +27,7 @@ from vbkb.base import clock, log, processes
 from vbkb.config import module_directory
 from vbkb.flows import reconcile, run
 from vbkb.render import reconcile_report
-from vbkb.storage import dossier_key, ledger, manifest, web_folder
+from vbkb.storage import dossier_key, file_store, ledger, manifest, web_folder
 from vbkb.tasks import archives
 
 # Wednesday, 04:30 like the task of the task scheduler; the time of the cases lies before it.
@@ -158,6 +159,7 @@ def test_healthy_inventory_without_hits(location):
         "Dauer Akten: 0,0 s",
         "Ordner: 2",
         "Akten: 2",
+        account_line(cases=(2, 2)),
         "nicht geprüft: —",
     ]
     assert report(location).endswith("## Zusammenfassung\n\n- keine Befunde\n")
@@ -705,7 +707,7 @@ def test_a29_state_newer_than_the_page_is_no_hit(location):
     run_reconcile(location)
 
     assert hit(location) == []
-    assert header(location)[6:] == ["nicht geprüft: —"]
+    assert header(location)[6:] == [account_line(cases=(2, 2)), "nicht geprüft: —"]
     assert start_page_file(location)["header"]["error"] == []
 
 
@@ -895,3 +897,311 @@ def test_collection_folders_and_free_folders_without_false_hits(location):
     rel_path_from_server(general / "Vorlagen")
     run_reconcile(location)
     assert hit(location) == [("NL-20", "Allgemein", "Vorlagen")]
+
+
+LOOSE = "Allgemein (lose Dateien)"
+
+
+@pytest.fixture
+def loose(location) -> Path:
+    """An open volume with a folder and a loose file, next to a case, read in."""
+    general = location.file_store / "Allgemein"
+    (general / "Vorlagen").mkdir(parents=True)
+    (general / "Vorlagen" / "Brief.txt").write_text("Vorlage\n", encoding="utf-8")
+    (general / "Notiz.txt").write_text("Notiz\n", encoding="utf-8")
+    sources = location.config_read()["storage"]["sources"]
+    sources.append({"type": "Allgemein", "number_pattern": "", "only_text": True})
+    volumes = location.config_read()["machine"]["volumes"]
+    volumes.append({"type": "Allgemein", "path": str(general)})
+    location.config_change({"storage": {"sources": sources}, "machine": {"volumes": volumes}})
+    case(location, "Projekt", "4711_Halle")
+    case(location, "Angebot", "25001_Anfrage")
+    ingest(location)
+    names = {e.header.folder_name for e in manifest.stock(location.work_dir).values()}
+    assert LOOSE in names
+    return general
+
+
+def test_loose_files_of_a_volume_are_no_hit_and_not_counted(location, loose, monkeypatch):
+    """No NL-20, and no NL-11 if reading them has failed twice; the number of folders stays."""
+    failed = types.SimpleNamespace(folder_name=LOOSE, dossier_id="0123456789ab")
+    monkeypatch.setattr(reconcile.tally_rule, "failures", lambda **_: [failed])
+
+    run_reconcile(location)
+
+    assert [h for h in hit(location) if h[2] == LOOSE] == []
+    assert "Ordner: 3" in header(location)
+
+
+def test_loose_files_of_the_second_volume_have_no_volume_in_front(location, loose):
+    """An ordinary folder there is "<volume> – <folder>", the entry of the loose files is not."""
+    second = location.file_store / "Scans"
+    (second / "Belege").mkdir(parents=True)
+    (second / "Belege" / "B1.txt").write_text("Beleg\n", encoding="utf-8")
+    (second / "S1.txt").write_text("Scan\n", encoding="utf-8")
+    volumes = location.config_read()["machine"]["volumes"]
+    volumes.append({"type": "Allgemein", "path": str(second)})
+    location.config_change({"machine": {"volumes": volumes}})
+    ingest(location)
+    names = {e.header.folder_name for e in manifest.stock(location.work_dir).values()}
+    assert {"Scans (lose Dateien)", "Scans – Belege"} <= names
+
+    run_reconcile(location)
+    assert hit(location) == []
+    assert "Ordner: 4" in header(location)
+
+    (second / "S1.txt").unlink()
+    run_reconcile(location)
+    assert hit(location) == [("NL-20", "Allgemein", "Scans (lose Dateien)")]
+
+
+def test_loose_files_gone_but_still_in_memory_are_nl20(location, loose):
+    (loose / "Notiz.txt").unlink()
+    run_reconcile(location)
+    assert hit(location) == [("NL-20", "Allgemein", LOOSE)]
+
+
+def loose_not_listable(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """The folders in `folder` can be listed, its files cannot."""
+    real = file_store.loose_files
+
+    def not_listable(path, **values):
+        if Path(path) == folder:
+            raise domain.Environment("not listable")
+        return real(path, **values)
+
+    monkeypatch.setattr(file_store, "loose_files", not_listable)
+
+
+def test_loose_files_not_listable_leave_the_type_unchecked(location, loose, monkeypatch):
+    loose_not_listable(monkeypatch, loose)
+    run_reconcile(location)
+    assert hit(location) == []
+    (line,) = not_check(location)
+    assert line.startswith("nicht geprüft: Allgemein (")
+
+
+# --- Account and loose files between the cases (NL-21) ------------------------------------------
+
+
+def account(location: test_locations.Locations) -> str:
+    (line,) = [z for z in header(location) if z.startswith("Bestand: ")]
+    return line
+
+
+def account_line(
+    *, cases=(0, 0), free=(0, 0), outside=0, loose_files=0, unknown=0, not_read=0
+) -> str:
+    return (
+        f"Bestand: {cases[0]} Dateien in {cases[1]} Vorgängen, {free[0]} in {free[1]} freien "
+        f"Ordnern; absichtlich draußen {outside} Ordner; übrig {loose_files} lose Dateien und "
+        f"{unknown} unbekannte Ordner; noch nicht eingelesen {not_read} Ordner"
+    )
+
+
+def put(folder: Path, *names: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / name).write_text(f"{name}\n", encoding="utf-8")
+
+
+def source_change(location: test_locations.Locations, **values) -> None:
+    """Changes the source of the projects."""
+    sources = location.config_read()["storage"]["sources"]
+    sources[0].update(values)
+    location.config_change({"storage": {"sources": sources}})
+
+
+def files_in(folder: Path) -> int:
+    return sum(p.is_file() for p in folder.rglob("*"))
+
+
+def test_account_agrees_with_the_files_of_the_file_store(location, loose, monkeypatch):
+    """Every pot once; files = in cases + in free folders + loose + in the folders that are only
+    counted. In no case anything is listed."""
+    source_change(location, collection_folder=[ARCHIVE_RULE], exclude=["Privat"])
+    projects = location.volume("Projekt")
+    put(case(location, "Projekt", "4712_Kita") / "Plaene", "a.txt", "b.txt")
+    case(location, "Projekt", "Archiv 2020/4700_Alt")
+    ingest(location)
+    case(location, "Projekt", "4720_Neu")
+    put(projects / "Privat", "geheim.txt")
+    put(projects / "Privat" / "4799_Geheim", "geheim.txt")
+    put(projects / "Ohne Nummer", "x.txt", "y.txt")
+    put(projects, "oben.txt", "auch oben.txt")
+    put(projects / "Archiv 2020", "daneben.txt")
+    only_counted = sum(files_in(projects / n) for n in ("Privat", "Ohne Nummer", "4720_Neu"))
+    listed: list[Path] = []
+    for name in ("subfolder", "loose_files", "file_list"):
+        real = getattr(file_store, name)
+        monkeypatch.setattr(
+            file_store,
+            name,
+            lambda path, *a, _real=real, **k: listed.append(Path(path)) or _real(path, *a, **k),
+        )
+
+    run_reconcile(location)
+
+    assert account(location) == account_line(
+        cases=(6, 4), free=(2, 2), outside=1, loose_files=3, unknown=1, not_read=1
+    )
+    assert 6 + 2 + 3 + only_counted == files_in(location.file_store)
+    entered = {p for p in listed if p.is_relative_to(location.file_store)}
+    assert entered == {
+        projects,
+        projects / "Archiv 2020",
+        location.volume("Angebot"),
+        loose,
+    }
+
+
+def test_account_counts_folders_without_number_as_free_folders(location, loose):
+    """With `general` a folder without a number of another volume is a free folder, before and
+    after it is read."""
+    source_change(location, without_number="general")
+    case(location, "Projekt", "Formulare")
+    run_reconcile(location)
+    assert account(location) == account_line(cases=(2, 2), free=(2, 2), not_read=1)
+
+    ingest(location)
+    run_reconcile(location)
+    assert account(location) == account_line(cases=(2, 2), free=(3, 3))
+
+
+def test_account_general_without_an_open_source_leaves_the_folder_over(location):
+    source_change(location, without_number="general")
+    case(location, "Projekt", "4711_Halle")
+    ingest(location)
+    case(location, "Projekt", "Formulare")
+    run_reconcile(location)
+    assert account(location) == account_line(cases=(1, 1), unknown=1)
+
+
+@pytest.mark.parametrize("rule", [{"starting_at_year": 2021}, {"only_known": True}])
+def test_account_collection_folder_not_read_by_itself_counts_its_cases(location, rule):
+    """Three cases, one of them with a manifest: that one is a case, the other two are left out;
+    the collection folder itself counts nowhere, its loose files are no hit."""
+    source_change(location, collection_folder=[ARCHIVE_RULE])
+    case(location, "Projekt", "Archiv 2020/4700_Alt")
+    ingest(location)
+    source_change(location, collection_folder=[{**ARCHIVE_RULE, **rule}])
+    case(location, "Projekt", "Archiv 2020/4701_Alt")
+    case(location, "Projekt", "Archiv 2020/4702_Alt")
+    put(location.volume("Projekt") / "Archiv 2020", "daneben.txt")
+
+    run_reconcile(location)
+
+    assert account(location) == account_line(cases=(1, 1), outside=2)
+    assert hit(location) == []
+
+
+def test_account_excluded_collection_folder_is_one_folder(location):
+    source_change(location, collection_folder=[ARCHIVE_RULE], exclude=["Archiv 2020"])
+    case(location, "Projekt", "4711_Halle")
+    ingest(location)
+    for name in ("4700_Alt", "4701_Alt"):
+        case(location, "Projekt", f"Archiv 2020/{name}")
+    put(location.volume("Projekt") / "Archiv 2020", "daneben.txt")
+    run_reconcile(location)
+    assert account(location) == account_line(cases=(1, 1), outside=1)
+    assert hit(location) == []
+
+
+def test_account_of_an_excluded_volume_has_no_loose_files(location):
+    """The root itself is hit: what lies there is left out on purpose, not left over."""
+    source_change(location, exclude=["**"])
+    case(location, "Projekt", "4711_Halle")
+    put(location.volume("Projekt"), "oben.txt")
+    run_reconcile(location)
+    assert account(location) == account_line(outside=1)
+    assert hit(location) == []
+
+
+def test_account_without_the_types_not_checked(location):
+    case(location, "Projekt", "4711_Halle")
+    case(location, "Angebot", "25001_Anfrage")
+    ingest(location)
+    put(location.volume("Angebot"), "oben.txt")
+    with access.locked(dossier(location, "Angebot", "")):
+        run_reconcile(location)
+    assert not_check(location)[0].startswith("nicht geprüft: Angebot (")
+    assert account(location) == account_line(cases=(1, 1))
+    assert hit(location) == []
+
+
+def test_no_account_without_the_manifests(location, monkeypatch):
+    """Otherwise every case would stand there as not read yet."""
+    case(location, "Projekt", "4711_Halle")
+    ingest(location)
+    places.feed(monkeypatch, "vbkb.storage.manifest.stock", error=PermissionError("locked"))
+    run_reconcile(location)
+    assert not [z for z in header(location) if z.startswith("Bestand: ")]
+
+
+def test_account_names_its_limit_only_without_numbers(location):
+    limit = "Ohne Nummern gilt jeder Ordner als Vorgang; übrig bleiben dort nur lose Dateien."
+    case(location, "Projekt", "Halle Nord")
+    run_reconcile(location)
+    assert limit not in header(location)
+    assert account(location) == account_line(unknown=1)
+
+    source_change(location, without_number="as_case")
+    run_reconcile(location)
+    assert header(location)[header(location).index(account(location)) + 1] == limit
+    assert account(location) == account_line(not_read=1)
+
+
+def test_loose_files_between_the_cases_are_one_hit_per_type(location, fake_clock):
+    """System files, lock files and `_Notes.md` do not count. The next night with another number
+    keeps "seit"."""
+    source_change(location, collection_folder=[ARCHIVE_RULE])
+    projects = location.volume("Projekt")
+    case(location, "Projekt", "Archiv 2020/4700_Alt")
+    ingest(location)
+    system = ("Thumbs.db", "desktop.ini", ".DS_Store", "~$oben.docx", "_Notes.md")
+    put(projects, "oben.txt", *system)
+    put(projects / "Archiv 2020", "a.txt", "b.txt", *system)
+    put(location.volume("Angebot"), *system)
+
+    run_reconcile(location)
+
+    (entry,) = start_page_file(location)["findings"]
+    assert (entry["identifier"], entry["type"], entry["topic"]) == ("NL-21", "Projekt", "Projekt")
+    assert entry["extra"] == "Archiv 2020, ganz oben"
+    assert "(Dateien: 3, Orte: 2)" in entry["sentence"]
+    assert account(location) == account_line(cases=(1, 1), loose_files=3)
+
+    put(projects, "noch eine.txt", "und noch eine.txt")
+    fake_clock.places(NIGHT + timedelta(days=1))
+    result = run_reconcile(location)
+
+    assert (result.hit, result.new) == (1, 0)
+    (entry,) = start_page_file(location)["findings"]
+    assert entry["extra"] == "ganz oben, Archiv 2020"
+    assert "(Dateien: 5, Orte: 2)" in entry["sentence"]
+    assert (entry["since"], entry["new"]) == (DAY, False)
+
+
+def test_loose_files_of_a_collection_folder_not_listable_leave_the_type_unchecked(
+    location, monkeypatch
+):
+    source_change(location, collection_folder=[ARCHIVE_RULE])
+    case(location, "Projekt", "Archiv 2020/4700_Alt")
+    ingest(location)
+    put(location.volume("Projekt"), "oben.txt")
+    loose_not_listable(monkeypatch, location.volume("Projekt") / "Archiv 2020")
+    run_reconcile(location)
+    assert "Sammelordner unlesbar: Projekt Archiv 2020" in header(location)
+    assert not_check(location)[0].startswith("nicht geprüft: Projekt (")
+    assert hit(location) == []
+    assert account(location) == account_line()
+
+
+def test_account_real_folder_named_like_the_loose_files(location, loose):
+    """The real folder is read, the loose files are not: they count as not read yet."""
+    put(loose / LOOSE, "a.txt", "b.txt")
+    # The poll recognizes a change by the folder time; the entry so far may be of the same second.
+    test_locations.time_set(loose / LOOSE, test_locations.EXAMPLE_TIME)
+    ingest(location)
+    run_reconcile(location)
+    assert account(location) == account_line(cases=(2, 2), free=(3, 2), not_read=1)

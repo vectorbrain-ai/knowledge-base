@@ -126,6 +126,7 @@ CORE_COMMAND = frozenset(
         "service",
         "ai-run",
         "reconcile",
+        "structure",
         "check",
         "set",
         "value",

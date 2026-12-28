@@ -496,6 +496,8 @@ MARKED = {
     "features.parties.fields",
     "ai.skill_initial_fill",
     "ai.skill_refresh",
+    "structure.office_words",
+    "structure.template_words",
 }
 
 

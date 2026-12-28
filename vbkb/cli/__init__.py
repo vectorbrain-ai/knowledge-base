@@ -11,8 +11,8 @@ usual location; the function of the add-on gets the arguments unchanged. `vbkb` 
 command names the commands of the switched-on add-ons under a heading of their own; if the
 config at the usual location is not readable, only those of the core.
 
-Commands with a flow of their own (`run`, `service`, `ai-run`, `reconcile`) get "impossible"
-as a result from there. The others call tasks and the config directly; if their work is
+Commands with a flow of their own (`run`, `service`, `ai-run`, `reconcile`, `structure`) get
+"impossible" as a result from there. The others call tasks and the config directly; if their work is
 impossible (config missing or broken, a location not reachable), `_attempt` catches that at
 one place and turns it into output and return value.
 """
@@ -30,7 +30,7 @@ from vbkb.base import log
 from vbkb.cli import settings_change
 from vbkb.cli.admin import logic, server
 from vbkb.config import config_reference, load, locations, module_directory, settings, write
-from vbkb.flows import ai_round, reconcile, run, service
+from vbkb.flows import ai_round, reconcile, run, service, structure_check
 from vbkb.render import refill_text, wording
 from vbkb.rules import refill_order, time_rule
 from vbkb.storage import ledger, manifest
@@ -328,6 +328,45 @@ def reconcile_launch(arguments: list[str]) -> int:
     impossible = result.outcome is reconcile.Outcome.IMPOSSIBLE
     print(_notice(config, explicit, impossible, result.notice))
     return 0 if result.outcome is reconcile.Outcome.FINISHED else 1
+
+
+# --- vbkb structure ------------------------------------------------------------------------
+
+
+def structure_launch(arguments: list[str]) -> int:
+    """`vbkb structure [--report FILE]`: the structure test before the first reading in. 0 means:
+    the test ran, whatever it found; 1: impossible; 2: argument error."""
+    # Not `_start_part`: the output names folders and must never go into a log file.
+    log.setup()
+    reader = _arguments(
+        "vbkb structure",
+        "Structure test, before the first reading in or after a change to the filing: tells from "
+        "the names of folders and files what would be missing or be read wrongly. Reads only "
+        "names, changes nothing on the file server and writes only the full report.",
+    )
+    reader.add_argument(
+        "--report",
+        metavar="FILE",
+        help="write the full report (JSON) to this new file instead of the folder `structure` in "
+        "the work folder",
+    )
+    _config_argument(reader)
+    values = _execute(reader, arguments)
+    if isinstance(values, int):
+        return values
+    config, explicit = _config(values)
+    report = Path(values.report).absolute() if values.report is not None else None
+    result = structure_check.running(config, report)
+    impossible = result.outcome is structure_check.Outcome.IMPOSSIBLE
+    _print_names(_notice(config, explicit, impossible, result.notice))
+    return 1 if impossible else 0
+
+
+def _print_names(text: str) -> None:
+    """Prints text with names of any kind: what the character set of the output does not know
+    (cp1252 has no arrow) becomes `?` instead of an error."""
+    charset = getattr(sys.stdout, "encoding", None) or "utf-8"
+    print(text.encode(charset, "replace").decode(charset))
 
 
 # --- vbkb check ----------------------------------------------------------------------------
@@ -1017,6 +1056,7 @@ COMMANDS: dict[str, Command] = {
     "service": Command(target=service_launch, preamble=(), help="cli.service.help"),
     "ai-run": Command(target=ai_run, preamble=(), help="cli.ai_run.help"),
     "reconcile": Command(target=reconcile_launch, preamble=(), help="cli.reconcile.help"),
+    "structure": Command(target=structure_launch, preamble=(), help="cli.structure.help"),
     "check": Command(target=config_check, preamble=(), help="cli.check.help"),
     "set": Command(target=value_set, preamble=(), help="cli.set.help"),
     "value": Command(target=value_display, preamble=(), help="cli.value.help"),

@@ -161,8 +161,8 @@
   "choose_case": {
     "message": "Please choose the project:"
   },
-  "no_cases": {
-    "message": "There is no project in the company memory yet."
+  "not_listed": {
+    "message": "Not listed? “Edit with AI (in a conversation)” works with any other folder."
   },
   "why_sender": {
     "message": "as with earlier mails from this sender"
@@ -361,6 +361,9 @@
   },
   "error_nested_folder": {
     "message": "One folder is inside the other. Please choose two separate folders."
+  },
+  "error_no_cases": {
+    "message": "There are no projects here. Your AI can file the mail in another folder: click “Edit with AI (in a conversation)” and name the folder."
   },
   "error_no_message_id": {
     "message": "The mail has no ID, for example because it is a draft. That is why it cannot be processed here."

@@ -9,6 +9,7 @@ list of checked programs itself, so that nothing depends on what is installed on
 import dataclasses
 import json
 import types
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from tests.environment import locations as test_locations
 from tests.environment.replace_program import Answer, ReplaceProgram
 from vbkb import domain
 from vbkb.base import catalog
-from vbkb.config import registry
+from vbkb.config import load, registry
 from vbkb.render import wording
 from vbkb.tasks import overall_check
 
@@ -456,6 +457,19 @@ def test_empty_locations_report_only_the_self_check(tmp_path):
     assert _texts(_check(locations)) == ["Pflichtwert fehlt: machine.memory"]
 
 
+def test_round_unchecked_needs_no_memory_work_and_log_folder(tmp_path):
+    """Data sources and volumes suffice; nothing is checked and no folder is created."""
+    config = tmp_path / "config.json"
+    volume = {"type": "Projekt", "path": str(tmp_path / "fehlt")}
+    config.write_text(json.dumps({"machine": {"volumes": [volume]}}), encoding="utf-8")
+
+    round_ = overall_check.round_unchecked(config, load.load(config))
+
+    assert [entry["path"] for entry in round_.value("machine.volumes")] == [volume["path"]]
+    assert round_.start.config == config
+    assert list(tmp_path.iterdir()) == [config]
+
+
 def test_exclusion_without_folder_names_kind_and_entry(tmp_path):
     """Entries that match no folder, with kind and entry; an entry with `*` and
     different case matches; an unreachable volume reports no exclusions."""
@@ -487,6 +501,16 @@ def test_exclusion_with_double_star_searches_in_depth(tmp_path):
     assert _with(findings, "Exclusion without a folder") == [
         "Exclusion without a folder: Projekt **/Persnal — matches no folder",
     ]
+
+
+def test_exclusion_finds_the_folder_in_the_other_unicode_form(tmp_path):
+    locations = _locations(tmp_path)
+    raw = locations.config_read()
+    root = Path(raw["machine"]["volumes"][0]["path"])
+    (root / "Tief" / unicodedata.normalize("NFD", "Vergütung")).mkdir(parents=True)
+    raw["storage"]["sources"][0]["exclude"] = ["**/Vergütung", "Tief/Vergütung"]
+    locations.config_write(raw)
+    assert not _with(_check(locations), "Exclusion without a folder")
 
 
 def test_exclusion_deep_search_skips_unreadable_folders(tmp_path, monkeypatch):
@@ -531,6 +555,110 @@ def test_exclusion_on_one_of_several_volumes_suffices(tmp_path):
     assert _with(_check(locations), "Exclusion") == [
         "Exclusion without a folder: Allgemein Nirgends — matches no folder"
     ]
+
+
+# --- Volume inside a volume -------------------------------------------------------------------
+
+
+def _open_volumes(tmp_path: Path, *volumes: tuple[str, Path], exclude=(), blocklist=()):
+    """Locations with a source of free folders and these further volumes (type, path)."""
+    locations = _locations(tmp_path)
+    raw = locations.config_read()
+    raw["storage"]["sources"].append(
+        {"type": "Allgemein", "only_text": True, "key_prefix": "A-", "exclude": list(exclude)}
+    )
+    raw["storage"]["blocklist"] = list(blocklist)
+    for number, (kind, path) in enumerate(volumes):
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "folder").mkdir(exist_ok=True)
+        raw["machine"]["volumes"].append({"type": kind, "path": str(path), "name": f"V{number}"})
+    locations.config_write(raw)
+    return locations
+
+
+def _nested(findings) -> list[domain.CheckFinding]:
+    return [b for b in findings if "liegt in der Datenquelle" in b.text]
+
+
+def test_volume_in_volume_is_one_warning_with_both_paths(tmp_path):
+    outer = tmp_path / "Daten"
+    inner = outer / "Austausch"
+    locations = _open_volumes(tmp_path, ("Allgemein", outer), ("Allgemein", inner))
+    (found,) = _nested(_check(locations))
+    assert found.severity is SEVERITY.WARNING
+    assert found.text == (
+        f"Datenquelle Allgemein ({inner}) liegt in der Datenquelle Allgemein ({outer}) — "
+        "die Dateien darin können doppelt gelesen werden. Tragen Sie den Ordner bei "
+        "Allgemein unter „Ausgenommene Ordner“ ein."
+    )
+
+
+@pytest.mark.parametrize("entry", ["Austausch", "a/austausch", "**/Austausch", "a"])
+def test_volume_in_volume_excluded_in_the_outer_source_is_silent(tmp_path, entry):
+    outer = tmp_path / "Daten"
+    inner = outer / "Austausch" if entry in ("Austausch", "**/Austausch") else outer / "a/Austausch"
+    locations = _open_volumes(tmp_path, ("Allgemein", outer), ("Allgemein", inner), exclude=[entry])
+    assert not _nested(_check(locations))
+
+
+def test_volume_in_volume_locked_in_the_outer_source_is_silent(tmp_path):
+    outer = tmp_path / "Daten"
+    lock = {"type": "Allgemein", "rel_path": "Austausch", "identifier": ""}
+    locations = _open_volumes(
+        tmp_path, ("Allgemein", outer), ("Allgemein", outer / "Austausch"), blocklist=[lock]
+    )
+    assert not _nested(_check(locations))
+
+
+@pytest.mark.parametrize(
+    "first, second", [("Daten", "Daten2"), ("Daten", "Daten")], ids=["similar name", "same path"]
+)
+def test_volumes_beside_each_other_are_silent(tmp_path, first, second):
+    locations = _open_volumes(
+        tmp_path, ("Allgemein", tmp_path / first), ("Projekt", tmp_path / second)
+    )
+    assert not _nested(_check(locations))
+
+
+# --- Volumes with the same name ---------------------------------------------------------------
+
+
+def _named(locations, *names: str, **project) -> list[domain.CheckFinding]:
+    """The messages about equal names, with these names for the volumes of `_open_volumes`."""
+    raw = locations.config_read()
+    for volume, name in zip(raw["machine"]["volumes"][-len(names) :], names, strict=True):
+        volume["name"] = name
+    raw["storage"]["sources"][0].update(project)
+    locations.config_write(raw)
+    return [b for b in _check(locations) if "heißen beide" in b.text]
+
+
+def test_two_open_volumes_with_the_same_name_are_one_warning(tmp_path):
+    first, second = tmp_path / "alt" / "Daten", tmp_path / "neu"
+    locations = _open_volumes(tmp_path, ("Allgemein", first), ("Allgemein", second))
+    (found,) = _named(locations, "", "daten")
+    assert found.severity is SEVERITY.WARNING
+    assert found.text == (
+        f"Die Laufwerke {first} und {second} heißen beide „daten“ — gleichnamige Ordner oder "
+        "lose Dateien des zweiten können in der Suche fehlen. Geben Sie dem zweiten, "
+        f"{second}, einen eigenen Namen."
+    )
+
+
+def test_case_volume_with_the_name_of_an_open_one(tmp_path):
+    """The volume of the source further down is the one that gets skipped."""
+    open_, cases = tmp_path / "Scans", tmp_path / "Service"
+    volumes = [("Allgemein", tmp_path / "Offen"), ("Allgemein", open_), ("Projekt", cases)]
+    locations = _open_volumes(tmp_path, *volumes)
+    names = ("", "service", "")
+    (found,) = _named(locations, *names, without_number="general")
+    assert f"dem zweiten, {open_}, einen" in found.text
+    assert _named(locations, *names, without_number="omit") == []
+
+
+def test_volumes_with_names_of_their_own_are_silent(tmp_path):
+    volumes = [("Allgemein", tmp_path / name) for name in ("a", "b")]
+    assert _named(_open_volumes(tmp_path, *volumes), "Daten", "Scans") == []
 
 
 # --- Addons -----------------------------------------------------------------------------------
@@ -597,7 +725,12 @@ def test_checks_the_addons_of_the_named_config(tmp_path):
 
 def _with_connector(tmp_path: Path) -> test_locations.Locations:
     return _locations(
-        tmp_path, {"ai": {"connector": "example", "quota": "brake"}, "company": {"tag": "test"}}
+        tmp_path,
+        {
+            "ai": {"connector": "example", "quota": "brake"},
+            "company": {"tag": "test"},
+            "read": {"core_documents": ["order"]},
+        },
     )
 
 

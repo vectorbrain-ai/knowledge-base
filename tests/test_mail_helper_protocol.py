@@ -89,7 +89,7 @@ def serve(home, *requests) -> list[dict]:
 
 def ask(home, command, **values):
     (reply,) = serve(home, {"command": command, **values})
-    assert reply.pop("version") == "2"
+    assert reply.pop("version") == "3"
     assert len(reply) == 1
     return reply
 
@@ -514,6 +514,13 @@ def test_case_list(world):
     assert ask(world.home, "case_list") == {
         "ok": ["Projects/3715_Riverside", "Projects/3719_Hilltop", "Projects/Office"]
     }
+
+
+def test_case_list_offers_only_groups_with_cases(world):
+    (world.memory / "Archive" / "Letters").mkdir(parents=True)
+    assert len(ask(world.home, "case_list")["ok"]) == 3
+    world.without_cases()
+    assert ask(world.home, "case_list") == {"ok": []}
 
 
 def test_correcting_a_case(world):

@@ -276,6 +276,10 @@ _ENTRIES: dict[str, Entry] = {
     # 3 Storage
     "storage.sources": _objects("source", []),
     "storage.blocklist": _e(Type.OBJECT, [], part="lock", private=True),
+    # Only for the structure check, never for reading in. A word counts as a whole word, with `*`
+    # at its end also as the beginning of one.
+    "structure.office_words": _by_language(Type.ITEMS),
+    "structure.template_words": _by_language(Type.ITEMS),
     # 5 Times and tick
     "times.quiet_window_start": _figure(22, smallest=0, largest=23),
     "times.quiet_window_end": _figure(6, smallest=0, largest=23),
@@ -317,7 +321,8 @@ _ENTRIES: dict[str, Entry] = {
     "read.own_tasks_folder": _text(""),
     "read.own_tasks_files": _text(""),
     "read.phases": _objects("phase", []),
-    # 4 Reading: numbers and limits
+    # 4 Reading: series, numbers and limits
+    "read.series_enabled": _switch(True),
     "read.threshold_series": _figure(8),
     "read.threshold_series_folder": _figure(3),
     "read.series_sample": _figure(3),

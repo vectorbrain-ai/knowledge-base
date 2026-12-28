@@ -327,6 +327,23 @@ def test_sources_with_own_page_name_symbol_and_rank(tmp_path, fake_clock):
     assert "<h1>Technik</h1>" in technology
 
 
+def test_list_shows_the_folder_above_the_case(tmp_path, fake_clock):
+    collection = [{"pattern": r"^(?P<year>\d{4})$", "depth": 1}]
+    sources = [{"type": "Projekt", "number_pattern": PATTERN, "collection_folders": collection}]
+    built = _world(tmp_path, fake_clock, sources)
+    try:
+        for rel_path in ("2024/6378 Rotheck", "6440 Gartenhaus"):
+            built.case("Projekt", rel_path)
+            built.ingest("Projekt", rel_path)
+        built.write()
+        items = built.page("Projekt.html")
+    finally:
+        ledger.close(built.book)
+    assert "<th>Abgelegt unter</th>" in items
+    assert ">Rotheck</a></td><td>2024</td>" in items
+    assert ">Gartenhaus</a></td><td></td>" in items
+
+
 def test_list_descending_by_number_titled_by_dossier_folder(tmp_path, fake_clock):
     """Shape of the record: "Projekte" as title of tile and list, newest number first, subline
     and start page with the time of the page."""

@@ -175,12 +175,14 @@ class StockEntry:
     """A case in the stock: its header and the date of its newest file (empty without a file).
 
     `check_totals` are the checksums of the loose files (not of the archive contents); they belong
-    to the manifest, not to the equality of two entries.
+    to the manifest, not to the equality of two entries. So does `file_count`: the files on the
+    server, without archive contents, with those without a result.
     """
 
     header: Header
     newest: datetime | None
     check_totals: frozenset[str] = dataclasses.field(default=frozenset(), compare=False, repr=False)
+    file_count: int = dataclasses.field(default=0, compare=False)
 
 
 # --- Shape of the lines ----------------------------------------------------------------------
@@ -442,7 +444,12 @@ def _stock_read(
         return attribute, None
     newest = max((d.date for d in manifest.files if d.archive is None), default=None)
     totals = frozenset(d.checksum for d in manifest.files if d.archive is None)
-    return attribute, StockEntry(header=manifest.header, newest=newest, check_totals=totals)
+    # A file can have a line and still be without a result.
+    on_server = {d.rel_path for d in manifest.files if d.archive is None}
+    on_server.update(o.rel_path for o in manifest.without_result)
+    return attribute, StockEntry(
+        header=manifest.header, newest=newest, check_totals=totals, file_count=len(on_server)
+    )
 
 
 def _copy(entry: StockEntry) -> StockEntry:

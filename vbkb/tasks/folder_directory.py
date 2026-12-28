@@ -1,12 +1,14 @@
-"""Folder directory: all folders of the case volumes for the search at the workstation.
+"""Folder directory: all folders of the volumes, for the search at the workstation and for
+filing on the road.
 
 At the end of the sweep the directory is built entirely anew and written straight into memory
-(atomically, only if the content changed); if the building block is off, it is removed. Per case
+(atomically, only if the content changed); if the building block is off, it is removed. Per
 volume all **folders** (no files) are there — down to the recognized case, not further below.
-Unrecognized folders stand down to `features.folder_directory.depth` levels; a folder with a
-number in its name counts as recognized at any depth. Collection folders are there with all
-years (`starting_at_year` does not apply here). Locked and excluded folders are missing together
-with everything below. The paths use `/`.
+Free and unrecognized folders stand down to `features.folder_directory.depth` levels; below an
+unrecognized folder one with a number in its name counts as recognized at any depth, below a
+free folder none does. Collection folders are there with all years (`starting_at_year` does not
+apply here). Locked and excluded folders are missing together with everything below. The paths
+use `/`.
 
 A folder to which access is denied is there without anything below it. If a volume is not
 reachable, or a folder in it cannot be read for any other reason, the old directory stays.
@@ -49,9 +51,10 @@ def maintain(round_: settings.Settings) -> Outcome:
     try:
         for source in location.sources:
             rule = name_rule.source_from(rules, source.type)
-            if source.dossier_folder is None or rule is None:
+            if rule is None:
                 continue
             for volume in source.volumes:
+                # The source of the free folders also names the case volumes that hold some.
                 if volume.type != source.type:
                     continue
                 volumes.append((volume.type, str(volume.path)))
@@ -101,7 +104,7 @@ class _Walk:
     ) -> None:
         """A folder. `between` > 0: level of a collection folder, the cases lie below it.
         `structure`: the folder lies in the structure of the source (volume, collection folder),
-        not below an unrecognized folder."""
+        not below a free or unrecognized folder."""
         if self.checker is not None and self.checker(folder):
             return
         self.entries.append((self.type, rel_path))
@@ -133,5 +136,7 @@ class _Walk:
 
     def _detect(self, name: str, structure: bool) -> bool:
         if structure:
-            return name_rule.classify(name, self.rule) is not name_rule.Verdict.WITHOUT_NUMBER
+            return name_rule.classify(name, self.rule) is name_rule.Verdict.CASE
+        if self.rule["only_text"] or self.rule["without_number"] == "general":
+            return False  # below a free folder nothing is a case
         return name_rule.split(name, [self.rule], self.type).number is not None

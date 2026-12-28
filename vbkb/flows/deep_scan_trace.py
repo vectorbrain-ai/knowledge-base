@@ -15,7 +15,8 @@ cases, dormant ones too (types in the order of the sources, within them the newe
 then the folders without a case (those under `features.full_text.precedence` in their order, case
 does not matter, then the most recently changed first). The queue comes from the manifests —
 type and path from the header, never from the volume —; a folder that is no longer there is
-dropped. Skipped is what was already scanned completely this night or failed (attempts
+dropped, and one that is another folder than the one last read waits for the next reading.
+Skipped is what was already scanned completely this night or failed (attempts
 `depth_case` since the start of the quiet window in the ledger; no marker in the process), and
 a case whose last complete deep scan (`deep_scan_state`) is not before its last reading. In
 energy saving mode (every day a rest day) the quiet window never ends; there "this night" is
@@ -268,11 +269,18 @@ class _FullText:
 
     def scan(self, item: _Item) -> None:
         """A case; environment (folder gone) skips it, counted for the closing line; an error
-        counts in the ledger."""
-        folder = dossier_assignment.Folder(
-            type=item.type, folder_name=item.folder_name, path=item.path, identifier=None
-        )
+        counts in the ledger. Loose files under a former name wait for the sweep, which replaces
+        their entry."""
+        if dossier_assignment.former_loose_files(
+            item.type, item.folder_name, item.path, round_=self.round
+        ):
+            self.left_out.append(f"{item.named}: former name of the loose files of a volume")
+            return
         try:
+            # Looked up now: since the last reading another folder may have taken this path.
+            folder = dossier_assignment.folder_now(
+                item.type, item.folder_name, item.path, round_=self.round
+            )
             (assignment,) = dossier_assignment.assign([folder], round_=self.round, book=self.book)
             if assignment.dossier_id != item.dossier_id or assignment.dossier is None:
                 _log.warning("Full text: %s not assigned — left out.", item.named)

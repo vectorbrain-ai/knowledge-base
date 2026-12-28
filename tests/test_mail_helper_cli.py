@@ -25,7 +25,7 @@ def run(tmp_path, capsys):
         if status == 0:
             return out.removesuffix("\n")
         failure = json.loads(err)
-        assert failure["version"] == "2"
+        assert failure["version"] == "3"
         return failure["error"]["code"], failure["error"]["values"]
 
     return call
@@ -44,12 +44,12 @@ def mail(tmp_path):
 
 
 def test_check(tmp_path, run):
-    assert json.loads(run("check")) == {"version": "2", "settings": "missing"}
+    assert json.loads(run("check")) == {"version": "3", "settings": "missing"}
     assert not list(tmp_path.iterdir())
     settings.save(tmp_path, str(tmp_path / "mails"), str(tmp_path / "answers"), 30)
-    assert json.loads(run("check")) == {"version": "2", "settings": "saved"}
+    assert json.loads(run("check")) == {"version": "3", "settings": "saved"}
     (tmp_path / "settings.json").write_text("{")
-    assert json.loads(run("check")) == {"version": "2", "settings": "unreadable"}
+    assert json.loads(run("check")) == {"version": "3", "settings": "unreadable"}
 
 
 @pytest.mark.parametrize("command", ["nonsense", "settings_read", "settings_write", "mail_save"])

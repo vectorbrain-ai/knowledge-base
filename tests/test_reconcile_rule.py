@@ -7,6 +7,7 @@ Also: server folder gone → NL-03. The checks are pure computation, without dis
 import builtins
 import itertools
 import os
+import re
 from datetime import date, datetime
 from pathlib import PurePath
 
@@ -193,10 +194,16 @@ SENTENCES = {
         "Zu den Inhalten von A im Gedächtnis gibt es auf dem Server keinen freigegebenen Ordner "
         "mehr — sie sind weiter durchsuchbar.",
     ),
+    "NL-21": (
+        IMPORTANT,
+        {"type": "B", "files": 12, "places": 3},
+        "Im Bereich B liegen Dateien neben den Vorgängen statt darin (Dateien: 12, Orte: 3) — sie "
+        "werden nicht eingelesen, die Suche findet sie nicht.",
+    ),
 }
 
 
-def test_catalog_has_sixteen_checks_without_10_14_15_16():
+def test_catalog_has_seventeen_checks_without_10_14_15_16():
     assert set(rules.CATALOG) == set(SENTENCES)
     for free in ("NL-10", "NL-14", "NL-15", "NL-16"):
         assert free not in rules.CATALOG
@@ -213,10 +220,11 @@ def test_weight_and_sentence_character_by_character(identifier):
 def test_sentences_and_extras_without_internal_names():
     for key, template in wording.de.TEXTS.items():
         if key.startswith("reconcile."):
+            if key == "reconcile.fix.dossier_without_folder":  # names the file staff write in
+                template = template.replace("_Notes.md", "")
             assert "`" not in template, key
-            assert not any(
-                e in template.replace("{rel_path}", "") for e in (".json", ".md", ".jsonl", "_")
-            ), key
+            template = re.sub(r"\{\w+\}", "", template)  # the names of the values are not shown
+            assert not any(e in template for e in (".json", ".md", ".jsonl", "_")), key
 
 
 def test_every_hit_carries_weight_sentence_and_today():
@@ -293,6 +301,61 @@ def test_unchecked_type_gets_no_hit_at_all():
         not_check=frozenset({"Angebot", "Allgemein"}),
     )
     assert hit == ()
+
+
+# --- Loose files between the cases: NL-21 -------------------------------------------------------
+
+
+def loose(count, rel_path="", kind="Projekt"):
+    return rules.LooseFiles(type=kind, rel_path=rel_path, count=count)
+
+
+def test_nl21_one_message_per_source_with_the_five_largest_places():
+    hit = check(
+        loose=[
+            loose(1, "Archiv 2020"),
+            loose(4, "Archiv 2026"),
+            loose(4, "Archiv 2021"),
+            loose(9, "Archiv 2025"),
+            loose(4),
+            loose(2, "Archiv 2023"),
+            loose(1, "Archiv 2022"),
+            loose(3, kind="Angebot"),
+        ]
+    )
+    assert findings(hit) == [
+        ("NL-21", "Angebot", "Angebot", "ganz oben"),
+        (
+            "NL-21",
+            "Projekt",
+            "Projekt",
+            "Archiv 2025, ganz oben, Archiv 2021, Archiv 2026, Archiv 2023 und 2 weitere",
+        ),
+    ]
+    assert "(Dateien: 25, Orte: 7)" in hit[1].sentence
+    assert hit[1].finding.weight is IMPORTANT
+
+
+def test_nl21_five_places_are_all_named():
+    hit = check(loose=[loose(1, f"Archiv 202{i}") for i in range(5)])
+    assert hit[0].finding.extra == ", ".join(f"Archiv 202{i}" for i in range(5))
+
+
+def test_nl21_same_place_on_two_volumes_is_one():
+    hit = check(loose=[loose(2), loose(3), loose(4, "Archiv 2021")])
+    assert hit[0].finding.extra == "ganz oben, Archiv 2021"
+    assert "(Dateien: 9, Orte: 2)" in hit[0].sentence
+
+
+def test_nl21_only_for_files_that_nobody_reads_and_nobody_left_out():
+    """No file, an open volume, a collection folder before the starting year, a source that was
+    not checked: no message."""
+    old = {**ARCHIVE_RULE, "starting_at_year": 2024}
+    sources = (*SOURCES[::2], source("Projekt", order=1, collection_folder=[old]))
+    assert check(loose=[loose(0), loose(0, "Archiv 2021")]) == ()
+    assert check(loose=[loose(5, kind="Allgemein")]) == ()
+    assert check(sources=sources, loose=[loose(5, "Archiv 2021")]) == ()
+    assert check(loose=[loose(5)], not_check=frozenset({"Projekt"})) == ()
 
 
 # --- Pure computation ---------------------------------------------------------------------------
@@ -434,7 +497,7 @@ def test_a17_number_change_is_no_copy():
         folder=[folder("6406 Halle", identifier="77")],
         dossiers=[dossier("6405 Halle", identifier="77"), dossier("6406 Halle", identifier="77")],
     )
-    assert findings(hit) == [("NL-03", "Projekt", "6405 Halle", "")]
+    assert findings(hit) == [("NL-03", "Projekt", "6405 Halle", "wohl umbenannt in 6406 Halle")]
 
 
 def test_a18_dossier_name_differs_from_the_folder_name():
@@ -625,3 +688,249 @@ def test_a32_archive_unreadable():
     hit = check(folder=[folder("4711 Halle")], dossiers=[dossier("4711 Halle", archives=archives)])
     assert findings(hit) == [("NL-19", "Projekt", "4711 Halle", "Kaputt.zip")]
     assert hit[0].sentence.startswith("Der Inhalt von Kaputt.zip fehlt in der Akte 4711 Halle")
+
+
+# --- The same number in different places ---------------------------------------------------------
+
+CLIENTS = (
+    source(
+        "Projekt",
+        r"^(?P<number>\d{3,4})\s+(?P<name>.*)$",
+        collection_folder=[
+            {**ARCHIVE_RULE, "pattern": r"(?P<year>\d{4}) (Harrow|Marlow|Quill)"},
+            {**ARCHIVE_RULE, "pattern": r"Laufend|Fertig|Prüfung|X"},
+            ARCHIVE_RULE,
+        ],
+    ),
+)
+
+
+def at(rel_path, **fields):
+    """A dossier below a collection folder, with the name that the bracket rule gives it."""
+    above, _, name = rel_path.rpartition("/")
+    number = name.split(" ")[0]
+    fields = {"name": f"{name} ({above})", "number": number, "state_number": number, **fields}
+    return dossier(rel_path=rel_path, **fields)
+
+
+@pytest.mark.parametrize(
+    ("folders", "expected"),
+    [
+        (["4711 Halle", "4711 Halle - Kopie"], [("4711", "4711 Halle, 4711 Halle - Kopie")]),
+        (["1042 Harrow/001 Formation", "1055 Marlow/001 Divorce"], []),
+        (
+            ["3700 Ort", "Archiv 2022/3700 Ort alt"],
+            [("3700", "3700 Ort, Archiv 2022/3700 Ort alt")],
+        ),
+        (
+            ["Archiv 2022/3700 Ort alt", "Archiv 2023/3700 Weg", "3700 Ort"],
+            [("3700", "Archiv 2022/3700 Ort alt, Archiv 2023/3700 Weg, 3700 Ort")],
+        ),
+        (
+            ["Laufend/4711 Halle", "Fertig/4711 Halle"],
+            [("4711", "Laufend/4711 Halle, Fertig/4711 Halle")],
+        ),
+        (["Laufend/4711 Halle", "Fertig/4711 Halle", "X/4711 Anders"], []),
+        (
+            [
+                "Archiv 2022/0009 Nord",
+                "Archiv 2023/0009 Ost",
+                "Archiv 2022/0009 West",
+                "Archiv 2023/0009 Hof",
+            ],
+            [
+                ("0009", "Archiv 2022/0009 Nord, Archiv 2022/0009 West"),
+                ("0009", "Archiv 2023/0009 Ost, Archiv 2023/0009 Hof"),
+            ],
+        ),
+        (
+            ["Pru\u0308fung/4711 Halle", "Prüfung/4711 Weg"],
+            [("4711", "Pru\u0308fung/4711 Halle, Prüfung/4711 Weg")],
+        ),
+    ],
+    ids=[
+        "next to each other",
+        "per client",
+        "one at the top",
+        "the top one connects all",
+        "same name, number exactly twice",
+        "same name, number three times",
+        "separate pairs",
+        "folder above in another Unicode form",
+    ],
+)
+def test_nl08_only_where_the_number_must_be_unique(folders, expected):
+    hit = check(sources=CLIENTS, folder=[folder(f) for f in folders])
+    assert [(topic, extra) for _, _, topic, extra in findings(hit, "NL-08")] == expected
+    for one in hit:
+        if one.finding.identifier == "NL-08":
+            count = len(one.finding.extra.split(", "))
+            assert f"gibt es {count} Ordner" in one.sentence
+
+
+def test_nl02_not_with_the_dossier_of_another_client():
+    hit = check(
+        sources=CLIENTS,
+        folder=[folder("1055 Marlow/001 Formation")],
+        dossiers=[at("1055 Marlow/001 Formation"), at("1042 Harrow/001 Formation")],
+    )
+    assert findings(hit) == [("NL-03", "Projekt", "001 Formation (1042 Harrow)", "")]
+
+
+def test_nl02_after_renaming_in_the_same_folder():
+    hit = check(
+        sources=CLIENTS,
+        folder=[folder("1055 Marlow/001 Formation"), folder("1042 Harrow/001 Formation neu")],
+        dossiers=[
+            at("1055 Marlow/001 Formation"),
+            at("1042 Harrow/001 Formation neu"),
+            at("1042 Harrow/001 Formation"),
+        ],
+    )
+    names = "001 Formation neu (1042 Harrow), 001 Formation (1042 Harrow)"
+    assert findings(hit) == [("NL-02", "Projekt", "1042 Harrow/001 Formation neu", names)]
+
+
+def test_nl02_takes_the_first_matching_folder_of_the_listing():
+    hit = check(
+        folder=[folder("4711 Halle Ost"), folder("4711 Halle West")],
+        dossiers=[dossier("4711 Halle West"), dossier("4711 Halle Ost"), dossier("4711 Halle")],
+    )
+    assert findings(hit, "NL-02") == [
+        ("NL-02", "Projekt", "4711 Halle Ost", "4711 Halle Ost, 4711 Halle")
+    ]
+
+
+def test_renaming_is_not_guessed_across_clients():
+    hit = check(
+        sources=CLIENTS,
+        folder=[folder("1055 Marlow/001 Divorce"), folder("1042 Harrow/001 Formation neu")],
+        dossiers=[at("1042 Harrow/001 Formation")],
+    )
+    name = "001 Formation (1042 Harrow)"
+    assert findings(hit) == [
+        ("NL-01", "Projekt", "1055 Marlow/001 Divorce", ""),
+        ("NL-01", "Projekt", "1042 Harrow/001 Formation neu", f"wohl umbenannt aus {name}"),
+        ("NL-03", "Projekt", name, "wohl umbenannt in 1042 Harrow/001 Formation neu"),
+    ]
+
+
+def test_renaming_names_only_the_first_matching_folder():
+    hit = check(
+        folder=[folder("4711 Halle Ost"), folder("4711 Halle West")],
+        dossiers=[dossier("4711 Halle")],
+    )
+    assert findings(hit, "NL-01") == [
+        ("NL-01", "Projekt", "4711 Halle Ost", "wohl umbenannt aus 4711 Halle"),
+        ("NL-01", "Projekt", "4711 Halle West", ""),
+    ]
+
+
+# --- The identifier of the folder ---------------------------------------------------------------
+
+
+def test_nl03_names_the_folder_with_the_identifier_even_if_it_has_a_dossier():
+    hit = check(
+        sources=CLIENTS,
+        folder=[folder("1042 Harrow/002 Beratung", identifier="77")],
+        dossiers=[
+            at("1042 Harrow/002 Beratung", identifier="77"),
+            at("1042 Harrow/001 Beratung", identifier="77"),
+        ],
+    )
+    assert findings(hit) == [
+        (
+            "NL-03",
+            "Projekt",
+            "001 Beratung (1042 Harrow)",
+            "wohl umbenannt in 1042 Harrow/002 Beratung",
+        )
+    ]
+
+
+def test_the_identifier_comes_before_the_number():
+    hit = check(
+        folder=[folder("4711 Halle neu", identifier="5"), folder("4799 Halle", identifier="77")],
+        dossiers=[dossier("4711 Halle", identifier="77")],
+    )
+    assert findings(hit) == [
+        ("NL-01", "Projekt", "4711 Halle neu", ""),
+        ("NL-01", "Projekt", "4799 Halle", "wohl umbenannt aus 4711 Halle"),
+        ("NL-03", "Projekt", "4711 Halle", "wohl umbenannt in 4799 Halle"),
+    ]
+
+
+def test_an_identifier_on_two_folders_names_none():
+    hit = check(
+        folder=[folder("4712 Lager", identifier="77"), folder("4713 Hof", identifier="77")],
+        dossiers=[dossier("4711 Halle", identifier="77")],
+    )
+    assert findings(hit, "NL-03") == [("NL-03", "Projekt", "4711 Halle", "")]
+
+
+def test_a_locked_folder_is_not_named_as_the_new_place():
+    hit = check(
+        folder=[folder("4712 Geheim", identifier="77")],
+        dossiers=[dossier("4711 Halle", identifier="77")],
+        blocklist=[lock("Projekt", "4712 Geheim")],
+    )
+    assert findings(hit, "NL-03") == [("NL-03", "Projekt", "4711 Halle", "")]
+
+
+def test_dossier_displaced_from_its_path_is_without_folder():
+    """The folder of another case now lies on the path: never the advice to merge both."""
+    path = "1042 Harrow/001 Beratung"
+    own = at(path, identifier="8")
+    displaced = at(path, name="001 Beratung", identifier="7")
+    hit = check(sources=CLIENTS, folder=[folder(path, identifier="8")], dossiers=[displaced, own])
+    assert findings(hit) == [("NL-03", "Projekt", "001 Beratung", "")]
+
+    moved = folder("1042 Harrow/003 Beratung", identifier="7")
+    hit = check(
+        sources=CLIENTS, folder=[folder(path, identifier="8"), moved], dossiers=[displaced, own]
+    )
+    assert findings(hit, "NL-03") == [
+        ("NL-03", "Projekt", "001 Beratung", "wohl umbenannt in 1042 Harrow/003 Beratung")
+    ]
+    assert "NL-02" not in identifiers(hit)
+
+
+def test_displaced_and_excluded_dossier_is_intended():
+    hit = check(
+        folder=[folder("4711 Halle", identifier="8")],
+        dossiers=[
+            dossier("4711 Halle", identifier="8"),
+            dossier(
+                "4711 Halle (Projekte)",
+                rel_path="4711 Halle",
+                identifier="7",
+                excluded=date(2026, 12, 1),
+            ),
+        ],
+    )
+    assert hit == ()
+
+
+@pytest.mark.parametrize(
+    ("on_server", "first", "second"),
+    [(None, "7", "8"), ("8", None, "8"), ("9", "7", "8"), ("8", "8", "8")],
+    ids=["folder without", "dossier without", "none fits", "both fit"],
+)
+def test_two_dossiers_on_one_path_when_the_identifier_does_not_decide(on_server, first, second):
+    hit = check(
+        folder=[folder("4711 Halle", identifier=on_server)],
+        dossiers=[
+            dossier("4711 Halle", identifier=first),
+            dossier("4711 Halle (Projekte)", rel_path="4711 Halle", identifier=second),
+        ],
+    )
+    assert findings(hit) == [
+        ("NL-02", "Projekt", "4711 Halle", "4711 Halle, 4711 Halle (Projekte)")
+    ]
+
+
+def test_equal_except_for_the_unicode_form():
+    hit = check(folder=[folder("4711 Prüfung")], dossiers=[dossier("4711 PRU\u0308FUNG")])
+    assert findings(hit, "NL-03") == [
+        ("NL-03", "Projekt", "4711 PRU\u0308FUNG", "gleich bis auf Groß/Klein: 4711 Prüfung")
+    ]

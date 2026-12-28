@@ -2,7 +2,7 @@
 log or image — and how many documents a case counts.
 
 Pure: paths (in the case, `/` or `\\`), dates and lists of the config come as values. Comparison
-ignores case.
+ignores case and Unicode form.
 """
 
 import dataclasses
@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from vbkb import domain
+from vbkb.base import rel_path_text
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 _REL_PATH_SEPARATOR = re.compile(r"[\\/]+")
@@ -52,7 +53,7 @@ def phase(rel_path: str, phases: Iterable[Mapping[str, Any]]) -> str | None:
     """Abbreviation of the first phase (in the order of the list) of which a word part stands
     in the path — without word boundaries, so also in the middle of a name and for everything
     under a folder with this word. Without a hit nothing."""
-    rel_path = rel_path.casefold()
+    rel_path = rel_path_text.comparable(rel_path)
     for entry in phases:
         abbreviation = entry["abbreviation"].strip()
         words = _words(entry["words"])
@@ -82,7 +83,7 @@ def core_documents(
         if not document.with_text or document.series is not None:
             continue
         members = _members(document.rel_path)
-        locations = [member.casefold() for member in members[-2:]]
+        locations = [rel_path_text.comparable(member) for member in members[-2:]]
         rank = next(
             (
                 place
@@ -117,13 +118,13 @@ def own_tasks(rel_path: str, *, folder: str, files: str, extensions: Iterable[st
     """Whether a file is own work of the company (not read for the parties): under
     a folder whose name begins with `folder` (also deeply nested), a file name
     that begins with `files`, or an extension from `extensions`. Empty values never hit."""
-    *folder_members, name = _members(rel_path)
-    folder = folder.strip().casefold()
-    files = files.strip().casefold()
-    extension = name.rpartition(".")[2].casefold() if "." in name else ""
+    *folder_members, name = (rel_path_text.comparable(member) for member in _members(rel_path))
+    folder = rel_path_text.comparable(folder.strip())
+    files = rel_path_text.comparable(files.strip())
+    extension = name.rpartition(".")[2] if "." in name else ""
     return (
-        (bool(folder) and any(member.casefold().startswith(folder) for member in folder_members))
-        or (bool(files) and name.casefold().startswith(files))
+        (bool(folder) and any(member.startswith(folder) for member in folder_members))
+        or (bool(files) and name.startswith(files))
         or (bool(extension) and extension in {e.lstrip(".") for e in _words(extensions)})
     )
 
@@ -134,14 +135,14 @@ def own_tasks(rel_path: str, *, folder: str, files: str, extensions: Iterable[st
 def is_log(rel_path: str, words: Iterable[str]) -> bool:
     """Does the file lie under a folder whose name contains one of the word parts (also further
     up in the path)?"""
-    folder = [member.casefold() for member in _members(rel_path)[:-1]]
+    folder = [rel_path_text.comparable(member) for member in _members(rel_path)[:-1]]
     return any(word in member for word in _words(words) for member in folder)
 
 
 def is_image(rel_path: str, names: Iterable[str]) -> bool:
     """Does the file lie under a folder whose name is exactly one of the names (whole segment,
     not part of a name)?"""
-    folder = {member.casefold() for member in _members(rel_path)[:-1]}
+    folder = {rel_path_text.comparable(member) for member in _members(rel_path)[:-1]}
     return any(name in folder for name in _words(names))
 
 
@@ -186,4 +187,6 @@ def _members(rel_path: str) -> list[str]:
 
 
 def _words(words: Iterable[str]) -> list[str]:
-    return list(dict.fromkeys(word.strip().casefold() for word in words if word.strip()))
+    return list(
+        dict.fromkeys(rel_path_text.comparable(word.strip()) for word in words if word.strip())
+    )

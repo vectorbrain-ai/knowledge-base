@@ -20,6 +20,10 @@ TEXTS: dict[str, str] = {
         "den Ordner „{rel_path}“ gibt es in keinem Laufwerk des Datenservers (gesucht in: "
         "{locations}); angelegt wird nie einer"
     ),
+    "mobile_upload.reason.several_folders": (
+        "den Ordner „{rel_path}“ gibt es mehrmals ({places}); bitte die Datei noch einmal schicken "
+        "und in der Nachricht den Ort dazuschreiben"
+    ),
     "mobile_upload.reason.present": (
         "am Ziel liegt schon eine Datei dieses Namens ({path}); überschrieben wird nie"
     ),
@@ -60,6 +64,12 @@ TEXTS: dict[str, str] = {
         "So viele Dateien darf eine Person höchstens je Kalendertag ablegen, für Mail und "
         "Telegram getrennt gezählt; 0 = keine."
     ),
+    "config.mobile_upload.blocked_folders": (
+        "An = von unterwegs kann auch in Ordner abgelegt werden, die für das Einlesen gesperrt "
+        "oder ausgenommen sind. Aus = die Datei wird dort nicht abgelegt, und der Absender "
+        "bekommt die Antwort, dass es den Ordner nicht gibt; den wahren Grund nennt nur das "
+        "Protokoll."
+    ),
     "config.mobile_upload.locked": (
         "Mailadressen und Telegram-Kennungen, von denen nichts mehr abgelegt wird. Wer Ablagen "
         "einer Person zurücknimmt, sperrt sie damit; sie steht dann auch hier."
@@ -72,8 +82,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.section.mobile_upload.limits.title": "Grenzen",
     "admin.section.mobile_upload.limits.text": (
-        "Begrenzt, was auf den Datenserver kommt: Größe, Anzahl und Art der Dateien. Eine "
-        "Virenprüfung ist das nicht."
+        "Begrenzt, was auf den Datenserver kommt: Größe, Anzahl und Art der Dateien, dazu "
+        "die Ablage in gesperrte Ordner. Eine Virenprüfung ist das nicht."
     ),
     "admin.section.mobile_upload.locked.title": "Gesperrte Personen",
     "admin.section.mobile_upload.locked.text": (
@@ -86,5 +96,6 @@ TEXTS: dict[str, str] = {
     "admin.label.mobile_upload.per_day": "Dateien je Person und Tag",
     "admin.unit.mobile_upload.per_day": "Stück",
     "admin.label.mobile_upload.file_type": "Erlaubte Dateiarten",
+    "admin.label.mobile_upload.blocked_folders": "Ablage in gesperrte Ordner",
     "admin.label.mobile_upload.locked": "Gesperrte Kennungen",
 }

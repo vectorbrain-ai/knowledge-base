@@ -36,7 +36,7 @@ from vbkb import domain
 from vbkb.base import clock, files, log
 from vbkb.config import config_reference, locations, module_directory, page_shape, settings
 from vbkb.render import side_sheets, web_pages, wording
-from vbkb.rules import document_rule, tally_rule, time_rule
+from vbkb.rules import document_rule, name_rule, tally_rule, time_rule
 from vbkb.storage import (
     analyses,
     dossier_key,
@@ -132,7 +132,11 @@ def dossier_page_write(
         what = wording.text("heartbeat.web_page", name=name)
         with log.by_product(what, __name__, log_as=f"web page of {name}"):
             written += dossier_publish.web_page(
-                dossier, dossier_id=dossier_id, values=values, back_refs=back_refs
+                dossier,
+                dossier_id=dossier_id,
+                values=values,
+                back_refs=back_refs,
+                text_only=location.dossier_folder(stock[dossier_id].header.type) is None,
             )
     return written
 
@@ -509,6 +513,7 @@ def _lines(
                 values={field: _text(header.get(field)) for field in columns},
                 count_documents=int(count) if str(count).isdigit() else None,
                 incorporated_until=_text(header.get("incorporated_until")) or None,
+                filed_under=name_rule.filed_under(discovery.key.folder_name or ""),
             )
         )
     return sorted(lines, key=lambda z: (z.num.casefold(), z.name.casefold()), reverse=True)

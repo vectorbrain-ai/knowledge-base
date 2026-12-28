@@ -129,6 +129,26 @@ def test_company(small):
     ]
 
 
+def test_with_cases_leaves_out_groups_without_a_case(small):
+    for free in ("Archive/Letters", "Archive/Plans", "Projects/3000_No_page"):
+        (small.memory / free).mkdir(parents=True)
+    home = small.open()
+    assert cases.with_cases(home) == [
+        "Projects/3000_No_page",
+        "Projects/3715-2_Riverside_Annex",
+        "Projects/3715_Riverside",
+        "Projects/3719_Hilltop",
+    ]
+    assert home.ids == ["Archive/Letters", "Archive/Plans", *cases.with_cases(home)]
+
+
+def test_with_cases_without_any_case(office):
+    (office.memory / "Archive" / "Letters").mkdir(parents=True)
+    home = office.open()
+    assert home.ids == ["Archive/Letters"]
+    assert cases.with_cases(home) == []
+
+
 def test_without_a_setup():
     assert fails("no_setup", cases.company, settings("")) == {}
 
@@ -509,6 +529,13 @@ def test_match_one_name_in_two_groups_one_without_access(twins, monkeypatch):
     monkeypatch.setattr(os, "stat", denied)
     monkeypatch.setattr(os.path, "isfile", lambda path: "Service" not in str(path))
     assert cases.match(home, "3715_Riverside") is None
+
+
+def test_match_does_not_confuse_a_free_folder_with_a_case(small):
+    (small.memory / "Archive" / "3715_Riverside").mkdir(parents=True)
+    home = small.open()
+    assert cases.match(home, "Archive/3715_Riverside") is None
+    assert cases.match(home, "Projects/3715_Riverside").id == "Projects/3715_Riverside"
 
 
 def test_match_ignores_folders_without_a_case(twins):

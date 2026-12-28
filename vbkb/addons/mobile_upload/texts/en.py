@@ -20,6 +20,10 @@ TEXTS: dict[str, str] = {
         'folder "{rel_path}" does not exist on any drive of the data server (searched in: '
         "{locations}); folders are never created"
     ),
+    "mobile_upload.reason.several_folders": (
+        'folder "{rel_path}" exists more than once ({places}); please send the file again and name '
+        "the place in the message"
+    ),
     "mobile_upload.reason.present": (
         "a file with this name already exists at the target ({path}); files are never overwritten"
     ),
@@ -58,6 +62,11 @@ TEXTS: dict[str, str] = {
         "A person may store at most this many files per calendar day, counted separately for "
         "mail and Telegram; 0 = none."
     ),
+    "config.mobile_upload.blocked_folders": (
+        "On = files from the road may also go into folders that are blocked or excluded from "
+        "reading in. Off = the file is not stored there, and the sender is told that the folder "
+        "does not exist; only the log names the real reason."
+    ),
     "config.mobile_upload.locked": (
         "Mail addresses and Telegram identifiers from which nothing is stored any more. Taking "
         "back what a person stored also locks that person, who then appears here too."
@@ -70,8 +79,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.section.mobile_upload.limits.title": "Limits",
     "admin.section.mobile_upload.limits.text": (
-        "Limits what gets onto the data server: size, number and type of the files. It is not a "
-        "virus check."
+        "Limits what gets onto the data server: size, number and type of the files, and "
+        "storing in blocked folders. It is not a virus check."
     ),
     "admin.section.mobile_upload.locked.title": "Locked people",
     "admin.section.mobile_upload.locked.text": (
@@ -84,5 +93,6 @@ TEXTS: dict[str, str] = {
     "admin.label.mobile_upload.per_day": "Files per person and day",
     "admin.unit.mobile_upload.per_day": "files",
     "admin.label.mobile_upload.file_type": "Allowed file types",
+    "admin.label.mobile_upload.blocked_folders": "Store in blocked folders",
     "admin.label.mobile_upload.locked": "Locked identifiers",
 }

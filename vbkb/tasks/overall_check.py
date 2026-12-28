@@ -10,7 +10,8 @@ add-ons and returns check messages (`terms.CheckFinding`) in a fixed order:
    recognition;
 4. paths of the locations that are not complete; otherwise the start check (memory, work and
    log folder, ledger, volumes) and entries in `exclude` that match no folder
-   — entries of an unreachable volume do not count;
+   — entries of an unreachable volume do not count; volumes lying in one another; volumes with
+   the same name;
 5. add-ons and connector that do not run (module directory, each add-on on its own);
 6. the check of the AI connector (`check`), whose messages are queued like its own;
    if it fails, that is one message, the other checks remain;
@@ -30,13 +31,14 @@ every round: it creates a missing work folder, opens the ledger (it comes into b
 time) and checks with a write probe that disappears again at once.
 """
 
+import os
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import log, processes
+from vbkb.base import log, processes, rel_path_text
 from vbkb.config import (
     load,
     locations,
@@ -67,6 +69,7 @@ LANGUAGE_DATA_SWITCH = "--tessdata-dir"
 EXCHANGE = "machine.exchange"
 VOLUMES = "machine.volumes"
 SOURCES = "storage.sources"
+BLOCKLIST = "storage.blocklist"
 
 ALERT_REQUIRED = (
     f"{alert.SECTION}.recipient",
@@ -105,7 +108,7 @@ def check(
     )
     loaded = load.load(config, addons=directory.settings)
     values = loaded.values
-    round_ = _round(Path(config), loaded)
+    round_ = round_unchecked(Path(config), loaded)
     return (
         *self_check.check(loaded, depth_extensions=reader.EXTENSION_FULL),
         *_warnings(_alert(values)),
@@ -118,8 +121,9 @@ def check(
     )
 
 
-def _round(config: Path, loaded: load.Loaded) -> settings.Settings:
-    """The settings as a round would see them; the locations as they are entered."""
+def round_unchecked(config: Path, loaded: load.Loaded) -> settings.Settings:
+    """The settings as a round would see them; the locations as they are entered, unchecked:
+    memory, work and log folder may be missing."""
     values = loaded.values
     start = settings.Start(
         config=config,
@@ -232,7 +236,8 @@ def _not_check(reason: str) -> str:
 
 
 def _locations(round_: settings.Settings) -> Findings:
-    """First the paths; if all are complete, the start check and the exclusions."""
+    """First the paths; if all are complete, the start check, the exclusions, volumes lying in one
+    another and volumes with the same name."""
     values = {name: round_.value(name) for name in (*settings.LOCATIONS, EXCHANGE, VOLUMES)}
     incomplete = list(_incomplete_paths(values))
     yield from _warnings(incomplete)
@@ -245,6 +250,8 @@ def _locations(round_: settings.Settings) -> Findings:
     for line in start_check.check(location):
         yield _finding(line, domain.Severity.FAULT)
     yield from _warnings(_excludes(round_.value(SOURCES), values[VOLUMES]))
+    yield from _warnings(_nested(round_.value(SOURCES), values[VOLUMES], round_.value(BLOCKLIST)))
+    yield from _warnings(_same_label(round_.value(SOURCES), values[VOLUMES]))
 
 
 def _incomplete_paths(values: Mapping[str, Any]) -> Iterator[str]:
@@ -271,6 +278,53 @@ def _excludes(
             find = [_gives_it(root, members) for root in roots]
             if False in find and True not in find:
                 yield f"Exclusion without a folder: {kind} {entry} — matches no folder"
+
+
+def _nested(
+    sources: Iterable[name_rule.Source],
+    volumes: Iterable[Mapping[str, Any]],
+    blocklist: Iterable[name_rule.Source],
+) -> Iterator[str]:
+    """For each volume lying in another one that reads it too (neither excluded nor locked
+    there), a message. Compares the paths as text, without asking the server."""
+    sources = list(sources)
+    read = [
+        (entry["type"], entry["path"], Path(os.path.normcase(os.path.abspath(entry["path"]))))
+        for entry in volumes
+        if name_rule.source_from(sources, entry["type"]) is not None
+    ]
+    for inner, inner_path, inside in read:
+        for outer, outer_path, root in read:
+            if inside == root or not inside.is_relative_to(root):
+                continue
+            checker = name_rule.checker(outer, root, sources, blocklist)
+            if checker is not None and checker.match(inside.relative_to(root).as_posix()):
+                continue
+            yield wording.text(
+                "check.volume_in_volume",
+                inner=inner,
+                inner_path=inner_path,
+                outer=outer,
+                outer_path=outer_path,
+            )
+
+
+def _same_label(
+    sources: Sequence[name_rule.Source], volumes: Iterable[Mapping[str, Any]]
+) -> Iterator[str]:
+    """For each volume called like an earlier one, a message, also if no folder is there twice yet:
+    the first one would stay unread without a word."""
+    given = [
+        locations.Volume(type=entry["type"], path=Path(entry["path"]), name=entry["name"])
+        for entry in volumes
+    ]
+    for same in name_rule.same_label(given, sources):
+        yield wording.text(
+            "check.volume_same_name",
+            first=same.others[0].path,
+            second=same.volume.path,
+            name=name_rule.volume_label(same.volume),
+        )
 
 
 def _gives_it(root: Path, members: tuple[str, ...]) -> bool | None:
@@ -303,7 +357,7 @@ def _search(children: Iterable[file_store.Folder], members: tuple[str, ...]) -> 
         for under in children:
             depth = _beneath(under.path)
             # `**` without level: the next member here; with level: `**` one level deeper
-            if name_rule.member_fits(remainder[0], under.name.casefold()) and (
+            if name_rule.member_fits(remainder[0], rel_path_text.comparable(under.name)) and (
                 not remainder[1:] or _search(depth, remainder[1:])
             ):
                 return True
@@ -311,7 +365,7 @@ def _search(children: Iterable[file_store.Folder], members: tuple[str, ...]) -> 
                 return True
         return False
     return any(
-        name_rule.member_fits(header, under.name.casefold())
+        name_rule.member_fits(header, rel_path_text.comparable(under.name))
         and (not remainder or _search(file_store.subfolder(under.path), remainder))
         for under in children
     )

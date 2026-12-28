@@ -6,6 +6,7 @@ by the test between the two steps, as the caller does later after reading.
 """
 
 import dataclasses
+import unicodedata
 from datetime import date, datetime
 
 import pytest
@@ -162,8 +163,68 @@ def test_pool_numbered_folder_stays():
 
 def test_pool_recursive_whole_subtree():
     assert series_rule.collection_folder("Plaene/2025.04/Teil A") == "Plaene"
-    assert series_rule.collection_folder("2025") == ""
+    assert series_rule.collection_folder("2025") == "2025"
     assert series_rule.collection_folder("") == ""
+
+
+@pytest.mark.parametrize(
+    ("folder", "counts_toward"),
+    [
+        ("2024/Buchhaltung", "2024/Buchhaltung"),
+        ("FY 2024", "FY 2024"),
+        ("2024_alt", "2024_alt"),
+        ("2024-25", "2024-25"),
+        ("2024-2025", "2024-2025"),
+        ("1999-00", "1999-00"),
+        ("2011-12", "2011-12"),
+        ("Buchhaltung/2026/01_Eingang/2026-03", "Buchhaltung/2026/01_Eingang"),
+        ("Eingang/2025/2025-03-12", "Eingang/2025"),
+        ("A/2024-12", "A"),
+        ("A/2024.10.15", "A"),
+        ("A/190104", "A"),
+        ("A/KW 12", "A"),
+        ("A/FY24", "A"),
+        ("A/24-25", "A"),
+        ("A/1899", "A"),
+        ("A/2100", "A"),
+    ],
+)
+def test_year_folder_is_an_ordinary_folder(folder, counts_toward):
+    assert series_rule.collection_folder(folder) == counts_toward
+
+
+def test_two_years_give_two_series():
+    items = files(
+        *(f"{year}/Buchhaltung/BWA_{i:02}.pdf" for year in (2023, 2024) for i in range(12))
+    )
+    _, result = ingest(items)
+    assert [(series.rel_path, series.count) for series in result.series_list] == [
+        ("2023/Buchhaltung", 12),
+        ("2024/Buchhaltung", 12),
+    ]
+    each_exact_once(items, result)
+
+
+def test_a_document_next_to_a_year_series_is_no_outlier():
+    items = files(
+        *(f"2024/Buchhaltung/BWA_{i:02}.pdf" for i in range(12)), "2024/Bescheide/Bescheid.txt"
+    )
+    _, result = ingest(items)
+    assert len(result.series_list) == 1
+    assert result.outlier == () and result.single == ("2024/Bescheide/Bescheid.txt",)
+
+
+def test_switch_off_gives_no_series_and_no_outlier():
+    items = files(
+        *(f"Messdaten/Mess_{i:02}.pdf" for i in range(20)),
+        *(f"Bilder/IMG_{i:02}.jpg" for i in range(20)),  # no text reader: a series without sample
+        "Messdaten/AW Termin.msg",
+    )
+    proposal, result = ingest(items, r=rules(series_enabled=False))
+    assert proposal.too_read == () and result.series_list == () and result.outlier == ()
+    assert len(result.single) == len(result.without_text) == 20
+    assert result.mails == ("Messdaten/AW Termin.msg",)
+    each_exact_once(items, result)
 
 
 def test_pool_only_folders_that_are_almost_all_digits():
@@ -278,6 +339,19 @@ def test_a9_never_series_file_word():
     assert len(result.single) == 10
 
 
+@pytest.mark.parametrize(("listed", "server"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_words_hit_the_other_unicode_form(listed, server):
+    word = [unicodedata.normalize(listed, "prüfung")]
+    name = unicodedata.normalize(server, "Prüfung")
+    in_folder = files(*(f"{name}/Blatt_{i:02}.pdf" for i in range(10)))
+    in_name = files(*(f"Allgemein/{name}_{i:02}.pdf" for i in range(10)))
+    assert ingest(in_folder, r=rules(always_ingest=word))[1].series_list == ()
+    assert ingest(in_name, r=rules(never_series_file_word=word))[1].series_list == ()
+    for items, setting in ((in_folder, "series_folder"), (in_name, "series_file_word")):
+        (series,) = ingest(items[:3], r=rules(**{setting: word}))[1].series_list
+        assert series.members == tuple(file.rel_path for file in items[:3])
+
+
 def test_a10_always_ingest_folder_everything_single_and_inherits():
     items = files(
         *(f"8. Vertrag/Anlagen/Mess_{i:02}.pdf" for i in range(20)),
@@ -302,7 +376,7 @@ def test_a12_mail_between_boring_pdfs_is_an_outlier():
     assert series.count == 20
     assert result.mails == ()
     assert result.outlier == ("Messdaten/AW Termin.msg",)
-    assert wording.text(series_rule.REMARK_OUTLIER) == "liegt vermutlich falsch"
+    assert wording.text(series_rule.REMARK_OUTLIER) == "einzelne Datei neben einer Serie"
     each_exact_once(items, result)
 
 
@@ -616,13 +690,16 @@ def test_manifest_entry_has_the_fields_of_the_manifest():
 @pytest.mark.parametrize(
     ("language", "texts"),
     [
-        ("en", ("sample without text", "sample only partly has text", "probably misplaced")),
+        (
+            "en",
+            ("sample without text", "sample only partly has text", "single file next to a series"),
+        ),
         (
             "es",
             (
                 "muestra sin texto",
                 "muestra solo parcialmente con texto",
-                "probablemente mal ubicado",
+                "archivo suelto junto a una serie",
             ),
         ),
     ],

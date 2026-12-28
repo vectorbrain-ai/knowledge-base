@@ -11,6 +11,13 @@ your own skill list and your own rules. The skill knows every setting of vbkb fr
 documentation and asks only what it cannot read. Speak plainly; the person in front of you may
 never have seen a JSON file. One question per message.
 
+**Scan machine: do not look around.** The company's files may lie right beside the code folder.
+Before the answer to "Names" (step 4 of the scan part) list and search nothing outside the code
+folder and the config folder, not even the folder above them; look for a place only by its full
+path (`Test-Path -LiteralPath '<path>'`), for drive letters with `Get-PSDrive`. In the scan part and in all work on
+vbkb itself never open a file of the company, not even after a yes. What vbkb writes (the
+report of the structure check, the pages of the test case or folder) you read where a step says so.
+
 **Started by path.** The first time, nothing is installed: the person says "run the skill in the
 folder `<folder>`" (scan machine: `<code_dir>/skills/vbkb-setup`; workstation:
 `<memory>/Skills/vbkb-setup`). Read `SKILL.md` there and take every `assets/…` path in this skill
@@ -89,25 +96,38 @@ programs"). `vbkb` means `.\vbkb.cmd` in the code folder (Linux `./vbkb.sh`), un
 
 **The config.** It lives in `_Config/pipeline/config.json`. You change it **only** with
 `vbkb set <key> <value> --reason "…"` (it checks the value, keeps a backup, logs the reason, and
-creates the file if it is missing, never its folder). Lists and objects: write the JSON with the
+creates the file if it is missing, never its folder). One `vbkb set` at a time, never several in
+parallel: they overwrite each other's values. Lists and objects: write the JSON with the
 Write tool into a file in the work folder and pass `vbkb set <key> --value-file <file> --reason
 "…"`, never on the command line (the shell changes quotes, `<` and `>`). A list is always
-replaced as a whole: before each `vbkb set` on a list (`machine.volumes`, `storage.sources`, also
-for `exclude` in step 5), read it with `vbkb value <key>` and write the complete list, with the new
-entry, into the file. On a fresh install there is no `_Config` yet: before the first `vbkb set`, with the
-administrator's yes, create `<parent>\_Config\pipeline` (Linux `mkdir -p`). If `_Config` exists
-without `pipeline`, it is no fresh install: create nothing, follow what `vbkb set` says. Only what
-differs from the default goes in. **Every key** with its default and a plain explanation is in
-`vbkb/config/config_reference.json` (Linux: `config_reference_linux.json`), the keys of an add-on in
-`vbkb/addons/<add-on>/config_reference.json`; how things work is in `docs/` (`setup-vbkb.md`,
-`tinkerers-guide.md`, `docs/ai/`). Before you explain or propose a value, read its entry there.
-Never answer from memory, never guess a key. After every block: `vbkb check`; it changes nothing and
-names what is wrong. Fix that before the next block. Once there are finished dossiers, a change to the
-structure of the dossier needs the preview first (section "Questions about a setting").
+replaced as a whole: before each `vbkb set` on a list (`machine.volumes`, `storage.sources` with
+its `exclude` …), read it with `vbkb value <key>` and write the complete list, with the new
+entry, into the file (after a no to "Names": step 6, "Values with a name"). On a fresh install there
+is no `_Config` yet: in step 1, with the administrator's yes, create `<parent>\_Config\pipeline`
+(Linux `mkdir -p`). If `_Config` exists without `pipeline`, it is no fresh install: create nothing,
+follow what `vbkb set` says. Only what differs from the default goes in. **Every key** with its
+default and a plain explanation is in `vbkb/config/config_reference.json` (Linux:
+`config_reference_linux.json`), the keys of an add-on in `vbkb/addons/<add-on>/config_reference.json`;
+how things work is in `docs/` (`setup-vbkb.md`, `tinkerers-guide.md`, `docs/ai/`). Before you
+explain or propose a value, read its entry there. Never answer from memory, never guess a key. After
+every block: `vbkb check`; it changes nothing and names what is wrong. Put that right before
+the next block: say what you propose, and set it only on a yes. An `exclude` that matches nothing
+may be a lock with a typing error or a renamed folder: ask which folder is meant, and never take
+the entry out on your own. (After a no to "Names" the administrator corrects it: step 6, "Values
+with a name".) Once there are finished dossiers, a change to the structure of the dossier needs the
+preview first (section "Questions about a setting").
 
-Go through it in this order, one question per message, and explain each point in one or two
-sentences before you ask:
+Go through it in this order, one question per message, each point explained in one or two sentences:
 
+0. **Dossiers, search only, or both?** "Does the company keep cases (projects, clients …) for which
+   vbkb should write a dossier, should it only make the files searchable, or both?" Say with
+   it: dossiers pay off only with really many cases **and** a clean folder structure, otherwise search
+   only is the better choice; whoever is unsure starts with search only, dossiers can be added later.
+   Whoever wants dossiers but does not know yet how they should look works that out on a small trial
+   copy first (both: section "From search only to dossiers"). Do not look the answer
+   up in `storage.sources`: names may stand there. **Search only** means no case numbers, no
+   dossiers and no AI budget: where a step has a "Search only" branch, take that one. Both: every
+   drive goes its own way.
 1. **Language and company:** `language`, `company.name`, `company.tag`.
 2. **Memory:** `machine.memory`, the folder the workstations will read (network share or local
    folder). Say that it is a **new, empty folder of the administrator's choice**; vbkb fills it.
@@ -116,35 +136,102 @@ sentences before you ask:
 3. **Local folders of the scan machine:** `machine.work_dir`, `machine.log_folder`,
    `machine.secrets_file`: on this computer, not on the network, not in the memory, not in the
    code folder. Propose folders next to the code folder (`<parent>\work`, `<parent>\logs`,
-   `<parent>\secrets.txt`).
-4. **Data sources — as many as there are.** Ask which drives or folders hold the company's files.
-   For each one:
-   - **In or out?** Only what goes into the knowledge base becomes a source. What stays out is not
-     entered at all.
-   - **What kind:** a case type (folders with a number at the start, e.g. `P-2026-014 Kitchen
-     Riverside`) or free folders without a number. Look at a few folder names with the
-     administrator; derive `number_pattern` from them and show which names it matches. Free
-     folders: see `only_text` and `without_number` in the reference.
+   `<parent>\secrets.txt`). With the yes, create the work folder if it is missing.
+4. **Drives — as many as there are.**
+   - **Names**, first and in a message of its own: "May I see the names of your folders and files, not
+     what is in the files? If not, I list nothing: you describe how they are named, run the structure
+     check yourself and tell me only its verdict. Later I still see the name and the pages of one
+     test case or folder; pick a harmless one."
+     If this computer is also a workstation or may become one, add in the same message: "A no holds
+     for setup and settings; when you search the knowledge base with me on this computer later, I
+     always see the names."
+   - **Which** drives or folders are to go into the knowledge base? Ask, even if you could guess, and
+     list nothing before this answer and the locks (step 5). The rest is not entered at all. Then for
+     each one:
+   - **Cases or search only?** Only if the answer to step 0 was "both".
    - **What it is for, in one sentence** ("all projects since 2015", "templates and forms"). Not a
      setting of vbkb: note it for `setup.json` and the template (steps 10 and 11).
-   - Then `machine.volumes` (type, path on this computer, `name` from the second volume of free
-     folders on) and `storage.sources` (type, `number_pattern`, the rest only on wish).
-5. **Locks:** which folders must never be read (personnel, payroll, private)? Per source
-   `exclude` (paths from the root of the volume, `*` one folder, `**` any depth), and for single
-   folders that must stay locked even after renaming `storage.blocklist` with `identifier`
+5. **Locks:** which folders must never be read (personnel, payroll, private)? If a whole disk is
+   given (`D:\`), propose `System Volume Information` and `$RECYCLE.BIN` too, as far as they exist
+   (hidden: `Test-Path 'D:\$RECYCLE.BIN'`): they are not readable, and the verdict of the structure
+   check would always be "not checkable". Written in step 6: per source `exclude` (paths from the
+   root of the volume, `*` one folder, `**` any depth), and for single folders that must stay locked
+   even after renaming `storage.blocklist` with `identifier`
    (`uv run --no-project python -c "import os,sys;print(os.stat(sys.argv[1]).st_ino)" "<folder>"`).
    Every lock needs `type` (the case type of its volume, as in `storage.sources`), else it locks
-   nothing; then `rel_path` and `identifier`.
-   A lock does not hold for a folder below it that is a data source of its own (step 4): lock there
-   too. What is locked is not sent by mail or Telegram either.
-   `vbkb check` names an `exclude` that matches nothing.
-6. **Programs:** `machine.tesseract`, `machine.pdftotext`, `machine.soffice` only if they are not on
-   `PATH`; `read.ocr_language` for the language of the documents.
-7. **Features:** go through the table "Features of the core that are off by default" in
-   `tinkerers-guide.md` and ask for each one: on or off. `features.folder_directory` is on by default
-   and stays on (the workstations search with it). Fault report by mail: SMTP data and the secret,
-   then `vbkb test-mail`.
-8. **AI agent of the program.** First read the section "Installing the AI agent" in `docs/setup-vbkb.md` and
+   nothing; then `rel_path` and `identifier`. It does not hold for a folder below it that is a data
+   source of its own: lock there too. What is locked is not sent by mail or Telegram either.
+6. **Sources and structure check.** Nothing is read in before this step is finished. So if continuous
+   operation is already set up (section "Check", no. 2), do it on a copy of the config, as in "A data
+   source added later". Without a `setup.json`, sources that are already in the config do not count
+   as checked: do this step all the same.
+   - **Look.** Names allowed: list all first-level folders of every drive, with cases one or two levels
+     deeper wherever a name does not look like a case, never into a locked folder. Names not
+     allowed: go by what the administrator describes.
+   - **Propose, cases** (each case type is a source of its own with one drive), all in one message:
+     which folders are cases, which hold cases (years, archive, clients), what is left.
+     - Cases: `number_pattern` with the group `(?P<number>…)`; show which names it matches. Cases
+       without a number: `without_number: "as_case"` and no pattern. Then look twice: an archive
+       folder that is overlooked becomes a case itself, with everything in it.
+     - Folders that hold cases: `collection_folder`. End the pattern with `$`, otherwise a pattern
+       for years also takes a case like `2024-015 New building`. It is compared only with the
+       first folder below the drive, never with one further down. A folder per client: a pattern for
+       the clients; a client whose folder is itself the case gets a rule before it with `depth: 0`.
+     - What is left: `exclude`, or searchable without a dossier (`without_number: "general"`; needs
+       a source with `only_text`).
+   - **Propose, search only:** all these drives are **one** source with `only_text: true`, from the
+     second drive on each with a `name`. Every first-level folder becomes a searchable folder, loose
+     files beside them are read too; ask only which folders to leave out. Set `key_prefix` yourself,
+     short, from the type (`Files`: `FI-`), without asking.
+   - **Write** on the yes, in this order, so that nothing is ever readable without its lock:
+     `storage.blocklist`, `storage.sources` with `exclude`, last `machine.volumes` (type, path on
+     this computer, `name`); `vbkb check` (it also names an `exclude` that matches nothing).
+   - **Values with a name**, after a no to "Names": you write the list with `<NAME>` in its place and
+     do not set it. The administrator copies your file into a folder of their own, fills in the copy,
+     never your file (Claude Code shows you what changed in it), and sets it in their own terminal:
+     `vbkb set <key> --value-file <copy> --reason "…"`, if you work on a copy of the config also
+     `--config <copy of the config>`; in a pattern `.`, `(`, `)` become `\\.`, `\\(`, `\\)`. The rest
+     of "Write" is theirs too. From then on, and for a list that is not from you, you read neither
+     `storage.sources`, `storage.blocklist` nor `config.json`; they make every change to these lists
+     this way, from `vbkb value <key>` in their terminal. Every later `vbkb check` and `vbkb set`,
+     for any key, is theirs as well: both print an `exclude` that matches nothing. So is every
+     `vbkb ai-run --quota-report`: it names cases. You give them the command, they tell you
+     without names whether it worked and what it reports, and from the quota report the numbers, any
+     fault, and what it says about the test case.
+   - **`vbkb structure`** reads only names and changes nothing. The last line of its short report names
+     the full one, a JSON in the work folder, never in the memory. The verdict is "Not checkable" (a
+     folder was not readable), "Still open" (something would be missing or read wrongly) or
+     "Everything is explained".
+     - **Names allowed:** you run it (big file server: in the background) and go through the next three
+       points with the administrator. Read the full report too as soon as the short one says "and …
+       more" or bundles ("12 folders: …", "in many places").
+     - **Names not allowed:** the administrator runs it and does the next three points alone. Read
+       neither report. What a setting has to solve they describe without names; you write the value,
+       they set it ("Values with a name"). Go on when they tell you the verdict and that all is done.
+   - **Settle the findings**, what would be missing or read wrongly first. Suspicion can be wrong:
+     ask, do not claim. What a setting solves, propose and set. What lies in the wrong place, the
+     company moves itself: you move and rename nothing on the server, and write no script for it
+     unless asked. The check does not look for confidential folders: what must never be read has to
+     be locked (step 5) before anything is read in. A folder that was not readable: the
+     administrator gives access or excludes it. A linked folder (junction) is reported as not
+     checked: look together at where it leads and what is in it, do not explain it away.
+     With cases: if many findings are left that a few settings do not solve, do not go on turning
+     the rules. Propose search only for this source ("Propose, search only" above); dossiers can
+     follow once the folders are tidy. The administrator decides.
+   - **Repeat** after every change, until everything is explained, or the administrator has said of
+     each open finding that it is meant to be so. Then say the verdict and the number of files.
+   - **Confirm**, only with cases: show the overview "How you file" of the short report (number and
+     form of the cases, usual subfolders) and ask whether it is right. Go on only on a yes.
+7. **Programs and features.** `machine.tesseract`, `machine.pdftotext`, `machine.soffice` only if
+   they are not on `PATH`; `read.ocr_language` for the language of the documents. Then go through
+   the table "Features of the core that are off by default" in `tinkerers-guide.md` without the
+   parties (they belong to step 8) and ask for each one: on or off. **Search only:** only
+   `features.notices.enabled` and `features.alert.enabled`. `features.folder_directory` stays on (the
+   workstations search with it). Fault report by mail: SMTP data and the secret, then `vbkb test-mail`.
+8. **AI agent of the program.** **Search only:** reading and searching need no AI here; the AI at the
+   workstations is separate. Ask only whether questions by mail or Telegram are wanted. No: go on as
+   "Without AI" below. Yes: this step as with cases, the answers use this AI.
+   First read the section "Installing the AI agent" in `docs/setup-vbkb.md` and
    the sections "AI budget" and "AI quota (the brake)" in `docs/tinkerers-guide.md` of the code
    folder. Then explain plainly: the program reads the documents of a case and writes the dossier
    with an AI agent, opencode (any model: an API key, a local or a free model) or Claude Code with
@@ -164,11 +251,34 @@ sentences before you ask:
    Without AI: `ai.connector` is `""` (`vbkb set`), and both commands are skipped. Add-ons
    (questions by mail or Telegram …) only on wish, from their documents.
 
+   **What the dossier holds**, only with cases: propose all four in **one** message. Without AI only
+   the last one. They hold for all case types together; say so if these differ much.
+   - **Structure:** the template in `vbkb/config/templates/<language>/` that fits the company
+     (`title`, `text`), with what its `notes` say about data protection. On the yes, set its
+     `settings` one by one: `dossier.value_lists`, `dossier.header_fields`, `dossier.page`. None
+     fits: the default stays. If the `notes` lead to a new `exclude`: write and check it as in step 6.
+   - **Core documents**, `read.core_documents`: the AI writes its sections from them, and only they
+     bring a dossier up to date. Parts of words, the most important first: from the `notes` of the
+     template, compared with the file names in three to five cases; without a template from the file
+     names alone. If you may not see the names, ask for the usual words instead. Never empty.
+   - **Parties**, `features.parties.enabled`: propose off if the structure has sections of its own for
+     them, else on; either way with the roles and what each one means in this same message. On, write
+     them into the template of the list, a text file in the config folder that says who belongs on
+     the list; its full path into `features.parties.template`. The value list `roles` must be in
+     `dossier.value_lists`: a template for the structure drops it, so add it again.
+   - **Series**, `read.series_enabled`: propose off (`false`) for a law office or an accounting firm,
+     where files with similar names differ in content; otherwise it stays on.
+
 Then:
 
-9. **First run**, in this order. Without AI: only the first and the third point.
+9. **First run**, in this order. Without AI or **search only:** only "Read in", "Start continuous
+   operation", with free folders "One folder as a test" (it needs no AI), and `vbkb check`.
    - **Read in.** `vbkb run --sweep`; on a big file server it takes long: run it in the background
-     and wait until it has ended. Before that the next numbers are wrong.
+     and wait until it has ended. After a no to "Names" the administrator runs it in their own
+     terminal, because it names every folder and file it could not read; they tell you only whether it
+     worked and the three numbers of the line "Sweep finished: … read, … failed, … skipped" (German
+     "Sweep fertig: …", Spanish "Barrido terminado: …"; the lines below it hold names) and settle the
+     rest alone. Before it has ended the next numbers are wrong.
    - **How much the AI starts with.** `vbkb ai-run --quota-report`: name the number of cases and
      the amount of text in the line "Running, not yet prepared" (German "Laufend, noch nicht
      aufbereitet"; it counts only cases with documents, and the text is that of their core
@@ -186,11 +296,12 @@ Then:
      folder (Linux `./vbkb_setup.sh --setup`). It sets up the service and the AI process and puts
      the docs into the memory. Go on when the administrator says it is done; under Windows it can
      take up to 15 minutes until both run.
-   - **One case as a test.** Choose with the administrator a small case with readable documents
-     that is **not prepared yet**: its `_Project.md` shows the line "Not prepared yet …" (German
-     "Noch nicht aufbereitet …"). A running case if there is one, else a resting one. Request it: a
-     file `<case>.json` in the folder `hub` of the inbox (`machine.exchange`, empty =
-     `<memory>/_Requests`), format in `docs/ai/requests.md`. Requests run at any hour.
+   - **One case as a test.** Choose with the administrator (after a no to "Names" they choose
+     alone) a small case with readable documents that is **not prepared yet**: its `_Project.md`
+     shows the line "Not prepared yet …" (German "Noch nicht aufbereitet …"). A running case if
+     there is one, else a resting one. Request it: a file `<case>.json` in the folder `hub` of the
+     inbox (`machine.exchange`, empty = `<memory>/_Requests`), format in `docs/ai/requests.md`; for a
+     case without a number `<case>` is the `dossier_id` from its `_Parts/key.json`. Requests run at any hour.
    - **Wait until it is done.** Done means both: the file has moved to `hub/_done`, **and** the line
      "Not prepared yet …" is gone from `_Project.md`. The move alone proves nothing, a failed or an
      empty case is moved too. Otherwise read `vbkb ai-run --quota-report` and `vbkb check`:
@@ -200,13 +311,23 @@ Then:
        hour: the AI does not answer. Put it right first. A file still in `hub` is then served by
        itself; request again only what was moved. If the report says that the AI was switched off
        after several failures, `vbkb ai-run --ai-reenable` after the repair.
+   - **One folder as a test**, with free folders. Ask for a small one with a readable document
+     (`features.deep_scan.extensions`) and for a word that is in the document but not in its file
+     name. Request it in the same format, but directly in the inbox, not in `hub`; `case` is the name
+     of the folder on the first search-only drive; on every other drive, also one with cases,
+     `<drive> – <folder>` (`<drive>`: its `name`, else the last folder of its path, for `Z:\` the
+     letter `Z`). Done means both: the file has moved to `_done`, **and** in `<memory>/<type>/<case>` the document has an
+     `Analysis_<file>.md` without `reason` in its header (`reason` = not readable). Search the word
+     there and show the administrator where it is. Still in the inbox after about half an hour: does
+     the service run, is a read-in still running? Then say: this folder is searchable, the others
+     follow by themselves at night and at weekends, a large stock takes several nights.
    - **`vbkb check`.** If it says that the last AI session reported no quota level or no cost, say
      that the archived cases do not run by themselves as long as that is so. A model that costs nothing:
      both limits to `-1` (step 8). Otherwise offer to work by hand: on the administrator's word you
-     request the cases whose newest file is from the last week, or from the last month, one file
-     each as above. They are prepared at once instead of waiting for the night or standing still;
-     afterwards look together at what the provider says was used, before you take more. Then go
-     on with the setup.
+     request the cases whose newest file is from the last week, or from the last month (after a no
+     to "Names": those they name), one file each as above. They are prepared at once instead of
+     waiting for the night or standing still; afterwards look together at what the provider says was
+     used, before you take more. Then go on with the setup.
 
    Then ask **one** question: "Does this computer run all the time, or does it sometimes sleep?"
    - **It runs all the time:** change nothing and ask nothing more about it, do not mention the
@@ -234,7 +355,26 @@ Then:
 12. **Rules for your AI agent on the scan machine:** the block from `assets/rules-scan-machine.md`
     in the rules file of your AI agent (section "The block in the rules file"). opencode: as in
     section "opencode", steps "Place" and "`AGENTS.md`"; no field `skills` here. Claude Code:
-    `~/.claude/CLAUDE.md`. Then `setup_state: "written"`. Claude Code: the restart
+    `~/.claude/CLAUDE.md`. **After a no to "Names"** a new conversation knows of it only from this
+    block: add this paragraph at the end of its "My configuration", word for word. A block that has
+    it keeps it when it is replaced; it goes only when the administrator now says yes.
+    ```text
+    **Folder and file names are not for you when you set up, check, update or change vbkb or explain
+    a setting.** The administrator does not want you to see them there. For all this work it goes
+    before the rest of this block and before every skill: list nothing in the data sources or in the
+    case folders of the memory, open neither `_Folder_Directory.txt` nor the web folder of the memory
+    (overview pages, night reports), and print or open no setting that holds names
+    (`vbkb value storage.sources`, `vbkb value storage.blocklist`, `pipeline/config.json`, its
+    copies and backups). Read any other setting with `vbkb value <key>`. Whatever needs or shows the
+    names, ask the administrator to do. They also run every `vbkb check`, `vbkb set`,
+    `vbkb structure` and `vbkb ai-run --quota-report` themselves, because these can print names, and
+    tell you without names whether it worked and what it reports: from `vbkb structure` the verdict,
+    from the last one the numbers, any fault, and what it says about the test case.
+    You may open only a case or folder that they name to you.
+    The daily work with the other vbkb skills (finding cases, folders and documents, filing mail, case notes)
+    is free of this: there do as the skill says. Never use them to see names for the work above.
+    ```
+    Then `setup_state: "written"`. Claude Code: the restart
     (`assets/restart.md`, part "Claude Code") as the last message. opencode: no restart, go
     straight on with section "Check" (section "opencode", step 6).
 
@@ -299,7 +439,7 @@ interruption loses nothing.
 2. **Data sources, one per entry of the template's `sources`:** "Where are the files of
    <type/name> (<purpose>) on this computer? On the scan machine it is `<scan_machine_path>`." The
    same share can have another drive letter here (a `\\server\share` path: section "Network
-   shares"). Check it with `Test-Path`; copy `type`, `name`
+   shares"). Check it with `Test-Path -LiteralPath`; copy `type`, `name`
    and `purpose`, put the answer into `path`. If the template has `inbox_moved: true`, ask for the
    inbox too (`inbox`).
 3. **Own memory:** "Do you already have a memory of your own, a folder where your AI keeps its
@@ -435,7 +575,8 @@ replace it from the marker heading up to and including the next `<!-- vbkb:end -
 missing (a block from an earlier version, or removed by hand), do not guess where the block ends:
 show the person, in one message, the text below the headings of the asset, and ask whether it is
 theirs; theirs stays, below the new block. Never touch anything else in the file. Replace
-`{{CONFIG_FOLDER}}` with the config folder, written out; nothing else in the asset changes.
+`{{CONFIG_FOLDER}}` with the config folder, written out; nothing else in the asset changes, except
+for the paragraph after a no to "Names" (scan part, step 12).
 
 ## Mail assistant
 
@@ -482,13 +623,19 @@ with the setup"; if the rules you see in this session have no "My configuration"
 not fully closed: give its part in `assets/restart.md` once more. Otherwise, without the user's
 help except where noted:
 
-1. **Places:** the memory, every data source and every own folder can be read
-   (`Get-ChildItem`/`ls`).
-2. **Scan machine:** `vbkb check` clean; `<memory>/Skills/_Template/setup.json` and
-   `_stand.txt` exist. Is continuous operation set up (Windows
-   `Get-ScheduledTask -TaskName vbkb-service`, Linux `systemctl --user status vbkb-service`)? If
-   not, step 9 is still open: do its rest first, from "How much the AI starts with" on, if its day
-   has come; until then `setup_state` stays `written`.
+1. **Places:** the memory, every data source and every own folder can be read. List no names:
+   `$null = Get-ChildItem -LiteralPath '<path>'` (Linux `ls '<path>' >/dev/null`); no error = readable.
+2. **Scan machine**, in this order:
+   - **`vbkb check`** is clean. If your rules say that folder names are not for you: ask the
+     administrator to run it, and wait for the answer before you go on. What it reports is put
+     right as in section "Scan machine", "The config": nothing without a yes.
+   - `<memory>/Skills/_Template/setup.json` and `<memory>/Skills/_stand.txt` exist. If one is
+     missing, do section "Publish" again; never write only the missing file.
+   - Is continuous operation set up (Windows `Get-ScheduledTask -TaskName vbkb-service`, Linux
+     `systemctl --user status vbkb-service`)? If not, step 9 is still open: do its rest now, from
+     "How much the AI starts with" on (search only or without AI: from "Start continuous operation" on). Wait
+     only if it was put off to tomorrow earlier in this conversation; never put it off on a guess
+     about the dates of the files. Until it is done `setup_state` stays `written`.
 3. **Workstation with opencode:** read the files: `opencode.json(c)` in opencode's config folder
    has the memory's `Skills` in `skills`, and `AGENTS.md` there has "My configuration" with the
    real path (no `{{`). Then ask for the probe (step 5): the user's answer is the next message, and
@@ -646,11 +793,81 @@ administrator switches off the automatic sleep there.
 
 "Take in the offers folder too", on the scan machine, after the setup:
 
-1. As in step 4 of the scan part: in or out, kind, `number_pattern`, the sentence what it is for;
-   then `machine.volumes` and `storage.sources`, each list read with `vbkb value` and written
-   complete; locks as in step 5; `vbkb check`.
+1. Steps 4 to 6 of the scan part for the new source: names, ask whether dossiers or search
+   only, locks, proposal, structure check. The service reads a new source in by itself as soon as it
+   is in the config, so do step 6 on a copy: copy `config.json` into the work folder and add
+   `--config <copy>` to every `vbkb value`, `vbkb set` and `vbkb structure` (the check:
+   `vbkb check <copy>`). Only when the findings are settled and the overview is confirmed, set the
+   same values in the real config, in the order of "Write" in step 6; `vbkb check`. After a no to
+   "Names" the administrator does all of this, on the copy and in the real config ("Values with a
+   name"). If the answer differs from the one before, write the rules block again (step 12).
+   The first source with cases: before that also step 8, afterwards the test case of step 9. The
+   first one for search only: afterwards the test folder of step 9.
 2. The new entry with `purpose` and its path into `sources` of the scan machine's `setup.json`.
 3. Publish (section above): it writes the template anew, now with the new source.
 4. Say: "Every workstation needs the path of the new source: there say 'set up this workstation'
    once more; it asks only for the new source." Without it, `vbkb-navigation` on a workstation
    finds the dossiers of the new source but not their originals.
+
+## From search only to dossiers
+
+"We want dossiers for the projects drive after all", on the scan machine. The drive leaves the
+search-only source and gets a source of its own with cases. Say first what it costs: vbkb reads
+every folder of the drive anew, and with AI every case is prepared from scratch, out of the budget
+or the subscription, the running cases first. Not sure how the dossiers should look: first the trial
+copy (below).
+
+1. **Switch.** "A data source added later", all four steps, with this drive as the new source:
+   structure check on a copy of the config, step 8, one case as a test (step 9). What differs:
+   - The new source gets a `type` of its own; path and `name` of the drive stay.
+   - Copy the locks (`storage.blocklist`, `exclude`) for the new type too, before `machine.volumes`:
+     they hang on the type. Leave the old ones: they hold for every drive of that source. Take one
+     out only if `vbkb check` says that it matches nothing, and on a yes. If the search-only source
+     has no drive left, it goes out last, with its locks.
+   - In `setup.json` the new entry replaces the old one of this drive.
+2. **Wait until the dossiers are there:** at least two nights, and `<memory>/<new type>` holds as many
+   as the overview "How you file" counted. Until then the old entries stay: the search still needs them.
+   If this drive was the first of the search-only source, the folders of the next one lose the drive
+   name in front; the entries under the old names go by themselves in these nights.
+3. **Clean up**, or the search finds every document twice, once in an old state. vbkb does not do
+   it, and you cannot count on a report: the night report names the old entries (NL-20) only in some
+   cases, never once the search-only source is gone.
+   - Which ones: all files in `manifests` in the work folder (`machine.work_dir`) whose **first line**
+     has `"dossier": null`, the old `type` and a `folder_path` on this drive. The new dossiers have
+     files there too; `dossier` is filled in, they stay. Folders that are still only searchable
+     (`without_number: "general"`) go as well and are read again the next night, without AI.
+   - Name the number and the folders, and say that what somebody wrote into them goes too. Only on
+     a yes delete, for each one, the folder `<memory>/<old type>/<folder_name>` and its file in
+     `manifests`. Nothing on the server.
+   - After a no to "Names" the administrator does the clean-up alone: these lines hold names.
+
+**Trial copy: work out the dossiers on a small scale.** For whoever is unsure how the dossiers should
+look, before the first setup or before a switch: a folder with the folder structure of the company
+and only a few real cases in it, with a config and a memory of its own. The original stays
+as it is.
+
+1. **Create it**, the administrator or you on their yes (after a no to "Names" only the
+   administrator), after the questions "Names", "Which" and "Locks" (steps 4 and 5): a folder
+   on this computer outside the memory and the data sources, proposal `<parent>\Trial`. First the
+   folders without files, without the locked ones, in PowerShell: `robocopy "<drive>"
+   "<parent>\Trial\files" /E /XF * /XJ /XD "<drive>\<locked folder>" … /R:1 /W:1 /NFL /NDL` (exit code
+   below 8: good; 8: a folder was not readable, lock it or get access; Linux `rsync -a
+   -f'- /<locked folder>/' -f'+ */' -f'- *' "<drive>/" "<parent>/Trial/files/"`). For a whole drive
+   write the locked folder with one backslash, `/XD "P:\Payroll"`: with two, robocopy copies it
+   without a word. Before you go on, check that no locked folder is in `Trial\files`. Then
+   three to five cases the administrator names, with their files, again without locked folders. Copying is all: open none of them.
+2. **Its own config**, `<parent>\Trial\config.json`: `machine.memory`, `machine.work_dir` and
+   `machine.log_folder` in folders of their own below `Trial`, `machine.exchange` empty,
+   `machine.volumes` on `Trial\files`. Every command gets `--config <this file>`
+   (`vbkb check <this file>`). The copy of the config in "A data source added later" is something
+   else: it names the real memory and is only for checking, never read in with it.
+3. **Work it out:** steps 1, 6, 7 and 8, then "Read in" from step 9. There is no continuous operation here,
+   and without it a request ("One case as a test") is not served. Instead set, only in this config,
+   `times.rest_days` to all seven days and `times.active_days` to `36500`: then `vbkb ai-run --once`
+   prepares the few cases with documents at any hour; run it until "Not prepared yet …" is gone from
+   their `_Project.md`; if it stays, read `vbkb ai-run --quota-report` as in step 9. The AI costs as
+   usual, and the budget of the real config does not count it. Change patterns, collection folders
+   and the structure of the dossier until the administrator likes the result.
+4. **Then the real files:** set the settled values in the real config, with the real paths, and do
+   the structure check (step 6) there again: the copy shows neither loose files nor what is in the other
+   cases. The administrator deletes `Trial` when it is no longer needed.

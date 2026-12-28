@@ -18,6 +18,7 @@ without a header and everything else in the dossier are unknown to this module.
 """
 
 import contextlib
+import errno
 import json
 import os
 import re
@@ -145,18 +146,29 @@ def header_read(dossier_folder: Path, rel_path: str) -> dict[str, Any] | None:
     return _header(files.read_text(path(dossier_folder, rel_path)))
 
 
-def existing_one(dossier_folder: Path) -> list[Analysis]:
+def existing_one(dossier_folder: Path, *, skipped: list[Path] | None = None) -> list[Analysis]:
     """All analyses of the deep scan in the dossier (without `_Parts`), ordered by location.
 
     Listed is only what has `type: deep_scan` and a source in the header and lies exactly
     at the
     location that this source yields; everything else does not belong to this module.
+
+    An unreadable file is an `OSError`. With `skipped`, a file that alone is unreadable (other
+    character set, locked) goes into that list instead; every other error still goes out.
     """
     find = []
     for file in sorted(_files(Path(dossier_folder))):
         if not _NAME.fullmatch(file.name):
             continue
-        header = _header(files.read_text(file))
+        try:
+            header = _header(files.read_text(file))
+        except OSError as error:
+            if skipped is None or not (
+                isinstance(error, PermissionError) or error.errno == errno.EILSEQ
+            ):
+                raise
+            skipped.append(file)
+            continue
         source = None if header is None else header.get("source")
         if header and header.get("type") == TYPE and isinstance(source, str):
             with contextlib.suppress(ValueError):

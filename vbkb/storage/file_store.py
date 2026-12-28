@@ -22,10 +22,12 @@ from pathlib import Path
 from typing import BinaryIO
 
 from vbkb import domain
-from vbkb.base import checksum, long_rel_path
+from vbkb.base import checksum, long_rel_path, rel_path_text
 
 # Owner marker that Office puts next to an open file; it is not a document.
 OFFICE_LOCK_FILE = "~$"
+# `NamesOf.reason` of a junction; a reason of the system never reads like this.
+JUNCTION = "junction"
 # Extension of the file that `store` writes first and renames after the check.
 PART = ".part"
 
@@ -94,6 +96,22 @@ class FileList:
     files: tuple[File, ...]
 
 
+@dataclass(frozen=True)
+class NamesOf:
+    """The names directly in one folder of a volume, sorted.
+
+    `rel_path` is its path from the volume (with `/`), empty for the volume itself. `excluded`: the
+    folder was not entered; `reason`: it could not be read, or `JUNCTION`. Both leave the names
+    empty.
+    """
+
+    rel_path: str
+    folder: tuple[str, ...] = ()
+    files: tuple[str, ...] = ()
+    excluded: bool = False
+    reason: str = ""
+
+
 def subfolder(path: Path) -> tuple[Folder, ...]:
     """The folders directly under `path` (volume, collection folder …), sorted by name.
 
@@ -108,6 +126,46 @@ def subfolder(path: Path) -> tuple[Folder, ...]:
         raise _environment(path, error) from error
 
 
+def folder(path: Path) -> Folder:
+    """A single folder with its time and identifier, without asking the folder above it. If it is
+    unreachable: `Environment`."""
+    path = Path(path)
+    try:
+        return _folder(path)
+    except OSError as error:
+        raise _environment(path, error) from error
+
+
+def folder_if_present(path: Path) -> Folder | None:
+    """The folder on `path` as `subfolder` lists it, without asking the folders next to it; none if
+    there is none. If the folder above is not readable or `path` does not answer: `Environment`."""
+    path = Path(path)
+    name = os.path.normcase(path.name)
+    # The names of the folder above decide: Windows also reports a lost server as "not found".
+    try:
+        with os.scandir(long_rel_path.long_if_necessary(path.parent)) as entries:
+            present = any(
+                os.path.normcase(e.name) == name and e.is_dir(follow_symlinks=False)
+                for e in entries
+            )
+    except OSError as error:
+        raise _environment(path.parent, error) from error
+    return folder(path) if present else None
+
+
+def loose_files(path: Path, *, ignore: Iterable[str] = ()) -> tuple[File, ...]:
+    """Only the files directly in `path`, sorted by name, from a single listing; `ignore`, Office
+    lock files and symlinks as in `file_list`. If `path` is not readable: `Environment`."""
+    path = Path(path)
+    without = {rel_path_text.comparable(name) for name in ignore}
+    try:
+        with os.scandir(long_rel_path.long_if_necessary(path)) as entries:
+            files = [_file(e, e.name) for e in entries if _counts(e, without)]
+    except OSError as error:
+        raise _environment(path, error) from error
+    return tuple(sorted(files, key=lambda file: _sort(file.rel_path)))
+
+
 def file_list(
     case: Path,
     *,
@@ -116,13 +174,13 @@ def file_list(
 ) -> FileList:
     """All files under a case folder with date and size, without reading content.
 
-    `ignore` are file names that do not exist for reading in (case-insensitive); Office lock
-    files `~$…` are always missing, symlinks too (no part of the filing; never followed). A
-    subfolder for which `excluded` says yes is not entered and is missing along with everything
-    below it. If a folder is not readable: `Environment`.
+    `ignore` are file names that do not exist for reading in (case and Unicode form irrelevant);
+    Office lock files `~$…` are always missing, symlinks too (no part of the filing; never
+    followed). A subfolder for which `excluded` says yes is not entered and is missing along with
+    everything below it. If a folder is not readable: `Environment`.
     """
     case = Path(case)
-    without = {name.casefold() for name in ignore}
+    without = {rel_path_text.comparable(name) for name in ignore}
     folder: list[str] = []
     files: list[File] = []
     open_: list[tuple[Path, str]] = [(case, "")]
@@ -141,16 +199,8 @@ def file_list(
                         continue
                     folder.append(mobile)
                     open_.append((under, f"{mobile}/"))
-                elif entry.is_file(follow_symlinks=False) and _apply(entry.name, without):
-                    state = entry.stat()
-                    files.append(
-                        File(
-                            rel_path=mobile,
-                            name=entry.name,
-                            date=_time(state),
-                            size=state.st_size,
-                        )
-                    )
+                elif _counts(entry, without):
+                    files.append(_file(entry, mobile))
     except OSError as error:
         raise _environment(current, error) from error
     return FileList(
@@ -158,6 +208,60 @@ def file_list(
         folder=tuple(sorted(folder, key=_sort)),
         files=tuple(sorted(files, key=lambda file: _sort(file.rel_path))),
     )
+
+
+def names(
+    path: Path,
+    *,
+    ignore: Iterable[str] = (),
+    excluded: Callable[[Folder], bool] | None = None,
+) -> Iterator[NamesOf]:
+    """The names in `path` and in every folder below it, each folder before its subfolders, from
+    one listing per folder and no query per file; `ignore` and Office lock files as in `file_list`.
+
+    An excluded folder is named but not entered. A folder that is not readable, or whose
+    exclusion cannot be checked, comes with the reason and the rest goes on; only `path` itself
+    raises `Environment`, at the first step of the iteration. Symlinks are missing as in
+    `file_list`. A junction comes with the reason `JUNCTION` and is not entered: reading in follows
+    it and stops at an error, but here two that lead to a folder above themselves would double the
+    folders at every level. `excluded` is asked for every folder except `path`; time and identifier
+    of the folder are only fetched if it reads them.
+    """
+    path = Path(path)
+    without = {rel_path_text.comparable(name) for name in ignore}
+    open_: list[tuple[Path, str, bool]] = [(path, "", False)]
+    while open_:
+        current, rel_path, junction = open_.pop()
+        folder: list[str] = []
+        junctions: set[str] = set()
+        files: list[str] = []
+        try:
+            if rel_path and excluded is not None and excluded(_LazyFolder(current)):
+                yield NamesOf(rel_path, excluded=True)
+                continue
+            if junction:
+                yield NamesOf(rel_path, reason=JUNCTION)
+                continue
+            with os.scandir(long_rel_path.long_if_necessary(current)) as entries:
+                for entry in entries:
+                    if entry.is_dir(follow_symlinks=False):
+                        folder.append(entry.name)
+                        if entry.is_junction():
+                            junctions.add(entry.name)
+                    elif _counts(entry, without):
+                        files.append(entry.name)
+        except OSError as error:
+            if not rel_path:
+                raise _environment(path, error) from error
+            yield NamesOf(rel_path, reason=JUNCTION if junction else _reason(error))
+            continue
+        folder.sort(key=_sort)
+        files.sort(key=_sort)
+        yield NamesOf(rel_path, folder=tuple(folder), files=tuple(files))
+        prefix = f"{rel_path}/" if rel_path else ""
+        open_.extend(
+            (current / name, f"{prefix}{name}", name in junctions) for name in reversed(folder)
+        )
 
 
 def file_under(volume: Path, path: Path) -> File | None:
@@ -294,7 +398,7 @@ def ignored(path: Path, ignore: Iterable[str]) -> bool:
     """Whether `file_list` with the same `ignore` leaves out the file `path` because of its name;
     the name after resolving links and short names counts too."""
     path = Path(path)
-    without = {name.casefold() for name in ignore}
+    without = {rel_path_text.comparable(name) for name in ignore}
     return not (_apply(path.name, without) and _apply(_resolved(path).name, without))
 
 
@@ -495,8 +599,7 @@ def _total(path: Path) -> str:
 
 
 def _not_writable(path: Path, error: OSError) -> NotWritable:
-    reason = error.strerror or str(error) or type(error).__name__
-    return NotWritable(f"File store not writable: {path} ({reason})")
+    return NotWritable(f"File store not writable: {path} ({_reason(error)})")
 
 
 def _folder(path: Path) -> Folder:
@@ -509,8 +612,30 @@ def _folder(path: Path) -> Folder:
     )
 
 
+class _LazyFolder(Folder):
+    """A `Folder` that asks the server for time and identifier only when one of them is read."""
+
+    def __init__(self, path: Path) -> None:
+        self.__dict__.update(name=path.name, path=path)
+
+    def __getattr__(self, name: str) -> object:  # only for what is not there yet
+        if name not in ("time", "identifier"):
+            raise AttributeError(name)
+        self.__dict__.update(vars(_folder(self.path)))
+        return self.__dict__[name]
+
+
+def _counts(entry: os.DirEntry[str], without: set[str]) -> bool:
+    return entry.is_file(follow_symlinks=False) and _apply(entry.name, without)
+
+
+def _file(entry: os.DirEntry[str], rel_path: str) -> File:
+    state = entry.stat()
+    return File(rel_path=rel_path, name=entry.name, date=_time(state), size=state.st_size)
+
+
 def _apply(name: str, without: set[str]) -> bool:
-    return not name.startswith(OFFICE_LOCK_FILE) and name.casefold() not in without
+    return not name.startswith(OFFICE_LOCK_FILE) and rel_path_text.comparable(name) not in without
 
 
 def _sort(text: str) -> tuple[str, str]:
@@ -527,5 +652,8 @@ def _time(state: os.stat_result) -> datetime:
 
 
 def _environment(path: Path, error: OSError) -> domain.Environment:
-    reason = error.strerror or str(error) or type(error).__name__
-    return domain.Environment(f"File store unreadable: {path} ({reason})")
+    return domain.Environment(f"File store unreadable: {path} ({_reason(error)})")
+
+
+def _reason(error: OSError) -> str:
+    return error.strerror or str(error) or type(error).__name__

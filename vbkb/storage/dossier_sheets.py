@@ -15,12 +15,12 @@ import json
 import os
 import re
 import shutil
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import Any
 
 from vbkb.base import files, rel_path_text
-from vbkb.storage import dossier_parts, human_task
+from vbkb.storage import dossier_key, dossier_parts, human_task
 
 PAGE = "_Project.md"
 WEB_PAGE = "_Project.html"
@@ -102,19 +102,77 @@ def free_folder_remove(root: Path, rel_path: str) -> bool:
     return True
 
 
+def is_dossier(folder: Path) -> bool:
+    """Whether this folder is a dossier: it holds the page, the key or the state; no free folder
+    gets one of them. Only the names count, so a broken key is no obstacle. A folder that cannot
+    be listed is an `OSError`, never "no"."""
+    names = _names(folder)
+    return PAGE in names or (
+        dossier_parts.PARTS in names
+        and not _names(dossier_parts.parts_folder(folder)).isdisjoint(
+            {dossier_key.FILE, dossier_parts.STATE}
+        )
+    )
+
+
+def _names(folder: Path) -> set[str]:
+    try:
+        with os.scandir(files.long(folder)) as entries:
+            return {e.name for e in entries}
+    except FileNotFoundError:
+        return set()
+
+
+def free_folder_foreign(
+    folder: Path,
+    known: Iterable[Path],
+    placeholder_texts: Collection[str],
+    *,
+    ignore: Iterable[str] = (),
+) -> bool:
+    """Whether the folder of a free folder holds a file the program did not write: neither the
+    document index nor the web page nor one of `known` (the analyses) nor an unchanged placeholder
+    (one of `placeholder_texts`). `ignore` are file names (lower case) that do not count.
+    Yes also if something in it is not readable."""
+    long = files.long(folder)
+    if not os.path.isdir(long):
+        return False
+    own = {Path(DOCUMENT_INDEX), Path(WEB_PAGE)}
+    own |= {Path(path).relative_to(folder) for path in known}
+    placeholders = _placeholders(placeholder_texts)
+
+    def fail(error: OSError) -> None:
+        raise error
+
+    try:
+        for above, _, names in os.walk(long, onerror=fail):
+            for name in names:
+                file = Path(above, name).relative_to(long)
+                if file in own or name.lower() in ignore:
+                    continue
+                if (
+                    name != human_task.PLACEHOLDER
+                    or files.read_text(folder / file) not in placeholders
+                ):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def empty_subfolder_remove(
-    dossier_folder: Path, abandon: Callable[[str], bool], placeholder_text: str
+    dossier_folder: Path, abandon: Callable[[str], bool], placeholder_texts: Collection[str]
 ) -> tuple[str, ...]:
     """Deletes subfolders of the dossier for which `abandon(rel_path)` applies and which are
     empty.
 
     Empty means: nothing in it except the placeholder `_Folder.md` in its original form
-    (`placeholder_text`, as the caller would write it now)
+    (one of `placeholder_texts`, all the caller may have written)
     and empty subfolders. What a human put in or changed in the placeholder
     stays. `_Parts` is never entered. Result: the paths (with `/`) of the deleted folders.
     """
     remove: list[str] = []
-    _empty_remove(Path(dossier_folder), "", abandon, remove, placeholder_text)
+    _empty_remove(Path(dossier_folder), "", abandon, remove, _placeholders(placeholder_texts))
     return tuple(remove)
 
 
@@ -123,15 +181,15 @@ def _empty_remove(
     rel_path: str,
     abandon: Callable[[str], bool],
     remove: list[str],
-    placeholder_text: str,
+    placeholders: Collection[str],
 ) -> None:
     for name in _subfolder_names(folder):
         if not rel_path and name == dossier_parts.PARTS:
             continue
         mobile = f"{rel_path}/{name}" if rel_path else name
-        _empty_remove(folder / name, mobile, abandon, remove, placeholder_text)
+        _empty_remove(folder / name, mobile, abandon, remove, placeholders)
         under = folder / name
-        if abandon(mobile) and _is_empty(under, placeholder_text):
+        if abandon(mobile) and _is_empty(under, placeholders):
             with contextlib.suppress(FileNotFoundError):
                 os.remove(files.long(under / human_task.PLACEHOLDER))
             os.rmdir(files.long(under))
@@ -143,12 +201,15 @@ def _subfolder_names(folder: Path) -> list[str]:
         return sorted(e.name for e in entries if e.is_dir(follow_symlinks=False))
 
 
-def _is_empty(folder: Path, placeholder_text: str | None = None) -> bool:
+def _placeholders(texts: Iterable[str]) -> set[str]:
+    return {human_task.placeholder_content(text) for text in texts}
+
+
+def _is_empty(folder: Path, placeholders: Collection[str] = ()) -> bool:
     with os.scandir(files.long(folder)) as entries:
         names = [e.name for e in entries]
-    if placeholder_text is not None and human_task.PLACEHOLDER in names:
-        text = files.read_text(folder / human_task.PLACEHOLDER)
-        if text == human_task.placeholder_content(placeholder_text):
+    if placeholders and human_task.PLACEHOLDER in names:
+        if files.read_text(folder / human_task.PLACEHOLDER) in placeholders:
             names.remove(human_task.PLACEHOLDER)
     return not names
 

@@ -1,6 +1,6 @@
 ---
 name: vbkb-navigation
-description: 'Finds cases, documents and folders of the company in the vbkb memory. Use it first whenever a question is about a case (project, offer …) by number or name, about a document in a case, or about a folder of the file store ("where is …", "start project 4711", "what do we have on Riverside?"). Reads only; the scan machine writes the memory.'
+description: 'Finds cases, documents and folders of the company in the vbkb memory. Use it first whenever a question is about a case (project, offer …) by number or name, about a document in a case, about a folder of the file store ("where is …", "start project 4711", "what do we have on Riverside?"), or about what a document of the company says ("which water invoices do we have", "what notice period does the rental contract state?"). Reads only; the scan machine writes the memory.'
 ---
 
 # vbkb-navigation
@@ -31,17 +31,35 @@ for in detail, the company tells you itself (its own notes or skills).
 | `<dossier folder>/<case>/_Document_Index.md` | every document of the case: one `##` per subfolder, one line per file with keywords |
 | `<dossier folder>/<case>/<sub>/Analysis_<file>.md` | full text of one document, from the deep scan |
 | `<dossier folder>/<case>/_Notes.md` | notes and corrections by people |
-| `_Folder_Directory.txt` | all folders of the file store, down to the case: the fallback for searching |
+| `<free folder>/_Document_Index.md` | every document of a free folder, one `##` per subfolder, without keywords |
+| `<free folder>/<sub>/Analysis_<file>.md` | full text of one document in it |
+| `_Folder_Directory.txt` | the folders of the file store: down to the case, free folders to a set depth |
 
-There is one dossier folder per case type (e.g. `Projects/`, `Offers/`); which ones exist, the
-memory shows. Folders without a case number are mirrored with their full server path under the
-first dossier folder.
+There is one folder per data source (e.g. `Projects/`, `Offers/`, `General/`); which ones exist, the
+memory shows. **Free folders** (no case number, no dossier) lie in the folder of their own data
+source, named as on the file store: `General/Invoices/`. Folders from a further volume carry its
+name in front: `<volume> – <folder>`. A free folder `<volume> (loose files)`, named in the company's
+language, holds the files directly in the volume: the originals lie there, not in a subfolder of that
+name. You recognize a free folder by a `_Document_Index.md` without a
+`_Project.md` and without `_Parts/`. Some companies have only free folders and no case at all.
+
+## Letters with a mark: both stored forms
+
+A Mac can store the mark separately (`n` + tilde instead of `ñ`); a plain search misses it. In
+**every** search below, from the first on, replace only the marked letters the user typed, **each**
+one, and compare the names. In Grep (always any case; opencode: `caseSensitive: false`) by
+`(ñ|n.)`: "Muñoz" is `Mu(ñ|n.)oz`, "Núñez" `N(ú|u.)(ñ|n.)ez`, "Álvarez" `(Á|A.)lvarez`. In Glob by
+`*` in the source's folder: `*Mu*oz*/_Project.md`, free folders `*Mu*oz*/_Document_Index.md` (only
+files, capitals count). Both forms are the same name, no need to ask. But a name typed **without**
+the mark ("Munoz") that exists only with it is another name: ask before you open or report anything
+(section "No hit: once more without accents").
 
 ## Find a case
 
 Search **level by level**, never with a deep glob over the whole memory (network drive,
 thousands of folders): list the dossier folders, then the case folders in them whose name contains
-the number or the word (any case), and keep only those with a `_Project.md`.
+the number or the word (any case), and keep only those with a `_Project.md`. For a name, always
+search `_Folder_Directory.txt` too (below), even after a hit: a folder above the cases may carry it.
 
 **The original folder of a case:** `folder_path` in the header of `_Project.md` is the path **on
 the scan machine**. Take the header line `# <type><TAB><path>` of its type from
@@ -50,18 +68,83 @@ the scan machine**. Take the header line `# <type><TAB><path>` of its type from
 Never give `folder_path` as it is; if `_Folder_Directory.txt` is missing, say in one sentence
 that you cannot translate it here and name `folder_path` as the path on the scan machine.
 
-- **Several hits:** show the list and ask; never pick one yourself.
-- **No hit — fallback: `_Folder_Directory.txt`.** Never read it whole, only search it (Grep with
+- **Several hits:** show the list and ask; never pick one yourself. Say for each where it is filed:
+  the line "Filed under" ("Abgelegt unter", "Archivado en") near the top of its `_Project.md` names
+  the folders above the case. Older pages lack this line: then take the folders above the case from
+  `folder_path` in the header, without the path of the volume (as above); only if none is left, it
+  lies at the top.
+- **No hit, or a name: `_Folder_Directory.txt`.** Never read it whole, only search it (Grep with
   the number or the word; for a number, no digit right before or after it). The lines are
   `<type><TAB><path>`, the path relative to the volume of the type. The header lines
   `# <type><TAB><path>` give the path of the volume **on the scan machine**; on this computer the original
-  folder is `<path of the source of that type in setup.json>/<path>`. A hit means: the folder
-  exists on the file store but is not (yet) in the memory. Name the type and the original folder,
-  and read the original if needed.
+  folder is `<path of the source of that type in setup.json>/<path>` (several sources of that type:
+  the line does not say which; it is the one where the folder exists).
+- **A hit there: look in the memory before you say anything about it.** If a folder above the cases
+  carries the name (a client, a year), the lines below it are the cases. Look for the last part
+  of the path among the case folders (with equal names `folder_path` decides), then for its first
+  part among the free folders (next section; there perhaps with `<volume> – ` in front). The line
+  alone does not prove a case: free folders stand there too, also under the type of a case volume
+  and with a number in the name. Only if the memory has neither: the folder exists on the file store
+  but is not (yet) in the memory. Name the original folder, and read the original if needed.
 - **The file is missing:** the scan machine writes it at the end of its first run after setup, and
   only with `features.folder_directory.enabled` (default on). Say so in one sentence and search
   only the memory.
-- **Nothing anywhere:** tell the user the case may not be in the file store yet, and stop.
+- **Still no hit:** go on with the next two sections.
+
+## Find something in free folders
+
+For every question without a case, and before you say that a name was not found.
+
+1. **Asked for a folder:** list the folders of the data source and take the one that fits by name or
+   by `purpose` in `setup.json`. A folder with neither a document index nor a case page is only a
+   level in between: look one level further down. None fits: it may be a subfolder, Grep the
+   `_Document_Index.md` of all free folders of the source (subfolders are the `##` headings).
+2. **Asked for anything else** (what a document says, a document, a name): **never start in the folder
+   whose name fits.** Several data sources: first the one that fits by `purpose`; no hit or unclear:
+   the others too. Grep for word, name or date in **all** free folders of the source at once (path
+   `<source folder>/`, never the whole memory), in the `Analysis_*.md` **and** in the
+   `_Document_Index.md`. The index also lists documents that have no full text yet: if such a line
+   could belong to the subject, read the original.
+3. **Then a second Grep, before any answer: other versions.** The valid one often lies elsewhere,
+   under a name that says nothing, and may lack the word of the question. Unless the user means one
+   certain file or only wants a list, Grep the same path and both kinds of files for what identifies
+   the subject in the document you found: contract, customer or policy number, the other party, the
+   object, the person. **Open every hit** on the same subject. Too many: use a more exact pattern
+   (the number, the full name), never pick by file or folder name.
+   The newest one **in force** counts: signed, confirmed or released, start date reached, not replaced.
+   A draft, proposal or offer never counts; a supplement changes only what it names, the rest stays.
+   File name ("final", "new"), folder and file date prove nothing, the text decides. In the answer
+   name the valid version with file and date, the outdated ones in one sentence, and what you
+   searched all folders for in this step; if you cannot name that, you are not done: search.
+
+   **A cut-off list is not complete** (opencode: "Results are truncated", after 100 lines): raise the
+   limit, or run the same Grep once per free folder, through all of them.
+4. For the rest see "Find a document". Free folders never have keywords: that is no reason for a deep
+   scan. If there is no `Analysis_*.md` yet, the full text has not been read (it comes overnight):
+   read the original.
+
+**The original folder:** `<path of the source in setup.json>/<folder>`. With a name in front: the
+source with this `name`; if none has it, the type whose path in a head line of
+`_Folder_Directory.txt` (Grep `^# `) ends in this name. If no source fits, name the folder in the
+memory and say that you cannot tell the original here.
+
+## No hit: once more without accents
+
+Only for a name without a hit in the memory, the directory and the free folders. One Grep over
+`_Folder_Directory.txt` and over the `_Document_Index.md` of the free folders, any case; compare the
+names of the free folders the same way. Write each letter that can carry a mark as all its forms plus
+`\p{M}*`, whether the user typed the mark or not. "Maria" becomes
+`M[aáàâãä]\p{M}*r[iíìîï]\p{M}*[aáàâãä]\p{M}*`; likewise `[eéèêë]\p{M}*`, `[nñ]\p{M}*`,
+`[oóòôõö]\p{M}*`, `[uúùûü]\p{M}*`, `[cç]\p{M}*`. Do this for **every** such letter; a shorter
+pattern of your own (`I[nñ]igo`) misses names. In Glob `*` instead.
+
+**A hit here is another name, not the same one** (Peña is not Pena), however you came across it. Even
+with a single hit your answer is only a question: "Nothing under 'Pena', but there is 'Peña'. Is that
+the one you mean?" Then stop, without contents, also if the question is cancelled. Only after the
+yes, look in the memory as for every hit in the directory ("Find a case").
+
+**Nothing anywhere** — only after all three searches (cases with the directory, free folders, without
+accents): tell the user the case or document may not be in the file store yet, and stop.
 
 ## Open a case: is anything missing?
 
@@ -87,16 +170,18 @@ back: administrator.
 
 ## Find a document
 
-1. **`_Document_Index.md` of the case — never load it whole.** Grep for keyword, name or date,
+1. **`_Document_Index.md` of the case or free folder — never load it whole.** Grep for keyword, name or date,
    with a few lines of context; find the subfolder by its `##` heading (Grep `^## ` with line
    numbers). For all documents of a subfolder, read only that section (offset/limit to the next
    `##`).
-2. **Then the full texts:** Grep over the `Analysis_*.md` in the case folder. Read only the hits.
+2. **Then the full texts:** Grep over the `Analysis_*.md` of the case. Free folders: steps 2 and 3 of
+   "Find something in free folders"; only to list what lies in one folder, that folder is enough.
+   Read only the hits.
 3. **Not in the memory** (excluded or not read yet — you need not find out which): read the
-   original in its data source: the case's original folder as in "Find a case", then subfolder
-   and file, without further comment.
-4. **No hit, but documents without full text or keywords:** say so and offer a deep scan (skill
-   `vbkb-deep-scan`), only on the user's yes.
+   original in its data source: the original folder as in "Find a case" or "Find something in free
+   folders", then subfolder and file, without further comment.
+4. **No hit, but documents without full text, or in a case without keywords:** say so and offer a
+   deep scan (skill `vbkb-deep-scan`), only on the user's yes.
 
 Answer with folder and file name. Content only as far as the page, the index or a full text
 gives it; invent nothing.

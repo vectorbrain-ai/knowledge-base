@@ -5,6 +5,7 @@ The rule reads nothing; manifest and file list come as values. One test goes thr
 manifest and the real file store.
 """
 
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import pytest
 from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.config import registry
-from vbkb.rules import change
+from vbkb.rules import change, series_rule
 from vbkb.storage import file_store, manifest
 
 TIME = datetime(2026, 3, 1, 9, 0, 0)
@@ -104,6 +105,12 @@ def test_manifest_missing():
 def test_folder_changed(new, different):
     old = state(entry("Brief.pdf"))
     assert due(old, *new, **different) is REASON.FOLDER_CHANGE
+
+
+def test_other_unicode_form_counts_as_changed():
+    decomposed = unicodedata.normalize("NFD", "Kündigung.pdf")
+    assert due(state(entry(decomposed)), file("Kündigung.pdf")) is REASON.FOLDER_CHANGE
+    assert due(state(entry(decomposed)), file(decomposed)) is None
 
 
 def test_only_saved_counts_as_changed():
@@ -236,6 +243,13 @@ def test_every_list_changes_the_imprint(key):
     assert new != old and new["checksum"] != old["checksum"]
 
 
+def test_words_of_the_structure_check_do_not_change_the_imprint():
+    """They only serve the structure check; a change must not read any case again."""
+    keys = [key for key in registry.ENTRIES if key.startswith("structure.")]
+    assert len(keys) == 2
+    assert rating(**{key: ["new"] for key in keys}) == rating()
+
+
 def test_archives_and_page_shape_change_the_imprint():
     old = rating()
     archives = rating(**{"features.archives.enabled": False})
@@ -275,6 +289,16 @@ def test_without_header_fields_the_page_shape_is_the_one_from_before_they_counte
     assert (
         imprint["page_shape"] == "f1d5efeb6886a7dfc50b7959b9ef131a0756c6a7e1ce585fea09065da1d0fe2f"
     )
+
+
+def test_switch_and_series_version_change_only_the_checksum(monkeypatch):
+    old = rating()
+    switched = rating(**{"read.series_enabled": False})
+    monkeypatch.setattr(series_rule, "VERSION", series_rule.VERSION + 1)
+    for new in (switched, rating()):
+        assert tuple(new) == manifest.RATING_FIELDS
+        assert new["checksum"] != old["checksum"]
+        assert {**new, "checksum": ""} == {**old, "checksum": ""}
 
 
 def test_other_settings_do_not_change_the_imprint():

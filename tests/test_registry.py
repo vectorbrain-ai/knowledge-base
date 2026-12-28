@@ -30,6 +30,7 @@ SECTIONS_OF_STAGE = (
     "reconcile",
     "suspicion",
     "ai",
+    "structure",
 )
 
 # Keys that belong to the AI connector — never in the core registry.
@@ -197,6 +198,7 @@ def test_defaults_from_the_configurability_spec():
     assert default["machine.tesseract"] == "tesseract"
     assert default["machine.pdftotext"] == "pdftotext"
     assert default["machine.soffice"] == ("" if sys.platform == "win32" else "soffice")
+    assert default["read.series_enabled"] is True
     assert default["read.threshold_series"] == 8
     assert default["read.series_sample"] == 3
     assert default["read.series_similar"] == 0.6
@@ -960,6 +962,43 @@ def test_keys_of_a_non_passed_addon_are_not_checked(tmp_path):
     loaded = load.load(file)
     assert not any(name.startswith("example_addon") for name in loaded.values)
     assert loaded.warnings == ("unknown key: example_addon (has no effect)",)
+
+
+# --- Word lists of the structure check ------------------------------------------------------
+
+STRUCTURE_WORDS = ("structure.office_words", "structure.template_words")
+
+
+@pytest.mark.parametrize(
+    ("code", "office", "template"),
+    [
+        ("de", "urlaub*", "kopiervorlage"),
+        ("en", "archive", "template"),
+        ("en_gb", "archive", "template"),
+        ("es", "vacaciones", "plantilla"),
+    ],
+)
+def test_structure_words_are_filled_in_every_language(tmp_path, code, office, template):
+    values = load.load(_config(tmp_path, {"language": code})).values
+    for name, word in zip(STRUCTURE_WORDS, (office, template), strict=True):
+        assert word in values[name], (code, name)
+
+
+@pytest.mark.parametrize("code", sorted(catalog.language_files(catalog.CORE)))
+def test_structure_words_are_plain_words(code):
+    """Lower case, none twice, `*` only at the end: that is all the comparison understands."""
+    for name in STRUCTURE_WORDS:
+        words = registry.default_value(name, registry.ENTRIES[name], code)
+        assert words and len(words) == len(set(words)), (code, name)
+        for word in words:
+            assert re.fullmatch(r"[^\W\d_]+( [^\W\d_]+)*\*?", word), (code, name, word)
+            assert word == word.lower(), (code, name, word)
+
+
+def test_structure_words_may_be_empty(tmp_path):
+    empty = {name.split(".")[1]: [] for name in STRUCTURE_WORDS}
+    values = load.load(_config(tmp_path, {"language": "de", "structure": empty})).values
+    assert [values[name] for name in STRUCTURE_WORDS] == [[], []]
 
 
 # --- Defaults in English -------------------------------------------------------------------

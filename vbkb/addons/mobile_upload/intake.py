@@ -17,9 +17,16 @@ that `accept` returns to the sender. The way:
    reachable: `domain.Environment` passes through (the message waits in the watcher); too long:
    reason, nothing stored.
 5. **Check the target without AI:** like the paths when sending (`send.rel_path_read`: not
-   absolute, no drive, no `..`), then a folder that really exists under a volume of the file
-   store (from the volume or from the root of its volume or its share; the first one in
-   the order of the config). A folder is never created.
+   absolute, no drive, no `..`; of a full path under a volume the way from there), then a folder
+   that really exists under a volume of the file store (from the volume or from the root of its
+   volume or its share). All volumes are searched;
+   a folder reached over several of them counts once. If it exists in several places, the text of
+   the message decides (`_meant`), not the AI, even if the AI names a drive: if the text does not
+   name exactly one of them, nothing is stored, and the answer names the places. With
+   `mobile_upload.blocked_folders` off, a folder blocked for reading in (`send.blocked`) counts as
+   missing, and only the log names the reason; if the message names its place, a free folder of
+   the same name is not taken instead.
+   A folder is never created.
 6. **Store** via `file_store.store` under the name as it came, as an attempt of the add-on type
    `mobile_upload_storage` (identifier, channel, source, target, checksum). If something is
    already there, it is never overwritten; if write rights are missing, the answer says so.
@@ -29,6 +36,9 @@ target that points out of the file store, as a warning.
 """
 
 import dataclasses
+import os
+import re
+import unicodedata
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -79,6 +89,18 @@ class _Message:
     channel: str
     identifier: str
     text: str
+
+
+@dataclasses.dataclass(kw_only=True)
+class _Hit:
+    """An existing folder for the target and the volume it lies under; `ways`: every path that
+    leads to it, `drives`: the names of the volumes it was found under. The blocked places are one
+    hit together, without folder and volume."""
+
+    folder: Path | None = None
+    volume: Any = None
+    ways: list[str] = dataclasses.field(default_factory=list)
+    drives: list[str] = dataclasses.field(default_factory=list)
 
 
 # --- Ledger -----------------------------------------------------------------------------------
@@ -238,8 +260,10 @@ def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
     target = _folder(raw)
     if not target:
         return None, wording.text("mobile_upload.reason.none_target")
-    rel_path, code = send.rel_path_check(target)
-    _, reason = send.rel_path_read(target)
+    all_ = send.volumes(message.round)
+    way = _from_volume(target, all_)
+    rel_path, code = send.rel_path_check(way)
+    _, reason = send.rel_path_read(way)
     log_reason = code or wording.LOG_REASON_NONE_TARGET
     if not code and not rel_path:
         reason = wording.text("mobile_upload.reason.none_target")
@@ -253,18 +277,173 @@ def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
             )
         )
         return None, wording.text("mobile_upload.reason.target", target=target, reason=reason)
-    all_ = send.volumes(message.round)
-    for volume in all_:
-        for base in (volume.path, Path(volume.path.anchor)):
-            folder = base.joinpath(*rel_path.split("/"))
-            if folder.is_relative_to(volume.path) and file_store.folder_under(volume.path, folder):
-                return (folder, volume), ""
-    locations = ", ".join(str(volume.path) for volume in all_) or wording.text(
-        "mobile_upload.none_volume"
-    )
+    hits, barred = _hits(message.round, rel_path, all_)
+    if barred.ways:
+        _log.warning(
+            wording.LOG_TARGET_REFUSE.format(
+                channel=message.channel,
+                identifier=message.identifier,
+                target=target,
+                reason=wording.LOG_REASON_BLOCKED,
+            )
+        )
+    drives = [str(volume.path) for volume in all_]
+    text = _without_quote(message.text, [str(hit.folder) for hit in hits], drives)
+    # A full path to a missing folder is no reason to take one of another drive.
+    if way != target and not any(Path(target) == Path(w) for h in (*hits, barred) for w in h.ways):
+        hits = []
+    if barred.ways and barred in _meant(text, [*hits, barred]):
+        hits = []
+    meant = hits if len(hits) == 1 else _meant(text, hits)
+    if len(meant) == 1:
+        return (meant[0].folder, meant[0].volume), ""
+    if hits:
+        return None, wording.text(
+            "mobile_upload.reason.several_folders",
+            rel_path=hits[0].folder.relative_to(hits[0].volume.path).as_posix(),
+            places=_PLACES.join(str(hit.folder) for hit in hits),
+        )
     return None, wording.text(
-        "mobile_upload.reason.folder_missing", rel_path=rel_path, locations=locations
+        "mobile_upload.reason.folder_missing",
+        rel_path=rel_path,
+        locations=_DRIVES.join(drives) or wording.text("mobile_upload.none_volume"),
     )
+
+
+def _from_volume(target: str, all_: Sequence[Any]) -> str:
+    """Of a full path under a volume the way from the deepest one, anything else unchanged. Only by
+    the text; what is left is checked like every way."""
+    roots = [volume.path for volume in all_ if Path(target).is_relative_to(volume.path)]
+    if not roots:
+        return target
+    return str(Path(target).relative_to(max(roots, key=lambda root: len(root.parts))))
+
+
+def _hits(round_: Any, rel_path: str, all_: Sequence[Any]) -> tuple[list[_Hit], _Hit]:
+    """The folders for a way under all volumes, each once — and the blocked places that must not be
+    used (there it is not even looked up whether the folder exists). A way from the root of a
+    drive also counts from its volume on, under all volumes: the AI must not pick the drive."""
+    hits: list[_Hit] = []
+    barred = _Hit()
+    if os.name == "nt" and ":" in rel_path:
+        return hits, barred  # no name has a colon there; it would be a second spelling of a folder
+    may_blocked = round_.value(key.BLOCKED_FOLDERS)
+    ways = [Path(rel_path)]
+    for way in ways:  # grows while it runs
+        for volume in all_:
+            for base in dict.fromkeys((volume.path, Path(volume.path.anchor))):
+                folder = base / way
+                if not folder.is_relative_to(volume.path):
+                    continue
+                if not may_blocked and send.blocked(round_, folder / _ANY_FILE):
+                    hit = barred
+                elif file_store.folder_under(volume.path, folder):
+                    hit = next((hit for hit in hits if _same(hit.folder, folder)), None)
+                    if hit is None:
+                        hit = _Hit(folder=folder, volume=volume)
+                        hits.append(hit)
+                else:
+                    continue
+                hit.ways.append(str(folder))
+                hit.drives.append(volume.name)
+                short = folder.relative_to(volume.path)
+                if short.parts and short not in ways:
+                    ways.append(short)
+    return hits, barred
+
+
+def _same(one: Path, other: Path) -> bool:
+    """Whether both paths are the same folder, also over two drive letters or shares."""
+    if one == other:
+        return True
+    # A place in `one` lies under both only if both are the same folder.
+    way = file_store.folders_to((one, other), one / _ANY_FILE / _ANY_FILE)
+    return other in {above.volume for above in way}
+
+
+# --- Which place the message means ------------------------------------------------------------
+
+# Between the places and between the drives in the answer.
+_PLACES = "; "
+_DRIVES = ", "
+# A file name that only stands for "in this folder".
+_ANY_FILE = "upload"
+# A mail or web address, as in a signature: it names no folder.
+_ADDRESS = re.compile(r"@|://|www\.")
+# Words of a text without addresses (each stands as "@"), in this order: a date as a whole (its
+# year names no folder), a drive letter with colon ("P:", but not "P: 030 …" as before a phone
+# number or a mail address), letters and digits.
+_WORD = re.compile(r"\d+(?:[.,:/-]\d+)+|(?<![\w.])[a-z]:(?!\s*[+(\d@])|[^\W_]+")
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue"})
+
+
+def _meant(text: str, hits: Sequence[_Hit]) -> list[_Hit]:
+    """The hits that the text names: by a full path, otherwise by a part of the path (or the name of
+    the drive) that only one hit has. Whole words count, without case and form of the umlauts; a
+    name inside a longer one that also occurs in the paths ("Nord" in "Nord alt") does not count."""
+    line = _line(text)
+    copied = [hit for hit in hits if any(_copied(line, _line(way)) for way in hit.ways)]
+    if copied:
+        return copied
+    parts = [
+        {
+            words
+            for name in (*hit.drives, *(part for way in hit.ways for part in _split(way)))
+            # A single letter is no name: "a" stands in too many sentences.
+            if (words := _words(name)) and (len(words) > 1 or len(words[0]) > 1)
+        }
+        for hit in hits
+    ]
+    said = _words(text)
+    found = {
+        (start, start + len(part)): part
+        for part in set().union(*parts)
+        for start in range(len(said) - len(part) + 1)
+        if said[start : start + len(part)] == part
+    }
+    named = {
+        part
+        for (start, end), part in found.items()
+        if not any(a <= start and end <= b and (a, b) != (start, end) for a, b in found)
+    }
+    return [
+        hit
+        for number, hit in enumerate(hits)
+        if named & parts[number].difference(*parts[:number], *parts[number + 1 :])
+    ]
+
+
+def _without_quote(text: str, *quoted: Sequence[str]) -> str:
+    """The text without the lists of an earlier answer (places, drives): whoever replies to it may
+    quote them all. A single entry is no list, it may be the place the sender names."""
+    line = _line(text)
+    for entries, separator in zip(quoted, (_PLACES, _DRIVES), strict=True):
+        if len(entries) > 1:
+            line = line.replace(_line(separator.join(entries)), " ")
+    return line
+
+
+def _line(text: str) -> str:
+    """The text in one line for a comparison: without case and Unicode form, separators as `/`."""
+    text = unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
+    return " ".join(text.replace("\\", "/").split())
+
+
+def _copied(line: str, way: str) -> bool:
+    """Whether the path stands in the line, and not only as the beginning of a longer one."""
+    return re.search(rf"(?<!\w){re.escape(way)}(?![/-]?\w)", line) is not None
+
+
+def _split(way: str) -> list[str]:
+    return re.split(r"[\\/]", way)
+
+
+def _words(text: str) -> tuple[str, ...]:
+    pieces = _line(text).translate(_UMLAUTS).split()
+    return tuple(_WORD.findall(" ".join("@" if _ADDRESS.search(p) else p for p in pieces)))
+
+
+# --- Store ------------------------------------------------------------------------------------
 
 
 def _a(message: _Message, file: Path, target: Path, volume: Any) -> tuple[str, int]:

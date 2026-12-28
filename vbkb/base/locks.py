@@ -18,7 +18,7 @@ import importlib
 import logging
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from vbkb.base import clock, files
@@ -145,11 +145,10 @@ def short(path: PathLike, *, deadline_s: float = SHORT_DEADLINE_S) -> Iterator[N
     thread = threading.get_ident()
     with _registry:
         present = _held.get(key)
-        if present is not None and present.thread == thread:
+        nested = present is not None and present.thread == thread
+        if nested:
             present.depth += 1
-        else:
-            present = None
-    if present is not None:
+    if nested:
         try:
             yield
         finally:
@@ -210,14 +209,10 @@ def _attempt(path: Path) -> Lock | None:
             os.close(handle)
 
 
-def _byte_locks(handle: int) -> bool:
-    """Locks without waiting; `False` if another handle holds it (this process too)."""
+def _granted(call: Callable[..., object], *arguments: object) -> bool:
+    """Whether the system lets the call through; `False` if another handle holds the lock."""
     try:
-        if _msvcrt is not None:
-            os.lseek(handle, LOCK_PLACE, os.SEEK_SET)
-            _msvcrt.locking(handle, _msvcrt.LK_NBLCK, 1)
-        else:
-            _fcntl.flock(handle, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+        call(*arguments)
     except OSError as error:
         if error.errno in _OCCUPIED_ERROR:
             return False
@@ -225,27 +220,25 @@ def _byte_locks(handle: int) -> bool:
     return True
 
 
+def _byte_locks(handle: int) -> bool:
+    """Locks without waiting; `False` if another handle holds it (this process too)."""
+    if _msvcrt is not None:
+        os.lseek(handle, LOCK_PLACE, os.SEEK_SET)
+        return _granted(_msvcrt.locking, handle, _msvcrt.LK_NBLCK, 1)
+    return _granted(_fcntl.flock, handle, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+
+
 def _byte_free(handle: int) -> bool:
     """Whether the lock is free; `handle` is a fresh one of the caller, never the one of a held
-        lock. Under Windows reading a byte locked by another handle fails, so nothing is locked.
+    lock. Under Windows reading a byte locked by another handle fails, so nothing is locked.
     `flock` has no probe without locking: there the fresh handle locks and
-        releases at once, which leaves every other lock of this process untouched."""
-    if _msvcrt is None:
-        try:
-            _fcntl.flock(handle, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
-        except OSError as error:
-            if error.errno in _OCCUPIED_ERROR:
-                return False
-            raise
-        _fcntl.flock(handle, _fcntl.LOCK_UN)
-        return True
-    os.lseek(handle, LOCK_PLACE, os.SEEK_SET)
-    try:
-        os.read(handle, 1)
-    except OSError as error:
-        if error.errno in _OCCUPIED_ERROR:
-            return False
-        raise
+    releases at once, which leaves every other lock of this process untouched."""
+    if _msvcrt is not None:
+        os.lseek(handle, LOCK_PLACE, os.SEEK_SET)
+        return _granted(os.read, handle, 1)
+    if not _granted(_fcntl.flock, handle, _fcntl.LOCK_EX | _fcntl.LOCK_NB):
+        return False
+    _fcntl.flock(handle, _fcntl.LOCK_UN)
     return True
 
 

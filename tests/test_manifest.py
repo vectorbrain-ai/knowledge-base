@@ -934,6 +934,34 @@ def test_stock_names_the_checksums_of_the_loose_files(tmp_path):
     assert entry == manifest.StockEntry(header=entry.header, newest=entry.newest)
 
 
+def test_stock_counts_the_files_on_the_server(tmp_path):
+    """Without archive contents, with files without a result. A file that has a line and is without
+    result, or an archive with several such members, is one file."""
+    work_dir = _work_dir(tmp_path)
+    without = ("Gesperrt.pdf", "Alt.txt", "a.zip", "a.zip")
+    manifest.write(
+        work_dir,
+        manifest.Manifest(
+            header=_header(),
+            files=(
+                _file("Alt.txt"),
+                _file("a.zip", kind="archive"),
+                _file("a.zip › innen.txt", archive="a.zip"),
+                *_members(),
+            ),
+            without_result=tuple(
+                manifest.WithoutResult(rel_path=rel_path, reason="gesperrt") for rel_path in without
+            ),
+        ),
+    )
+    manifest.write(work_dir, manifest.Manifest(header=_header(dossier_id=OTHER_ID)))
+
+    stock = manifest.stock(work_dir)
+
+    assert stock[DOSSIER_ID].file_count == 3 + 9
+    assert stock[OTHER_ID].file_count == 0
+
+
 # --- Delete ----------------------------------------------------------------------------------
 
 

@@ -12,6 +12,7 @@ FILE_TYPE = f"{ADDON}.file_type"
 MAX_MB = f"{ADDON}.max_mb"
 PER_DAY = f"{ADDON}.per_day"
 LOCKED = f"{ADDON}.locked"
+BLOCKED_FOLDERS = f"{ADDON}.blocked_folders"
 
 # Default of the open add-on: PDF, Office, images, plans, ZIP (never unpacked), mails (a mail
 # forwarded as attachment; like ZIP it is never split up).

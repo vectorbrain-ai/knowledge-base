@@ -30,6 +30,7 @@ from vbkb import domain
 from vbkb.base import files, log
 from vbkb.config import page_shape, settings
 from vbkb.render import case_page, web_pages
+from vbkb.rules import name_rule
 from vbkb.storage import (
     ai_cache,
     dossier_key,
@@ -126,15 +127,23 @@ def web_page(
     dossier_id: str,
     values: Values,
     back_refs: Sequence[tuple[str, str]] = (),
+    text_only: bool = False,
 ) -> bool:
     """Rewrites `_Project.html` of the dossier or free folder if its text changes (`True`).
 
     It is built from the manifest, `_Project.md` and `_Parties.md` as they lie, with the keywords
     of the files from the AI cache; without a manifest there is no page
     (`False`). `back_refs`: pairs (title, page in the web folder) for free folders. If the dossier
-    carries the key of another dossier ID: `terms.UnitError`.
+    carries the key of another dossier ID: `terms.UnitError`; with `text_only` (a source for the
+    search only) that is the rest of a former dossier, and the page is built from the manifest
+    alone.
     """
-    _belongs(dossier, dossier_id)
+    try:
+        _belongs(dossier, dossier_id)
+    except domain.UnitError:
+        if not text_only:
+            raise
+        return _web_page_write(dossier, dossier_id, None, values, back_refs, foreign=True)
     return _web_page_write(
         dossier, dossier_id, dossier_parts.state_read(dossier), values, back_refs
     )
@@ -178,7 +187,10 @@ def _web_page_write(
     state: dict | None,
     values: Values,
     back_refs: Sequence[tuple[str, str]],
+    *,
+    foreign: bool = False,
 ) -> bool:
+    """With `foreign` the parts and sheets in the folder belong to another dossier."""
     if values.work_dir is None or values.memory is None:
         return False
     if state and state.get("excluded"):
@@ -210,14 +222,14 @@ def _web_page_write(
         loose=loose,
         with_text=with_text,
         keywords=_keywords(values, case.files),
-        case_page=files.read_text(dossier_sheets.page(dossier)),
-        parties=files.read_text(Path(dossier) / dossier_sheets.PARTIES),
+        case_page=None if foreign else files.read_text(dossier_sheets.page(dossier)),
+        parties=None if foreign else files.read_text(Path(dossier) / dossier_sheets.PARTIES),
         depth=depth,
         web_folder=values.web_folder,
         back_refs=back_refs,
         header_fields=values.header_fields,
         parties_title=_parties_title(values.shape),
-        errors=dossier_parts.errors_read(dossier),
+        errors=None if foreign else dossier_parts.errors_read(dossier),
     )
     return dossier_sheets.write(dossier, dossier_sheets.WEB_PAGE, text)
 
@@ -277,8 +289,18 @@ def _page_write(dossier: Path, parts: dossier_parts.Parts, values: Values) -> No
         },
         refs=_existing_one_sheets(dossier, values.lists),
         field_type=values.field_type,
+        filed_under=_filed_under(dossier),
     )
     dossier_sheets.write(dossier, dossier_sheets.PAGE, text)
+
+
+def _filed_under(dossier: Path) -> str:
+    """The folders above the case, from the key; empty if it is missing or broken."""
+    try:
+        key = dossier_key.read(dossier)
+    except dossier_key.Unreadable:
+        return ""
+    return name_rule.filed_under(key.folder_name or "") if key else ""
 
 
 def _processing(parts: dossier_parts.Parts) -> str | None:

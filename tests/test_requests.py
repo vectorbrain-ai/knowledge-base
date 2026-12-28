@@ -463,6 +463,19 @@ def test_request_finds_before_starting_year_and_free_folder(world):
     assert world.dossier_names("Angebot") == ["121 Altbau", "250 Neubau"]
 
 
+def test_request_for_the_loose_files_of_a_volume(world):
+    world.case("4779 Halle")
+    world.unit("Rechnungen", {"R1.txt": "Rechnung\n"})
+    (world.general / "Notiz.txt").write_text("Notiz\n", encoding="utf-8")
+    world.request(DEPTH, "Allgemein (lose Dateien)")
+
+    (served,) = world.depth().served
+
+    assert served.outcome is requests.Outcome.FINISHED and served.acknowledged
+    unit = world.location.memory / "Allgemein" / "Allgemein (lose Dateien)"
+    assert [a.rel_path for a in analyses.existing_one(unit)] == ["Notiz.txt"]
+
+
 # === Dossier request =============================================================================
 
 

@@ -25,7 +25,7 @@ from datetime import date, datetime
 
 from vbkb import domain
 from vbkb.render import wording
-from vbkb.rules import reconcile_rule
+from vbkb.rules import account_rule, reconcile_rule
 
 # Variable of the start page file; the start page reads under the same name.
 VARIABLE = "VBKB_RECONCILE"
@@ -57,7 +57,9 @@ class Header:
     seconds,
     number of folders and dossiers (read and all), whether it ran in full; unchecked types
     (`LEDGER` for the ledger) with reason, unreadable collection folders (type, path),
-    error lines."""
+    error lines. `account` (none if it could not be computed) and its limit for types without
+    numbers stand only in the report: a new field in the start page file would make that of the
+    previous night unusable."""
 
     begin: datetime
     end: datetime
@@ -67,6 +69,8 @@ class Header:
     dossiers: int
     dossier_all: int
     everything: bool = True
+    account: account_rule.Account | None = None
+    account_limit: bool = False
     not_check: Mapping[str, str] = field(default_factory=dict)
     unreadable: Sequence[tuple[str, str]] = ()
     error: Sequence[str] = ()
@@ -233,6 +237,23 @@ def _header_lines(header: Header) -> list[str]:
         text("reconcile.report.folder", count=header.folder),
         dossiers,
     ]
+    if header.account is not None:
+        account = header.account
+        lines.append(
+            text(
+                "reconcile.report.account",
+                case_files=account.case_files,
+                cases=account.cases,
+                free_files=account.free_files,
+                free_folders=account.free_folders,
+                outside=account.outside_folders,
+                loose=account.loose_files,
+                unknown=account.unknown_folders,
+                not_read=account.not_read_yet,
+            )
+        )
+        if header.account_limit:
+            lines.append(text("reconcile.report.account_limit"))
     if header.not_check:
         lines += [
             text(

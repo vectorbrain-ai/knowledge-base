@@ -7,7 +7,8 @@ Checked in this order:
    be deleted at any time — if the location above it is missing, it is not reachable;
 3. Log folder: reachable; it is never created, because it must not be lost;
 4. Ledger: readable (only if the log folder is there);
-5. on request every volume of the file store, once per path, even if it serves several sources.
+5. on request every volume of the file store, once per path, even if it serves several sources:
+   reachable and with content (see `_volumes`).
 
 The result is error lines for humans (`<What>: nicht erreichbar (<path>) — <text of the system>`)
 in the configured language, empty means passed. The check writes neither to the ledger nor
@@ -29,6 +30,7 @@ from vbkb import domain
 from vbkb.base import files, log
 from vbkb.config import locations
 from vbkb.render import wording
+from vbkb.rules import name_rule
 from vbkb.storage import file_store, ledger
 
 # The parts of the error lines (place, state, "kein Ordner") are display and come from the
@@ -160,33 +162,45 @@ def _write_test(folder: Path) -> str | None:
 
 
 def _volumes(location: locations.Locations) -> list[str]:
-    """One line per volume path, named after the type of the first entry."""
+    """One line per volume path, named after the type of the first entry. A volume without
+    content counts as not mounted: an open one may hold just loose files, one with cases needs
+    subfolders, also if the same path is an open one too."""
     lines: list[str] = []
     seen: set[str] = set()
+    with_cases = {
+        _key(volume.path)
+        for source in location.sources
+        if source.dossier_folder is not None
+        for volume in source.volumes
+    }
     for source in location.sources:
         for volume in source.volumes:
-            key = os.path.normcase(os.path.abspath(volume.path))
+            key = _key(volume.path)
             if key in seen:
                 continue
             seen.add(key)
             try:
-                if not file_store.subfolder(volume.path):
-                    lines.append(
-                        _line(
-                            wording.text("start_check.volume", type=volume.type),
-                            _NOT_REACHABLE,
-                            volume.path,
-                            wording.text("start_check.volume_empty"),
-                        )
-                    )
+                reason = _without_content(volume.path, cases=key in with_cases)
             except domain.Environment as error:
                 cause = error.__cause__ if error.__cause__ is not None else error
-                lines.append(
-                    _line(
-                        wording.text("start_check.volume", type=volume.type),
-                        _NOT_REACHABLE,
-                        volume.path,
-                        log.error_text(cause),
-                    )
-                )
+                reason = log.error_text(cause)
+            if reason is not None:
+                what = wording.text("start_check.volume", type=volume.type)
+                lines.append(_line(what, _NOT_REACHABLE, volume.path, reason))
     return lines
+
+
+def _key(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _without_content(path: Path, *, cases: bool) -> str | None:
+    """Why the volume counts as not mounted; `None` if it has content. Not readable:
+    `Environment`."""
+    if file_store.subfolder(path):
+        return None
+    if cases:
+        return wording.text("start_check.volume_without_folders")
+    if file_store.loose_files(path, ignore=name_rule.NOT_COUNTED):
+        return None
+    return wording.text("start_check.volume_empty")

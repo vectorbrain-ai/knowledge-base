@@ -23,6 +23,7 @@ import pytest
 
 from tests.environment import access, places
 from tests.environment import locations as test_locations
+from tests.environment.locations import time_set
 from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import locations, settings
@@ -563,7 +564,7 @@ def test_remarks_of_series_and_outlier_in_the_set_language(world):
     remarks = {series.rel_path: series.remark for series in result.manifest.series_list}
     assert remarks == {"Berichte": None, "Leer": "Stichprobe ohne Text"}
     (note,) = [d for d in result.manifest.files if d.rel_path == "Berichte/Notiz.txt"]
-    assert note.remark == "liegt vermutlich falsch"
+    assert note.remark == "einzelne Datei neben einer Serie"
 
 
 def test_series_in_the_root_folder(world):
@@ -644,6 +645,46 @@ def test_dossier_renamed_by_hand_bears_the_folder_name_again(world):
     assert world.dossiers("Projekt") == ["1001_Halle"]
     assert second.assignment.dossier_id == result.assignment.dossier_id
     assert (dossier / "_Notes.md").read_text(encoding="utf-8") == "# Notizen\nwichtig\n"
+
+
+def _due(world: World, kind: str, rel_path: str) -> change.Reason | None:
+    (assignment,) = _assign(world, (kind, rel_path))
+    round_ = world.round
+    items = case_read.list_files(assignment.folder, round_=round_)
+    return case_read.due(assignment, items, round_=round_)
+
+
+def test_folder_moved_to_another_main_folder_is_read_once_more(world):
+    """A quote becomes a project: same name, identifier and folder time."""
+    source = world.case("Angebot", "1001_Halle", {"a.txt": "eins\n"})
+    old = _read(world, "Angebot", "1001_Halle").assignment.dossier_id
+    source.rename(world.test_locations.volume("Projekt") / source.name)
+
+    assert _due(world, "Projekt", "1001_Halle") is change.Reason.FOLDER_CHANGE
+    _read(world, "Projekt", "1001_Halle")
+    assert _due(world, "Projekt", "1001_Halle") is None
+
+    assert manifest.read(world.test_locations.work_dir, old).header.type == "Projekt"
+    assert dossier_key.read(_dossier(world, "Projekt", "1001_Halle")).type == "Projekt"
+    assert world.dossiers("Angebot") == []
+
+
+@pytest.mark.parametrize("more", [{}, {"dossier_folder": "Akten"}], ids=["apart", "shared"])
+def test_folder_that_was_not_moved_is_not_due(world, more):
+    free = {"type": "Allgemein", "only_text": True}
+    world.config(
+        {"storage": {"sources": [_source("Projekt", **more), _source("Angebot", **more), free]}}
+    )
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    world.case("Angebot", "25001_Anfrage", {"b.txt": "zwei\n"})
+    folder = world.test_locations.file_store / "Allgemein" / "Vorlagen"
+    folder.mkdir()
+    (folder / "c.txt").write_text("drei\n", encoding="utf-8")
+    cases = [("Projekt", "1001_Halle"), ("Angebot", "25001_Anfrage"), ("Allgemein", "Vorlagen")]
+    for kind, rel_path in cases:
+        _read(world, kind, rel_path)
+
+    assert [_due(world, kind, rel_path) for kind, rel_path in cases] == [None, None, None]
 
 
 def test_dossier_removed_by_hand_new_dossier_id(world):
@@ -1289,6 +1330,95 @@ def test_unit_gets_only_the_document_index(world):
     assert entry.unit.folder_name == "Vorlagen"
 
 
+def _loose(world: World) -> dossier_assignment.Folder:
+    """The entry of the loose files of the volume `Allgemein`, as the run hands it over."""
+    volume = world.test_locations.file_store / "Allgemein"
+    projects, quotes = (world.test_locations.volume(kind) for kind in ("Projekt", "Angebot"))
+    world.config(
+        {
+            "machine": {
+                "volumes": [
+                    {"type": "Projekt", "path": str(projects)},
+                    {"type": "Angebot", "path": str(quotes)},
+                    {"type": "Allgemein", "path": str(volume)},
+                ]
+            }
+        }
+    )
+    return dossier_assignment.Folder(
+        type="Allgemein",
+        folder_name="Allgemein (lose Dateien)",
+        path=volume,
+        identifier=file_store.folder(volume).identifier,
+    )
+
+
+def test_loose_files_list_only_what_lies_directly_in_the_volume(world):
+    folder = _loose(world)
+    (folder.path / "Rechnungen").mkdir()
+    (folder.path / "Rechnungen" / "R1.txt").write_text("Rechnung\n", encoding="utf-8")
+    for name in ("Notiz.txt", "Preis.txt", "Thumbs.db", "desktop.ini", ".DS_Store", "~$B.docx"):
+        (folder.path / name).write_text(f"{name}\n", encoding="utf-8")
+    time_set(folder.path, TIME)
+
+    items = case_read.list_files(folder, round_=world.round)
+
+    assert [d.rel_path for d in items.files] == ["Notiz.txt", "Preis.txt"]
+    assert items.folder == () and items.folder_time == TIME
+
+
+def test_system_files_still_count_in_a_case_and_a_free_folder(world):
+    """Otherwise every case that holds one would be read anew."""
+    _loose(world)
+    world.case("Projekt", "1001_Halle", {"a.txt": "eins\n", "desktop.ini": "x"})
+    templates = world.test_locations.file_store / "Allgemein" / "Vorlagen"
+    templates.mkdir()
+    (templates / "desktop.ini").write_text("x", encoding="utf-8")
+    for kind, name in (("Projekt", "1001_Halle"), ("Allgemein", "Vorlagen")):
+        items = case_read.list_files(_folder(world, kind, name), round_=world.round)
+        assert "desktop.ini" in [d.name for d in items.files]
+
+
+def test_index_of_loose_files_is_headed_with_the_name_of_the_entry(world):
+    folder = _loose(world)
+    (folder.path / "Notiz.txt").write_text("Notiz\n", encoding="utf-8")
+    (assignment,) = dossier_assignment.assign([folder], round_=world.round, book=world.book)
+
+    result = _read_assigned(world, assignment)
+
+    unit = world.test_locations.memory / "Allgemein" / "Allgemein (lose Dateien)"
+    assert "# Dokumentindex — Allgemein (lose Dateien)\n" in _index(unit)
+    assert result.manifest.header.folder_path == folder.path
+    assert result.manifest.header.folder_name == "Allgemein (lose Dateien)"
+
+
+@pytest.mark.parametrize("cases_first", [True, False])
+def test_two_sources_on_one_path_list_by_their_own_exclusions(world, cases_first):
+    """The path alone does not tell whose blocks hold, in no order of the sources."""
+    root = world.test_locations.volume("Projekt")
+    general = {"type": "Allgemein", "only_text": True, "exclude": ["1001_Halle", "*/Plan"]}
+    sources = [_source("Projekt", exclude=["Verwaltung", "*/Privat"]), general]
+    world.config(
+        {
+            "machine": {"volumes": [{"type": s["type"], "path": str(root)} for s in sources]},
+            "storage": {"sources": sources if cases_first else sources[::-1]},
+        }
+    )
+    for name in ("1001_Halle", "Verwaltung"):
+        world.case("Projekt", name, {"a.txt": "a\n", "Plan/g.txt": "g\n", "Privat/p.txt": "p\n"})
+
+    listed = {}
+    for kind, name in (("Projekt", "1001_Halle"), ("Allgemein", "Verwaltung")):
+        folder = dataclasses.replace(_folder(world, "Projekt", name), type=kind)
+        items = case_read.list_files(folder, round_=world.round)
+        listed[name] = sorted(file.rel_path for file in items.files)
+
+    assert listed == {
+        "1001_Halle": ["Plan/g.txt", "a.txt"],
+        "Verwaltung": ["Privat/p.txt", "a.txt"],
+    }
+
+
 # === Due ======================================================================================
 
 
@@ -1302,6 +1432,35 @@ def test_due_without_manifest_and_with_another_rating(world):
     assert case_read.due(assignment, items, round_=world.round) is None
     world.config({"read": {"core_documents": ["Vertrag"]}})
     assert case_read.due(assignment, items, round_=world.round) is change.Reason.RATING_DEVIATES
+
+
+def test_due_once_after_a_rename_that_only_a_later_run_managed(world, monkeypatch):
+    """The manifest names the dossier as it was called when it was read."""
+    case = world.case("Projekt", "1001_Halle", {"a.txt": "eins\n"})
+    _read(world, "Projekt", "1001_Halle")
+    case.rename(case.parent / "1001_Lager")
+
+    def locked(_now, _new):
+        raise PermissionError(13, "locked")
+
+    def assign():
+        (assignment,) = _assign(world, ("Projekt", "1001_Lager"))
+        return assignment, case_read.list_files(assignment.folder, round_=world.round)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dossier_sheets, "rename", locked)
+        _read(world, "Projekt", "1001_Lager")
+        for _ in range(2):
+            assignment, items = assign()
+            assert assignment.dossier_name == "1001_Halle"
+            assert case_read.due(assignment, items, round_=world.round) is None
+
+    assignment, items = assign()
+    assert assignment.dossier_name == "1001_Lager"
+    assert case_read.due(assignment, items, round_=world.round) is change.Reason.FOLDER_CHANGE
+    _read_assigned(world, assignment)
+    assignment, items = assign()
+    assert case_read.due(assignment, items, round_=world.round) is None
 
 
 def test_removed_header_field_leaves_the_page_of_a_case_at_rest(world):

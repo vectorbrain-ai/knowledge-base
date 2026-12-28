@@ -1,5 +1,5 @@
-"""Tests for `tasks.folder_directory`: all folders of the case volumes for the search at the
-workstation, directly at the top of the memory.
+"""Tests for `tasks.folder_directory`: all folders of the volumes, with cases and without,
+directly at the top of the memory.
 """
 
 import errno
@@ -231,3 +231,88 @@ def test_without_memory_it_is_a_fault(location):
 
     with pytest.raises(FileNotFoundError):
         folder_directory.maintain(_round(location))
+
+
+# --- Free folders ---------------------------------------------------------------------------
+
+
+def _free_volume(tmp_path: Path, name: str, *rel_paths: str) -> dict:
+    root = tmp_path / "free" / name
+    for rel_path in rel_paths:
+        (root / rel_path).mkdir(parents=True)
+    return {"type": "Allgemein", "path": str(root), "name": name}
+
+
+def _free_source(**more) -> dict:
+    return {"type": "Allgemein", "only_text": True, "key_prefix": "A-", **more}
+
+
+def _heads(location: test_locations.Locations) -> list[str]:
+    text = _directory(location).read_text(encoding="utf-8")
+    return [z for z in text.split("\n") if z.startswith("#")][1:]
+
+
+def test_only_free_folders_down_to_the_depth_on_every_volume(location, tmp_path):
+    """No case source at all: both volumes with head line and folders. A number in a name ends
+    nothing here, not even with a pattern left over; excluded ones are missing."""
+    first = _free_volume(tmp_path, "Buero", "Rechnungen/2026 Januar/Post/Tiefer", "Privat/Geheim")
+    second = _free_volume(tmp_path, "Lager", "Listen")
+    location.config_change(
+        {
+            "machine": {"volumes": [first, second]},
+            "storage": {"sources": [_free_source(number_pattern=PATTERN, exclude=["Privat"])]},
+        }
+    )
+
+    assert folder_directory.maintain(_round(location)) is folder_directory.Outcome.WRITTEN
+
+    assert _heads(location) == [f"# Allgemein\t{first['path']}", f"# Allgemein\t{second['path']}"]
+    assert _lines(location) == [
+        "Allgemein\tRechnungen",
+        "Allgemein\tRechnungen/2026 Januar",
+        "Allgemein\tRechnungen/2026 Januar/Post",
+        "Allgemein\tListen",
+    ]
+
+
+def test_free_folders_beside_cases(location, tmp_path):
+    """The cases stay as they are, the free volume comes along, each volume once."""
+    folder_directory.maintain(_round(location))
+    heads, lines = _heads(location), _lines(location)
+    free = _free_volume(tmp_path, "Buero", "Rechnungen/Eingang")
+    config = location.config_read()
+    location.config_change(
+        {
+            "machine": {"volumes": [*config["machine"]["volumes"], free]},
+            "storage": {"sources": [*config["storage"]["sources"], _free_source()]},
+        }
+    )
+
+    folder_directory.maintain(_round(location))
+
+    assert _heads(location) == [*heads, f"# Allgemein\t{free['path']}"]
+    assert _lines(location) == [*lines, "Allgemein\tRechnungen", "Allgemein\tRechnungen/Eingang"]
+
+
+def test_free_folders_on_a_case_volume_with_their_subfolders(location):
+    """`without_number: general`: below a free folder nothing is a case, also with a number."""
+    location.config_change(
+        {
+            "storage": {
+                "sources": [_source("Projekt", without_number="general"), _free_source()],
+            },
+            "machine": {
+                "volumes": [{"type": "Projekt", "path": str(location.volume("Projekt"))}],
+            },
+        }
+    )
+    (location.volume("Projekt") / "Ablage" / "2026 Januar" / "Post").mkdir(parents=True)
+
+    folder_directory.maintain(_round(location))
+
+    assert _heads(location) == [f"# Projekt\t{location.volume('Projekt')}"]
+    lines = _lines(location)
+    assert "Projekt\tAblage/Kunde X/Mappe" in lines
+    assert "Projekt\tAblage/2026 Januar/Post" in lines
+    assert "Projekt\tPrivat/Geheim" in lines
+    assert "Projekt\t101 Halle/Plaene" not in lines

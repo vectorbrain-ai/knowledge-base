@@ -4,7 +4,10 @@ documents.
 The rule reads nothing; paths, data and "with text" come as values.
 """
 
+import unicodedata
 from datetime import datetime
+
+import pytest
 
 from vbkb import domain
 from vbkb.config import registry
@@ -199,6 +202,23 @@ def test_log_folder_word_part_also_further_up():
     assert document_rule.is_log("Protokolle/R_1.pdf", words)
     assert not document_rule.is_log("Plaene/Protokoll_1.pdf", words)
     assert not document_rule.is_log("Protokolle/R_1.pdf", [])
+
+
+# --- Unicode form ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("listed", "server"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_word_lists_hit_the_other_unicode_form(listed, server):
+    word = unicodedata.normalize(listed, "kündigung")
+    name = unicodedata.normalize(server, "Kündigung")
+    rel_path = f"{name}/{name}.pdf"
+    (core,) = document_rule.core_documents([document(rel_path)], [word])
+    assert core.rel_path == rel_path  # as on the server: the file is opened with it
+    assert document_rule.phase(rel_path, [{"abbreviation": "K", "words": [word]}]) == "K"
+    assert document_rule.own_tasks(rel_path, folder=word, files="", extensions=[])
+    assert document_rule.own_tasks(rel_path, folder="", files=word, extensions=[])
+    assert document_rule.is_log(rel_path, [word])
+    assert document_rule.is_image(rel_path, [word])
 
 
 # --- Number of documents --------------------------------------------------------------------

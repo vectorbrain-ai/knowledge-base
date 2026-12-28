@@ -3,6 +3,7 @@ and the list of logs and images."""
 
 import dataclasses
 import hashlib
+import unicodedata
 from datetime import date, datetime
 from pathlib import PurePosixPath
 
@@ -344,6 +345,19 @@ def test_list_a3_without_group_folder_no_grouping():
     assert _blocks(text, "Messbücher") == [
         "**/daten/6405 Eichum/Messberichte** — 2 Dateien\nMB40311.CFG, MB40312.CFG"
     ]
+
+
+@pytest.mark.parametrize(("listed", "server"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_group_folder_hits_the_other_unicode_form(listed, server):
+    name = unicodedata.normalize(server, "Geräte")
+    text = _sidecar(
+        [f"{name}/G7_a.csv", f"{name}/G7_b.csv"],
+        log_words=["ger"],
+        group_folder=unicodedata.normalize(listed, "geräte"),
+        identifier_pattern=r"^G(\d+)_",
+    )
+    assert "\n7: G7_a.csv, G7_b.csv" in text
+    assert f"/{name}**" in text  # shown as on the server
 
 
 def test_list_a4_names_from_the_config():

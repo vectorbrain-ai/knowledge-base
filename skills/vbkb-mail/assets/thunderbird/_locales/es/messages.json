@@ -161,8 +161,8 @@
   "choose_case": {
     "message": "Elige el proyecto:"
   },
-  "no_cases": {
-    "message": "Todavía no hay ningún proyecto en la memoria de la empresa."
+  "not_listed": {
+    "message": "¿No está en la lista? Con «Editar con IA (en una conversación)» vale cualquier otra carpeta."
   },
   "why_sender": {
     "message": "como en correos anteriores de este remitente"
@@ -361,6 +361,9 @@
   },
   "error_nested_folder": {
     "message": "Una carpeta está dentro de la otra. Elige dos carpetas separadas."
+  },
+  "error_no_cases": {
+    "message": "Aquí no hay proyectos. Tu IA puede archivar el correo en otra carpeta: haz clic en «Editar con IA (en una conversación)» y di la carpeta."
   },
   "error_no_message_id": {
     "message": "El correo no tiene identificador, por ejemplo porque es un borrador. Por eso aquí no se puede procesar."

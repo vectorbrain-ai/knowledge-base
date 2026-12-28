@@ -11,7 +11,8 @@ weight (`CATALOG`) and the finished sentence for the report.
 
 A dossier belongs to the server folder on its path (case exact), otherwise to the one
 with its
-identifier if the number is equal (like the key rule). Only folders that are cases
+identifier if the number is equal (like the key rule). An equal number alone means the same
+case only where numbers must be unique (`_same_place`). Only folders that are cases
 have dossiers; blocklist and exclusion list apply as when reading in (name rule).
 
 Pure: everything is passed in, also the wordings; nothing is read. A type under
@@ -21,13 +22,14 @@ hit at all — never hits from an outage.
 
 import dataclasses
 import enum
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Sequence
 from datetime import date, datetime
 from pathlib import PurePath
 
 from vbkb import domain
-from vbkb.rules import key_rule, name_rule
+from vbkb.base import rel_path_text
+from vbkb.rules import account_rule, key_rule, name_rule
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
@@ -36,6 +38,7 @@ WordAccordingTo = Callable[..., str]
 
 SEPARATOR = ", "
 EXTRA_SEPARATOR = "; "
+PLACES_NAMED = 5  # NL-21 names this many places, those with the most files
 IMPOSSIBLE_BEFORE = datetime(1970, 1, 1)
 
 
@@ -66,6 +69,7 @@ _CATALOG = (
     ("NL-18", "important", "archive_duplicate"),
     ("NL-19", "important", "archive_unreadable"),
     ("NL-20", "important", "free_folder_without_folder"),
+    ("NL-21", "important", "loose_files"),
 )
 CATALOG: dict[str, Check] = {
     identifier: Check(weight=domain.Weight(weight), name=name)
@@ -161,6 +165,16 @@ class FreeFolder:
 
 
 @_fixed
+class LooseFiles:
+    """The files directly in a folder above the cases: type, path of the folder as in
+    `ServerFolder` (empty: the volume itself) and their number, without system files."""
+
+    type: str
+    rel_path: str
+    count: int
+
+
+@_fixed
 class Failed:
     """A case that failed twice according to the ledger; the type, if known."""
 
@@ -183,6 +197,7 @@ class Stock:
     units: Sequence[FreeFolder] = ()
     failures: Sequence[Failed] | None = ()
     not_check: Collection[str] = frozenset()
+    loose: Sequence[LooseFiles] = ()
 
 
 @_fixed
@@ -198,6 +213,7 @@ def check(stock: Stock, *, today: date, word_according_to: WordAccordingTo) -> t
     """All hits of a night, important before hints, within it by identifier; `since` is today."""
     check = _Check(stock, today, word_according_to)
     check.server()
+    check.loose_files()
     check.dossiers()
     check.units()
     check.failures()
@@ -209,6 +225,16 @@ def check(stock: Stock, *, today: date, word_according_to: WordAccordingTo) -> t
 
 def _rel_path(members: tuple[str, ...]) -> str:
     return "/".join(members)
+
+
+def _above(members: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(rel_path_text.comparable(part) for part in members[:-1])
+
+
+def _same_place(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
+    """Whether an equal number means the same case for these two paths: in the same folder, or if
+    one of them lies at the top. Every client or year may start its numbers anew."""
+    return len(a) == 1 or len(b) == 1 or _above(a) == _above(b)
 
 
 @dataclasses.dataclass
@@ -225,6 +251,19 @@ class _Slot:
     @property
     def case(self) -> bool:
         return self.verdict is name_rule.Verdict.CASE
+
+
+def _same_number(slots: list[_Slot]) -> list[list[_Slot]]:
+    """The folders of one number, grouped by `_same_place`. If the number exists exactly twice,
+    an equal name is enough: probably a copy in another folder."""
+    if any(len(p.members) == 1 for p in slots):  # one at the top connects them all
+        return [slots]
+    if len(slots) == 2 and len({rel_path_text.comparable(p.members[-1]) for p in slots}) == 1:
+        return [slots]
+    groups: dict[tuple[str, ...], list[_Slot]] = defaultdict(list)
+    for slot in slots:
+        groups[_above(slot.members)].append(slot)
+    return list(groups.values())
 
 
 class _Check:
@@ -281,7 +320,7 @@ class _Check:
     def _slot(self, folder: ServerFolder) -> _Slot:
         members = name_rule.parts(folder.rel_path)
         source = name_rule.source_from(self.sources, folder.type)
-        verdict, from_itself = _verdict(members, source)
+        verdict, from_itself = name_rule.place(members, source)
         return _Slot(
             folder=folder,
             members=members,
@@ -331,15 +370,39 @@ class _Check:
             if slot.verdict in (name_rule.Verdict.CASE, name_rule.Verdict.FREE_FOLDER):
                 per_rel_path[slot.members].append(slot)
         for (kind, number), slots in per_number.items():
-            if len(slots) > 1:
-                names = SEPARATOR.join(p.folder.rel_path for p in slots)
-                self.notify("NL-08", kind, number, names, num=number, count=len(slots))
+            for group in _same_number(slots):
+                if len(group) > 1:
+                    names = SEPARATOR.join(p.folder.rel_path for p in group)
+                    self.notify("NL-08", kind, number, names, num=number, count=len(group))
         for slots in per_rel_path.values():
             types = [kind for kind in self.types if any(p.folder.type == kind for p in slots)]
             if len(types) > 1:
                 rel_path = slots[0].folder.rel_path
                 items = SEPARATOR.join(types)
                 self.notify("NL-17", types[0], rel_path, items, folder=rel_path, types=items)
+
+    # --- Loose files between the cases: NL-21 -----------------------------------------------
+
+    def loose_files(self) -> None:
+        """One message per type; the same path on two volumes is one place."""
+        for kind in self.types:
+            source = name_rule.source_from(self.sources, kind)
+            tally: Counter[str] = Counter()
+            for entry in self.stock.loose:
+                if entry.type != kind or not entry.count:
+                    continue
+                pot = account_rule.loose(name_rule.parts(entry.rel_path), source)
+                if pot is account_rule.Pot.LEFT_OVER:
+                    tally[entry.rel_path] += entry.count
+            if not tally:
+                continue
+            places = sorted(tally, key=lambda rel_path: (-tally[rel_path], rel_path))
+            extra = SEPARATOR.join(p or self.extra("at_the_top") for p in places[:PLACES_NAMED])
+            if len(places) > PLACES_NAMED:
+                extra += " " + self.extra("more_places", count=len(places) - PLACES_NAMED)
+            self.notify(
+                "NL-21", kind, kind, extra, type=kind, files=tally.total(), places=len(places)
+            )
 
     # --- Dossiers: NL-01 to NL-06, NL-09, NL-13, NL-18, NL-19 -------------------------------
 
@@ -362,6 +425,11 @@ class _Check:
             else:
                 occupied[id(slot)].append(dossier)
         slots = {id(p): p for p in self.slots}
+        displaced: list[Dossier] = []
+        for key, dossier_there in occupied.items():
+            elsewhere = _displaced(dossier_there, slots[key].folder.identifier)
+            displaced += elsewhere
+            occupied[key] = [a for a in dossier_there if a not in elsewhere]
         groups = self.two_dossiers(occupied, loose, slots)
         in_group = {id(a) for group in groups.values() for a in group[1]}
         for key, dossier_there in occupied.items():
@@ -373,7 +441,7 @@ class _Check:
             for p in self.slots
             if p.case and p.locked is None and id(p) not in occupied and id(p) not in groups
         ]
-        for dossier in loose:
+        for dossier in loose + displaced:
             if id(dossier) not in in_group and dossier.excluded is None:
                 self.without_folder(dossier, free, hints)
         for slot in free:
@@ -429,19 +497,24 @@ class _Check:
             slot = self.to_rel_path.get((dossier.type, name_rule.parts(dossier.rel_path)))
             if slot is not None and slot.case:
                 return slot
-        if not dossier.identifier:
+        with_identifier = self.with_identifier(dossier)
+        if len(with_identifier) != 1:
             return None
-        with_identifier = [
+        number = self.number(dossier.rel_path or dossier.name, dossier.type)
+        return with_identifier[0] if number and number == with_identifier[0].number else None
+
+    def with_identifier(self, dossier: Dossier) -> list[_Slot]:
+        """The case folders with the identifier of the dossier. Only of its type: another type can
+        lie on another volume, where the same identifier means a different folder."""
+        if not dossier.identifier:
+            return []
+        return [
             p
             for p in self.slots
             if p.case
             and p.folder.type == dossier.type
             and p.folder.identifier == dossier.identifier
         ]
-        if len(with_identifier) != 1:
-            return None
-        number = self.number(dossier.rel_path or dossier.name, dossier.type)
-        return with_identifier[0] if number and number == with_identifier[0].number else None
 
     def locked_with_content(self, dossier: Dossier, slot: _Slot | None) -> bool:
         """NL-06: a dossier with content from a locked folder (also via the identifier)."""
@@ -458,25 +531,26 @@ class _Check:
     def two_dossiers(
         self, occupied: dict[int, list[Dossier]], loose: list[Dossier], slots: dict[int, _Slot]
     ) -> dict[int | str, tuple[str, list[Dossier]]]:
-        """NL-02: several dossiers for one folder — on the same path, with equal number without
-        a folder of their own, or the same dossier ID without a folder. Key: place or dossier
-        ID."""
+        """NL-02: several dossiers for one folder — on the same path, with equal number in the
+        same place (`_same_place`) without a folder of their own, or the same dossier ID without a
+        folder. Key: place or dossier ID."""
         groups: dict[int | str, tuple[str, list[Dossier]]] = {
             key: (slots[key].folder.rel_path, list(dossiers))
             for key, dossiers in occupied.items()
             if len(dossiers) > 1
         }
-        per_number: dict[tuple[str, str], int] = {}
-        for key in occupied:
-            slot = slots[key]
-            if slot.number:
-                per_number.setdefault((slot.folder.type, slot.number), key)
+        per_number: dict[tuple[str, str | None], list[_Slot]] = defaultdict(list)
+        for slot in self.slots:
+            if slot.number and id(slot) in occupied:
+                per_number[(slot.folder.type, slot.number)].append(slot)
         per_id: dict[str, list[Dossier]] = defaultdict(list)
         for dossier in loose:
             if dossier.excluded is not None:
                 continue
-            number = self.number(dossier.rel_path or dossier.name, dossier.type)
-            target = per_number.get((dossier.type, number)) if number else None
+            rel_path = dossier.rel_path or dossier.name
+            members = name_rule.parts(rel_path)
+            same_number = per_number.get((dossier.type, self.number(rel_path, dossier.type)), [])
+            target = next((id(p) for p in same_number if _same_place(p.members, members)), None)
             if target is not None:
                 group = groups.setdefault(
                     target, (slots[target].folder.rel_path, list(occupied[target]))
@@ -543,26 +617,31 @@ class _Check:
     def without_folder(
         self, dossier: Dossier, free: list[_Slot], hints: dict[int, list[Dossier]]
     ) -> None:
-        """NL-03; a free folder equal except for case or with equal number is named as a
-        hint and names the dossier in turn in its NL-01."""
-        rel_path = (dossier.rel_path or dossier.name).casefold()
-        equal = [
-            p
-            for p in free
-            if p.folder.type == dossier.type and p.folder.rel_path.casefold() == rel_path
-        ]
-        number = self.number(dossier.rel_path or dossier.name, dossier.type)
-        rename = [
-            p for p in free if number and p.folder.type == dossier.type and p.number == number
-        ]
-        if equal:
-            extra = self.extra("large_small", folder=equal[0].folder.rel_path)
-        elif rename:
-            extra = self.extra("renamed_to", folder=rename[0].folder.rel_path)
-        else:
-            extra = ""
-        for slot in dict.fromkeys(id(p) for p in equal + rename):
-            hints[slot].append(dossier)
+        """NL-03 with a hint where the folder probably is: the only one with the identifier of the
+        dossier, even if it already has a dossier; otherwise the first free one that is equal
+        except for case and Unicode form, or that has the same number in the same place. A free
+        folder names the dossier in turn in its NL-01."""
+        rel_path = dossier.rel_path or dossier.name
+        members = name_rule.parts(rel_path)
+        number = self.number(rel_path, dossier.type)
+        compared = rel_path_text.comparable(rel_path)
+
+        def equal(slot: _Slot) -> bool:
+            return rel_path_text.comparable(slot.folder.rel_path) == compared
+
+        places = [p for p in self.with_identifier(dossier) if p.locked is None]
+        if len(places) != 1:
+            of_type = [p for p in free if p.folder.type == dossier.type]
+            places = [p for p in of_type if equal(p)] or [
+                p
+                for p in of_type
+                if number and p.number == number and _same_place(p.members, members)
+            ]
+        extra = ""
+        if places:
+            name = "large_small" if equal(places[0]) else "renamed_to"
+            extra = self.extra(name, folder=places[0].folder.rel_path)
+            hints[id(places[0])].append(dossier)
         self.notify("NL-03", dossier.type, dossier.name, extra, dossier=dossier.name)
 
     def without_dossier(
@@ -624,26 +703,9 @@ class _Check:
                 )
 
 
-def _verdict(
-    members: tuple[str, ...], source: name_rule.Source | None
-) -> tuple[name_rule.Verdict | None, bool]:
-    """What a listed folder is and whether reading in reads it by itself.
-
-    On the source of the free folders every one is a free folder. Otherwise a candidate is a
-    first-level folder that is not a collection folder, or one exactly `depth` levels below
-    a collection folder; collection folders and intermediate levels are nothing.
-    """
-    if source is None or not members:
-        return None, True
-    if source["only_text"]:
-        return name_rule.Verdict.FREE_FOLDER, True
-    rule = name_rule.collection_folder(members[0], source)
-    if rule is not None:
-        if len(members) - 1 != rule.depth:
-            return None, True
-        from_itself = rule.from_itself and not rule.only_known
-    elif len(members) != 1:
-        return None, True
-    else:
-        from_itself = True
-    return name_rule.classify(members[-1], source), from_itself
+def _displaced(dossiers: list[Dossier], identifier: str | None) -> list[Dossier]:
+    """The dossiers on the path of a folder that belong to another one: exactly one carries the
+    identifier of the folder, theirs is a different one."""
+    if not identifier or sum(a.identifier == identifier for a in dossiers) != 1:
+        return []
+    return [a for a in dossiers if key_rule.other_folder(a.identifier, identifier)]

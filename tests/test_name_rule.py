@@ -8,6 +8,7 @@ blocks are concerned, the interplay with the real file store.
 """
 
 import os
+import unicodedata
 from pathlib import Path, PureWindowsPath
 
 import pytest
@@ -15,7 +16,7 @@ import pytest
 from vbkb import domain
 from vbkb.config import locations, registry
 from vbkb.rules import name_rule
-from vbkb.storage import file_store
+from vbkb.storage import dossier_sheets, file_store
 
 PROJECT_PATTERN = r"^(?P<number>\d{4})[\s_]+(?P<name>.*)$"
 QUOTE_PATTERN = r"^(?P<number>\d{2}_\d{4})_(?P<name>.*)$"
@@ -277,49 +278,43 @@ def test_from_year_without_group_year_or_zero_the_collection_folder_applies():
     assert name_rule.collection_folder("Archiv 2001", null).from_itself
 
 
-def test_is_case_path_follows_the_config_rules():
-    sources = [
-        source("Projekt", number_pattern=PROJECT_PATTERN, collection_folder=[ARCHIVE]),
-        source("Angebot", number_pattern=QUOTE_PATTERN, without_number="as_case"),
-        source("Allgemein", only_text=True),
-    ]
-    yes = [
-        ("Projekt", "Archiv 2022 (6212-6271)\\6215 Torfeldaue"),
-        ("Projekt", "Archiv 2022 (6212-6271)/6215 Torfeldaue"),
-        ("Projekt", "6437 Torfeld"),
-        ("Angebot", "Sonderordner"),
-        ("Allgemein", "Vorlagen"),
-        ("Gibtesnicht", "irgendwas"),
-    ]
-    no = [
-        ("Projekt", "Archiv 2022 (6212-6271)"),
-        ("Projekt", "Vorlagen"),
-        ("Projekt", "Archiv 2022 (6212-6271)\\Ablage"),
-        ("Projekt", "Archiv 2022 (6212-6271)\\6215 Torfeldaue\\Pläne"),
-        ("Projekt", "6437 Torfeld\\Pläne"),
-    ]
-    for kind, rel_path in yes:
-        assert name_rule.is_case_rel_path(kind, rel_path, sources), (kind, rel_path)
-    for kind, rel_path in no:
-        assert not name_rule.is_case_rel_path(kind, rel_path, sources), (kind, rel_path)
+@pytest.mark.parametrize(
+    ("members", "expected"),
+    [
+        ((), (None, True)),
+        (("1370 Halle",), (name_rule.Verdict.CASE, True)),
+        (("Allerlei",), (name_rule.Verdict.WITHOUT_NUMBER, True)),
+        (("1370 Halle", "Pläne"), (None, True)),
+        (("Archiv 2024",), (None, True)),
+        (("Archiv 2024", "1370 Halle"), (name_rule.Verdict.CASE, True)),
+        (("Archiv 2024", "Ablage"), (name_rule.Verdict.WITHOUT_NUMBER, True)),
+        (("Archiv 2024", "1370 Halle", "Pläne"), (None, True)),
+        # Collection folder and intermediate level say themselves that they are not read
+        (("Archiv 2021",), (None, False)),
+        (("Archiv 2021", "1370 Halle"), (name_rule.Verdict.CASE, False)),
+        (("Altbestand",), (None, False)),
+        (("Altbestand", "Kunde A"), (None, False)),
+        (("Altbestand", "1370 Halle"), (None, False)),
+        (("Altbestand", "Kunde A", "1370 Halle"), (name_rule.Verdict.CASE, False)),
+    ],
+)
+def test_place_says_what_a_folder_is_and_whether_it_is_read_by_itself(members, expected):
+    rule = source(
+        "Projekt",
+        number_pattern=PROJECT_PATTERN,
+        without_number="omit",
+        collection_folder=[
+            {**ARCHIVE, "starting_at_year": 2024},
+            {"pattern": r"^Altbestand$", "depth": 2, "only_known": True},
+        ],
+    )
+    assert name_rule.place(members, rule) == expected
 
 
-def test_is_case_path_in_collection_folder_with_depth_two_and_before_from_year():
-    sources = [
-        source(
-            "Projekt",
-            number_pattern=PROJECT_PATTERN,
-            collection_folder=[
-                {"pattern": r"^Kunden$", "depth": 2},
-                {**ARCHIVE, "starting_at_year": 2024},
-            ],
-        )
-    ]
-    assert name_rule.is_case_rel_path("Projekt", "Kunden/Kunde A/1370 Halle", sources)
-    assert not name_rule.is_case_rel_path("Projekt", "Kunden/Kunde A", sources)
-    assert not name_rule.is_case_rel_path("Projekt", "Kunden/1370 Halle", sources)
-    # before `ab_jahr` not read by itself, but a case (a request finds it)
-    assert name_rule.is_case_rel_path("Projekt", "Archiv 2021/1370 Halle", sources)
+def test_place_on_an_open_volume_and_without_a_source():
+    general = source("Allgemein", only_text=True)
+    assert name_rule.place(("Vorlagen",), general) == (name_rule.Verdict.FREE_FOLDER, True)
+    assert name_rule.place(("1370 Halle",), None) == (None, True)
 
 
 # --- Free folders -------------------------------------------------------------------------------
@@ -342,6 +337,124 @@ def test_free_folders_from_all_volumes_with_fixed_names(tmp_path):
         assert name_rule.unit(general, location, volume, rel_path) == name_rule.Name(
             type="Allgemein", number=f"AL-{name}", name=name
         )
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "label"),
+    [
+        (r"D:\Daten\Scans", "", "Scans"),
+        ("\\\\server\\Scans", "", "Scans"),
+        ("\\\\server\\Scans\\", "", "Scans"),
+        ("S:\\", "", "S"),
+        ("S:\\", "Austausch", "Austausch"),
+        ("P:\\", "Büro – Süd (alt) & Co. #1", "Büro – Süd (alt) & Co. #1"),
+        ("P:\\", "Halle 1/2", "Halle 1/2"),
+        ("P:\\", "Halle 1\\2", "Halle 1\\2"),
+        ("P:\\", "Daten/", "Daten/"),
+        # The memory refuses these as a path: no entry has ever been called so.
+        ("P:\\", "\\\\srv\\Daten", "__srv_Daten"),
+        ("P:\\", "/Daten", "_Daten"),
+        ("P:\\", "a//b", "a__b"),
+        ("P:\\", "../x", ".._x"),
+    ],
+)
+def test_volume_label_also_for_a_share_without_a_folder(path, name, label):
+    volume = locations.Volume(type="Allgemein", path=PureWindowsPath(path), name=name)
+    assert name_rule.volume_label(volume) == label
+
+
+def test_volume_label_replaces_exactly_what_no_folder_name_may_contain():
+    """The memory refuses these characters. Slashes stay: they separate folders there."""
+    for char in map(chr, range(0x180)):
+        volume = locations.Volume(type="Allgemein", path=PureWindowsPath("P:\\"), name=f"a{char}b")
+        invalid = dossier_sheets._INVALID.search(char) and char not in "/\\"
+        assert name_rule.volume_label(volume) == ("a_b" if invalid else f"a{char}b")
+
+
+def _same_label(*volumes: tuple[str, str, str], without_number: str = "general") -> list:
+    """Per volume noticed: its path, the earlier ones for its folders, those for its loose files."""
+    sources = [
+        source("Projekt", number_pattern=PROJECT_PATTERN, without_number=without_number),
+        source("Angebot", number_pattern=QUOTE_PATTERN, without_number=without_number),
+        source("Allgemein", only_text=True),
+    ]
+    given = [
+        locations.Volume(type=kind, path=PureWindowsPath(path), name=name)
+        for kind, path, name in volumes
+    ]
+    return [
+        (
+            str(same.volume.path),
+            [str(volume.path) for volume in same.folders],
+            [str(volume.path) for volume in same.loose_files],
+        )
+        for same in name_rule.same_label(given, sources)
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Daten", "DATEN", "Büro", "BÜRO", "P:", "P?"],
+)
+def test_same_label_of_two_open_volumes(name):
+    first = {"d": "daten", "b": "büro", "p": "p_"}[name[0].casefold()]
+    volumes = [("Allgemein", "D:\\A", first), ("Allgemein", "D:\\B", name)]
+    assert _same_label(*volumes) == [("D:\\B", [], ["D:\\A"])]
+
+
+def test_same_label_not_in_another_unicode_form():
+    """Reading in tells the two apart and reads both."""
+    decomposed = unicodedata.normalize("NFD", "BÜRO")
+    volumes = [("Allgemein", "D:\\A", "büro"), ("Allgemein", "D:\\B", decomposed)]
+    assert _same_label(*volumes) == []
+
+
+def test_same_label_follows_the_order_of_reading_in():
+    """The order of the sources, not that of the volumes, says which one is skipped."""
+    volumes = [
+        ("Allgemein", "D:\\Offen", ""),
+        ("Allgemein", "D:\\Scans", "Projekte"),
+        ("Allgemein", "E:\\Scans", "projekte"),
+        ("Angebot", "D:\\Service\\Projekte", ""),
+        ("Projekt", "D:\\Bau\\Projekte", ""),
+    ]
+    bau, service, scans = "D:\\Bau\\Projekte", "D:\\Service\\Projekte", "D:\\Scans"
+    assert _same_label(*volumes) == [
+        (service, [bau], []),
+        (scans, [bau, service], []),
+        ("E:\\Scans", [bau, service, scans], [scans]),
+    ]
+
+
+def test_same_label_only_where_both_give_the_name():
+    cases = ("Projekt", "D:\\Bau\\Daten", "")
+    quotes = ("Angebot", "D:\\Service\\Daten", "")
+    first, other = ("Allgemein", "D:\\Alt\\Daten", ""), ("Allgemein", "D:\\Neu", "Neu")
+    assert _same_label(first, other) == []
+    # The label of the first open volume stands only before its loose files.
+    assert _same_label(first, cases) == []
+    assert _same_label(cases, quotes, without_number="omit") == []
+    assert _same_label(cases, quotes, without_number="as_case") == []
+    # The same folder twice: what is skipped has been read already.
+    assert _same_label(first, first) == []
+    assert _same_label(cases, ("Angebot", cases[1], "")) == []
+
+
+def test_same_label_nothing_without_a_source_of_free_folders():
+    cases = source("Projekt", without_number="general")
+    given = [
+        locations.Volume(type="Projekt", path=PureWindowsPath(path), name="")
+        for path in ("D:\\Bau\\Daten", "D:\\Service\\Daten")
+    ]
+    assert name_rule.same_label(given, [cases]) == []
+
+
+def test_free_folder_on_a_second_drive_is_named_after_its_letter(tmp_path):
+    general = source("Allgemein", only_text=True)
+    first = locations.Volume(type="Allgemein", path=tmp_path / "Austausch", name="")
+    second = locations.Volume(type="Allgemein", path=PureWindowsPath("S:\\"), name="")
+    location = locations.Source(type="Allgemein", dossier_folder=None, volumes=(first, second))
+    assert name_rule.unit(general, location, second, "Neu").name == "S – Neu"
 
 
 def test_a16_text_only_without_own_volume(tmp_path):
@@ -430,6 +543,30 @@ def test_checker_without_entries_is_none():
     assert name_rule.checker("Gibtesnicht", Path("X:/"), sources, []) is None
     # a block of another kind does not apply here
     assert name_rule.checker("Angebot", Path("X:/"), sources, [lock("Projekt", "x")]) is None
+
+
+@pytest.mark.parametrize("identifier, asked", [("", []), ("7", ["6437 Torfeld", "6438 Ostau"])])
+def test_checker_asks_for_the_identifier_only_if_one_is_locked(identifier, asked):
+    """Over the network every question costs time; the listing asks only when it is read."""
+    read = []
+
+    class Image:
+        def __init__(self, name: str) -> None:
+            self.path = Path("X:/") / name
+
+        @property
+        def identifier(self) -> str:
+            read.append(self.path.name)
+            return "7" if self.path.name == "6438 Ostau" else "8"
+
+    sources = company(exclude=["Privat"])
+    checker = name_rule.checker("Projekt", Path("X:/"), sources, [lock("Projekt", "", identifier)])
+
+    hits = [checker(Image(name)) for name in ("6437 Torfeld", "6438 Ostau")]
+
+    assert read == asked
+    assert hits == [False, bool(identifier)]
+    assert checker(Image("Privat"))
 
 
 def test_exclusion_path_parts_case_and_subfolders():
@@ -568,6 +705,65 @@ def test_a21_a23_with_the_file_store_renamed_moved_blocked_copy_free(tmp_path):
     copy.mkdir()
     (copy / "feier.txt").write_text("x", encoding="utf-8")
     assert items("6438 Ostau") == ("Pläne", "Privat Kopie")
+
+
+COMPOSED = "Vergütung"
+DECOMPOSED = unicodedata.normalize("NFD", COMPOSED)
+BOTH_WAYS = pytest.mark.parametrize(
+    ("entry", "server"), [(COMPOSED, DECOMPOSED), (DECOMPOSED, COMPOSED)]
+)
+
+
+@BOTH_WAYS
+def test_exclusion_and_lock_hit_the_other_unicode_form(tmp_path, entry, server):
+    rel_path = f"6437 Torfeld/{server}"
+    for checker in (
+        name_rule.checker("Projekt", tmp_path, company(exclude=[f"**/{entry}"]), []),
+        name_rule.checker(
+            "Projekt", tmp_path, company(), [lock("Projekt", f"6437 Torfeld/{entry}")]
+        ),
+    ):
+        assert checker.match(rel_path)
+        assert checker(folder(tmp_path, rel_path))
+        assert not checker.match("6437 Torfeld/Vergutung")
+
+
+@BOTH_WAYS
+def test_number_pattern_and_collection_folder_hit_the_other_unicode_form(entry, server):
+    rules = [
+        source(
+            "Projekt",
+            number_pattern=rf"^{entry} (?P<number>ü?\d+) (?P<name>.*)$",
+            collection_folder=[{"pattern": rf"^{entry} \d{{4}}$", "depth": 1}],
+        )
+    ]
+    name = f"{server} 12 {server}"
+    assert name_rule.split(name, rules, "Projekt").number == "12"
+    assert name_rule.classify(name, rules[0]) is name_rule.Verdict.CASE
+    assert name_rule.collection_folder(f"{server} 2024", rules[0]) is not None
+
+
+def test_split_gives_number_and_name_in_normal_form():
+    rules = [source("Projekt", number_pattern=r"^(?P<number>\w+-\d+) (?P<name>.*)$")]
+    decomposed = unicodedata.normalize("NFD", "Ü-12 Vergütung")
+    for kind in ("Projekt", None):
+        name = name_rule.split(decomposed, rules, kind)
+        assert (name.number, name.name) == ("Ü-12", COMPOSED)
+        assert name_rule.split(DECOMPOSED, rules, kind).name == COMPOSED
+
+
+@BOTH_WAYS
+def test_finding_in_the_other_unicode_form_shows_both_folders(entry, server):
+    cases = [case("Projekt", "1", entry), case("Projekt", "2", f"Archiv/{server}")]
+    assert set(name_rule.find(cases, server)) == set(cases)
+    assert name_rule.find(cases, server.lower()) == ()
+
+
+def test_filed_under():
+    assert name_rule.filed_under("2024/Meyer, Anna/Scheidung") == "2024 › Meyer, Anna"
+    assert name_rule.filed_under("2024\\Meyer, Anna\\Scheidung") == "2024 › Meyer, Anna"
+    assert name_rule.filed_under("4711 Halle") == ""
+    assert name_rule.filed_under("") == ""
 
 
 def test_checker_gets_the_folder_of_the_file_store(tmp_path):

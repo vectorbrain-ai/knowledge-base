@@ -176,7 +176,7 @@ def write_text(path: PathLike, text: str, *, permission_keep: bool = False) -> N
 def write_json(path: PathLike, value: Any, *, permission_keep: bool = False) -> None:
     """Writes JSON atomically: two-space indentation, umlauts verbatim, line ending at the end."""
     text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
-    write_bytes(path, _encoding(text), permission_keep=permission_keep)
+    write_text(path, text, permission_keep=permission_keep)
 
 
 def _encoding(text: str) -> bytes:

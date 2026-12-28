@@ -23,6 +23,7 @@ from typing import Any, Protocol
 from vbkb import domain
 from vbkb.base import checksum
 from vbkb.config import registry
+from vbkb.rules import series_rule
 
 ATTACHMENT_SEPARATOR = " › "  # Mail attachment path: `<mail> › <name>`
 
@@ -137,8 +138,9 @@ def rating(value: Callable[[str], Any]) -> dict[str, Any]:
     """The imprint of the rating from the config (`value` like `Settings.value`), in the
     form of the manifest: core document terms, archives on/off, the lists under `read.`, the
     checksum of the page shape (`dossier.page` with `dossier.header_fields`) and a checksum over
-    everything. Without header fields the page shape is the checksum of `dossier.page` alone, as
-    in the manifests from before the header fields counted."""
+    everything. Only the checksum also counts the switch and the version of the series rule: the
+    fields of the manifest stay. Without header fields the page shape is the checksum of
+    `dossier.page` alone, as in the manifests from before the header fields counted."""
     page, header = value("dossier.page"), value("dossier.header_fields")
     parts: dict[str, Any] = {
         "core_document_terms": list(value("read.core_documents")),
@@ -146,7 +148,8 @@ def rating(value: Callable[[str], Any]) -> dict[str, Any]:
         "read": {name: list(value(f"read.{name}")) for name in READ_LIST},
         "page_shape": _checksum({"page": page, "header_fields": header} if header else page),
     }
-    return {**parts, "checksum": _checksum(parts)}
+    series = {"enabled": value("read.series_enabled"), "version": series_rule.VERSION}
+    return {**parts, "checksum": _checksum({**parts, "series": series})}
 
 
 # --- Comparison and duplicates --------------------------------------------------------------

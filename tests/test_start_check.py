@@ -245,6 +245,46 @@ def test_empty_volume_counts_as_not_reachable(tmp_path, open_ones_ledgers):
     assert reason == wording.text("start_check.volume_empty") == "leer"
 
 
+def test_open_volume_with_only_loose_files_passes(tmp_path, open_ones_ledgers):
+    _, location = _ready(tmp_path, open_ones_ledgers, _three_sources(tmp_path))
+    (tmp_path / "T" / "folder").rmdir()
+    (tmp_path / "T" / "list.pdf").write_bytes(b"x")
+    assert start_check.check(location) == ()
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "Thumbs.db", "desktop.ini", "~$list.docx"])
+def test_open_volume_with_only_system_files_is_empty(tmp_path, open_ones_ledgers, name):
+    _, location = _ready(tmp_path, open_ones_ledgers, _three_sources(tmp_path))
+    (tmp_path / "T" / "folder").rmdir()
+    (tmp_path / "T" / name).write_bytes(b"x")
+    (line,) = start_check.check(location)
+    reason = _system_text(line, f"Laufwerk Allgemein: nicht erreichbar ({tmp_path / 'T'})")
+    assert reason == "leer"
+
+
+def test_volume_with_cases_and_only_loose_files_has_no_subfolders(tmp_path, open_ones_ledgers):
+    _, location = _ready(tmp_path, open_ones_ledgers, _three_sources(tmp_path))
+    (tmp_path / "A" / "folder").rmdir()
+    (tmp_path / "A" / "list.pdf").write_bytes(b"x")
+    (line,) = start_check.check(location)
+    reason = _system_text(line, f"Laufwerk Angebot: nicht erreichbar ({tmp_path / 'A'})")
+    assert reason == wording.text("start_check.volume_without_folders")
+    assert reason == "enthält keine Unterordner"
+
+
+def test_same_path_open_and_with_cases_needs_subfolders(tmp_path, open_ones_ledgers):
+    """The open entry comes first; the volume with cases still decides."""
+    config = _three_sources(tmp_path)
+    config["machine"]["volumes"].insert(
+        0, {"type": "Allgemein", "path": str(tmp_path / "A"), "name": "Same"}
+    )
+    _, location = _ready(tmp_path, open_ones_ledgers, config)
+    (tmp_path / "A" / "folder").rmdir()
+    (tmp_path / "A" / "list.pdf").write_bytes(b"x")
+    (line,) = start_check.check(location)
+    assert line.endswith(f"({tmp_path / 'A'}) — enthält keine Unterordner")
+
+
 def test_volume_with_one_folder_gives_no_line(tmp_path, open_ones_ledgers):
     _, location = _ready(tmp_path, open_ones_ledgers, _three_sources(tmp_path))
     assert start_check.check(location) == ()

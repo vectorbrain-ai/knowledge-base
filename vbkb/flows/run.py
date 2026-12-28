@@ -16,7 +16,8 @@ service):
    newest file according to the manifest is at most `times.active_days` old; dormant ones are
    not listed.
 5. Assign (once for all), list, due-ness from the manifest — a file without a result makes the
-   case due only in the sweep. With `all` every one is read.
+   case due only in the sweep. With `all` every one is read. For an unchanged case the sweep only
+   brings the folder identifier in the key up to date.
 6. Read, the newest file first; before each case the run calls the passed checkmark
    `meanwhile`. If a case fails, the next one goes on.
 7. Then quote search and web output, in the sweep the folder directory — byproducts, their
@@ -494,8 +495,8 @@ class _Cycle:
                     cleaned_up = clean_up.in_sweep(round_)
                     self.cleaned_up = cleaned_up != clean_up.Result()
             stock = manifest.stock(round_.start.work_dir)
-            candidates = self.selection(location, stock)
-            due_items = self.due_items(candidates, book)
+            candidates, seen = self.selection(location, stock)
+            due_items = self.due_items(candidates, seen, book)
             if due_items and not self.is_sweep:
                 awake.enter_context(processes.awake_held())
             for assignment, items in due_items[:1] if self.one else due_items:
@@ -509,14 +510,16 @@ class _Cycle:
 
     def selection(
         self, location: locations.Locations, stock: Mapping[str, manifest.StockEntry]
-    ) -> list[_Candidate]:
+    ) -> tuple[list[_Candidate], list[dossier_assignment.Folder]]:
         """The candidates by themselves: without `starting_at_year`, unknown ones under
-        `only_known` and duplicate units; in the poll only new, changed and active ones."""
+        `only_known` and duplicate units; in the poll only new, changed and active ones. The
+        folders of the others come second."""
         known = _Known(location=location, stock=stock)
         now = clock.now()
         active_days = self.round.value("times.active_days")
         units: set[str] = set()
         choose = []
+        seen = []
         for candidate in _candidates(self.round, location):
             case = candidate.case
             if candidate.collect is not None:
@@ -533,17 +536,22 @@ class _Cycle:
                 units.add(name)
             if self.is_sweep or _in_poll(candidate, stock, now, active_days):
                 choose.append(candidate)
-        return _order(choose, self.round.value("storage.sources"))
+            else:
+                seen.append(candidate.folder)
+        return _order(choose, self.round.value("storage.sources")), seen
 
     def due_items(
-        self, candidates: Sequence[_Candidate], book: ledger.Ledger
+        self,
+        candidates: Sequence[_Candidate],
+        seen: Sequence[dossier_assignment.Folder],
+        book: ledger.Ledger,
     ) -> list[tuple[dossier_assignment.Assignment, file_store.FileList]]:
         """Assign (once for all), list and decide by the manifest; the newest file
         first."""
         if not candidates:
             return []
         assignments = dossier_assignment.assign(
-            [k.folder for k in candidates], round_=self.round, book=book
+            [k.folder for k in candidates], round_=self.round, book=book, seen=seen
         )
         due = []
         for assignment in assignments:
@@ -562,6 +570,8 @@ class _Cycle:
                 continue
             if not self.all:
                 why = case_read.due(assignment, items, round_=self.round)
+                if why is None and self.is_sweep:
+                    dossier_assignment.identifier_catch_up(assignment, round_=self.round)
                 if why is None or (why.only_in_sweep and not self.is_sweep):
                     continue
             due.append((assignment, items))
@@ -733,7 +743,8 @@ def find(
 
 def _candidates(round_: settings.Settings, location: locations.Locations) -> Iterator[_Candidate]:
     """All cases and units on the own volumes of every source, without locked and excluded
-    folders; collection folders regardless of `starting_at_year` and `only_known`."""
+    folders; collection folders regardless of `starting_at_year` and `only_known`. The loose files
+    of an `only_text` volume come after its folders: a real folder of the same name wins."""
     rules = round_.value("storage.sources")
     blocklist = round_.value("storage.blocklist")
     for source in location.sources:
@@ -747,6 +758,11 @@ def _candidates(round_: settings.Settings, location: locations.Locations) -> Ite
                 if checker is not None and checker(folder):
                     continue
                 yield from walk.top(folder, checker)
+            if rule["only_text"] and case_read.loose_files(volume.path, round_=round_):
+                here = file_store.folder(volume.path)
+                if checker is None or not checker(here):
+                    name = dossier_assignment.loose_name(volume)
+                    yield _new(source.type, rule["key_prefix"] + name, name, here)
 
 
 @_fixed
@@ -837,6 +853,10 @@ def _new(
             type=kind, number=number or None, folder_name=folder_name, folder_path=folder.path
         ),
         folder=dossier_assignment.Folder(
-            type=kind, folder_name=folder_name, path=folder.path, identifier=folder.identifier
+            type=kind,
+            folder_name=folder_name,
+            path=folder.path,
+            identifier=folder.identifier,
+            time=folder.time,
         ),
     )

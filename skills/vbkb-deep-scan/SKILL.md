@@ -1,14 +1,15 @@
 ---
 name: vbkb-deep-scan
-description: 'Asks the vbkb scan machine for a deep scan: read a case or a free folder once more and its documents in full (full text and keywords). Use it for "deep scan of project 4711", "read everything in 4711 again", "try again for project 4711" (the case page says so when a file could not be read), or when the skill vbkb-navigation finds documents without full text. Only drops one request file into the inbox; the scan machine does the work.'
+description: 'Asks the vbkb scan machine for a deep scan: read a case or a free folder once more and its documents in full (full text; keywords only for cases). Use it for "deep scan of project 4711", "read everything in 4711 again", "try again for project 4711" (the case page says so when a file could not be read), or when the skill vbkb-navigation finds documents without full text. Only drops one request file into the inbox; the scan machine does the work.'
 ---
 
 # vbkb-deep-scan
 
 A deep scan reads a case once more and then every document in full: afterwards there is an
-`Analysis_<file>.md` with the full text next to each document in the case folder, and keywords in
-`_Document_Index.md`. It works for a case (by number) and for a free folder without a number (by
-folder name). Only ever on the user's **yes**: never request it on your own.
+`Analysis_<file>.md` with the full text next to each document and, only for cases, keywords in
+`_Document_Index.md`. It works for a case (by number, without one by its ID) and for a
+free folder (by folder name). Only ever on the user's **yes**: never request it on your own. A question that is cancelled or
+cannot be asked is no yes: request nothing, put the question into your answer and stop.
 
 <!-- read-config:start -->
 > **Settings of this computer.** The vbkb block in the rules of your AI agent (opencode:
@@ -23,8 +24,12 @@ folder name). Only ever on the user's **yes**: never request it on your own.
 
 ## Request it
 
-1. **Name:** the case number, or for a free folder its folder name, as the user means it. If you
-   found the case with `vbkb-navigation`, take `num:` from its `_Project.md`.
+1. **Name:** the case number, or for a free folder its folder name, as the user means it. Look the
+   case up with `vbkb-navigation` and take `num:` from its `_Project.md`.
+   **Several cases with this number:** show them with where they are filed and ask which one is
+   meant. **Only for one of these, and for a case without a number** (`num: null`), `<name>` is the
+   `dossier_id` from `_Parts/key.json` of that case; never `null` and never its folder name in the
+   memory.
 2. **Already asked?** If `<inbox>/<name>.json` exists, it is pending: say so and stop.
 3. **Write the request**, atomically (temporary name, then rename), UTF-8 without BOM. Replace
    `<inbox>` and `<name>`, nothing else:
@@ -50,15 +55,19 @@ folder name). Only ever on the user's **yes**: never request it on your own.
 
 ## Asked how it stands
 
-The user asks later ("is the deep scan of 4711 done?"). Look, in this order:
+The user asks later ("is the deep scan of 4711 done?"). `<name>` is what was requested: with several
+cases of this number, or a case without one, the `dossier_id`, found as in step 1 of "Request it". Name the case in your
+answer, not the ID. Look, in this order:
 
 1. **Notice:** read `<inbox>/_pulse.json`. If its block `notices` says `enabled: true`, read
    `<inbox>/<notices.folder>/<id>/anf-deep_scan-<name>.json` (`<id>` as computed in step 3 of
    "Request it", `<name>` as requested). Its `titel` and `text` say how it stands — waiting,
    running, done, does not exist, several folders, not possible; tell the user in your own words.
    `art: meldung` means still on its way, `hinweis` is the result. Results stay a few days, then
-   the entry is gone; then go on with step 2. If `notices.folder` is `null` (the notice folder
-   lies outside the inbox), go on with step 2 straight away.
+   the entry is gone; then go on with step 2. "Several folders": ask which case is meant and request
+   again with its `dossier_id`; free folders have none here, send the user to the administrator.
+   If `notices.folder` is `null` (the notice folder lies outside the inbox), go on with step 2
+   straight away.
 2. **Without a notice:** `<inbox>/<name>.json` still there → not done yet (long: see below).
    Moved to `<inbox>/_done/<name>_<time>.json` → served: with `vbkb-navigation` open the case or
    folder; `Analysis_<file>.md` next to its documents → done. No such sheets → it did not work

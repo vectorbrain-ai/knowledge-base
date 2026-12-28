@@ -1,14 +1,17 @@
 """Tests of the remaining commands: `vbkb check`, `vbkb set`, `vbkb value`, `vbkb config-reference`,
-`vbkb test-mail`, `vbkb calibration`, plus what applies to every command in the table.
+`vbkb test-mail`, `vbkb calibration`, `vbkb structure`, plus what applies to every
+command in the table.
 
 The work itself is tested by the module tests (full check, writing, config reference, fault
 notice, calibration); this file covers what is visible on the command line: output and
 return value.
 """
 
+import io
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -67,6 +70,80 @@ def _output(capsys) -> list[str]:
 def _changes(location: test_locations.Locations) -> list[str]:
     log = location.config.with_name(write.CHANGE_LOG)
     return log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+
+
+# --- vbkb structure ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def filing(location) -> Path:
+    """A volume with one case and a folder that would be missing."""
+    volume = location.volume("Projekt")
+    for name in ("4711_Halle", "Größe→"):
+        (volume / name).mkdir(parents=True)
+        (volume / name / "a.txt").write_text("x\n", encoding="utf-8")
+    return volume
+
+
+def test_structure_prints_the_short_report_and_stores_the_full_one(location, filing, capsys):
+    assert _with_config(location, "structure") == 0  # also with something found
+
+    (file,) = (location.work_dir / "structure").iterdir()
+    output = capsys.readouterr().out
+    assert str(filing / "Größe→") in output
+    assert output.rstrip().endswith(str(file))
+
+
+def test_structure_report_to_a_named_file(location, filing, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    assert _with_config(location, "structure", "--report", "x.json") == 0
+
+    assert json.loads((tmp_path / "x.json").read_text(encoding="ascii"))["verdict"] == "open"
+    assert not (location.work_dir / "structure").exists()
+    capsys.readouterr()
+    assert _with_config(location, "structure", "--report", "x.json") == 1
+    assert "x.json" in capsys.readouterr().out
+
+
+def test_structure_without_place_for_the_report_ends_with_1(location, filing, capsys):
+    place = location.work_dir / "structure"
+    place.parent.mkdir(parents=True, exist_ok=True)
+    place.write_text("x\n", encoding="utf-8")
+
+    assert _with_config(location, "structure") == 1
+    assert str(place) in capsys.readouterr().out
+
+
+def test_structure_without_config_names_the_way_back(tmp_path, capsys, monkeypatch):
+    file = _default(tmp_path, monkeypatch)
+
+    assert _vbkb("structure") == 1
+    assert cli.rel_path_back(file) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("charset", ["cp1252", "cp850", "ascii", "utf-8"])
+def test_structure_output_in_every_character_set(location, filing, monkeypatch, charset):
+    """An old console or a pipe: what it does not know becomes `?`."""
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding=charset))
+
+    assert _with_config(location, "structure") == 0
+
+    sys.stdout.flush()
+    output = raw.getvalue().decode(charset)
+    assert str(filing / "Größe→").encode(charset, "replace").decode(charset) in output
+
+
+def test_structure_output_never_goes_into_a_log_file(
+    location, filing, tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setenv(log.LOG_FILE_VARIABLE, str(tmp_path / "vbkb.log"))
+
+    assert _with_config(location, "structure") == 0
+
+    assert not (tmp_path / "vbkb.log").exists()
+    assert "Größe→" in capsys.readouterr().out
 
 
 # --- For every command in the table ----------------------------------------------------------

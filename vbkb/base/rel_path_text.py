@@ -7,9 +7,21 @@ instance to reject it. The knowledge of what Windows paths look like is only her
 """
 
 import os
+import unicodedata
 from pathlib import PurePosixPath, PureWindowsPath
 
 PathLike = str | os.PathLike[str]
+
+
+def normal(text: str) -> str:
+    """The text in composed Unicode form; a Mac may store "ü" as "u" plus a combining mark. Only
+    to compare and to display, never to open a file: the server knows the name in its own form."""
+    return unicodedata.normalize("NFC", text)
+
+
+def comparable(text: str) -> str:
+    """The text for a comparison in which neither case nor Unicode form counts."""
+    return normal(normal(text).casefold())  # casefold can decompose again
 
 
 def volume(text: PathLike) -> str:

@@ -46,6 +46,13 @@ Every setting with its default and explanation: the core first, then the fields 
 | `storage.sources` | `[]` | List of objects (fields under _parts.source). One source per case type with its naming rule; without a source nothing is captured. |
 | `storage.blocklist` | `[]` | List of objects (fields under _parts.lock). Folders that are never ingested; entries are made by a person only. |
 
+### `structure`
+
+| Key | Default | Explanation |
+|---|---|---|
+| `structure.office_words` | `["template", "templates", "office", "staff", "admin", "archive", "misc", "holiday", "holidays", "test"]` | List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read. |
+| `structure.template_words` | `["template"]` | List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read. |
+
 ### `times`
 
 | Key | Default | Explanation |
@@ -124,6 +131,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `read.own_tasks_folder` | `""` | Text. Folders whose name begins like this are not searched for parties; empty = no exception. |
 | `read.own_tasks_files` | `""` | Text. Files whose name begins like this are not searched for parties; empty = no exception. |
 | `read.phases` | `[]` | List of objects (fields under _parts.phase). If one of the word parts is in the path of a file with text, the document index shows the abbreviation of the phase next to it. The first match counts. |
+| `read.series_enabled` | `true` | Switch (true or false). Off: every file is listed on its own in the dossier. Useful when files with similar names have different content, for example in a law office or an accounting firm. |
 | `read.threshold_series` | `8` | Whole number. If a folder holds this many similar files, the scan computer checks with a sample whether they are a series. File types it reads no text from are a series right away. |
 | `read.threshold_series_folder` | `3` | Whole number. This many similar files are enough in folders with bulk data and for file names that point to a series. |
 | `read.series_sample` | `3` | Whole number. Reading in reads this many files to check whether they are the same form. |
@@ -432,6 +440,7 @@ Its settings are in its own section of the config and take effect only when it i
 | `mobile_upload.file_type` | `["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "tif", "tiff", "bmp", "webp", "heic", "dwg", "dxf", "zip", "eml", "msg"]` | List of texts. File types that may be stored from the road, as extensions without a dot. Known program types and Office files with macros are refused even if they are listed here; ZIP files are not unpacked, programs inside them go unnoticed. |
 | `mobile_upload.max_mb` | `50` | Whole number (at least 1). Largest file in MB that is stored from the road. |
 | `mobile_upload.per_day` | `50` | Whole number (at least 0). A person may store at most this many files per calendar day, counted separately for mail and Telegram; 0 = none. |
+| `mobile_upload.blocked_folders` | `true` | Switch (true or false). On = files from the road may also go into folders that are blocked or excluded from reading in. Off = the file is not stored there, and the sender is told that the folder does not exist; only the log names the real reason. |
 | `mobile_upload.locked` | `[]` | List of texts. Mail addresses and Telegram identifiers from which nothing is stored any more. Taking back what a person stored also locks that person, who then appears here too. |
 
 ## Add-on `questions`

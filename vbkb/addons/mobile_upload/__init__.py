@@ -10,7 +10,7 @@ says so. At the extension point it brings along under the fixed names:
 - `ADDON_TYPES`: `mobile_upload_storage`, one attempt per storage (identifier, channel, source,
   target, checksum; without dossier) — log, upper limit and take-back calculate from it;
 - `SETTINGS`: `mobile_upload.file_type` (positive list), `.max_mb`, `.per_day`,
-  `.locked` (identifiers);
+  `.blocked_folders` (whether folders blocked for reading in count), `.locked` (identifiers);
 - `ATTACHMENTS`: `intake.accept`, which the watcher calls for every message of an authorized
   sender with attachments;
 - `COMMANDS`: `vbkb storage-take-back <identifier> --since <time>` (`cli`);
@@ -47,6 +47,7 @@ SETTINGS = (
     ),
     _setting(key.MAX_MB, "figure", 50, smallest=1),
     _setting(key.PER_DAY, "figure", 50, smallest=0),
+    _setting(key.BLOCKED_FOLDERS, "switch", True),
     _setting(key.LOCKED, "list", [], private=True),
 )
 
@@ -63,6 +64,7 @@ ADMIN_PAGE = domain.AdminPage(
                 domain.AdminField(key=key.MAX_MB),
                 domain.AdminField(key=key.PER_DAY),
                 domain.AdminField(key=key.FILE_TYPE),
+                domain.AdminField(key=key.BLOCKED_FOLDERS),
             ),
             condition=_ON,
         ),

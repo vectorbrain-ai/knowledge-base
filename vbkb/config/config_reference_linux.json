@@ -50,6 +50,25 @@
     "_blocklist": "List of objects (fields under _parts.lock). Folders that are never ingested; entries are made by a person only.",
     "blocklist": []
   },
+  "structure": {
+    "_office_words": "List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read.",
+    "office_words": [
+      "template",
+      "templates",
+      "office",
+      "staff",
+      "admin",
+      "archive",
+      "misc",
+      "holiday",
+      "holidays",
+      "test"
+    ],
+    "_template_words": "List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read.",
+    "template_words": [
+      "template"
+    ]
+  },
   "times": {
     "_quiet_window_start": "Whole number (0 to 23). From this hour (0–23) on, the heavy work runs in continuous operation. In energy saving mode the night wake times follow it as long as archived cases have no hours of their own. Run the setup again after a change, otherwise the old plan wakes the computer.",
     "quiet_window_start": 22,
@@ -182,6 +201,8 @@
     "own_tasks_files": "",
     "_phases": "List of objects (fields under _parts.phase). If one of the word parts is in the path of a file with text, the document index shows the abbreviation of the phase next to it. The first match counts.",
     "phases": [],
+    "_series_enabled": "Switch (true or false). Off: every file is listed on its own in the dossier. Useful when files with similar names have different content, for example in a law office or an accounting firm.",
+    "series_enabled": true,
     "_threshold_series": "Whole number. If a folder holds this many similar files, the scan computer checks with a sample whether they are a series. File types it reads no text from are a series right away.",
     "threshold_series": 8,
     "_threshold_series_folder": "Whole number. This many similar files are enough in folders with bulk data and for file names that point to a series.",

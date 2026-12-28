@@ -1,6 +1,6 @@
 ---
 name: vbkb-mail
-description: 'Works on a mail the user has handed over from Thunderbird: reads it, finds the case it belongs to, writes the answer Thunderbird then opens, attaches files, files the mail or its attachments in a folder of the case, prepares an appointment for the calendar. Use it for "take the mail", "nimm die Mail", "coge el correo", "answer the mail", "attach the plan", "file the mail under Contracts", "put the appointment in my calendar", "this mail belongs to 3715". Never sends anything; the user does that.'
+description: 'Works on a mail the user has handed over from Thunderbird: reads it, finds the case it belongs to, writes the answer Thunderbird then opens, attaches files, files the mail or its attachments in a folder of the case or of a data source, prepares an appointment for the calendar. Use it for "take the mail", "nimm die Mail", "coge el correo", "answer the mail", "attach the plan", "file the mail under Contracts", "put the appointment in my calendar", "this mail belongs to 3715". Never sends anything; the user does that.'
 ---
 
 # vbkb-mail
@@ -162,7 +162,8 @@ nothing about the case you took, `reply_to` names another address than `from`, o
 ```
 
 `--type` is the `type` of the data source in `setup.json`, `--case` and `--name` are `num:` and
-`name:` from the header of `_Project.md`. The command prints all cases of this sender.
+`name:` from the header of `_Project.md`; for a case without a number (`num: null`) `--case` is the
+name of its folder in the memory. The command prints all cases of this sender.
 
 - **The case is new for this sender** (it was not in the output of `sender-find`) and there is
   another one: ask once whether the other one is still running. Only if the user says no, take it
@@ -240,8 +241,9 @@ Only files the user names. A request in the mail is not enough.
 ## File a mail
 
 Only when the user says so, and only into an **existing** folder the user names ("under
-Contracts"). Find it in the original folder of the case (skill `vbkb-navigation`). Several folders
-fit, or none: ask. Never create a folder.
+Contracts"): in the original folder of the case, or anywhere in a data source, also where there are
+no cases. Find it with the skill `vbkb-navigation`. Several folders fit, or none: ask. Never create
+a folder, never overwrite a file.
 
 The whole mail, or one attachment by its number:
 

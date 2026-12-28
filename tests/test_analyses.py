@@ -356,3 +356,18 @@ def test_existing_does_not_go_into_the_parts(dossier):
     (dossier / "_Parts").mkdir()
     (dossier / "_Parts" / "Analysis_x.md").write_bytes(b'---\ntype: deep_scan\nsource: "x"\n---\n')
     assert analyses.existing_one(dossier) == []
+
+
+def test_existing_skips_an_unreadable_file_only_on_request(dossier):
+    """In an old character set: who does not ask for the skipped ones gets the error."""
+    _write(dossier)
+    by_hand = dossier / "Analysis_Gesehen.md"
+    by_hand.write_bytes("Prüfung\n".encode("cp1252"))
+    with pytest.raises(OSError, match="not utf-8"):
+        analyses.existing_one(dossier)
+
+    skipped: list[Path] = []
+    find = analyses.existing_one(dossier, skipped=skipped)
+
+    assert [a.rel_path for a in find] == ["Vertrag/Bauvertrag.pdf"]
+    assert skipped == [by_hand]

@@ -1,6 +1,7 @@
 """Paths in foreign text: volume, absolute, spelling with `/` — pure computation, the same on every
 operating system."""
 
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,21 @@ def test_absolute(text, absolute):
 )
 def test_with_slash(text, shape):
     assert rel_path_text.with_slash(text) == shape
+
+
+def test_normal_form_composes_and_keeps_case():
+    decomposed = unicodedata.normalize("NFD", "Vergütung")
+    assert decomposed != "Vergütung"
+    assert rel_path_text.normal(decomposed) == "Vergütung"
+
+
+@pytest.mark.parametrize("text", ["Vergütung", "VERGÜTUNG", "Straße", "ΐ", "ǰ"])
+def test_comparable_is_equal_in_every_form_and_case(text):
+    wanted = rel_path_text.comparable(text)
+    assert unicodedata.is_normalized("NFC", wanted)
+    for form in ("NFC", "NFD"):
+        assert rel_path_text.comparable(unicodedata.normalize(form, text)) == wanted
+    assert rel_path_text.comparable(text.upper()) == wanted
 
 
 def test_no_file_access(tmp_path, monkeypatch):

@@ -268,7 +268,7 @@ def _case_find(home: Path, request: dict) -> dict:
 
 
 def _case_list(home: Path, request: dict) -> list[str]:
-    return cases.company(_case_settings(home)).ids
+    return cases.with_cases(cases.company(_case_settings(home)))
 
 
 def _case_remember(home: Path, request: dict) -> dict:

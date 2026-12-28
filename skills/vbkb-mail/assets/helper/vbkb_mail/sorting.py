@@ -91,6 +91,9 @@ _BESIDE_WORDS = re.compile(r"[\w\s.,:;!#'’()/-]*")
 def find_case(settings: Settings, home: Path, folder: Path, hint: str, language: str) -> dict:
     """`sure` with one case, `choose` with some, or `unknown`. `known`: file without asking."""
     company = cases.company(settings)
+    offered = cases.with_cases(company)
+    if not offered:
+        raise MailError("no_cases")
     mail = mail_store.read_mail(folder)
     remembered = _remembered(home, mail)
     known = _known_cases(company, remembered)
@@ -136,7 +139,7 @@ def find_case(settings: Settings, home: Path, folder: Path, hint: str, language:
         {
             "language": language,
             "memory": str(company.memory),
-            "cases": company.ids[:_MAX_CASES],
+            "cases": offered[:_MAX_CASES],
             "remembered": [f"{entry['case']} {entry['name']}" for entry in remembered],
             "hint": hint,
             "mail": mail_text(folder),

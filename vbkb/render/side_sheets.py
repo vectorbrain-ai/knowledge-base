@@ -12,7 +12,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import PurePath
 
 from vbkb import domain
-from vbkb.base import clock
+from vbkb.base import clock, rel_path_text
 from vbkb.render import document_index, wording
 from vbkb.rules import document_rule, tally_rule
 
@@ -299,8 +299,8 @@ def _with_date(name: str) -> str:
 
 
 def _is_group_folder(folder: str, group_folder: str) -> bool:
-    word = group_folder.strip().casefold()
-    return any(word in member.casefold() for member in folder.split("/"))
+    word = rel_path_text.comparable(group_folder.strip())
+    return any(word in rel_path_text.comparable(member) for member in folder.split("/"))
 
 
 def _grouped(names: Sequence[str], pattern: re.Pattern[str], name_identifier: str) -> str:

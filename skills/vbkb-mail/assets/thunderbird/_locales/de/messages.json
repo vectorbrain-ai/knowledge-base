@@ -161,8 +161,8 @@
   "choose_case": {
     "message": "Bitte wählen Sie das Projekt aus:"
   },
-  "no_cases": {
-    "message": "Im Firmengedächtnis steht noch kein Projekt."
+  "not_listed": {
+    "message": "Nicht dabei? Über „Mit KI bearbeiten (im Gespräch)“ geht jeder andere Ordner."
   },
   "why_sender": {
     "message": "wie bei früheren Mails von diesem Absender"
@@ -361,6 +361,9 @@
   },
   "error_nested_folder": {
     "message": "Ein Ordner liegt im anderen. Bitte zwei getrennte Ordner wählen."
+  },
+  "error_no_cases": {
+    "message": "Hier gibt es keine Projekte. In einen anderen Ordner legt Ihre KI die Mail ab: Klicken Sie auf „Mit KI bearbeiten (im Gespräch)“ und nennen Sie den Ordner."
   },
   "error_no_message_id": {
     "message": "Die Mail hat keine Kennung, zum Beispiel weil sie ein Entwurf ist. Darum lässt sie sich hier nicht bearbeiten."

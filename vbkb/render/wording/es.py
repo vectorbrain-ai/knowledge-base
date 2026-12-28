@@ -43,6 +43,17 @@ DEFAULTS: dict[str, object] = {
         "S.A.",
         "y",
     ],
+    "structure.office_words": [
+        "plantilla",
+        "plantillas",
+        "oficina",
+        "personal",
+        "vacaciones",
+        "archivo",
+        "varios",
+        "test",
+    ],
+    "structure.template_words": ["plantilla", "modelo"],
     "features.parties.postal_code_pattern": r"\d{5}",
     "dossier.misc_caption": "Varios",
     "ai.skill_initial_fill": "{tag}-primera-redaccion",
@@ -442,6 +453,7 @@ TEXTS: dict[str, str] = {
     "start_check.not_writable": "no escribible",
     "start_check.none_folder": "no es una carpeta",
     "start_check.volume_empty": "vacía",
+    "start_check.volume_without_folders": "no contiene subcarpetas",
     "start_check.ledger_unreadable": "libro de registro ilegible",
     # --- Overall check (`vbkb check`): missing secret, foreign check failed ---------------------
     "secret.missing": (
@@ -458,6 +470,16 @@ TEXTS: dict[str, str] = {
     "check.required_missing": "Falta un valor obligatorio: {name}",
     "check.path_incomplete": (
         "{name} no es una ruta completa: «{text}» — indícala con unidad o raíz"
+    ),
+    "check.volume_in_volume": (
+        "La fuente de datos {inner} ({inner_path}) está dentro de la fuente de datos {outer} "
+        "({outer_path}): sus archivos pueden leerse dos veces. Añade la carpeta en «Carpetas "
+        "excluidas» de {outer}."
+    ),
+    "check.volume_same_name": (
+        "Las unidades {first} y {second} se llaman igual: «{name}». En la búsqueda pueden faltar "
+        "carpetas con el mismo nombre o archivos sueltos de la segunda. Pon un nombre propio a la "
+        "segunda, {second}."
     ),
     "check.quota_missing": (
         "No se ha elegido calculadora de cuota (ai.quota está vacío) — IA desactivada"
@@ -483,7 +505,7 @@ TEXTS: dict[str, str] = {
     "reader.attachment_without_name": "Adjunto",
     "series.remark.without_text": "muestra sin texto",
     "series.remark.partial": "muestra solo parcialmente con texto",
-    "series.remark.outlier": "probablemente mal ubicado",
+    "series.remark.outlier": "archivo suelto junto a una serie",
     "quote_search.ref": "procede de {predecessor} — notas allí",
     "quote_search.hint": "según la búsqueda de ofertas, de uno de: {entries}",
     "quote_search.back_ref": "encargado como {successor}",
@@ -577,6 +599,8 @@ TEXTS: dict[str, str] = {
     "dossier.title_quota": "Expediente {number} · en espera de cuota de IA",
     "dossier.title_quota_until": "Expediente {number} · en espera de cuota de IA hasta {time}",
     "dossier.quota": "Después continuará por sí solo. No tienes que hacer nada.",
+    # --- Free folder made of the files directly in a volume -----------------------------------
+    "free_folder.loose_files": "{volume} (archivos sueltos)",
     # --- Page "General": full text state per free folder --------------------------------------
     "full_text.finished": "hecho",
     "full_text.pending": "pendiente ({count})",
@@ -626,6 +650,7 @@ TEXTS: dict[str, str] = {
     "web.start_page.locked_more": "{count} carpetas bloqueadas",
     "web.list.num": "N.º",
     "web.list.name": "Nombre",
+    "web.list.filed_under": "Archivado en",
     "web.list.documents": "N.º docs.",
     "web.list.incorporated": "Importado hasta",
     "web.list.search": "Buscar {fields} …",
@@ -657,6 +682,7 @@ TEXTS: dict[str, str] = {
     "web.index_ref": "[[INDEX|Resumen del proyecto (INDEX)]]",
     # --- Project page `_Project.md`: status, placeholders, boxes ------------------------------
     "case_page.status": "Estado",
+    "case_page.filed_under": "Archivado en",
     "case_page.skeleton": "Aún sin preparar — el equipo de escaneo rellena este expediente.",
     "case_page.still_not_captured": "aún sin registrar",
     "case_page.excluded": "Caso excluido ({date})",
@@ -724,6 +750,230 @@ TEXTS: dict[str, str] = {
     "reconcile.notice.finished": (
         "Conciliación hecha: {hits} coincidencias, {new} nuevas — {location}"
     ),
+    # --- Structure test (output on the scan computer) -----------------------------------------
+    "structure.notice.no_volume": (
+        "Prueba de estructura imposible: en la configuración ({config}) falta una fuente de datos"
+        " con unidad. Introduce ambas."
+    ),
+    "structure.notice.no_work_dir": (
+        "Prueba de estructura no iniciada: la carpeta de trabajo aún no está configurada. Indica"
+        " con `--report <archivo>` dónde debe guardarse el informe completo."
+    ),
+    "structure.notice.report_without_folder": (
+        "Prueba de estructura no iniciada: la carpeta para el informe no existe: {folder}"
+    ),
+    "structure.notice.report_exists": (
+        "Prueba de estructura no iniciada: {file} ya existe y no se sobrescribe. Indica un archivo"
+        " nuevo con `--report`."
+    ),
+    "structure.notice.report_forbidden": (
+        "Prueba de estructura no iniciada: {file} está en la memoria o en una de las unidades"
+        " indicadas. El informe no puede guardarse ahí, indica otro lugar con `--report`."
+    ),
+    "structure.notice.report_not_writable": (
+        "Prueba de estructura no iniciada: el informe no se puede escribir aquí: {place}"
+        " ({reason}). Indica otro lugar con `--report`."
+    ),
+    "structure.notice.report_written": "Informe completo: {file}",
+    "structure.notice.report_not_written": (
+        "El informe completo no se ha escrito: {place} ({reason})"
+    ),
+    "structure.reason.junction": "enlace, no comprobado",
+    "structure.report.note": (
+        "Solo son avisos. Una sospecha puede ser errónea: acláralo con la empresa antes de mover "
+        "nada."
+    ),
+    "structure.report.verdict.not_checkable": (
+        "No comprobable: al menos una carpeta no se pudo leer."
+    ),
+    "structure.report.verdict.open": "Aún pendiente: algo faltaría o se leería mal.",
+    "structure.report.verdict.explained": (
+        "Todo está explicado. Confirma el resumen «Así archivas»."
+    ),
+    "structure.report.verdict.explained_without_cases": "Todo está explicado.",
+    "structure.report.account": "Recuento: {files}, solo se han leído nombres, nada ha cambiado",
+    "structure.report.one_file": "{count} archivo",
+    "structure.report.files": "{count} archivos",
+    "structure.report.one_case": "{count} caso",
+    "structure.report.cases": "{count} casos",
+    "structure.report.in_cases": "en expedientes ({cases})",
+    "structure.report.in_free_folders": "solo para buscar, en carpetas habilitadas ({count})",
+    "structure.report.outside": "sin importar, porque así está configurado",
+    "structure.report.missing": "faltarían",
+    "structure.report.outside_folders": (
+        "Carpetas excluidas o solo a petición: {count}. Los archivos de las carpetas excluidas no "
+        "están contados."
+    ),
+    "structure.report.section.filing": "Así archivas (¿es correcto?)",
+    "structure.report.by_number": "reconocidos por el número",
+    "structure.report.also_without_number": "con o sin número",
+    "structure.report.without_numbers": "sin números",
+    "structure.report.named_like": "se llaman como {examples}",
+    "structure.report.example": "«{name}» ({count})",
+    "structure.report.usual": "dentro suele haber {names}",
+    "structure.report.placeholder.year": "[año]",
+    "structure.report.placeholder.number": "[número]",
+    "structure.report.no_common_structure": (
+        "Sin estructura común: aquí la prueba detecta peor las carpetas mal colocadas."
+    ),
+    "structure.report.section.missing": "Faltaría",
+    "structure.report.section.wrong": "Se importaría mal",
+    "structure.report.section.look": "Échale un vistazo",
+    "structure.report.many_places": "en muchos lugares",
+    "structure.report.folders": "{count} carpetas: {names}",
+    "structure.report.inside": "dentro: {names}",
+    "structure.report.also": "entre otros lugares: {names}",
+    "structure.report.more": "y {count} más, consulta el informe completo",
+    "structure.report.limit": (
+        "No se puede detectar: una sola subcarpeta o un archivo en el caso equivocado."
+    ),
+    "structure.sentence.same_name": (
+        "Se llama como otra unidad que se lee antes. En la búsqueda pueden faltar carpetas con el "
+        "mismo nombre o archivos sueltos de esta segunda unidad."
+    ),
+    "structure.sentence.loose_files": "Archivos sueltos que no están en ningún caso.",
+    "structure.sentence.subfolder_beside": (
+        "Se llama como una subcarpeta habitual, pero está junto a los casos."
+    ),
+    "structure.sentence.subfolder_beside_as_case": (
+        "Se llama como una subcarpeta habitual, pero está junto a los casos y se importaría como "
+        "un caso propio."
+    ),
+    "structure.sentence.unknown_collection_folder": (
+        "Contiene casos, pero no está registrada como carpeta colectiva."
+    ),
+    "structure.sentence.unknown_collection_folder_deeper": (
+        "Contiene casos, pero están más abajo de lo configurado."
+    ),
+    "structure.sentence.case_without_number": (
+        "Por dentro tiene la estructura de un caso, pero el número no encaja."
+    ),
+    "structure.sentence.unknown_folder": "No encaja en ninguna regla y no parece un caso.",
+    "structure.sentence.read_twice": "Los mismos archivos se importarían más de una vez.",
+    "structure.sentence.not_given": (
+        "Está junto a las unidades indicadas, pero no se ha indicado. Sus archivos no están "
+        "contados."
+    ),
+    "structure.sentence.in_itself": "Mismo nombre que el caso en el que está la carpeta.",
+    "structure.sentence.case_in_case": (
+        "Probablemente es un caso propio, pero está dentro de otro e iría a su expediente."
+    ),
+    "structure.sentence.copy_in_case": (
+        "Probablemente es la copia de otro caso: mismo nombre, pero está dentro de este e iría a "
+        "su expediente."
+    ),
+    "structure.sentence.collection_folder_as_case": (
+        "Se importaría como un solo caso, aunque dentro hay casos propios."
+    ),
+    "structure.sentence.collection_folder_as_case_deeper": (
+        "Se importaría como un solo caso, aunque dentro hay casos propios."
+    ),
+    "structure.sentence.subfolder_as_case": (
+        "Falta una carpeta para el caso, por eso las subcarpetas se convertirían en casos propios."
+    ),
+    "structure.sentence.case_as_free_folder": (
+        "Parece un caso, pero solo se importaría como carpeta habilitada, sin expediente."
+    ),
+    "structure.sentence.copy_as_free_folder": (
+        "Probablemente es la copia de un caso: mismo nombre, pero está en una carpeta habilitada."
+    ),
+    "structure.sentence.exists_twice": "Probablemente el mismo caso existe también en otro lugar.",
+    "structure.sentence.level_too_high": (
+        "Se llama como las carpetas de más abajo, así que probablemente está demasiado arriba."
+    ),
+    "structure.sentence.level_too_low": (
+        "Se llama como las carpetas de más arriba, así que probablemente está demasiado abajo."
+    ),
+    "structure.sentence.no_case": (
+        "Probablemente no es un caso, sino una carpeta de oficina o de plantilla, pero se "
+        "importaría como caso."
+    ),
+    "structure.sentence.looks_different": (
+        "Es distinta de los demás casos: ninguna subcarpeta habitual o un nombre escrito de otra "
+        "forma."
+    ),
+    "structure.suggestion.same_name": (
+        "Pon un nombre propio (name) a esta segunda unidad, no a la que se lee antes."
+    ),
+    "structure.suggestion.loose_files": (
+        "Pon los archivos en el caso correspondiente, o déjalo así si es intencionado."
+    ),
+    "structure.suggestion.subfolder_beside": (
+        "Si la carpeta está dentro de una carpeta colectiva, comprueba primero el número de "
+        "niveles (depth) de esta. Si la configuración es correcta, devuelve el contenido al caso "
+        "correcto, o excluye la carpeta si es común para todos."
+    ),
+    "structure.suggestion.subfolder_beside_as_case": (
+        "Devuelve el contenido al caso correcto, o excluye la carpeta si es común para todos."
+    ),
+    "structure.suggestion.unknown_collection_folder": (
+        "Regístrala como carpeta colectiva. Cámbiale el nombre solo si alguien se equivocó al "
+        "teclearlo."
+    ),
+    "structure.suggestion.unknown_collection_folder_deeper": (
+        "Comprueba primero el número de niveles (depth) de la carpeta colectiva de arriba. Si es "
+        "correcto, saca los casos de la carpeta y ponlos junto a ella, o excluye la carpeta si no "
+        "se deben importar."
+    ),
+    "structure.suggestion.case_without_number": (
+        "Comprueba primero si el patrón de la configuración (number_pattern) admite esta forma de "
+        "escribirlo. Corrige o añade el número solo si de verdad es erróneo o falta."
+    ),
+    "structure.suggestion.unknown_folder": (
+        "Comprueba primero si el patrón (number_pattern) y las carpetas colectivas de la "
+        "configuración encajan con tu forma de archivar. Si encajan, excluye la carpeta o "
+        "impórtala como carpeta habilitada. Si a un caso solo le falta el número, añádelo."
+    ),
+    "structure.suggestion.read_twice": (
+        "Compara las unidades de las fuentes de datos y acota una de ellas."
+    ),
+    "structure.suggestion.not_given": (
+        "Indícala si también se debe importar, o déjalo así si es intencionado."
+    ),
+    "structure.suggestion.in_itself": (
+        "Compara primero el contenido. Solo si la carpeta interior sobra, sube su contenido un "
+        "nivel sin sobrescribir nada. Si no, déjalo así."
+    ),
+    "structure.suggestion.case_in_case": (
+        "Devuélvela a su sitio, o déjalo así si es intencionado."
+    ),
+    "structure.suggestion.copy_in_case": (
+        "Compara primero el contenido con el original. Solo si de verdad es lo mismo, basta con el "
+        "original."
+    ),
+    "structure.suggestion.collection_folder_as_case": (
+        "Regístrala como carpeta colectiva, o déjalo así si todo su contenido pertenece a un solo "
+        "caso."
+    ),
+    "structure.suggestion.collection_folder_as_case_deeper": (
+        "Comprueba primero el número de niveles (depth) de la carpeta colectiva de arriba. Si es "
+        "correcto, saca los casos de la carpeta y ponlos junto a ella, o déjalo así si todo su "
+        "contenido pertenece a un solo caso."
+    ),
+    "structure.suggestion.subfolder_as_case": (
+        "Comprueba primero el número de niveles (depth) de la carpeta colectiva correspondiente "
+        "en la configuración. Si es correcto, crea una carpeta para el caso y mueve dentro las "
+        "subcarpetas habituales y los archivos sueltos, pero ningún caso propio."
+    ),
+    "structure.suggestion.case_as_free_folder": (
+        "Muévela junto a los casos, o déjalo así si es intencionado."
+    ),
+    "structure.suggestion.copy_as_free_folder": (
+        "Compara primero el contenido con el original. Solo si de verdad es lo mismo, basta con el "
+        "original."
+    ),
+    "structure.suggestion.exists_twice": (
+        "Compara primero el contenido. Solo si de verdad es lo mismo, conserva un único lugar. "
+        "Si son casos distintos, déjalos así."
+    ),
+    "structure.suggestion.level_too_high": (
+        "Devuélvela a su sitio, o déjalo así si es intencionado."
+    ),
+    "structure.suggestion.level_too_low": (
+        "Devuélvela a su sitio, o déjalo así si es intencionado."
+    ),
+    "structure.suggestion.no_case": "Exclúyela si de verdad no es un caso.",
+    "structure.suggestion.looks_different": "Échale un vistazo rápido.",
     # --- AI process: end, “AI back on” (output on the scan computer) --------------------------
     "ai_process.lock_failed": "No se ha podido obtener el bloqueo del proceso de IA ({reason})",
     "ai_process.occupied": "[Ronda de IA] ya en ejecución ({holder}) — este inicio termina.",
@@ -979,6 +1229,12 @@ TEXTS: dict[str, str] = {
         "Para el contenido de {dossier} en la memoria ya no hay una carpeta habilitada en el "
         "servidor — todavía se puede buscar."
     ),
+    "reconcile.sentence.loose_files": (
+        "En el área {type} hay archivos junto a los casos en lugar de dentro (archivos: {files}, "
+        "lugares: {places}) — no se importan, la búsqueda no los encuentra."
+    ),
+    "reconcile.extra.at_the_top": "en el nivel superior",
+    "reconcile.extra.more_places": "y {count} más",
     "reconcile.extra.rename_from": "probablemente renombrada desde {dossier}",
     "reconcile.extra.renamed_to": "probablemente renombrada a {folder}",
     "reconcile.extra.large_small": "igual salvo mayúsculas/minúsculas: {folder}",
@@ -1001,9 +1257,10 @@ TEXTS: dict[str, str] = {
         "se conservan las notas de ambos."
     ),
     "reconcile.fix.dossier_without_folder": (
-        "Una persona del personal indica si la carpeta fue eliminada o movida. Entonces la IA del "
-        "equipo de escaneo vincula in situ el expediente a la nueva carpeta o, previa consulta, lo "
-        "da de baja."
+        "Una persona del personal indica si la carpeta fue eliminada, renombrada o movida. Si el "
+        "aviso nombra una carpeta, primero comprueba si se trata del mismo caso; si no, "
+        "no copia nada allí. Si la carpeta tiene ahora un expediente nuevo, copia las "
+        "entradas del archivo _Notes.md del expediente antiguo en el del nuevo."
     ),
     "reconcile.fix.remark_trotz_folder": (
         "Previa consulta, la IA del equipo de escaneo retira in situ la observación; en la próxima "
@@ -1019,14 +1276,16 @@ TEXTS: dict[str, str] = {
         "lugar."
     ),
     "reconcile.fix.without_number": (
-        "Una persona del personal renombra la carpeta en el servidor para que empiece por el "
-        "número del caso; entonces se recoge en la próxima importación. Si se pide, la IA indica "
-        "la grafía correcta."
+        "Si la carpeta contiene varios casos, por ejemplo una carpeta de un año o de archivo, el "
+        "administrador la añade en la página «Fuentes de datos», en «Carpetas colectivas»; "
+        "entonces no se renombra. Si solo contiene un caso por error, una persona del personal "
+        "sube ese caso un nivel. Si la propia carpeta es un caso, la renombra para que empiece "
+        "por el número del caso. Si no debe leerse, corresponde a «Carpetas excluidas»."
     ),
     "reconcile.fix.number_multiple": (
-        "Una persona del personal comprueba si las carpetas pertenecen realmente al mismo caso y "
-        "las fusiona o da a una el número correcto. Si se pide, la IA muestra qué hay en las "
-        "carpetas."
+        "Una persona del personal comprueba si una carpeta es una copia o si el número se asignó "
+        "dos veces por error. Si las carpetas pertenecen a clientes o años distintos, no hay que "
+        "hacer nada."
     ),
     "reconcile.fix.key_unreadable": (
         "Esto pasa al administrador: la clave del expediente debe restaurarse a mano antes de que "
@@ -1058,9 +1317,17 @@ TEXTS: dict[str, str] = {
         "contenido pasa al expediente."
     ),
     "reconcile.fix.free_folder_without_folder": (
-        "La IA del equipo de escaneo comprueba in situ si la carpeta está bloqueada o retirada y, "
-        "previa consulta, saca el contenido de la memoria. Si la carpeta se bloqueó por error, se "
-        "levanta el bloqueo en su lugar."
+        "La carpeta está bloqueada o retirada, o su unidad ya no figura en la configuración. Si el "
+        "contenido debe desaparecer, la IA del equipo de escaneo, previa consulta, guarda antes "
+        "las notas y los archivos añadidos a mano y lo saca de la memoria. En la carpeta de "
+        "trabajo, en «manifests», elimina también todos los archivos cuya primera línea nombra "
+        "esta carpeta o una inferior; si no, el aviso vuelve a aparecer. Si fue un error, se "
+        "levanta el bloqueo o se vuelve a registrar la unidad."
+    ),
+    "reconcile.fix.loose_files": (
+        "Una persona del personal pone lo que pertenece a un caso en su carpeta; en la próxima "
+        "importación entra en el expediente. Lo que no pertenece a ningún caso puede quedarse "
+        "donde está; entonces solo está en el servidor."
     ),
     # --- Nightly reconcile: report ------------------------------------------------------------
     "reconcile.report.title": "Conciliación {date}",
@@ -1071,6 +1338,14 @@ TEXTS: dict[str, str] = {
     "reconcile.report.folder": "Carpetas: {count}",
     "reconcile.report.dossiers": "Expedientes: {count}",
     "reconcile.report.dossier_selection": "Expedientes: {count} de {all} (selección)",
+    "reconcile.report.account": (
+        "Servidor: {case_files} archivos en {cases} casos, {free_files} en {free_folders} carpetas "
+        "habilitadas; excluidas a propósito {outside} carpetas; quedan {loose} archivos sueltos y "
+        "{unknown} carpetas desconocidas; aún sin importar {not_read} carpetas"
+    ),
+    "reconcile.report.account_limit": (
+        "Sin números, cada carpeta cuenta como un caso; allí solo quedan archivos sueltos."
+    ),
     "reconcile.report.not_check": "no comprobado: {what}",
     "reconcile.report.not_check_type": "{type} ({reason})",
     "reconcile.report.nothing": "—",
@@ -1143,6 +1418,10 @@ TEXTS: dict[str, str] = {
     "cli.reconcile.help": (
         "Conciliación nocturna: carpetas del servidor frente a expedientes y `vbkb check`, "
         "escribir el informe."
+    ),
+    "cli.structure.help": (
+        "Prueba de estructura antes de la primera importación: ¿qué faltaría? Solo lee nombres, no "
+        "cambia nada."
     ),
     "cli.check.help": (
         "Comprobar configuración, complementos, conector de IA, programas y ubicaciones; no cambia "
@@ -1378,6 +1657,7 @@ TEXTS: dict[str, str] = {
     "time.month": "{time:%m/%Y}",
     # --- Numbers ---------------------------------------------------------------------------------
     "number.decimal_mark": ",",
+    "number.thousands_mark": ".",
     # --- Config reference: header, types and limits -------------------------------------------
     "config_reference.header_core": (
         "Todos los ajustes de la configuración con valor por defecto y explicación, generados a "
@@ -1524,6 +1804,14 @@ TEXTS: dict[str, str] = {
     ),
     "config.storage.blocklist": (
         "Carpetas que nunca se importan; solo una persona puede añadir entradas."
+    ),
+    "config.structure.office_words": (
+        "Solo para la prueba de estructura: avisa de las carpetas con estas palabras en el nombre. "
+        "Aun así se lee todo lo que no está excluido."
+    ),
+    "config.structure.template_words": (
+        "Solo para la prueba de estructura: avisa de las carpetas con estas palabras en el nombre. "
+        "Aun así se lee todo lo que no está excluido."
     ),
     "config.times.quiet_window_start": (
         "Desde esta hora (0–23) se hace el trabajo pesado en funcionamiento continuo. En el modo "
@@ -1744,6 +2032,11 @@ TEXTS: dict[str, str] = {
     "config.read.phases": (
         "Si una de las partes de palabra está en la ruta de un archivo con texto, el índice de "
         "documentos muestra al lado la abreviatura de la fase. Cuenta la primera coincidencia."
+    ),
+    "config.read.series_enabled": (
+        "Desactivado: cada archivo aparece por separado en el expediente. Útil cuando archivos con "
+        "nombres similares tienen contenido distinto, por ejemplo en un despacho de abogados o una "
+        "asesoría fiscal."
     ),
     "config.read.threshold_series": (
         "Si una carpeta tiene esta cantidad de archivos similares, el equipo de escaneo comprueba "
@@ -2490,6 +2783,15 @@ TEXTS: dict[str, str] = {
     "admin.label.storage.blocklist.type": "Tipo de caso",
     "admin.label.storage.blocklist.rel_path": "Carpeta",
     "admin.label.storage.blocklist.identifier": "Identificador de carpeta",
+    "admin.section.sources.structure.title": "Prueba de estructura",
+    "admin.section.sources.structure.text": (
+        "La prueba de estructura comprueba, por los nombres de las carpetas, si tu forma de "
+        "archivar encaja con las fuentes de datos. Una palabra solo cuenta como palabra entera; "
+        "con * al final cuenta también el comienzo de una palabra: «factura*» coincide también "
+        "con «facturación»."
+    ),
+    "admin.label.structure.office_words": "Carpetas de oficina",
+    "admin.label.structure.template_words": "Carpetas de plantilla",
     # Page reading
     "admin.page.reading.title": "Lectura",
     "admin.page.reading.intro": (
@@ -2548,6 +2850,7 @@ TEXTS: dict[str, str] = {
         "partir de la cantidad fijada, el equipo de escaneo agrupa los archivos del mismo tipo en "
         "una serie y, al importarlos, lee solo una muestra."
     ),
+    "admin.label.read.series_enabled": "Reconocer series",
     "admin.label.read.threshold_series": "Serie a partir de",
     "admin.unit.read.threshold_series": "archivos",
     "admin.label.read.threshold_series_folder": "En una carpeta de series, ya a partir de",

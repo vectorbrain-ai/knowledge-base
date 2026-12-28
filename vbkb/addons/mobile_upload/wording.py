@@ -29,7 +29,8 @@ FOLDER_HINT = (
 )
 ANSWER_RULES = (
     "Name exactly one folder. If no folder fits with certainty, leave `folder:` empty; do not "
-    "guess."
+    "guess. If the folder directory lists the same path for several drives, name the path all the "
+    "same: which drive is meant is settled without you."
 )
 WITHOUT_TEXT = "(no text)"
 
@@ -43,6 +44,7 @@ LOG_LOCKED = "[{channel}] LOCKED identifier={identifier}: {count} attachment(s) 
 LOG_TARGET_REFUSE = "[{channel}] TARGET REFUSED identifier={identifier} target={target}: {reason}"
 # Reasons for these (only in the log; for the sender the catalog names the reason).
 LOG_REASON_NONE_TARGET = "no target named"
+LOG_REASON_BLOCKED = "blocked"
 
 # --- Command `vbkb storage-take-back` ----------------------------------------------------------
 # What the command reports in the terminal is in the catalog (`mobile_upload.cli.*`); only an

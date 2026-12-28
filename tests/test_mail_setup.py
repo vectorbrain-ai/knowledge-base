@@ -171,7 +171,7 @@ def test_sets_up(setup):
     assert {p.name for p in setup.program.iterdir()} == names
     assert {p.name for p in setup.target.iterdir()} == {"program", "vbkb-mail.xpi"}
     assert _files(setup.program / "helper") == _files(setup.assets / "helper")
-    assert _check(setup) == {"version": "2", "settings": "missing"}
+    assert _check(setup) == {"version": "3", "settings": "missing"}
 
     manifest = json.loads((setup.program / f"{NAME}.json").read_text(encoding="utf-8"))
     assert manifest["name"] == NAME
@@ -189,7 +189,7 @@ def test_sets_up(setup):
 def test_thunderbird_starts_the_helper(native_setup, tmp_path, folder):
     native_setup.target = tmp_path / folder / "vbkb-mail"
     native_setup()
-    assert _ask(native_setup.target)["version"] == "2"
+    assert _ask(native_setup.target)["version"] == "3"
 
 
 def test_second_run_renews_the_program_only(setup):
@@ -232,7 +232,7 @@ def test_renews_while_the_helper_runs(native_setup):
     try:
         native_setup()
         assert _files(native_setup.program / "helper").keys() >= {"__main__.py"}
-        assert _check(native_setup)["version"] == "2"
+        assert _check(native_setup)["version"] == "3"
         if WINDOWS:
             # Windows does not let go of the folder: all of it stays, nothing half removed.
             before = _files(native_setup.target)
@@ -306,8 +306,8 @@ def test_gets_its_own_python(native_setup, tmp_path):
     python = (native_setup.program / "python.txt").read_text(encoding="utf-8").strip()
     assert os.path.samefile(python, own)
     assert not (native_setup.program / "python.new").exists()
-    assert _check(native_setup)["version"] == "2"
-    assert _ask(native_setup.target)["version"] == "2"
+    assert _check(native_setup)["version"] == "3"
+    assert _ask(native_setup.target)["version"] == "3"
 
     # Renewing needs no download, removing takes the Python along.
     package.rename(tmp_path / "elsewhere.zip")
@@ -409,7 +409,7 @@ def test_setup_by_hand_gives_the_same(native_setup, tmp_path):
     if not WINDOWS:
         by_hand["path"] = str(program / STARTER)
     (program / f"{NAME}.json").write_text(json.dumps(by_hand), encoding="utf-8")
-    assert _ask(program.parent)["version"] == "2"
+    assert _ask(program.parent)["version"] == "3"
 
 
 def test_setup_by_hand_names_the_same_entry():
@@ -427,13 +427,13 @@ def test_double_click_file(native_setup):
     command += f' -Python "{sys.executable}""'
     done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert _check(native_setup)["version"] == "2"
+    assert _check(native_setup)["version"] == "3"
 
     command = f'cmd.exe /d /s /c ""{script}" -Target "{native_setup.target}" -NoRegister'
     command += ' -Remove loose"'
     done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     assert done.returncode == 1, done.stdout + done.stderr
-    assert _check(native_setup)["version"] == "2"
+    assert _check(native_setup)["version"] == "3"
 
 
 @pytest.mark.skipif(not SHELL, reason="no shell")

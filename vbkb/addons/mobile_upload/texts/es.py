@@ -22,6 +22,10 @@ TEXTS: dict[str, str] = {
         "la carpeta «{rel_path}» no existe en ninguna unidad del servidor de datos (buscada en: "
         "{locations}); nunca se crean carpetas"
     ),
+    "mobile_upload.reason.several_folders": (
+        "la carpeta «{rel_path}» existe varias veces ({places}); vuelve a enviar el archivo e "
+        "indica el lugar en el mensaje"
+    ),
     "mobile_upload.reason.present": (
         "en el destino ya hay un archivo con este nombre ({path}); nunca se sobrescribe"
     ),
@@ -69,6 +73,11 @@ TEXTS: dict[str, str] = {
         "Una persona puede guardar como máximo este número de archivos por día natural, contados "
         "por separado para correo y Telegram; 0 = ninguno."
     ),
+    "config.mobile_upload.blocked_folders": (
+        "Activado = desde fuera también se puede guardar en carpetas bloqueadas o excluidas de la "
+        "lectura. Desactivado = el archivo no se guarda ahí y quien lo envía recibe la respuesta "
+        "de que la carpeta no existe; el motivo real solo figura en el registro."
+    ),
     "config.mobile_upload.locked": (
         "Direcciones de correo e identificadores de Telegram de los que ya no se guarda nada. Al "
         "retirar lo que guardó una persona, también se bloquea a esa persona, que entonces también "
@@ -82,8 +91,8 @@ TEXTS: dict[str, str] = {
     ),
     "admin.section.mobile_upload.limits.title": "Límites",
     "admin.section.mobile_upload.limits.text": (
-        "Limita lo que llega al servidor de datos: tamaño, número y tipo de los archivos. No es un "
-        "control de virus."
+        "Limita lo que llega al servidor de datos: tamaño, número y tipo de los archivos, y "
+        "si se guarda en carpetas bloqueadas. No es un control de virus."
     ),
     "admin.section.mobile_upload.locked.title": "Personas bloqueadas",
     "admin.section.mobile_upload.locked.text": (
@@ -96,5 +105,6 @@ TEXTS: dict[str, str] = {
     "admin.label.mobile_upload.per_day": "Archivos por persona y día",
     "admin.unit.mobile_upload.per_day": "archivos",
     "admin.label.mobile_upload.file_type": "Tipos de archivo permitidos",
+    "admin.label.mobile_upload.blocked_folders": "Guardar en carpetas bloqueadas",
     "admin.label.mobile_upload.locked": "Identificadores bloqueados",
 }

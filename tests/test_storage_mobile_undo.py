@@ -210,6 +210,7 @@ def test_settings_and_defaults():
         ),
         "mobile_upload.max_mb": ("figure", 50),
         "mobile_upload.per_day": ("figure", 50),
+        "mobile_upload.blocked_folders": ("switch", True),
         "mobile_upload.locked": ("list", []),
     }
 

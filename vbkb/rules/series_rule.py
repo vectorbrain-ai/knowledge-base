@@ -3,8 +3,9 @@
 Recognition is by file pattern, never by subject area, in two steps:
 
 1. `proposal` groups the files by folder and name pattern (date and number folders
-   count toward the folder above) and names, for each group that is large enough, the sample.
-   Groups without a text reader are at once a series without text.
+   count toward the folder above, a year folder is an ordinary folder) and names, for each group
+   that is large enough, the sample. Groups without a text reader are at once a series without
+   text. Switched off (`read.series_enabled`), it finds none.
 2. The caller reads the sample (`Candidate.sample`), in parallel, as it likes.
 3. `decide` compares the texts of the sample and sorts every file in exactly once:
    series member, single, mail, without text, archive or outlier.
@@ -22,6 +23,10 @@ import re
 from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import date, datetime
 from typing import Any, Protocol
+
+from vbkb.base import rel_path_text
+
+VERSION = 2  # Raise it when the rule decides differently: every case is then read again once
 
 # Remarks as keys of the wording: the rule stays without text; who writes, writes the text.
 REMARK_WITHOUT_TEXT = "series.remark.without_text"
@@ -42,6 +47,7 @@ _SEPARATOR = re.compile(r"[-_.+() ]+")
 _REL_PATH_SEPARATOR = re.compile(r"[\\/]+")
 _OUTLINE = re.compile(r"\d+\.\s")  # "10. Protokolle", "1. AR"
 _WORD = re.compile(r"[^\W\d_]+")
+_FIGURES = re.compile(r"\d+")
 
 
 class FileImage(Protocol):
@@ -67,6 +73,7 @@ class SeriesRule:
     """The values of the series recognition for a round. Words and extensions lowercase,
     extensions without a dot."""
 
+    enabled: bool
     threshold: int
     threshold_hint: int
     sample: int
@@ -91,6 +98,7 @@ class SeriesRule:
         """From the config (`value` like `Settings.value`); learned terms are already in
         their lists there."""
         return cls(
+            enabled=value("read.series_enabled"),
             threshold=value("read.threshold_series"),
             threshold_hint=value("read.threshold_series_folder"),
             sample=value("read.series_sample"),
@@ -227,10 +235,11 @@ def pattern(name: str) -> str:
 
 def collection_folder(folder: str) -> str:
     """The folder that a folder counts toward for series: the path up to before the first date or
-    number folder (which counts, with everything below it, toward the folder above)."""
+    number folder (which counts, with everything below it, toward the folder above). A year folder
+    is an ordinary folder."""
     members = [member for member in _REL_PATH_SEPARATOR.split(folder) if member]
     for place, member in enumerate(members):
-        if _almost_only_digits(member):
+        if _almost_only_digits(member) and not _year(member):
             return "/".join(members[:place])
     return "/".join(members)
 
@@ -250,6 +259,8 @@ def similar(texts: Iterable[str | None]) -> float | None:
 def proposal(files: Iterable[FileImage], rules: SeriesRule) -> Proposal:
     """Form groups and name what must be read of them."""
     files = tuple(files)
+    if not rules.enabled:
+        return Proposal(files=files, rules=rules, candidates=(), without_text=())
     groups: dict[tuple[str, str], list[FileImage]] = {}
     for file in files:
         if _always_single(file.rel_path, rules):
@@ -443,19 +454,19 @@ def _always_single(rel_path: str, rules: SeriesRule) -> bool:
         extension in rules.mail_extensions
         or extension in rules.archive_extensions
         or _under_always_ingest(folder, rules)
-        or any(word in name.lower() for word in rules.never_series_file_word)
+        or any(word in rel_path_text.comparable(name) for word in rules.never_series_file_word)
     )
 
 
 def _under_always_ingest(folder: str, rules: SeriesRule) -> bool:
-    folder = folder.lower()
+    folder = rel_path_text.comparable(folder)
     return any(word in folder for word in rules.always_ingest)
 
 
 def _hint(folder: str, shape: str, rules: SeriesRule) -> str | None:
     """The first series folder term in the folder path, otherwise the first series file word in the
     name pattern."""
-    folder = folder.lower()
+    folder, shape = rel_path_text.comparable(folder), rel_path_text.comparable(shape)
     for word in rules.series_folder:
         if word in folder:
             return word
@@ -470,6 +481,16 @@ def _almost_only_digits(name: str) -> bool:
     remainder = [piece for piece in _SEPARATOR.split(name) if piece and not _with_digit(piece)]
     letters = sum(1 for piece in remainder for char in piece if char.isalpha())
     return len(remainder) <= LARGEST_REMAINDER and letters <= LARGEST_LETTERS
+
+
+def _year(name: str) -> bool:
+    """Year folder: its only number is a year from 1900 to 2099 ("FY 2024"), or a second one is the
+    year after it ("2024-25", "2024-2025")."""
+    year, *rest = _FIGURES.findall(name) or [""]
+    if len(year) != 4 or not 1900 <= int(year) <= 2099:
+        return False
+    following = str(int(year) + 1)
+    return rest in ([], [following], [following[2:]])
 
 
 def _figure_following(pieces: list[str], place: int) -> bool:
@@ -513,4 +534,6 @@ def _extensions(extensions: Iterable[str]) -> frozenset[str]:
 
 
 def _words(words: Iterable[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(word.strip().lower() for word in words if word.strip()))
+    return tuple(
+        dict.fromkeys(rel_path_text.comparable(word.strip()) for word in words if word.strip())
+    )

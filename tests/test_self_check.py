@@ -18,7 +18,8 @@ PATTERN = r"^(?P<number>\d+)[ _-]+(?P<name>.+)$"
 
 
 def _good(tmp_path: Path) -> dict:
-    """A valid config without a message: three locations, one source with volume, keyword."""
+    """A valid config without a message: three locations, one source with volume, keyword,
+    core document word."""
     return {
         "company": {"tag": "example"},
         "machine": {
@@ -28,6 +29,7 @@ def _good(tmp_path: Path) -> dict:
             "volumes": [{"type": "Auftrag", "path": str(tmp_path / "server")}],
         },
         "storage": {"sources": [{"type": "Auftrag", "number_pattern": PATTERN}]},
+        "read": {"core_documents": ["order"]},
     }
 
 
@@ -227,6 +229,61 @@ def test_check_without_number_general_needs_the_text_only_source(tmp_path):
         "storage.sources[0].without_number: general, but no source has only_text — the folders "
         "without a number would have no place"
     ]
+
+
+def test_no_number_pattern_needed_without_numbers(tmp_path):
+    raw = _good(tmp_path)
+    raw["storage"]["sources"] = [{"type": "Auftrag", "without_number": "as_case"}]
+    assert _check(tmp_path, raw) == []
+
+    raw["machine"]["volumes"].append({"type": "Sammlung", "path": str(tmp_path / "s")})
+    raw["storage"]["sources"].append({"type": "Sammlung", "without_number": "omit"})
+    assert _check(tmp_path, raw) == ["Pflichtwert fehlt: storage.sources[1].number_pattern"]
+
+
+def test_number_pattern_needed_when_folders_without_number_go_to_general(tmp_path):
+    raw = _good(tmp_path)
+    raw["machine"]["volumes"].append({"type": "Allgemein", "path": str(tmp_path / "a")})
+    raw["storage"]["sources"] = [
+        {"type": "Auftrag", "without_number": "general"},
+        {"type": "Allgemein", "only_text": True, "key_prefix": "AL-"},
+    ]
+    assert _check(tmp_path, raw) == ["Pflichtwert fehlt: storage.sources[0].number_pattern"]
+
+
+# --- Core documents --------------------------------------------------------------------------
+
+NO_CORE = "read.core_documents is empty — new documents do not lead to an update of the dossiers"
+
+
+def _no_core(tmp_path: Path) -> dict:
+    raw = _good(tmp_path)
+    raw.pop("read")
+    return raw
+
+
+def test_empty_core_documents_are_reported(tmp_path):
+    """AI on, a source with dossiers, AI sections on the project page (the default)."""
+    assert _check(tmp_path, _no_core(tmp_path)) == [NO_CORE]
+
+
+def test_empty_core_documents_without_ai(tmp_path):
+    raw = _no_core(tmp_path)
+    raw["ai"] = {"connector": ""}
+    assert _check(tmp_path, raw) == []
+
+
+def test_empty_core_documents_without_a_source_with_dossiers(tmp_path):
+    raw = _no_core(tmp_path)
+    raw["machine"]["volumes"] = [{"type": "Allgemein", "path": str(tmp_path / "fl")}]
+    raw["storage"]["sources"] = [{"type": "Allgemein", "only_text": True, "key_prefix": "AL-"}]
+    assert _check(tmp_path, raw) == []
+
+
+def test_empty_core_documents_without_ai_sections(tmp_path):
+    raw = _no_core(tmp_path)
+    raw["dossier"] = {"page": [{"title": "Stand", "source": "fixed", "text": "x"}]}
+    assert not _contains(_check(tmp_path, raw), "read.core_documents")
 
 
 # --- Volumes ---------------------------------------------------------------------------------

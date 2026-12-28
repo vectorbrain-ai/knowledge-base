@@ -250,7 +250,7 @@ function describeCase(what, helped, question, ...more) {
 async function chooseFromAll(what, ...before) {
   const ids = await ask("case_list");
   if (!ids.length) {
-    return show(line(t("no_cases"), "error"));
+    return show(line(t("error_no_cases"), "error"));
   }
   const label = document.createElement("label");
   label.textContent = t("choose_case");
@@ -258,7 +258,7 @@ async function chooseFromAll(what, ...before) {
   select.append(...ids.map(id => new Option(caseName({ id }), id)));
   label.append(select);
   const file = () => confirmed(what, { id: select.value }, "");
-  show(...before, label, row(button(t("file"), file, "big")));
+  show(...before, label, small(t("not_listed")), row(button(t("file"), file, "big")));
 }
 
 function confirmed(what, one, hint) {

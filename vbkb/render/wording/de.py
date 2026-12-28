@@ -46,6 +46,32 @@ DEFAULTS: dict[str, object] = {
         "co",
         "und",
     ],
+    "structure.office_words": [
+        "vorlage",
+        "vorlagen",
+        "muster",
+        "musterprojekt",
+        "musterordner",
+        "urlaub*",
+        "personal",
+        "büro",
+        "allgemein*",
+        "verwaltung",
+        "versicherung",
+        "versicherungen",
+        "intern*",
+        "archiv*",
+        "sonstiges",
+        "test",
+    ],
+    "structure.template_words": [
+        "muster",
+        "musterprojekt",
+        "vorlage",
+        "kopiervorlage",
+        "bitte kopieren",
+        "blanko",
+    ],
     "features.parties.postal_code_pattern": r"\d{5}",
     "dossier.misc_caption": "Sonstiges",
     "ai.skill_initial_fill": "{tag}-erstbefuellung",
@@ -443,6 +469,7 @@ TEXTS: dict[str, str] = {
     "start_check.not_writable": "lässt sich nicht beschreiben",
     "start_check.none_folder": "kein Ordner",
     "start_check.volume_empty": "leer",
+    "start_check.volume_without_folders": "enthält keine Unterordner",
     "start_check.ledger_unreadable": "Logbuch nicht lesbar",
     # --- Gesamtprüfung (`vbkb check`): fehlendes Geheimnis, fremde Prüfung gescheitert ---------
     "secret.missing": (
@@ -459,6 +486,16 @@ TEXTS: dict[str, str] = {
     "check.required_missing": "Pflichtwert fehlt: {name}",
     "check.path_incomplete": (
         "{name} ist kein vollständiger Pfad: „{text}“ — mit Laufwerk oder Wurzel angeben"
+    ),
+    "check.volume_in_volume": (
+        "Datenquelle {inner} ({inner_path}) liegt in der Datenquelle {outer} ({outer_path}) — "
+        "die Dateien darin können doppelt gelesen werden. Tragen Sie den Ordner bei {outer} "
+        "unter „Ausgenommene Ordner“ ein."
+    ),
+    "check.volume_same_name": (
+        "Die Laufwerke {first} und {second} heißen beide „{name}“ — gleichnamige Ordner oder lose "
+        "Dateien des zweiten können in der Suche fehlen. Geben Sie dem zweiten, {second}, einen "
+        "eigenen Namen."
     ),
     "check.quota_missing": "Kein Kontingentrechner gewählt (ai.quota ist leer) — KI abgeschaltet",
     "check.quota_unloadable": (
@@ -482,7 +519,7 @@ TEXTS: dict[str, str] = {
     "reader.attachment_without_name": "Anhang",
     "series.remark.without_text": "Stichprobe ohne Text",
     "series.remark.partial": "Stichprobe nur teilweise mit Text",
-    "series.remark.outlier": "liegt vermutlich falsch",
+    "series.remark.outlier": "einzelne Datei neben einer Serie",
     "quote_search.ref": "hervorgegangen aus {predecessor} — Notizen dort",
     "quote_search.hint": "laut Angebotssuche aus einem von: {entries}",
     "quote_search.back_ref": "beauftragt als {successor}",
@@ -579,6 +616,8 @@ TEXTS: dict[str, str] = {
     "dossier.title_quota": "Akte {number} · wartet auf KI-Kontingent",
     "dossier.title_quota_until": "Akte {number} · wartet auf KI-Kontingent bis {time}",
     "dossier.quota": "Geht dann von selbst weiter. Sie müssen nichts tun.",
+    # --- Freier Ordner aus den Dateien direkt in einem Laufwerk -------------------------------
+    "free_folder.loose_files": "{volume} (lose Dateien)",
     # --- Seite „Allgemein“: Stand des Volltexts je Einheit ------------------------------------
     "full_text.finished": "fertig",
     "full_text.pending": "ausstehend ({count})",
@@ -626,6 +665,7 @@ TEXTS: dict[str, str] = {
     "web.start_page.locked_more": "{count} gesperrte Ordner",
     "web.list.num": "Nr",
     "web.list.name": "Name",
+    "web.list.filed_under": "Abgelegt unter",
     "web.list.documents": "#Dok",
     "web.list.incorporated": "Eingearbeitet bis",
     "web.list.search": "{fields} suchen …",
@@ -657,6 +697,7 @@ TEXTS: dict[str, str] = {
     "web.index_ref": "[[INDEX|Projektübersicht (INDEX)]]",
     # --- Projektseite `_Project.md`: Status, Platzhalter, Kästen ------------------------------
     "case_page.status": "Status",
+    "case_page.filed_under": "Abgelegt unter",
     "case_page.skeleton": "Noch nicht aufbereitet — der Scan-Rechner füllt diese Akte.",
     "case_page.still_not_captured": "noch nicht erfasst",
     "case_page.excluded": "Vorgang ausgeschlossen ({date})",
@@ -723,6 +764,237 @@ TEXTS: dict[str, str] = {
     # --- Abgleich: Ende (Ausgabe am Scan-Rechner) ---------------------------------------------
     "reconcile.notice.failed": "Abgleich gescheitert: {reason}",
     "reconcile.notice.finished": "Abgleich fertig: {hits} Treffer, davon {new} neu — {location}",
+    # --- Strukturtest (Ausgabe am Scan-Rechner) -----------------------------------------------
+    "structure.notice.no_volume": (
+        "Strukturtest nicht möglich: In der Einstellung ({config}) fehlt eine Datenquelle mit"
+        " Laufwerk. Bitte tragen Sie beides ein."
+    ),
+    "structure.notice.no_work_dir": (
+        "Strukturtest nicht gestartet: Der Arbeitsordner ist noch nicht eingerichtet. Nennen Sie"
+        " mit `--report <Datei>`, wohin der vollständige Bericht soll."
+    ),
+    "structure.notice.report_without_folder": (
+        "Strukturtest nicht gestartet: Den Ordner für den Bericht gibt es nicht: {folder}"
+    ),
+    "structure.notice.report_exists": (
+        "Strukturtest nicht gestartet: {file} gibt es schon und wird nicht überschrieben. Nennen"
+        " Sie mit `--report` eine neue Datei."
+    ),
+    "structure.notice.report_forbidden": (
+        "Strukturtest nicht gestartet: {file} liegt im Gedächtnis oder auf einem angegebenen"
+        " Laufwerk. Dorthin darf der Bericht nicht, nennen Sie mit `--report` einen anderen Ort."
+    ),
+    "structure.notice.report_not_writable": (
+        "Strukturtest nicht gestartet: Der Bericht lässt sich hier nicht schreiben: {place}"
+        " ({reason}). Nennen Sie mit `--report` einen anderen Ort."
+    ),
+    "structure.notice.report_written": "Vollständiger Bericht: {file}",
+    "structure.notice.report_not_written": (
+        "Der vollständige Bericht wurde nicht geschrieben: {place} ({reason})"
+    ),
+    "structure.reason.junction": "Verknüpfung, nicht geprüft",
+    "structure.report.note": (
+        "Nur Meldungen. Verdacht kann falsch sein, vor jedem Verschieben mit der Firma klären."
+    ),
+    "structure.report.verdict.not_checkable": (
+        "Nicht prüfbar: Mindestens ein Ordner war nicht lesbar."
+    ),
+    "structure.report.verdict.open": "Noch offen: Etwas würde fehlen oder falsch gelesen.",
+    "structure.report.verdict.explained": (
+        "Alles erklärt. Bitte bestätigen Sie die Übersicht ‚So legen Sie ab‘."
+    ),
+    "structure.report.verdict.explained_without_cases": "Alles erklärt.",
+    "structure.report.account": ("Bestandsrechnung: {files}, nur Namen gelesen, nichts geändert"),
+    "structure.report.one_file": "{count} Datei",
+    "structure.report.files": "{count} Dateien",
+    "structure.report.one_case": "{count} Vorgang",
+    "structure.report.cases": "{count} Vorgänge",
+    "structure.report.in_cases": "in Akten ({cases})",
+    "structure.report.in_free_folders": "nur durchsuchbar, in freien Ordnern ({count})",
+    "structure.report.outside": "nicht eingelesen, weil so eingestellt",
+    "structure.report.missing": "würden fehlen",
+    "structure.report.outside_folders": (
+        "Ausgenommen oder nur auf Anfrage: {count} Ordner. Dateien in ausgenommenen Ordnern sind "
+        "nicht mitgezählt."
+    ),
+    "structure.report.section.filing": "So legen Sie ab (stimmt das?)",
+    "structure.report.by_number": "erkannt an der Nummer",
+    "structure.report.also_without_number": "mit oder ohne Nummer",
+    "structure.report.without_numbers": "ohne Nummern",
+    "structure.report.named_like": "heißen wie {examples}",
+    "structure.report.example": "„{name}“ ({count})",
+    "structure.report.usual": "darin meist {names}",
+    "structure.report.placeholder.year": "[Jahr]",
+    "structure.report.placeholder.number": "[Zahl]",
+    "structure.report.no_common_structure": (
+        "Kein gemeinsamer Aufbau: Verschobene Ordner erkennt der Test hier schlechter."
+    ),
+    "structure.report.section.missing": "Würde fehlen",
+    "structure.report.section.wrong": "Würde falsch eingelesen",
+    "structure.report.section.look": "Bitte ansehen",
+    "structure.report.many_places": "an vielen Stellen",
+    "structure.report.folders": "{count} Ordner: {names}",
+    "structure.report.inside": "darin: {names}",
+    "structure.report.also": "unter anderem: {names}",
+    "structure.report.more": "und {count} weitere, siehe vollständiger Bericht",
+    "structure.report.limit": (
+        "Nicht erkennbar: ein einzelner Unterordner oder eine Datei im falschen Vorgang."
+    ),
+    "structure.sentence.same_name": (
+        "Heißt wie ein anderes Laufwerk, das zuerst gelesen wird. Gleichnamige Ordner oder lose "
+        "Dateien dieses zweiten Laufwerks können in der Suche fehlen."
+    ),
+    "structure.sentence.loose_files": "Lose Dateien, die in keinem Vorgang liegen.",
+    "structure.sentence.subfolder_beside": (
+        "Name wie ein üblicher Unterordner, liegt aber neben den Vorgängen."
+    ),
+    "structure.sentence.subfolder_beside_as_case": (
+        "Name wie ein üblicher Unterordner, liegt aber neben den Vorgängen und würde als eigener "
+        "Vorgang eingelesen."
+    ),
+    "structure.sentence.unknown_collection_folder": (
+        "Darin liegen Vorgänge, als Sammelordner ist es aber nicht eingetragen."
+    ),
+    "structure.sentence.unknown_collection_folder_deeper": (
+        "Darin liegen Vorgänge, aber tiefer als eingestellt."
+    ),
+    "structure.sentence.case_without_number": (
+        "Innen aufgebaut wie ein Vorgang, aber die Nummer passt nicht."
+    ),
+    "structure.sentence.unknown_folder": (
+        "Keine Regel passt, und es sieht nicht nach einem Vorgang aus."
+    ),
+    "structure.sentence.read_twice": "Dieselben Dateien würden mehrfach eingelesen.",
+    "structure.sentence.not_given": (
+        "Liegt neben den angegebenen Laufwerken und ist selbst nicht angegeben. Die Dateien darin "
+        "sind nicht gezählt."
+    ),
+    "structure.sentence.in_itself": "Gleicher Name wie der Vorgang, in dem der Ordner liegt.",
+    "structure.sentence.case_in_case": (
+        "Wohl ein eigener Vorgang, liegt aber in einem anderen und käme in dessen Akte."
+    ),
+    "structure.sentence.copy_in_case": (
+        "Wohl die Kopie eines anderen Vorgangs: gleicher Name, liegt aber in diesem und käme in "
+        "dessen Akte."
+    ),
+    "structure.sentence.collection_folder_as_case": (
+        "Würde als ein einziger Vorgang eingelesen, obwohl eigene Vorgänge darin liegen."
+    ),
+    "structure.sentence.collection_folder_as_case_deeper": (
+        "Würde als ein einziger Vorgang eingelesen, obwohl eigene Vorgänge darin liegen."
+    ),
+    "structure.sentence.subfolder_as_case": (
+        "Ein Ordner für den Fall fehlt, darum würden die Unterordner zu eigenen Vorgängen."
+    ),
+    "structure.sentence.case_as_free_folder": (
+        "Sieht nach einem Vorgang aus, würde aber nur als freier Ordner eingelesen, ohne Akte."
+    ),
+    "structure.sentence.copy_as_free_folder": (
+        "Wohl die Kopie eines Vorgangs: gleicher Name, liegt aber in einem freien Ordner."
+    ),
+    "structure.sentence.exists_twice": "Denselben Vorgang gibt es wohl noch an anderer Stelle.",
+    "structure.sentence.level_too_high": (
+        "Name wie bei den Ordnern weiter unten, liegt also wohl zu weit oben."
+    ),
+    "structure.sentence.level_too_low": (
+        "Name wie bei den Ordnern weiter oben, liegt also wohl zu weit unten."
+    ),
+    "structure.sentence.no_case": (
+        "Wohl kein Vorgang, sondern ein Büro- oder Musterordner, würde aber als Vorgang eingelesen."
+    ),
+    "structure.sentence.looks_different": (
+        "Sieht anders aus als die übrigen Vorgänge: kein üblicher Unterordner oder ein anders "
+        "geschriebener Name."
+    ),
+    "structure.suggestion.same_name": (
+        "Geben Sie diesem zweiten Laufwerk einen eigenen Namen (name), nicht dem zuerst gelesenen."
+    ),
+    "structure.suggestion.loose_files": (
+        "Legen Sie die Dateien in den passenden Vorgang, oder lassen Sie es so, wenn es Absicht "
+        "ist."
+    ),
+    "structure.suggestion.subfolder_beside": (
+        "Liegt der Ordner in einem Sammelordner, prüfen Sie zuerst dessen Zahl der Ebenen (depth). "
+        "Stimmt die Einstellung, schieben Sie den Inhalt in den richtigen Vorgang zurück, oder "
+        "nehmen Sie den Ordner aus, wenn er für alle gemeinsam ist."
+    ),
+    "structure.suggestion.subfolder_beside_as_case": (
+        "Schieben Sie den Inhalt in den richtigen Vorgang zurück, oder nehmen Sie den Ordner aus, "
+        "wenn er für alle gemeinsam ist."
+    ),
+    "structure.suggestion.unknown_collection_folder": (
+        "Tragen Sie es als Sammelordner ein. Benennen Sie es nur um, wenn sich jemand beim Namen "
+        "vertippt hat."
+    ),
+    "structure.suggestion.unknown_collection_folder_deeper": (
+        "Prüfen Sie zuerst die Zahl der Ebenen (depth) beim Sammelordner darüber. Stimmt sie, "
+        "schieben Sie die Vorgänge aus dem Ordner heraus neben ihn, oder nehmen Sie den Ordner "
+        "aus, wenn sie nicht eingelesen werden sollen."
+    ),
+    "structure.suggestion.case_without_number": (
+        "Prüfen Sie zuerst, ob das Muster in der Einstellung (number_pattern) diese Schreibweise "
+        "kennt. Berichtigen oder ergänzen Sie die Nummer nur, wenn sie wirklich falsch ist oder "
+        "fehlt."
+    ),
+    "structure.suggestion.unknown_folder": (
+        "Prüfen Sie zuerst, ob das Muster (number_pattern) und die Sammelordner in der Einstellung "
+        "zu Ihrer Ablage passen. Passen sie, nehmen Sie den Ordner aus oder lesen Sie ihn als "
+        "freien Ordner ein. Fehlt einem Vorgang nur die Nummer, ergänzen Sie sie."
+    ),
+    "structure.suggestion.read_twice": (
+        "Vergleichen Sie die Laufwerke der Datenquellen und fassen Sie eine davon enger."
+    ),
+    "structure.suggestion.not_given": (
+        "Geben Sie es an, wenn es mitgelesen werden soll, oder lassen Sie es so, wenn es Absicht "
+        "ist."
+    ),
+    "structure.suggestion.in_itself": (
+        "Vergleichen Sie zuerst den Inhalt. Nur wenn der innere Ordner überflüssig ist, schieben "
+        "Sie seinen Inhalt eine Ebene höher, ohne etwas zu überschreiben. Sonst lassen Sie es so."
+    ),
+    "structure.suggestion.case_in_case": (
+        "Schieben Sie es dorthin zurück, wo es hingehört, oder lassen Sie es so, wenn es Absicht "
+        "ist."
+    ),
+    "structure.suggestion.copy_in_case": (
+        "Vergleichen Sie zuerst den Inhalt mit dem Original. Nur wenn es wirklich dasselbe ist, "
+        "genügt das Original."
+    ),
+    "structure.suggestion.collection_folder_as_case": (
+        "Tragen Sie es als Sammelordner ein, oder lassen Sie es so, wenn alles darin zu einem "
+        "einzigen Vorgang gehört."
+    ),
+    "structure.suggestion.collection_folder_as_case_deeper": (
+        "Prüfen Sie zuerst die Zahl der Ebenen (depth) beim Sammelordner darüber. Stimmt sie, "
+        "schieben Sie die Vorgänge aus dem Ordner heraus neben ihn, oder lassen Sie es so, wenn "
+        "alles darin zu einem einzigen Vorgang gehört."
+    ),
+    "structure.suggestion.subfolder_as_case": (
+        "Prüfen Sie zuerst die Zahl der Ebenen (depth) beim zuständigen Sammelordner in der "
+        "Einstellung. Stimmt sie, legen Sie einen Ordner für den Fall an und schieben Sie die "
+        "üblichen Unterordner und die losen Dateien hinein, aber keine eigenen Vorgänge."
+    ),
+    "structure.suggestion.case_as_free_folder": (
+        "Schieben Sie es zu den Vorgängen, oder lassen Sie es so, wenn es Absicht ist."
+    ),
+    "structure.suggestion.copy_as_free_folder": (
+        "Vergleichen Sie zuerst den Inhalt mit dem Original. Nur wenn es wirklich dasselbe ist, "
+        "genügt das Original."
+    ),
+    "structure.suggestion.exists_twice": (
+        "Vergleichen Sie zuerst den Inhalt. Nur wenn es wirklich dasselbe ist, behalten Sie eine "
+        "Stelle. Verschiedene Vorgänge lassen Sie so."
+    ),
+    "structure.suggestion.level_too_high": (
+        "Schieben Sie es dorthin zurück, wo es hingehört, oder lassen Sie es so, wenn es Absicht "
+        "ist."
+    ),
+    "structure.suggestion.level_too_low": (
+        "Schieben Sie es dorthin zurück, wo es hingehört, oder lassen Sie es so, wenn es Absicht "
+        "ist."
+    ),
+    "structure.suggestion.no_case": "Nehmen Sie es aus, wenn es wirklich kein Vorgang ist.",
+    "structure.suggestion.looks_different": "Sehen Sie es sich kurz an.",
     # --- KI-Prozess: Ende, „KI wieder an“ (Ausgabe am Scan-Rechner) ---------------------------
     "ai_process.lock_failed": "Sperre des KI-Prozesses nicht zu nehmen ({reason})",
     "ai_process.occupied": "[KI-Runde] läuft bereits ({holder}) — dieser Start endet.",
@@ -977,6 +1249,12 @@ TEXTS: dict[str, str] = {
         "Zu den Inhalten von {dossier} im Gedächtnis gibt es auf dem Server keinen freigegebenen "
         "Ordner mehr — sie sind weiter durchsuchbar."
     ),
+    "reconcile.sentence.loose_files": (
+        "Im Bereich {type} liegen Dateien neben den Vorgängen statt darin (Dateien: {files}, "
+        "Orte: {places}) — sie werden nicht eingelesen, die Suche findet sie nicht."
+    ),
+    "reconcile.extra.at_the_top": "ganz oben",
+    "reconcile.extra.more_places": "und {count} weitere",
     "reconcile.extra.rename_from": "wohl umbenannt aus {dossier}",
     "reconcile.extra.renamed_to": "wohl umbenannt in {folder}",
     "reconcile.extra.large_small": "gleich bis auf Groß/Klein: {folder}",
@@ -998,9 +1276,10 @@ TEXTS: dict[str, str] = {
         "die Notizen beider Akten bleiben erhalten."
     ),
     "reconcile.fix.dossier_without_folder": (
-        "Ein Mitarbeiter sagt, ob der Ordner gelöscht oder verschoben wurde. Die KI am "
-        "Scan-Rechner verbindet die Akte dann vor Ort mit dem neuen Ordner oder legt sie nach "
-        "Rückfrage still."
+        "Ein Mitarbeiter sagt, ob der Ordner gelöscht, umbenannt oder verschoben wurde. Nennt "
+        "die Meldung einen Ordner, prüft er zuerst, ob es derselbe Vorgang ist; wenn nicht, "
+        "überträgt er nichts dorthin. Hat der Ordner jetzt eine neue Akte, übernimmt er die "
+        "Einträge aus der Datei _Notes.md der alten Akte in die der neuen."
     ),
     "reconcile.fix.remark_trotz_folder": (
         "Die KI am Scan-Rechner hebt den Vermerk vor Ort nach Rückfrage auf; beim nächsten "
@@ -1016,14 +1295,17 @@ TEXTS: dict[str, str] = {
         "stattdessen die Sperre aufgehoben."
     ),
     "reconcile.fix.without_number": (
-        "Ein Mitarbeiter benennt den Ordner auf dem Server so um, dass er mit der Vorgangsnummer "
-        "beginnt; danach wird er beim nächsten Einlesen erfasst. Die KI nennt auf Nachfrage die "
-        "passende Schreibweise."
+        "Liegen in dem Ordner mehrere Vorgänge, zum Beispiel in einem Jahres- oder Archivordner, "
+        "trägt der Administrator ihn auf der Seite „Datenquellen“ unter „Sammelordner“ ein; "
+        "umbenannt wird er dann nicht. Liegt darin nur versehentlich ein Vorgang, schiebt ein "
+        "Mitarbeiter ihn eine Ebene höher. Ist der Ordner selbst ein Vorgang, benennt er ihn so "
+        "um, dass er mit der Vorgangsnummer beginnt. Soll er nicht gelesen werden, gehört er "
+        "unter „Ausgenommene Ordner“."
     ),
     "reconcile.fix.number_multiple": (
-        "Ein Mitarbeiter prüft, ob die Ordner wirklich zum selben Vorgang gehören, und legt sie "
-        "zusammen oder gibt einem die richtige Nummer. Die KI zeigt auf Nachfrage, was in den "
-        "Ordnern liegt."
+        "Ein Mitarbeiter sieht nach, ob ein Ordner eine Kopie ist oder die Nummer versehentlich "
+        "zweimal vergeben wurde. Gehören die Ordner zu verschiedenen Mandanten oder Jahren, ist "
+        "nichts zu tun."
     ),
     "reconcile.fix.key_unreadable": (
         "Das geht an den Administrator: der Schlüssel der Akte muss von Hand wiederhergestellt "
@@ -1054,9 +1336,17 @@ TEXTS: dict[str, str] = {
         "in die Akte."
     ),
     "reconcile.fix.free_folder_without_folder": (
-        "Die KI am Scan-Rechner prüft vor Ort, ob der Ordner gesperrt oder entfernt ist, und "
-        "nimmt die Inhalte nach Rückfrage aus dem Gedächtnis. Ist der Ordner nur versehentlich "
-        "gesperrt, wird stattdessen die Sperre aufgehoben."
+        "Der Ordner ist gesperrt oder entfernt, oder sein Laufwerk ist nicht mehr eingetragen. "
+        "Soll der Inhalt weg, sichert die KI am Scan-Rechner nach Rückfrage von Hand abgelegte "
+        "Notizen und Dateien und nimmt ihn aus dem Gedächtnis. Im Arbeitsordner entfernt sie unter "
+        "„manifests“ auch alle Dateien, deren erste Zeile diesen Ordner oder einen darunter nennt; "
+        "sonst kommt die Meldung wieder. War es ein Versehen, wird die Sperre aufgehoben oder das "
+        "Laufwerk wieder eingetragen."
+    ),
+    "reconcile.fix.loose_files": (
+        "Ein Mitarbeiter legt, was zu einem Vorgang gehört, in dessen Ordner; beim nächsten "
+        "Einlesen kommt es in die Akte. Was zu keinem gehört, kann liegen bleiben, es steht dann "
+        "nur auf dem Server."
     ),
     # --- Nacht-Abgleich: Bericht `Reconcile_<date>.md` ---------------------------------------
     "reconcile.report.title": "Abgleich {date}",
@@ -1067,6 +1357,14 @@ TEXTS: dict[str, str] = {
     "reconcile.report.folder": "Ordner: {count}",
     "reconcile.report.dossiers": "Akten: {count}",
     "reconcile.report.dossier_selection": "Akten: {count} von {all} (Auswahl)",
+    "reconcile.report.account": (
+        "Bestand: {case_files} Dateien in {cases} Vorgängen, {free_files} in {free_folders} freien "
+        "Ordnern; absichtlich draußen {outside} Ordner; übrig {loose} lose Dateien und {unknown} "
+        "unbekannte Ordner; noch nicht eingelesen {not_read} Ordner"
+    ),
+    "reconcile.report.account_limit": (
+        "Ohne Nummern gilt jeder Ordner als Vorgang; übrig bleiben dort nur lose Dateien."
+    ),
     "reconcile.report.not_check": "nicht geprüft: {what}",
     "reconcile.report.not_check_type": "{type} ({reason})",
     "reconcile.report.nothing": "—",
@@ -1135,6 +1433,9 @@ TEXTS: dict[str, str] = {
     ),
     "cli.reconcile.help": (
         "Nacht-Abgleich: Server-Ordner gegen Akten und `vbkb check`, Bericht schreiben."
+    ),
+    "cli.structure.help": (
+        "Strukturtest vor dem ersten Einlesen: Was würde fehlen? Liest nur Namen, ändert nichts."
     ),
     "cli.check.help": "Anpassung, Pakete, KI-Anschluss, Programme und Orte prüfen; ändert nichts.",
     "cli.set.help": (
@@ -1350,6 +1651,7 @@ TEXTS: dict[str, str] = {
     "time.month": "{time:%m.%Y}",
     # --- Zahlen ----------------------------------------------------------------------------------
     "number.decimal_mark": ",",
+    "number.thousands_mark": ".",
     # --- Beipackzettel: Kopf, Arten und Grenzen ------------------------------------------------
     "config_reference.header_core": (
         "Alle Einstellungen der Anpassung mit Vorgabe und Erklärung, aus dem Register erzeugt; "
@@ -1485,6 +1787,14 @@ TEXTS: dict[str, str] = {
         "Je Vorgangsart eine Quelle mit ihrer Namensregel; ohne Quelle wird nichts erfasst."
     ),
     "config.storage.blocklist": "Ordner, die nie eingelesen werden; Einträge macht nur ein Mensch.",
+    "config.structure.office_words": (
+        "Nur für den Strukturtest: Ordner mit diesen Wörtern im Namen meldet er. Gelesen wird "
+        "trotzdem alles, was nicht ausgenommen ist."
+    ),
+    "config.structure.template_words": (
+        "Nur für den Strukturtest: Ordner mit diesen Wörtern im Namen meldet er. Gelesen wird "
+        "trotzdem alles, was nicht ausgenommen ist."
+    ),
     "config.times.quiet_window_start": (
         "Ab dieser Stunde (0–23) läuft im Dauerbetrieb die schwere Arbeit. Im Energiesparmodus "
         "richten sich danach die nächtlichen Weckzeiten, solange es keine eigene Archivzeit "
@@ -1693,6 +2003,10 @@ TEXTS: dict[str, str] = {
     "config.read.phases": (
         "Steht einer der Wortteile im Weg einer Datei mit Text, zeigt der Dokumentindex bei ihr "
         "das Kürzel der Phase. Es zählt die erste passende."
+    ),
+    "config.read.series_enabled": (
+        "Aus: Jede Datei steht einzeln in der Akte. Sinnvoll, wenn gleich benannte Dateien "
+        "verschiedenen Inhalt haben, etwa bei Kanzlei oder Steuerbüro."
     ),
     "config.read.threshold_series": (
         "Liegen so viele gleichartige Dateien in einem Ordner, prüft der Scan-Rechner an einer "
@@ -2406,6 +2720,14 @@ TEXTS: dict[str, str] = {
     "admin.label.storage.blocklist.type": "Vorgangsart",
     "admin.label.storage.blocklist.rel_path": "Ordner",
     "admin.label.storage.blocklist.identifier": "Ordnerkennung",
+    "admin.section.sources.structure.title": "Strukturtest",
+    "admin.section.sources.structure.text": (
+        "Der Strukturtest prüft anhand der Ordnernamen, ob Ihre Ablage zu den Datenquellen passt. "
+        "Ein Wort zählt nur als ganzes Wort; mit * am Ende zählt auch der Wortanfang: „urlaub*“ "
+        "trifft auch „Urlaubsplanung“."
+    ),
+    "admin.label.structure.office_words": "Büroordner",
+    "admin.label.structure.template_words": "Musterordner",
     # Page reading
     "admin.page.reading.title": "Einlesen",
     "admin.page.reading.intro": (
@@ -2462,6 +2784,7 @@ TEXTS: dict[str, str] = {
         "eingestellten Zahl fasst der Scan-Rechner gleichartige Dateien zu einer Serie zusammen "
         "und liest beim Einlesen nur eine Stichprobe."
     ),
+    "admin.label.read.series_enabled": "Serien erkennen",
     "admin.label.read.threshold_series": "Serie ab",
     "admin.unit.read.threshold_series": "Dateien",
     "admin.label.read.threshold_series_folder": "Im Serienordner schon ab",

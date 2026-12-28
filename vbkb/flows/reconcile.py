@@ -11,9 +11,9 @@ mode nothing else does):
    the wording of the check.
 3. Alert as in a round of the service: the check of the connector and due mails.
    The hits of the reconciliation itself never go by mail.
-4. Server: every volume listed once, with collection folders down to their cases; locked
-   folders are in the list, they are not entered. If a volume or a collection folder is
-   not readable, its type is "not checked" and gets no hit.
+4. Server: every volume listed once, with collection folders down to their cases, and the files
+   directly in these folders counted; locked folders are in the list, they are not entered. If a
+   volume or a collection folder is not readable, its type is "not checked" and gets no hit.
 5. Memory: per type all dossiers with key, state and, from the manifest, series and archives; plus
    the units from the manifests and the twice-failed cases from the ledger. An
    access error at a dossier hits only that dossier (line in the header); an unreadable
@@ -21,7 +21,7 @@ mode nothing else does):
    failed cases.
 6. The reconcile rules compute the hits; "since" and "new" come from the home page file of the
    previous night (if it is missing or broken, everything is new). One warning in the
-   log per hit.
+   log per hit. The account of the file store is one line in the report header.
 7. Write report and home page file, then keep only the newest `reconcile.report_keep`
    reports.
 
@@ -32,6 +32,7 @@ memory, work folder and manifests.
 import contextlib
 import dataclasses
 import enum
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import date
 from pathlib import Path
@@ -41,9 +42,9 @@ from vbkb import domain
 from vbkb.base import clock, log, processes
 from vbkb.config import locations, module_directory, settings
 from vbkb.render import reconcile_report, wording
-from vbkb.rules import name_rule, reconcile_rule, tally_rule
+from vbkb.rules import account_rule, name_rule, reconcile_rule, tally_rule
 from vbkb.storage import dossier_key, dossier_parts, file_store, ledger, manifest, web_folder
-from vbkb.tasks import alert, archives, overall_check
+from vbkb.tasks import alert, archives, case_read, dossier_assignment, overall_check
 
 Load = Callable[[str], domain.AiConnector | None]
 
@@ -135,6 +136,7 @@ class _Night:
         self.load = load
         self.rules_of_sources: Sequence[Any] = round_.value("storage.sources")
         self.blocklist: Sequence[Any] = round_.value("storage.blocklist")
+        self.listed: dict[locations.Volume, _List] = {}
         self.not_check: dict[str, str] = {}
         self.unreadable: list[tuple[str, str]] = []
         self.error: list[str] = []
@@ -149,7 +151,8 @@ class _Night:
         folder, tally = self.server()
         duration_server = clock.monotonic() - started
         started = clock.monotonic()
-        stock = self.stock(folder)
+        manifests = self.manifests()
+        stock = self.stock(folder, manifests)
         hit = reconcile_rule.check(stock, today=today, word_according_to=wording.text)
         duration_dossiers = clock.monotonic() - started
         header = reconcile_report.Header(
@@ -160,6 +163,12 @@ class _Night:
             folder=tally,
             dossiers=len(stock.dossiers),
             dossier_all=len(stock.dossiers),
+            account=self.account(manifests),
+            account_limit=any(
+                rule["without_number"] == "as_case" and not rule["only_text"]
+                for rule in self.rules_of_sources
+                if rule["type"] not in self.not_check
+            ),
             not_check=dict(self.not_check),
             unreadable=tuple(self.unreadable),
             error=tuple(self.error),
@@ -197,12 +206,12 @@ class _Night:
     def server(self) -> tuple[list[reconcile_rule.ServerFolder], int]:
         """All listed folders per type and their number. Every volume is listed once; the
         source of the folders without a case sees the volumes of the other types under the name
-        their units carry there ("<volume> – <path>")."""
-        lists: dict[locations.Volume, _List] = {}
+        their units carry there ("<volume> – <path>"). The loose files of an open volume are a
+        folder too, but not in the number."""
         for source in self.location.sources:
             for volume in source.volumes:
-                if volume not in lists:
-                    lists[volume] = self.lists(volume)
+                if volume not in self.listed:
+                    self.listed[volume] = self.lists(volume)
         folder: list[reconcile_rule.ServerFolder] = []
         tally = 0
         for source in self.location.sources:
@@ -211,7 +220,7 @@ class _Night:
                 continue
             own = [vol for vol in source.volumes if vol.type == source.type]
             for volume in source.volumes:
-                items = lists[volume]
+                items = self.listed[volume]
                 if items.reason is not None:
                     self.not_check.setdefault(source.type, items.reason)
                     continue
@@ -227,7 +236,7 @@ class _Night:
                     # Locked folders of another type cover no unit.
                     entries = [e for e in items.folder if not e.locked]
                     own_name = True
-                preamble = f"{volume.name or volume.path.name} – " if own_name else ""
+                preamble = f"{name_rule.volume_label(volume)} – " if own_name else ""
                 folder += [
                     reconcile_rule.ServerFolder(
                         type=source.type,
@@ -238,20 +247,42 @@ class _Night:
                     )
                     for e in entries
                 ]
+                if items.itself is not None and volume.type == source.type:
+                    folder.append(
+                        reconcile_rule.ServerFolder(
+                            type=source.type,
+                            rel_path=items.itself.rel_path,
+                            path=items.itself.folder.path,
+                            time=items.itself.folder.time,
+                            identifier=items.itself.folder.identifier,
+                        )
+                    )
         return folder, tally
 
     def lists(self, volume: locations.Volume) -> "_List":
         """The folders of a volume: the first level, under collection folders of the own type down
-        to their cases. Locked and excluded ones are in it (marked), they are not entered."""
+        to their cases, and the number of files directly in each folder entered. Locked and excluded
+        ones are in it (marked), they are not entered."""
         rule = name_rule.source_from(self.rules_of_sources, volume.type)
         checker = name_rule.checker(volume.type, volume.path, self.rules_of_sources, self.blocklist)
         items = _List()
         try:
             top = file_store.subfolder(volume.path)
+            here = file_store.folder(volume.path)
+            loose = len(case_read.loose_files(volume.path, round_=self.round))
         except domain.Environment as error:
             items.reason = log.error_text(error)
             _log.warning("[Reconcile] %s — %s not checked.", items.reason, volume.type)
             return items
+        locked = checker is not None and checker(here)
+        if rule is not None and rule["only_text"]:
+            if loose:
+                name = dossier_assignment.loose_name(volume)
+                items.itself = _Entry(folder=here, rel_path=name, locked=locked)
+        elif not locked:
+            items.loose.append(
+                reconcile_rule.LooseFiles(type=volume.type, rel_path="", count=loose)
+            )
         for folder in top:
             locked = checker is not None and checker(folder)
             items.folder.append(_Entry(folder=folder, rel_path=folder.name, locked=locked))
@@ -259,13 +290,94 @@ class _Night:
             if rule is not None and not rule["only_text"]:
                 collect = name_rule.collection_folder(folder.name, rule)
             if collect is not None and not locked:
-                items.beneath(volume.type, folder, folder.name, collect.depth, checker)
+                items.beneath(
+                    volume.type, folder, folder.name, collect.depth, checker, round_=self.round
+                )
         return items
+
+    # --- Account --------------------------------------------------------------------------------
+
+    def account(
+        self, manifests: Mapping[str, manifest.StockEntry] | None
+    ) -> account_rule.Account | None:
+        """The account of all checked types, after everything else: only then is known which are
+        not checked. The numbers of files come from the manifests; without them there is none."""
+        if manifests is None:
+            return None
+        # Not by the full path: a manifest keeps the old one if only the volume has moved.
+        cards: dict[tuple[str, str], list[int]] = defaultdict(list)
+        for card in manifests.values():
+            cards[(card.header.type, card.header.folder_name)].append(card.file_count)
+        tally: Counter[str] = Counter()
+        for volume, items in self.listed.items():
+            for kind, name, pot in self.pots(volume, items):
+                if kind in self.not_check:
+                    continue
+                own = cards[(kind, name)] if name is not None else []
+                if pot is account_rule.Pot.LEFT_OVER:
+                    tally["unknown_folders"] += 1
+                elif own:
+                    free = self.location.dossier_folder(kind) is None
+                    # Each manifest once, also if two volumes have a folder of this name.
+                    tally["free_files" if free else "case_files"] += own.pop()
+                    tally["free_folders" if free else "cases"] += 1
+                elif pot is account_rule.Pot.OUTSIDE:
+                    tally["outside_folders"] += 1
+                else:
+                    tally["not_read_yet"] += 1
+            if volume.type in self.not_check:
+                continue
+            rule = name_rule.source_from(self.rules_of_sources, volume.type)
+            for entry in items.loose:
+                pot = account_rule.loose(name_rule.parts(entry.rel_path), rule)
+                if pot is account_rule.Pot.LEFT_OVER:
+                    tally["loose_files"] += entry.count
+        names = (field.name for field in dataclasses.fields(account_rule.Account))
+        return account_rule.Account(**{name: tally[name] for name in names})
+
+    def pots(
+        self, volume: locations.Volume, items: "_List"
+    ) -> Iterator[tuple[str, str | None, account_rule.Pot]]:
+        """The folders of a volume that count: type and name in the manifests (no name for a locked
+        one, whatever is still in memory) and pot. A collection folder and its intermediate levels
+        never count, also if nothing below is read by itself: its cases do, one by one."""
+        rule = name_rule.source_from(self.rules_of_sources, volume.type)
+        # The source that reads the free folders of this volume, its own or that of `general`.
+        units = next(
+            (s for s in self.location.sources if s.dossier_folder is None and volume in s.volumes),
+            None,
+        )
+        for entry in items.folder:
+            members = name_rule.parts(entry.rel_path)
+            verdict, _ = name_rule.place(members, rule)
+            if verdict is None and not entry.locked:
+                continue
+            pot = account_rule.folder(
+                members, rule, locked=entry.locked, free_folders_read=units is not None
+            )
+            assert pot is not None
+            if entry.locked:
+                yield volume.type, None, pot
+            elif verdict is name_rule.Verdict.FREE_FOLDER and units is not None:
+                unit_rule = name_rule.source_from(self.rules_of_sources, units.type)
+                name = name_rule.unit(unit_rule, units, volume, entry.rel_path).name
+                yield units.type, name, pot
+            else:
+                yield volume.type, entry.rel_path, pot
+        if items.itself is not None:  # last: a real folder of the same name wins, as in reading in
+            pot = account_rule.folder(
+                (items.itself.rel_path,), rule, locked=items.itself.locked, free_folders_read=True
+            )
+            assert pot is not None
+            yield volume.type, None if items.itself.locked else items.itself.rel_path, pot
 
     # --- Memory ---------------------------------------------------------------------------------
 
-    def stock(self, folder: list[reconcile_rule.ServerFolder]) -> reconcile_rule.Stock:
-        manifests = self.manifests()
+    def stock(
+        self,
+        folder: list[reconcile_rule.ServerFolder],
+        manifests: Mapping[str, manifest.StockEntry] | None,
+    ) -> reconcile_rule.Stock:
         return reconcile_rule.Stock(
             sources=self.rules_of_sources,
             blocklist=self.blocklist,
@@ -274,6 +386,7 @@ class _Night:
             units=self.units(manifests),
             failures=self.failures(manifests),
             not_check=frozenset(self.not_check),
+            loose=[entry for items in self.listed.values() for entry in items.loose],
         )
 
     def manifests(self) -> Mapping[str, manifest.StockEntry] | None:
@@ -495,9 +608,13 @@ class _Entry:
 @dataclasses.dataclass
 class _List:
     """What a volume yielded: `reason` if it was itself not readable; `unreadable` are
-    collection folders (type, path, reason) that could not be listed."""
+    collection folders (type, path, reason) that could not be listed; `itself` is the volume if it
+    is an open one with loose files, under the name of their free folder; `loose` are the files
+    directly in the other volumes and in every collection folder entered."""
 
     folder: list[_Entry] = dataclasses.field(default_factory=list)
+    itself: _Entry | None = None
+    loose: list[reconcile_rule.LooseFiles] = dataclasses.field(default_factory=list)
     unreadable: list[tuple[str, str, str]] = dataclasses.field(default_factory=list)
     reason: str | None = None
 
@@ -508,11 +625,14 @@ class _List:
         rel_path: str,
         depth: int,
         checker: name_rule.Checker | None,
+        *,
+        round_: settings.Settings,
     ) -> None:
         if depth <= 0:
             return
         try:
             under = file_store.subfolder(folder.path)
+            loose = len(case_read.loose_files(folder.path, round_=round_))
         except domain.Environment as error:
             reason = log.error_text(error)
             _log.warning(
@@ -520,12 +640,13 @@ class _List:
             )
             self.unreadable.append((kind, rel_path, reason))
             return
+        self.loose.append(reconcile_rule.LooseFiles(type=kind, rel_path=rel_path, count=loose))
         for child in under:
             locked = checker is not None and checker(child)
             child_rel_path = f"{rel_path}/{child.name}"
             self.folder.append(_Entry(folder=child, rel_path=child_rel_path, locked=locked))
             if not locked:
-                self.beneath(kind, child, child_rel_path, depth - 1, checker)
+                self.beneath(kind, child, child_rel_path, depth - 1, checker, round_=round_)
 
 
 # --- Values from the state --------------------------------------------------------------------

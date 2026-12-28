@@ -1,6 +1,7 @@
 """Tests of `tasks.dossier_publish`: the page always built whole from the parts, under the
 dossier lock and together with the change of the parts."""
 
+import dataclasses
 import logging
 import threading
 from datetime import datetime
@@ -332,6 +333,38 @@ def test_dossier_without_key_is_written(tmp_path):
     dossier_key.file(dossier).unlink()
     _maintain(dossier, round_)
     assert (dossier / dossier_sheets.PAGE).exists()
+    assert "Abgelegt unter" not in _page(dossier)
+
+
+def _filed(dossier: Path) -> None:
+    key = dossier_key.read(dossier)
+    dossier_key.write(dossier, dataclasses.replace(key, folder_name="2024/Meyer, Anna/4711_Halle"))
+
+
+def test_page_names_the_folder_above_from_the_key(tmp_path):
+    round_ = _round(tmp_path)
+    dossier = _dossier(round_)
+    _maintain(dossier, round_)
+    assert "Abgelegt unter" not in _page(dossier)
+    _filed(dossier)
+    _maintain(dossier, round_)
+    assert "> Abgelegt unter: 2024 › Meyer, Anna\n" in _page(dossier)
+
+
+def test_page_without_the_folder_above_if_the_key_breaks(tmp_path):
+    """A key already broken beforehand stops the change; here it breaks in between."""
+    round_ = _round(tmp_path)
+    dossier = _dossier(round_)
+    _filed(dossier)
+    _maintain(dossier, round_)
+
+    def breaks(_):
+        dossier_key.file(dossier).write_bytes(b"{")
+        return dossier_parts.Change(state={"count_documents": 3})
+
+    dp.change(dossier, breaks, dossier_id=DOSSIER_ID, values=dp.values(round_))
+    assert "count_documents: 3" in _page(dossier)
+    assert "Abgelegt unter" not in _page(dossier)
 
 
 def test_without_state_no_page(tmp_path):

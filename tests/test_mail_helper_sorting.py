@@ -125,6 +125,10 @@ class World:
     def answers(self, **answer):
         (self.ai / "answer.json").write_text(json.dumps(answer), "utf-8")
 
+    def without_cases(self):
+        for page in list(self.memory.glob("*/*/_Project.md")):
+            move_away(page)
+
     @property
     def asked(self) -> dict | None:
         path = self.ai / "asked.json"
@@ -495,6 +499,21 @@ def test_answer_of_the_ai_is_checked(world, named, state, count):
     world.answers(sure=True, cases=named, reason="r")
     found = world.find(world.mail())
     assert (found["state"], len(found["cases"])) == (state, count)
+
+
+def test_the_ai_gets_only_groups_with_cases(world):
+    (world.memory / "Archive" / "Letters").mkdir(parents=True)
+    world.answers(cases=[], sure=False, reason="")
+    world.find(world.mail())
+    assert world.asked["data"]["cases"] == [RIVERSIDE["id"], HILLTOP["id"], OFFICE["id"]]
+
+
+@pytest.mark.parametrize("hint", ["", "3715", "the one with the railing"])
+def test_without_any_case_the_ai_is_not_asked(world, hint):
+    folder = world.mail(subject="3715 Plans")
+    world.without_cases()
+    assert fails("no_cases", world.find, folder, hint) == {}
+    assert world.asked is None
 
 
 def test_failed_ai_is_an_error(world):

@@ -67,6 +67,23 @@ def company(settings: Settings) -> Company:
     return Company(memory, sources, ids)
 
 
+def with_cases(home: Company) -> list[str]:
+    """The IDs of the groups that hold cases at all, for choosing from.
+
+    One page is enough for a group: checking every folder takes too long on a network drive.
+    `Company.ids` keeps the other groups, because `match` has to know them.
+    """
+    groups: dict[str, list[str]] = {}
+    for case_id in home.ids:
+        groups.setdefault(case_id.partition("/")[0], []).append(case_id)
+    return [
+        case_id
+        for ids in groups.values()
+        if any(_has_page(home, one) for one in ids)
+        for case_id in ids
+    ]
+
+
 def find(home: Company, case_id: str) -> Case:
     """The case with its real folder; an error if either is not there."""
     if case_id not in home.ids:

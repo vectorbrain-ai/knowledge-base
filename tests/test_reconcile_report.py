@@ -5,6 +5,7 @@ What the home page shows from it is checked by
 `test_web_pages`; which hits arise, by `test_reconcile_rule`.
 """
 
+import importlib
 import json
 import re
 from datetime import date, datetime
@@ -14,6 +15,7 @@ import pytest
 from vbkb import domain
 from vbkb.render import reconcile_report as report
 from vbkb.render import wording
+from vbkb.rules import account_rule
 from vbkb.rules import reconcile_rule as rules
 
 TODAY = date(2026, 12, 11)
@@ -89,9 +91,13 @@ def test_every_identifier_has_weight_sentence_and_hint(identifier):
 
 @pytest.mark.parametrize("identifier", sorted(rules.CATALOG))
 def test_hint_without_internal_names(identifier):
-    """No field name, no file extension, no backticks, no provider or maintainer."""
+    """No field name, no file extension, no backticks, no provider or maintainer. NL-03 names the
+    one file that staff write in themselves."""
     hint = report.fix(identifier)
     assert hint
+    if identifier == "NL-03":
+        assert "_Notes.md" in hint
+        hint = hint.replace("_Notes.md", "")
     assert "`" not in hint
     assert "_" not in hint
     assert not re.search(r"\.(md|json|js|jsonl|sqlite|html|txt)\b", hint)
@@ -103,7 +109,7 @@ def test_hint_without_internal_names(identifier):
 WHO = {
     "NL-01": "KI",
     "NL-02": "KI",
-    "NL-03": "KI",
+    "NL-03": "Mitarbeiter",
     "NL-04": "KI",
     "NL-05": "KI",
     "NL-06": "KI",
@@ -117,6 +123,7 @@ WHO = {
     "NL-18": "Administrator",
     "NL-19": "Mitarbeiter",
     "NL-20": "KI",
+    "NL-21": "Mitarbeiter",
 }
 
 
@@ -126,6 +133,25 @@ def test_hint_names_who_fixes_it():
     assert set(WHO) == set(rules.CATALOG)
     for identifier, who in WHO.items():
         assert who in report.fix(identifier), identifier
+
+
+@pytest.mark.parametrize("language", ["de", "en", "en_gb", "es"])
+def test_nl07_names_page_and_fields_as_in_the_administration(language):
+    texts = importlib.import_module(f"vbkb.render.wording.{language}").TEXTS
+    for label in (
+        "admin.page.sources.title",
+        "admin.label.storage.sources.collection_folder",
+        "admin.label.storage.sources.exclude",
+    ):
+        assert texts[label] in texts["reconcile.fix.without_number"]
+
+
+def test_nl08_does_not_advise_to_merge():
+    assert report.fix("NL-08") == (
+        "Ein Mitarbeiter sieht nach, ob ein Ordner eine Kopie ist oder die Nummer versehentlich "
+        "zweimal vergeben wurde. Gehören die Ordner zu verschiedenen Mandanten oder Jahren, ist "
+        "nichts zu tun."
+    )
 
 
 def test_hint_as_in_the_fault_sheet_without_provider():
@@ -250,6 +276,58 @@ def test_without_failure_there_is_no_collection_folder_line():
     _, text, _ = night([])
     assert "Sammelordner unlesbar" not in text
     assert text.count("\n- ") == 8  # seven head lines and the summary
+
+
+ACCOUNT = account_rule.Account(
+    case_files=8123,
+    cases=410,
+    free_files=77,
+    free_folders=6,
+    outside_folders=5,
+    loose_files=4,
+    unknown_folders=3,
+    not_read_yet=2,
+)
+
+
+def test_account_is_one_line_after_the_dossiers_and_only_in_the_report():
+    _, text, js = night([], account=ACCOUNT)
+    assert (
+        "- Akten: 410\n"
+        "- Bestand: 8123 Dateien in 410 Vorgängen, 77 in 6 freien Ordnern; absichtlich draußen "
+        "5 Ordner; übrig 4 lose Dateien und 3 unbekannte Ordner; noch nicht eingelesen 2 Ordner\n"
+        "- nicht geprüft: —\n"
+    ) in text
+    assert js == night([])[2]
+
+
+def test_account_limit_stands_below_the_account():
+    limit = "- Ohne Nummern gilt jeder Ordner als Vorgang; übrig bleiben dort nur lose Dateien.\n"
+    _, text, _ = night([], account=ACCOUNT, account_limit=True)
+    assert f"noch nicht eingelesen 2 Ordner\n{limit}- nicht geprüft" in text
+    _, text, _ = night([], account=None, account_limit=True)
+    assert "Bestand" not in text and limit not in text
+
+
+def test_file_from_before_the_account_keeps_since():
+    """A file as written before the account and NL-21 existed: nothing is suddenly new."""
+    old = (
+        'window.VBKB_RECONCILE = {"header": {"begin": "2026-12-10T04:30:01", "end": '
+        '"2026-12-10T04:30:09", "duration": {"server": 1.2, "dossiers": 6.8}, "folder": 412, '
+        '"dossiers": 410, "dossier_all": 410, "not_check": {}, "unreadable": [], "error": [], '
+        '"everything": true}, "report": "Reconcile/Reconcile_2026-12-10.md", "findings": '
+        '[{"identifier": "NL-07", "weight": "important", "sentence": "S.", "type": "Projekt", '
+        '"topic": "Ablage", "extra": "", "since": "2026-12-01", "new": false}]};\n'
+    )
+    entries, _, _ = night(
+        [hit("NL-07", "Ablage"), hit("NL-21", "Projekt", extra="ganz oben")],
+        report.previous(old.encode("utf-8")),
+        account=ACCOUNT,
+    )
+    assert [(e.finding.identifier, e.finding.since, e.new) for e in entries] == [
+        ("NL-07", date(2026, 12, 1), False),
+        ("NL-21", TODAY, True),
+    ]
 
 
 def test_home_page_file_carries_head_report_and_hits():

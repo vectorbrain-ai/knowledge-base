@@ -1,11 +1,14 @@
 """Tests of `case_page`: `_Project.md` from state, header, snippets and text blocks, according to
 the page shape of the config."""
 
+import html
+import re
+
 import pytest
 
 from tests.environment import locations as test_locations
 from vbkb.config import page_shape, settings
-from vbkb.render import case_page, wording
+from vbkb.render import case_page, web_pages, wording
 
 INSTRUCTION = "Schreib auf, was dazu bekannt ist."
 REFS = ("_Notes", "_Document_Index", "_Parties")
@@ -58,7 +61,9 @@ def _state(**fields):
     return state
 
 
-def _page(shape, state=None, header=None, parts=None, texts=None, refs=REFS, field_type="type"):
+def _page(
+    shape, state=None, header=None, parts=None, texts=None, refs=REFS, field_type="type", **further
+):
     return case_page.page(
         shape=shape,
         state=_state() if state is None else state,
@@ -67,6 +72,7 @@ def _page(shape, state=None, header=None, parts=None, texts=None, refs=REFS, fie
         texts=texts or {},
         refs=refs,
         field_type=field_type,
+        **further,
     )
 
 
@@ -782,6 +788,40 @@ def test_a11_remarks_as_boxes_after_the_status(tmp_path):
     )
     text = _page(shape, state=_state(remarks=[remark]), parts={"about_what": {"description": "N."}})
     assert ("> [!info] Status: **Projekt**\n\n" + remark + "\n\n## A. Eckdaten\n") in text
+
+
+def test_filed_under_directly_below_the_status(tmp_path):
+    shape = _shape(tmp_path)
+    text = _page(shape, filed_under="2024 › Meyer, Anna")
+    assert "> [!info] Status: **Projekt**\n>\n> Abgelegt unter: 2024 › Meyer, Anna\n\n" in text
+    assert "Abgelegt unter" not in _page(shape)
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "<b>*x*</b> [[y]]",
+        "**x** `y` %%z%% ==a== ~~b~~ $c$ #d",
+        "_x_ __y__ 10023_MEY",
+        "&#42; &amp; Meyer & Co",
+        "a\\*b* | [c](d)",
+    ],
+)
+def test_filed_under_shows_the_folder_name_literally(tmp_path, folder):
+    text = _page(_shape(tmp_path), filed_under=folder)
+    page = web_pages.markdown_html(text.split("---\n", 2)[2])
+    line = next(z for z in page.splitlines() if "Abgelegt unter" in z)
+    shown = line.removeprefix("<p>").removesuffix("</p>")
+    assert "<" not in shown
+    assert html.unescape(shown) == f"Abgelegt unter: {folder}"
+    # Obsidian reads the Markdown itself: nothing in it may start markup
+    (raw,) = [z for z in text.splitlines() if "Abgelegt unter" in z]
+    assert not re.search(r"[<*`$\[\]\\|]|%%|==|~~|\b__|\s_|_\s", raw)
+
+
+def test_filed_under_leaves_ordinary_names_readable(tmp_path):
+    text = _page(_shape(tmp_path), filed_under="10023_MEY › Meyer & Co")
+    assert "> Abgelegt unter: 10023_MEY › Meyer & Co\n" in text
 
 
 def test_a26_boxes_from_the_state(tmp_path):

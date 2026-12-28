@@ -179,6 +179,15 @@ def test_dossier_is_set_up_on_one_page():
     assert len(found) == len(set(found)) == 43
 
 
+def test_words_of_the_structure_check_have_their_own_section():
+    section = _section("sources", "structure")
+    assert [field.key for field in section.fields] == [
+        "structure.office_words",
+        "structure.template_words",
+    ]
+    assert not section.advanced and not any(field.advanced for field in section.fields)
+
+
 def test_suspected_encryption_is_not_hidden():
     section = _section("faults", "encryption")
     assert not section.advanced and section.condition is None

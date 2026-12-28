@@ -29,6 +29,10 @@ _ONLY_REF = re.compile(r"^\s*(?:- )?\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]\s*$")
 _WHITESPACE = re.compile(r"\s+")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MONTH = re.compile(r"\d{4}-\d{2}")
+# What starts markup in Obsidian or the web page; "_" inside a word and a single "&" do not.
+_MARKUP = re.compile(
+    r"[\\`*\[\]<>#$|]|([%=~])(?=\1)|(?<![^\W_])_|_(?![^\W_])|&(?=#?\w+;)",
+)
 
 
 def skeleton() -> str:
@@ -40,6 +44,11 @@ def _still_not_captured() -> str:
     return f"*{wording.text('case_page.still_not_captured')}*"
 
 
+def _literal(text: str) -> str:
+    """Foreign text on one line of Markdown, without effect as markup (character references)."""
+    return _MARKUP.sub(lambda hit: f"&#{ord(hit[0])};", _WHITESPACE.sub(" ", text))
+
+
 def page(
     *,
     shape: page_shape.PageShape,
@@ -49,21 +58,26 @@ def page(
     texts: Mapping[str, str | None],
     refs: Sequence[str],
     field_type: str,
+    filed_under: str = "",
 ) -> str:
     """The text of `_Project.md`.
 
     `parts`: snippets by part name; `texts`: text blocks `inventory`, `edit`, `further`
     (`None` = no file); `refs`: sheets of the dossier that exist, in their order (without
     extension); the `refs` of the state are added. `field_type`: name of the first header field.
+    `filed_under`: the folders above the case, as text; empty: no line.
     """
     if not shape.valid:
         raise ValueError("page shape invalid, no page: " + "; ".join(shape.error))
     snippet = _valid_snippet(shape, parts)
+    status = f"> [!info] {wording.text('case_page.status')}: **{state['type']}**"
+    if filed_under:
+        status += f"\n>\n> {wording.text('case_page.filed_under')}: {_literal(filed_under)}"
     blocks = [
         _header(shape, state, header, snippet, field_type),
         _heading(state),
         wording.text("web.index_ref"),  # the web page of the dossier looks for it
-        f"> [!info] {wording.text('case_page.status')}: **{state['type']}**",
+        status,
     ]
     if not any(page_shape.has_content(value) for value in snippet.values()):
         blocks.append(skeleton())

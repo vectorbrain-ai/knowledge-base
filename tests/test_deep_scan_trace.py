@@ -9,6 +9,8 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
+import shutil
 import types
 from collections.abc import Iterator
 from datetime import datetime, timedelta
@@ -24,7 +26,7 @@ from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.flows import deep_scan_trace, run
 from vbkb.rules import time_rule
-from vbkb.storage import analyses, dossier_parts, inbox, ledger, manifest
+from vbkb.storage import analyses, dossier_parts, file_store, inbox, ledger, manifest
 from vbkb.tasks import deep_scan, dossier_assignment, reader, web_output
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
@@ -290,6 +292,23 @@ def test_once_per_night_and_only_changed_ones_in_the_next(world, fake_clock):
     assert rel_paths == ["Brief.txt", "Neu.txt"]
 
 
+def test_folder_moved_to_another_main_folder_keeps_its_dossier_there(world, fake_clock):
+    """The full text takes the place from the manifest: without a new reading it pulled the
+    dossier back every night."""
+    folder = world.case("1001 Halle", kind="Angebot")
+    world.case("1002 Lager", kind="Angebot")
+    world.sweep()
+    world.full_text()
+    folder.rename(world.location.volume("Projekt") / folder.name)
+    fake_clock.places(SATURDAY + timedelta(days=2, hours=20))  # Monday 11 p.m.: new night
+    world.sweep()
+
+    world.full_text()
+
+    assert world.dossier("1001 Halle").is_dir()
+    assert not world.dossier("1001 Halle", "Angebot").exists()
+
+
 @pytest.mark.parametrize(("language", "shown"), [("de", "Webausgabe"), ("en", "Web output")])
 def test_web_output_after_the_full_text_fails_silently(world, monkeypatch, caplog, language, shown):
     """Residual search R1: name of the by-product from the catalog; log lines always English. The
@@ -337,6 +356,100 @@ def test_type_from_the_manifest_and_vanished_folder_drops_out(world):
     assert world.depth() == []
 
 
+def _loose_files(world) -> None:
+    """Two loose files in the general volume next to a folder, all read in."""
+    world.case("1001 Halle")
+    world.unit("Rechnungen", {"R1.txt": "Rechnung\n"})
+    for name in ("Notiz.txt", "Preisliste.txt"):
+        (world.general / name).write_text(f"{name}\n", encoding="utf-8")
+    world.sweep()
+
+
+def _analyses(world) -> dict[str, list[str]]:
+    """Per free folder in the memory the documents with a full text."""
+    root = world.location.memory / "Allgemein"
+    return {
+        folder.name: sorted(a.rel_path for a in analyses.existing_one(folder))
+        for folder in sorted(root.iterdir())
+        if folder.is_dir()
+    }
+
+
+def test_loose_files_of_a_volume_are_scanned_without_the_folder_above(world, monkeypatch):
+    """The folder above the volume may not exist (a share) or may not be listable."""
+    _loose_files(world)
+    real = os.scandir
+
+    def scandir(path):
+        if Path(path) == world.general.parent:
+            raise PermissionError(13, "not listable")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+    result = world.full_text()
+
+    assert "Allgemein Allgemein (lose Dateien)" in result.scanned
+    assert _analyses(world) == {
+        "Allgemein (lose Dateien)": ["Notiz.txt", "Preisliste.txt"],
+        "Rechnungen": ["R1.txt"],
+    }
+
+
+def test_loose_files_under_a_former_name_are_not_scanned(world, caplog):
+    """After a change of language the old entry would mean the whole volume; it is left out until
+    the sweep has replaced it."""
+    _loose_files(world)
+    world.location.config_change({"language": "en"})
+    caplog.set_level(logging.INFO, logger="vbkb")
+
+    result = world.full_text()
+
+    assert "Allgemein Allgemein (lose Dateien)" not in result.scanned
+    assert result.failed == ()
+    assert "1 left out (first: Allgemein Allgemein (lose Dateien): " in caplog.text
+    assert _analyses(world) == {"Allgemein (lose Dateien)": [], "Rechnungen": ["R1.txt"]}
+
+    world.sweep()
+    world.full_text()
+
+    assert _analyses(world) == {
+        "Allgemein (loose files)": ["Notiz.txt", "Preisliste.txt"],
+        "Rechnungen": ["R1.txt"],
+    }
+
+
+@pytest.mark.parametrize("swept", [False, True], ids=["at_once", "after_a_sweep"])
+@pytest.mark.parametrize("moved", [False, True], ids=["removed", "other_path"])
+def test_loose_files_of_a_volume_no_longer_given_are_not_scanned(world, moved, swept):
+    """The volume is taken out of the config or given under another path while the old one can
+    still be reached: its former entry never reads the subfolders, also not the excluded ones.
+    The ordinary folders are scanned as before."""
+    sources = world.location.config_read()["storage"]["sources"]
+    sources[-1]["exclude"] = ["Geheim"]
+    world.location.config_change({"storage": {"sources": sources}})
+    (world.general / "Geheim").mkdir()
+    (world.general / "Geheim" / "G.txt").write_text("geheim\n", encoding="utf-8")
+    _loose_files(world)
+    volumes = world.location.config_read()["machine"]["volumes"]
+    volumes = [v for v in volumes if v["type"] != "Allgemein"]
+    if moved:
+        new = world.location.file_store / "Neu" / "Allgemein"
+        shutil.copytree(world.general, new)
+        volumes.append({"type": "Allgemein", "path": str(new)})
+    world.location.config_change({"machine": {"volumes": volumes}})
+    if swept:
+        world.sweep()
+
+    result = world.full_text()
+
+    assert result.failed == ()
+    texts = _analyses(world)
+    assert set(texts["Allgemein (lose Dateien)"]) <= {"Notiz.txt", "Preisliste.txt"}
+    assert texts["Rechnungen"] == ["R1.txt"]
+    assert set(texts) == {"Allgemein (lose Dateien)", "Rechnungen"}
+
+
 def test_projects_left_out_are_counted_in_the_closing_line(world, caplog):
     """Cases whose folder cannot be reached get no line of their own: the closing line of the
     round gives their number and the first one with its reason. A folder that is back is scanned
@@ -363,6 +476,76 @@ def test_projects_left_out_are_counted_in_the_closing_line(world, caplog):
 
     assert world.full_text().scanned == ("Projekt 1001 Halle",)
     assert "1 left out (first: Projekt 1002 Lager: " in caplog.text
+
+
+def _in_the_queue_again(world, folder: Path) -> None:
+    """A week later: the folder changed and was read in after its last deep scan."""
+    world.fake_clock.places(SATURDAY + timedelta(days=7))
+    (folder / "Neu.txt").write_text("neu\n", encoding="utf-8")
+    test_locations.time_set(folder / "Neu.txt", ACTIVE)
+    test_locations.time_set(folder, ACTIVE)
+    world.sweep()
+
+
+@pytest.mark.parametrize("apart", [timedelta(0), timedelta(minutes=1)])
+def test_folder_moved_up_before_the_reading_leaves_the_other_dossier_alone(world, caplog, apart):
+    """1001 is gone and 1002 moved up to its name, not read in yet: the dossier of 1001 keeps its
+    full texts and gets none of the other folder; after the reading the folder is scanned into
+    its own dossier, in the same night."""
+    anna = world.case("1001 Beratung", {"Anna.txt": "Anna\n"})
+    max_ = world.case("1002 Beratung", {"Max.txt": "Max\n"}, time=ACTIVE + apart)
+    world.sweep()
+    world.full_text()
+    _in_the_queue_again(world, anna)
+    dossier = world.dossier("1001 Beratung")
+    beforehand = [a.rel_path for a in analyses.existing_one(dossier)]
+    assert beforehand == ["Anna.txt"]
+    dossiers = {p.name for p in dossier.parent.iterdir()}
+    anna.rename(world.location.file_store / "weggelegt")
+    max_.rename(anna)
+
+    assert world.full_text().scanned == ()
+
+    assert "Projekt 1001 Beratung not assigned — left out" in caplog.text
+    assert [a.rel_path for a in analyses.existing_one(dossier)] == beforehand
+    assert {p.name for p in dossier.parent.iterdir()} == dossiers
+
+    world.sweep()
+
+    assert world.full_text().scanned == ("Projekt 1001 Beratung",)
+    assert [a.rel_path for a in analyses.existing_one(dossier)] == beforehand
+    (new,) = {p.name for p in dossier.parent.iterdir()} - dossiers
+    assert [a.rel_path for a in analyses.existing_one(world.dossier(new))] == ["Max.txt"]
+
+
+def test_volume_not_listable_leaves_the_case_out_until_it_is(world, monkeypatch, caplog):
+    """Without a look at the folder nobody knows whose it is: left out, scanned next round."""
+    world.case("1001 Halle")
+    world.sweep()
+    caplog.set_level(logging.INFO, logger="vbkb")
+
+    def refused(path):
+        raise domain.Environment(f"File store unreadable: {path}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(file_store, "folder_if_present", refused)
+        result = world.full_text()
+
+    assert result.scanned == () and result.failed == ()
+    assert "1 left out (first: Projekt 1001 Halle: " in caplog.text
+    assert world.full_text().scanned == ("Projekt 1001 Halle",)
+
+
+def test_server_without_identifier_is_scanned_by_its_path(world, monkeypatch):
+    real = file_store._folder
+    monkeypatch.setattr(
+        file_store, "_folder", lambda path: dataclasses.replace(real(path), identifier=None)
+    )
+    folder = world.case("1001 Halle")
+    world.sweep()
+    test_locations.time_set(folder, ACTIVE + timedelta(days=1))
+
+    assert world.full_text().scanned == ("Projekt 1001 Halle",)
 
 
 # === Budget and stopping ========================================================================

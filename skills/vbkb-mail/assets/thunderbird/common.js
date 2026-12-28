@@ -2,7 +2,7 @@
 
 const HELPER = "de.vectorbrain.vbkb_mail";
 // The same as VERSION in the helper: after an update only one of the two may be new.
-const VERSION = "2";
+const VERSION = "3";
 
 function t(key, values = {}) {
   return browser.i18n.getMessage(key).replace(/\{(\w+)\}/g, (_, name) => values[name]);

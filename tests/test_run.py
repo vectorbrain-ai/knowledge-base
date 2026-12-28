@@ -6,11 +6,14 @@ Start and end are in the system log. `RunImpossible` ends here as a result.
 """
 
 import dataclasses
+import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -19,10 +22,11 @@ from tests.environment import locations as test_locations
 from tests.environment import places
 from vbkb import domain
 from vbkb.base import locks, processes
-from vbkb.config import locations, settings
-from vbkb.flows import run
-from vbkb.storage import dossier_key, dossier_sheets, file_store, ledger
-from vbkb.tasks import case_read, dossier_assignment
+from vbkb.config import locations, module_directory, settings
+from vbkb.flows import reconcile, run
+from vbkb.rules import name_rule
+from vbkb.storage import dossier_key, dossier_sheets, file_store, ledger, manifest
+from vbkb.tasks import case_read, dossier_assignment, reader
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
 RUN_IDENTIFIER = re.compile(r"case-\d{8}T\d{6}-[0-9a-f]{6}")
@@ -161,6 +165,335 @@ def test_without_features_no_list_of_logs_and_images(world):
     world.case("Projekt", "1001_Halle", {"Fotos/Bild.jpg": b"\xff\xd8"})
     result = world.read("1001")
     assert not (result.dossier / SIDECAR.file_name).exists()
+
+
+# === Never the dossier of another folder =========================================================
+
+
+@pytest.mark.parametrize("later", [run.sweep, run.poll])
+def test_folder_moved_up_does_not_get_the_dossier_of_the_other(world, later):
+    """The run hands the folder time to the assignment: 1001 is gone, 1002 moves up to its name."""
+    anna = world.case("Projekt", "1001 Beratung", {"Anna.txt": "Anna\n"})
+    max_ = world.case("Projekt", "1002 Beratung", {"Max.txt": "Max\n"})
+    test_locations.time_set(max_, test_locations.EXAMPLE_TIME + timedelta(days=1))
+    run.sweep(world.config)
+    dossiers = locations.compose(world.round).dossier_folder("Projekt")
+    of_anna = dossier_key.read(dossiers / "1001 Beratung")
+    beforehand = world.dossiers("Projekt")
+    anna.rename(world.test_locations.file_store / "weggelegt")
+    max_.rename(anna)
+
+    later(world.config)
+
+    assert dossier_key.read(dossiers / "1001 Beratung") == of_anna
+    index = (dossiers / "1001 Beratung" / "_Document_Index.md").read_text(encoding="utf-8")
+    assert "Anna.txt" in index and "Max.txt" not in index
+    (new,) = set(world.dossiers("Projekt")) - set(beforehand)
+    index = (dossiers / new / "_Document_Index.md").read_text(encoding="utf-8")
+    assert "Max.txt" in index and "Anna.txt" not in index
+
+
+# === Identifier of unchanged cases in the sweep ==================================================
+
+
+def _anna_and_max(world: World) -> tuple[Path, Path]:
+    """Two cases read once, each with its own folder time and a note in its dossier."""
+    anna = world.case("Projekt", "1001 Beratung", {"Anna.txt": "Anna\n"})
+    max_ = world.case("Projekt", "1002 Beratung", {"Max.txt": "Max\n"})
+    test_locations.time_set(max_, test_locations.EXAMPLE_TIME + timedelta(days=1))
+    run.sweep(world.config)
+    for case in (anna, max_):
+        with (_dossier(world, case.name) / "_Notes.md").open("a", encoding="utf-8") as notes:
+            notes.write(f"\nNotiz zu {case.name}\n")
+    return anna, max_
+
+
+def _dossier(world: World, name: str) -> Path:
+    return locations.compose(world.round).dossier_folder("Projekt") / name
+
+
+def _identifiers(world: World) -> dict[str, str]:
+    volume = world.test_locations.volume("Projekt")
+    return {o.name: o.identifier for o in file_store.subfolder(volume)}
+
+
+def _in_keys(world: World) -> dict[str, str | None]:
+    return {
+        name: dossier_key.read(_dossier(world, name)).folder_identifier
+        for name in world.dossiers("Projekt")
+    }
+
+
+def _restore_backup(world: World) -> None:
+    """Every case folder is a copy with the old times: same names, new identifiers."""
+    beforehand = _identifiers(world)
+    volume = world.test_locations.volume("Projekt")
+    away = world.test_locations.file_store / "alt"
+    volume.rename(away)
+    shutil.copytree(away, volume)
+    now = _identifiers(world)
+    assert now.keys() == beforehand.keys()
+    assert not set(now.values()) & set(beforehand.values())
+
+
+def _reconcile_hits(world: World) -> list[tuple[str, str, str]]:
+    """The hits of the nightly reconciliation for the projects: identifier, topic, extra."""
+    result = reconcile.running(world.config, load=module_directory.connector)
+    assert result.outcome is reconcile.Outcome.FINISHED, result.notice
+    text = (world.test_locations.memory / "Web" / "_reconcile.js").read_text(encoding="utf-8")
+    hits = json.loads(text[text.index("=") + 1 : text.rindex(";")])["findings"]
+    return [
+        (hit["identifier"], hit["topic"], hit["extra"]) for hit in hits if hit["type"] == "Projekt"
+    ]
+
+
+@pytest.mark.parametrize("later", [run.sweep, run.poll])
+@pytest.mark.parametrize("night_between", [False, True])
+def test_new_folder_on_the_name_of_a_renamed_one_starts_empty(
+    world, monkeypatch, night_between, later
+):
+    """Meyer becomes "Meyer, Anna", then a new Meyer is created: Anna's notes stay out of it."""
+    volume = world.test_locations.volume("Projekt")
+    (volume / "_volume_marker").rmdir()
+    world.test_locations.config_change(
+        {"storage": {"sources": [_source("Projekt", without_number="as_case"), _source("Angebot")]}}
+    )
+    meyer = world.case("Projekt", "Meyer", {"Anna.txt": "Anna\n"})
+    run.sweep(world.config)
+    with (_dossier(world, "Meyer") / "_Notes.md").open("a", encoding="utf-8") as notes:
+        notes.write("\nNotiz zu Anna\n")
+
+    def content() -> dict[str, bytes]:
+        old = _dossier(world, "Meyer")
+        names = ("_Notes.md", "_Document_Index.md")
+        return {name: (old / name).read_bytes() for name in names}
+
+    of_anna, beforehand = dossier_key.read(_dossier(world, "Meyer")), content()
+    meyer.rename(volume / "Meyer, Anna")
+    if night_between:
+        # Unused for years: the poll sees the renamed folder but does not read it again.
+        for path in (volume / "Meyer, Anna" / "Anna.txt", volume / "Meyer, Anna"):
+            test_locations.time_set(path, test_locations.EXAMPLE_TIME.replace(year=2020))
+        run.sweep(world.config)
+        assert ("NL-03", "Meyer", "wohl umbenannt in Meyer, Anna") in _reconcile_hits(world)
+    world.case("Projekt", "Meyer", {"Bernd.txt": "Bernd\n"})
+    test_locations.time_set(meyer, test_locations.EXAMPLE_TIME + timedelta(days=1))
+
+    listed = []
+    real = case_read.list_files
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            case_read, "list_files", lambda f, **m: listed.append(f.folder_name) or real(f, **m)
+        )
+        result = later(world.config)
+
+    if night_between:
+        assert result.was_read == ("Projekt Meyer",) and result.overlooked == ()
+        if later is run.poll:
+            assert set(listed) == {"Meyer"}
+
+    assert dossier_key.read(_dossier(world, "Meyer")) == of_anna and content() == beforehand
+    dossiers = world.dossiers("Projekt")
+    (new,) = set(dossiers) - {"Meyer", "Meyer, Anna"}
+    assert dossier_key.read(_dossier(world, new)).folder_name == "Meyer"
+    assert "Notiz zu Anna" not in (_dossier(world, new) / "_Notes.md").read_text(encoding="utf-8")
+    index = (_dossier(world, new) / "_Document_Index.md").read_text(encoding="utf-8")
+    assert "Bernd.txt" in index and "Anna.txt" not in index
+    expected = [("NL-03", "Meyer", "wohl umbenannt in Meyer, Anna")]
+    assert _reconcile_hits(world) == expected
+
+    (meyer / "Neu.txt").write_text("Neu\n", encoding="utf-8")
+    assert run.sweep(world.config).was_read
+    assert world.dossiers("Projekt") == dossiers and content() == beforehand
+    assert "Neu.txt" in (_dossier(world, new) / "_Document_Index.md").read_text(encoding="utf-8")
+    assert _reconcile_hits(world) == expected
+
+
+@pytest.mark.parametrize("later", [run.sweep, run.poll])
+def test_same_identifier_on_another_volume_is_no_rename(world, monkeypatch, later):
+    """Every file system counts its own identifiers: 1001 is restored, 2001 was always there."""
+    second = world.test_locations.file_store / "Zweites"
+    volumes = world.test_locations.config_read()["machine"]["volumes"]
+    world.test_locations.config_change(
+        {"machine": {"volumes": [*volumes, {"type": "Projekt", "path": str(second)}]}}
+    )
+    halle = world.case("Projekt", "1001 Halle")
+    (second / "2001 Lager").mkdir(parents=True)
+    (second / "2001 Lager" / "a.txt").write_text("Lager\n", encoding="utf-8")
+    for path in (second / "2001 Lager" / "a.txt", second / "2001 Lager"):
+        test_locations.time_set(path, test_locations.EXAMPLE_TIME.replace(year=2020))
+    identifiers = {"1001 Halle": "257", "2001 Lager": "257"}
+    real = file_store.subfolder
+    monkeypatch.setattr(
+        file_store,
+        "subfolder",
+        lambda path: tuple(
+            dataclasses.replace(o, identifier=identifiers.get(o.name, o.identifier))
+            for o in real(path)
+        ),
+    )
+    run.sweep(world.config)
+    dossiers = world.dossiers("Projekt")
+    identifiers["1001 Halle"] = "300"
+    test_locations.time_set(halle, test_locations.EXAMPLE_TIME + timedelta(days=1))
+
+    later(world.config)
+
+    assert world.dossiers("Projekt") == dossiers
+    assert _in_keys(world)["1001 Halle"] == "300"
+
+
+def test_all_folders_restored_with_new_identifiers_and_times_keep_their_dossiers(world):
+    cases = _anna_and_max(world)
+    names = world.dossiers("Projekt")
+    _restore_backup(world)
+    for days, case in enumerate(cases, start=5):
+        test_locations.time_set(case, test_locations.EXAMPLE_TIME + timedelta(days=days))
+
+    run.sweep(world.config)
+
+    assert world.dossiers("Projekt") == names
+    assert _in_keys(world) == {name: _identifiers(world)[name] for name in names}
+
+
+def _swap_identifiers(monkeypatch, one: str, other: str) -> None:
+    """A new server that gives each of the two folders the number the other one had."""
+    real = file_store.subfolder
+    new = {one: other, other: one}
+    monkeypatch.setattr(
+        file_store,
+        "subfolder",
+        lambda path: tuple(
+            dataclasses.replace(o, identifier=new.get(o.identifier, o.identifier))
+            for o in real(path)
+        ),
+    )
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_after_a_restored_backup_the_sweep_restores_the_protection(world, swap):
+    anna, max_ = _anna_and_max(world)
+    _restore_backup(world)
+
+    assert run.sweep(world.config).was_read == ()
+
+    keys = _in_keys(world)
+    assert keys == {name: _identifiers(world)[name] for name in (anna.name, max_.name)}
+    beforehand = {name: dossier_key.read(_dossier(world, name)) for name in keys}
+    anna.rename(world.test_locations.file_store / "weggelegt")
+    max_.rename(anna)
+    if swap:
+        (world.test_locations.file_store / "weggelegt").rename(max_)
+
+    result = run.sweep(world.config)
+
+    assert len(result.was_read) == (2 if swap else 1)
+    assert {name: dossier_key.read(_dossier(world, name)) for name in keys} == beforehand
+    new = set(world.dossiers("Projekt")) - set(keys)
+    assert len(new) == len(result.was_read)
+    for name in new:
+        assert "Notiz zu" not in (_dossier(world, name) / "_Notes.md").read_text(encoding="utf-8")
+
+
+def test_after_a_move_with_overlapping_identifiers_the_dossiers_stay(world, monkeypatch):
+    anna, max_ = _anna_and_max(world)
+    dossier_ids = {
+        case.name: dossier_key.read(_dossier(world, case.name)).dossier_id for case in (anna, max_)
+    }
+    old = _identifiers(world)
+    _swap_identifiers(monkeypatch, old[anna.name], old[max_.name])
+
+    assert run.sweep(world.config).was_read == ()
+    assert _in_keys(world) == {anna.name: old[max_.name], max_.name: old[anna.name]}
+
+    for case in (anna, max_):
+        (case / "Neu.txt").write_text("Neu\n", encoding="utf-8")
+    assert len(run.sweep(world.config).was_read) == 2
+    assert {
+        name: dossier_key.read(_dossier(world, name)).dossier_id
+        for name in world.dossiers("Projekt")
+    } == dossier_ids
+
+
+@pytest.mark.parametrize("same_time", [False, True])
+def test_identifier_of_a_due_folder_does_not_go_into_the_dossier_on_its_path(
+    world, monkeypatch, same_time
+):
+    """Moved up right after the restore: other files, so the folder proves nothing by itself."""
+    anna, max_ = _anna_and_max(world)
+    _restore_backup(world)
+    of_anna = dossier_key.read(_dossier(world, anna.name))
+    anna.rename(world.test_locations.file_store / "weggelegt")
+    max_.rename(anna)
+    if same_time:
+        test_locations.time_set(anna, test_locations.EXAMPLE_TIME)
+
+    def not_read(*_args, **_more):
+        raise domain.Environment("nicht lesbar")
+
+    monkeypatch.setattr(case_read, "read", not_read)
+
+    assert len(run.sweep(world.config).failed) == 1
+    assert dossier_key.read(_dossier(world, anna.name)) == of_anna
+
+
+def test_poll_neither_reads_nor_writes_the_key_of_an_unchanged_case(world, monkeypatch):
+    _anna_and_max(world)
+    _restore_backup(world)
+    beforehand = _in_keys(world)
+    listed = []
+    real = case_read.list_files
+    monkeypatch.setattr(case_read, "list_files", lambda *a, **m: listed.append(1) or real(*a, **m))
+
+    def forbidden(*_args, **_more):
+        raise AssertionError("kein Zugriff erwartet")
+
+    with monkeypatch.context() as patch:
+        for name in ("read", "read_all", "write"):
+            patch.setattr(dossier_key, name, forbidden)
+        result = run.poll(world.config)
+
+    assert result.outcome is run.Outcome.FINISHED and len(listed) == 2
+    assert _in_keys(world) == beforehand
+
+
+def test_key_not_writable_costs_a_log_line_the_next_case_goes_on(world, monkeypatch, caplog):
+    anna, max_ = _anna_and_max(world)
+    _restore_backup(world)
+    old = _in_keys(world)
+    real = dossier_key.write
+
+    def write(dossier, key):
+        if dossier.name == anna.name:
+            raise PermissionError(13, "Zugriff verweigert")
+        return real(dossier, key)
+
+    monkeypatch.setattr(dossier_key, "write", write)
+
+    with caplog.at_level(logging.WARNING):
+        result = run.sweep(world.config)
+
+    assert result.outcome is run.Outcome.FINISHED
+    assert _in_keys(world) == {
+        anna.name: old[anna.name],
+        max_.name: _identifiers(world)[max_.name],
+    }
+    (line,) = [r.getMessage() for r in caplog.records if "identifier" in r.getMessage()]
+    assert anna.name in line and "Zugriff verweigert" in line
+
+
+def test_sweep_passes_over_an_unchanged_free_folder(world):
+    general = _free_folder_config(world)
+    (general / "Vorlagen").mkdir()
+    (general / "Vorlagen" / "Kopf.txt").write_text("Briefkopf\n", encoding="utf-8")
+    world.case("Projekt", "1001_Halle")
+    assert len(run.sweep(world.config).was_read) == 2
+
+    result = run.sweep(world.config)
+
+    assert result.outcome is run.Outcome.FINISHED and result.was_read == ()
+    unit = world.test_locations.memory / "Allgemein" / "Vorlagen"
+    assert unit.is_dir() and not dossier_key.file(unit).exists()
 
 
 # === Looking up the case =========================================================================
@@ -369,6 +702,246 @@ def test_free_folder_is_found_under_its_name(world):
         assert sorted(p.name for p in unit.iterdir()) == [dossier_sheets.DOCUMENT_INDEX]
     assert world.dossiers("Projekt") == []
     assert world.read("Hausordnung").outcome is run.Outcome.UNKNOWN
+
+
+@pytest.mark.parametrize("cases_first", [True, False])
+def test_two_sources_on_one_path_each_exclude_the_folders_of_the_other(world, cases_first):
+    """One volume for everything, in both orders of the sources: every folder is read completely,
+    and the next run reads nothing anew."""
+    path = world.test_locations.file_store / "Ganz"
+    projects = _source("Projekt", collection_folder=[{"pattern": "^Projekte$"}])
+    sources = [
+        {**projects, "exclude": ["Verwaltung"]},
+        {"type": "Allgemein", "only_text": True, "exclude": ["Projekte"]},
+    ]
+    world.test_locations.config_change(
+        {
+            "machine": {"volumes": [{"type": s["type"], "path": str(path)} for s in sources]},
+            "storage": {"sources": sources if cases_first else sources[::-1]},
+        }
+    )
+    _write(path, "Projekte/4711 Halle/Brief.txt", "Projekte/4711 Halle/Plan/g.txt")
+    _write(path, "Verwaltung/V.txt", "Verwaltung/Unter/u.txt")
+
+    run.sweep(world.config)
+    note = world.test_locations.memory / "Allgemein" / "Verwaltung" / "Notiz.md"
+    note.write_text("von Hand\n", encoding="utf-8")
+
+    for _ in range(2):
+        assert run.sweep(world.config).was_read == ()
+        assert note.is_file()
+    work_dir = world.test_locations.work_dir
+    files = {
+        entry.header.folder_name: [d.rel_path for d in manifest.read(work_dir, dossier_id).files]
+        for dossier_id, entry in manifest.stock(work_dir).items()
+    }
+    assert files == {
+        "Projekte/4711 Halle": ["Brief.txt", "Plan/g.txt"],
+        "Verwaltung": ["Unter/u.txt", "V.txt"],
+    }
+
+
+# === Loose files in open volumes =================================================================
+
+
+def _open_volumes(world: World, *names: str, **project) -> list[Path]:
+    """The volumes `names` (paths below the file store) without cases, next to that of the cases."""
+    (world.test_locations.volume("Projekt") / "_volume_marker").rmdir()
+    world.case("Projekt", "1001_Halle")
+    volumes = [world.test_locations.file_store.joinpath(*name.split("/")) for name in names]
+    for volume in volumes:
+        volume.mkdir(parents=True, exist_ok=True)
+    projects = {"type": "Projekt", "path": str(world.test_locations.volume("Projekt"))}
+    own = [{"type": "Allgemein", "path": str(volume)} for volume in volumes]
+    world.test_locations.config_change(
+        {
+            "machine": {"volumes": [projects, *own]},
+            "storage": {
+                "sources": [
+                    _source("Projekt", **project),
+                    {"type": "Allgemein", "only_text": True},
+                ]
+            },
+        }
+    )
+    return volumes
+
+
+def _write(folder: Path, *names: str) -> None:
+    for name in names:
+        file = folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"Inhalt von {name}\n", encoding="utf-8")
+
+
+def _stock(world: World) -> dict[str, list[str]]:
+    """Per free folder the paths of its files, from the manifests."""
+    work_dir = world.test_locations.work_dir
+    return {
+        entry.header.folder_name: [d.rel_path for d in manifest.read(work_dir, dossier_id).files]
+        for dossier_id, entry in manifest.stock(work_dir).items()
+        if entry.header.dossier is None
+    }
+
+
+def test_loose_files_in_an_open_volume_become_one_more_free_folder(world):
+    (volume,) = _open_volumes(world, "Austausch")
+    _write(volume, "Preisliste.txt", "Notiz.txt", "Rechnungen/R1.txt")
+    _write(volume, "Thumbs.db", "~$Brief.docx")
+
+    assert len(run.sweep(world.config).was_read) == 3
+
+    assert _stock(world) == {
+        "Austausch (lose Dateien)": ["Notiz.txt", "Preisliste.txt"],
+        "Rechnungen": ["R1.txt"],
+    }
+    unit = world.test_locations.memory / "Allgemein" / "Austausch (lose Dateien)"
+    assert (unit / dossier_sheets.DOCUMENT_INDEX).is_file()
+    assert run.sweep(world.config).was_read == ()
+    assert run.poll(world.config).was_read == ()
+    assert world.read("Austausch (lose Dateien)").outcome is run.Outcome.WAS_READ
+
+
+def test_only_system_files_make_no_entry(world):
+    (volume,) = _open_volumes(world, "Austausch")
+    _write(volume, "Thumbs.db", "desktop.ini", ".DS_Store", "~$Brief.docx", "Rechnungen/R1.txt")
+    run.sweep(world.config)
+    assert list(_stock(world)) == ["Rechnungen"]
+
+
+@pytest.mark.parametrize("without_number", ["omit", "general"])
+def test_loose_files_next_to_cases_make_no_entry(world, without_number):
+    (volume,) = _open_volumes(world, "Austausch", without_number=without_number)
+    _write(volume, "Rechnungen/R1.txt")
+    _write(world.test_locations.volume("Projekt"), "Lose.txt")
+    run.sweep(world.config)
+    assert list(_stock(world)) == ["Rechnungen"]
+
+
+def test_loose_files_of_a_second_volume_are_named_only_after_it(world):
+    first, second = _open_volumes(world, "Austausch", "Scans")
+    _write(first, "Rechnungen/R1.txt")
+    _write(second, "S1.txt", "Neu/S2.txt")
+    run.sweep(world.config)
+    assert _stock(world) == {
+        "Rechnungen": ["R1.txt"],
+        "Scans – Neu": ["S2.txt"],
+        "Scans (lose Dateien)": ["S1.txt"],
+    }
+
+
+def _name_volumes(world: World, *names: str) -> None:
+    """Gives the open volumes these names in the config."""
+    projects, *own = world.test_locations.config_read()["machine"]["volumes"]
+    named = [{**volume, "name": name} for volume, name in zip(own, names, strict=True)]
+    world.test_locations.config_change({"machine": {"volumes": [projects, *named]}})
+
+
+@pytest.mark.parametrize(
+    "name, label",
+    [
+        ("P:", "P_"),
+        ('Büro "Süd"?', "Büro _Süd__"),
+        ("\\\\srv\\Daten", "__srv_Daten"),
+        ("../x", ".._x"),
+    ],
+)
+def test_volume_name_with_forbidden_characters_stops_no_run(world, name, label):
+    first, second = _open_volumes(world, "Austausch", "Scans")
+    _name_volumes(world, name, f"{name}2")
+    _write(first, "Lose.txt", "Rechnungen/R1.txt")
+    _write(second, "S1.txt", "Neu/S2.txt")
+
+    result = run.sweep(world.config)
+
+    assert result.outcome is run.Outcome.FINISHED, result.notice
+    assert world.dossiers("Projekt") == ["1001_Halle"]
+    assert _stock(world) == {
+        f"{label} (lose Dateien)": ["Lose.txt"],
+        "Rechnungen": ["R1.txt"],
+        f"{label}2 – Neu": ["S2.txt"],
+        f"{label}2 (lose Dateien)": ["S1.txt"],
+    }
+    assert run.sweep(world.config).was_read == ()
+
+
+def test_the_volume_reported_as_second_is_the_one_skipped(world):
+    """What `vbkb check` and the structure test say about equal names is what happens."""
+    first, second, third = _open_volumes(world, "Offen", "Scans", "Neu", without_number="general")
+    _name_volumes(world, "", "projekte", "Daten")
+    projects = world.test_locations.volume("Projekt")
+    _write(projects, "Vorlagen/P1.txt")
+    _write(first, "Muster/M1.txt")
+    _write(second, "Vorlagen/S1.txt", "Preise/S2.txt")
+    _write(third, "Vorlagen/N1.txt")
+    location, rules = locations.compose(world.round), world.round.value("storage.sources")
+    volumes = [v for s in location.sources for v in s.volumes if v.type == s.type]
+
+    run.sweep(world.config)
+
+    (same,) = name_rule.same_label(volumes, rules)
+    assert (same.volume.path, [v.path for v in same.folders]) == (second, [projects])
+    assert _stock(world) == {
+        f"{projects.name} – Vorlagen": ["P1.txt"],
+        "projekte – Preise": ["S2.txt"],
+        "Daten – Vorlagen": ["N1.txt"],
+        "Muster": ["M1.txt"],
+    }
+
+
+def test_real_folder_with_the_name_of_the_entry_wins(world, caplog):
+    (volume,) = _open_volumes(world, "Austausch")
+    _write(volume, "Lose.txt", "Austausch (lose Dateien)/x.txt")
+    with caplog.at_level(logging.WARNING):
+        result = run.sweep(world.config)
+    assert result.outcome is run.Outcome.FINISHED
+    assert _stock(world) == {"Austausch (lose Dateien)": ["x.txt"]}
+    assert any("FREE FOLDER DUPLICATE" in r.getMessage() for r in caplog.records)
+
+
+def test_open_volume_inside_another_open_volume(world):
+    _, inner = _open_volumes(world, "Daten", "Daten/Scans")
+    _write(inner, "S1.txt", "Neu/S2.txt")
+    run.sweep(world.config)
+    assert _stock(world) == {
+        "Scans": ["Neu/S2.txt", "S1.txt"],
+        "Scans – Neu": ["S2.txt"],
+        "Scans (lose Dateien)": ["S1.txt"],
+    }
+
+
+def test_new_subfolder_does_not_recognize_the_loose_files_again(world, monkeypatch):
+    (volume,) = _open_volumes(world, "Austausch")
+    _write(volume, "Notiz.txt", "Rechnungen/R1.txt")
+    run.sweep(world.config)
+    _write(volume, "Neu/N1.txt")
+    read = []
+    real = reader.read
+    monkeypatch.setattr(
+        reader, "read", lambda path, *a, **m: read.append(Path(path).name) or real(path, *a, **m)
+    )
+
+    run.sweep(world.config)
+
+    assert read == ["N1.txt"]
+    assert _stock(world)["Austausch (lose Dateien)"] == ["Notiz.txt"]
+
+
+def test_volume_excluded_as_a_whole_makes_no_entry(world):
+    (volume,) = _open_volumes(world, "Austausch")
+    _write(volume, "Notiz.txt", "Rechnungen/R1.txt")
+    world.test_locations.config_change(
+        {
+            "storage": {
+                "sources": [
+                    _source("Projekt"),
+                    {"type": "Allgemein", "only_text": True, "exclude": ["**"]},
+                ]
+            }
+        }
+    )
+    assert run.sweep(world.config).outcome is run.Outcome.FINISHED
+    assert _stock(world) == {}
 
 
 # === Lock, start check, config ===================================================================

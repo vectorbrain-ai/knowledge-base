@@ -18,14 +18,19 @@ from pathlib import PurePath
 from typing import Any, Protocol, TypeVar
 
 from vbkb import domain
+from vbkb.base import rel_path_text
 from vbkb.config import locations
 
 UNKNOWN = "unknown"
 STAR = "*"
 DOUBLE_STAR = "**"
+# Files of the operating system that make no loose files. Never applied to cases: their file lists
+# would change and every case would be read anew.
+NOT_COUNTED = frozenset({"thumbs.db", "desktop.ini", ".ds_store"})
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 _SEPARATOR = re.compile(r"[\\/]+")
+_FORBIDDEN = re.compile(r'[<>:"|?*\x00-\x1f]')  # in folder names under Windows, without slashes
 _T = TypeVar("_T")
 
 Source = Mapping[str, Any]
@@ -80,19 +85,27 @@ def parts(rel_path: str) -> tuple[str, ...]:
     return tuple(part for part in _SEPARATOR.split(rel_path) if part)
 
 
+def filed_under(folder_name: str) -> str:
+    """The folders above the case for display, "2024 › Meyer, Anna"; empty without one."""
+    return " › ".join(parts(folder_name)[:-1])
+
+
+def _comparable_parts(rel_path: str) -> tuple[str, ...]:
+    return tuple(rel_path_text.comparable(part) for part in parts(rel_path))
+
+
 def exclude_members(entry: str) -> tuple[str, ...]:
-    """The segments of an entry in `exclude`, lowercase; `**` several times
+    """The segments of an entry in `exclude`, comparable; `**` several times
     in a row counts as once."""
     members: list[str] = []
-    for part in parts(entry):
-        part = part.casefold()
+    for part in _comparable_parts(entry):
         if not (part == DOUBLE_STAR and members and members[-1] == DOUBLE_STAR):
             members.append(part)
     return tuple(members)
 
 
 def member_fits(pattern: str, name: str) -> bool:
-    """Whether a folder name (lowercase) fits a segment that is not `**`."""
+    """Whether a folder name (`rel_path_text.comparable`) fits a segment that is not `**`."""
     return pattern == STAR or pattern == name
 
 
@@ -129,9 +142,9 @@ def split(folder_name: str, sources: Sequence[Source], kind: str | None = None) 
     With a known type its pattern applies, and the type stays even without a hit. Without a
     type or
     with an unknown type the first source by rank whose pattern hits applies; otherwise
-    `UNKNOWN`.
+    `UNKNOWN`. Number and name come in normal Unicode form.
     """
-    member = (parts(folder_name) or ("",))[-1]
+    member = rel_path_text.normal((parts(folder_name) or ("",))[-1])
     own = source_from(sources, kind) if kind is not None else None
     if own is not None:
         return _hit(member, own) or Name(type=own["type"], number=None, name=_display(member, own))
@@ -149,9 +162,10 @@ def _hit(member: str, source: Source) -> Name | None:
     pattern = source["number_pattern"]
     if not pattern:
         return None
-    expression = re.compile(pattern)
+    expression = re.compile(rel_path_text.normal(pattern))
     if "number" not in expression.groupindex:
         return None
+    member = rel_path_text.normal(member)
     hit = expression.match(member)
     if hit is None or not hit.group("number"):
         return None
@@ -178,11 +192,12 @@ def _display(text: str, source: Source) -> str:
 
 def collection_folder(name: str, source: Source) -> CollectionFolder | None:
     """The first collection folder rule of the source whose pattern hits at the start (case
-    irrelevant)."""
+    and Unicode form irrelevant)."""
+    name = rel_path_text.normal(name)
     for rule in source["collection_folder"]:
         if not rule["pattern"]:
             continue
-        hit = re.match(rule["pattern"], name, re.IGNORECASE)
+        hit = re.match(rel_path_text.normal(rule["pattern"]), name, re.IGNORECASE)
         if hit is not None:
             return CollectionFolder(
                 depth=rule["depth"],
@@ -214,46 +229,116 @@ def classify(folder_name: str, source: Source) -> Verdict:
     )
 
 
-def is_case_rel_path(kind: str, rel_path: str, sources: Sequence[Source]) -> bool:
-    """Whether a path below the root of a type is a case or a free folder.
+def place(members: tuple[str, ...], source: Source | None) -> tuple[Verdict | None, bool]:
+    """What a listed folder is and whether reading in reads it by itself.
 
-    A collection folder itself and its intermediate levels never, a folder without a number
-    by
-    `without_number`. Unknown type: yes, so that nothing is concealed. Before
-    `starting_at_year`
-    yes (a request finds it).
+    On the source of the free folders every one is a free folder. Otherwise a candidate is a
+    first-level folder that is not a collection folder, or one exactly `depth` levels below
+    a collection folder; collection folders and intermediate levels are nothing. Below a
+    collection folder before `starting_at_year` or with `only_known` nothing is read by itself,
+    the collection folder included.
     """
-    source = source_from(sources, kind)
-    if source is None or source["only_text"]:
-        return True
-    members = parts(rel_path)
-    if not members:
-        return False
+    if source is None or not members:
+        return None, True
+    if source["only_text"]:
+        return Verdict.FREE_FOLDER, True
     rule = collection_folder(members[0], source)
-    if rule is not None:
-        if len(members) - 1 != rule.depth:
-            return False
-    elif len(members) != 1:
-        return False
-    return classify(members[-1], source) is not Verdict.WITHOUT_NUMBER
+    depth = 0 if rule is None else rule.depth
+    from_itself = rule is None or (rule.from_itself and not rule.only_known)
+    if len(members) - 1 != depth:
+        return None, from_itself
+    return classify(members[-1], source), from_itself
 
 
 # --- Free folders -------------------------------------------------------------------------------
 
 
+def volume_label(volume: locations.Volume) -> str:
+    """What a volume is called: its name in the config, otherwise its folder, otherwise (a share or
+    a drive without a folder) the share or the drive letter. What no folder name may contain becomes
+    `_`, otherwise the memory refuses the name and the whole run fails; slashes stay where they
+    separate folders; in a path the memory refuses they become `_` too."""
+    path = volume.path
+    label = volume.name or path.name or (parts(path.drive) or ("",))[-1].rstrip(":")
+    label = _FORBIDDEN.sub("_", label)
+    if any(not part.strip() or part in (".", "..") for part in re.split(r"[\\/]", label)[:-1]):
+        return re.sub(r"[\\/]", "_", label)  # the memory refuses such a path, e.g. a network path
+    return label
+
+
 def unit(rule: Source, source: locations.Source, volume: locations.Volume, rel_path: str) -> Name:
     """Name and number of a free folder of the `only_text` source.
 
-    On the first own volume it is named like its path, otherwise "<volume> – <path>"; the
-    volume is named after its name in the config, without a name after its root folder.
+    On the first own volume it is named like its path, otherwise "<volume> – <path>"
+    (`volume_label`).
     The number is the key prefix of the source before the name.
     """
     own = [vol for vol in source.volumes if vol.type == source.type]
     if own and volume == own[0]:
         name = rel_path
     else:
-        name = f"{volume.name or volume.path.name} – {rel_path}"
+        name = f"{volume_label(volume)} – {rel_path}"
     return Name(type=rule["type"], number=rule["key_prefix"] + name, name=name)
+
+
+def unit_names(
+    rule: Source, source: locations.Source, path: PurePath
+) -> dict[str, locations.Volume]:
+    """What the folder `path` is called today as a free folder: one name per volume above it."""
+    return {
+        unit(rule, source, volume, path.relative_to(volume.path).as_posix()).name: volume
+        for volume in source.volumes
+        if volume.path in path.parents
+    }
+
+
+@_fixed
+class SameLabel:
+    """A volume called like some that are read before it. Of two free folders with the same name
+    only the first is read, so folders or loose files of this one can stay unread.
+
+    `folders`: the earlier volumes with the same label before their folders; `loose_files`: those
+    with the same name for their loose files.
+    """
+
+    volume: locations.Volume
+    folders: tuple[locations.Volume, ...]
+    loose_files: tuple[locations.Volume, ...]
+
+    @property
+    def others(self) -> tuple[locations.Volume, ...]:
+        return tuple(dict.fromkeys((*self.folders, *self.loose_files)))
+
+
+def same_label(volumes: Iterable[locations.Volume], sources: Sequence[Source]) -> list[SameLabel]:
+    """The volumes whose label (case irrelevant, as when reading in) an earlier one has too, in the
+    order of reading in. Only where both really use it: before folders (see `unit`) all but the
+    first own volume of the `only_text` source, for loose files only its own ones. The same path
+    given twice does not count, nothing stays unread there.
+    """
+    if not any(source["only_text"] for source in sources):
+        return []
+    volumes = list(volumes)
+    found = []
+    folders: dict[str, list[locations.Volume]] = {}
+    loose_files: dict[str, list[locations.Volume]] = {}
+    for source in sources:
+        if not source["only_text"] and source["without_number"] != "general":
+            continue
+        own = [volume for volume in volumes if volume.type == source["type"]]
+        for volume in own:
+            label = volume_label(volume).casefold()  # as in `run.selection`
+            earlier: list[tuple[locations.Volume, ...]] = []
+            for users, used in (
+                (folders, not source["only_text"] or volume != own[0]),
+                (loose_files, source["only_text"]),
+            ):
+                before = users.setdefault(label, []) if used else []
+                earlier.append(tuple(other for other in before if other.path != volume.path))
+                before.append(volume)
+            if any(earlier):
+                found.append(SameLabel(volume=volume, folders=earlier[0], loose_files=earlier[1]))
+    return found
 
 
 def without_duplicates(pairs: Iterable[tuple[str, _T]]) -> tuple[list[_T], list[str]]:
@@ -293,16 +378,17 @@ def sort(cases: Iterable[domain.Case], sources: Sequence[Source]) -> list[domain
 
 
 def find(cases: Iterable[domain.Case], text: str) -> tuple[domain.Case, ...]:
-    """All cases whose number, folder name or last segment is exactly `text`, by
-    folder name. The number is only a search word: several hits are possible."""
-    search = text.strip()
+    """All cases whose number, folder name or last segment is exactly `text` (Unicode form
+    irrelevant), by folder name. The number is only a search word: several hits are possible."""
+    search = rel_path_text.normal(text.strip())
     if not search:
         return ()
-    hit = [
-        case
-        for case in cases
-        if search in (case.number, case.folder_name, (parts(case.folder_name) or ("",))[-1])
-    ]
+    hit = []
+    for case in cases:
+        folder_name = rel_path_text.normal(case.folder_name)
+        number = rel_path_text.normal(case.number or "")
+        if search in (number, folder_name, (parts(folder_name) or ("",))[-1]):
+            hit.append(case)
     return tuple(sorted(hit, key=lambda case: case.folder_name))
 
 
@@ -314,8 +400,8 @@ class Checker:
     """Blocklist and exclusion list of a volume: if a folder is hit, it is missing together
     with all below it.
 
-    Paths apply from the root of the volume, per segment, case irrelevant. An exclusion may
-    carry `*`
+    Paths apply from the root of the volume, per segment, case and Unicode form irrelevant. An
+    exclusion may carry `*`
     for exactly one folder name and `**` for any number of levels (`**/Personal`: every
     folder `Personal`, however deep). A lock hits its path or its identifier, the
     identifier also after renaming and moving, but never a copy (other identifier).
@@ -329,11 +415,12 @@ class Checker:
     def __call__(self, folder: FolderImage) -> bool:
         """For the file store: whether a folder (full path, identifier) is excluded."""
         rel_path = PurePath(folder.path).relative_to(self.root)
-        return self._match(tuple(part.casefold() for part in rel_path.parts), folder.identifier)
+        members = tuple(rel_path_text.comparable(part) for part in rel_path.parts)
+        return self._match(members, folder.identifier if self.lock_identifiers else None)
 
     def match(self, rel_path: str, identifier: str | None = None) -> bool:
         """Whether a path from the root (with `/` or `\\`) with this identifier is excluded."""
-        return self._match(tuple(part.casefold() for part in parts(rel_path)), identifier)
+        return self._match(_comparable_parts(rel_path), identifier)
 
     def _match(self, members: tuple[str, ...], identifier: str | None) -> bool:
         if identifier and identifier in self.lock_identifiers:
@@ -364,9 +451,7 @@ def checker(
     )
     own = [lock for lock in blocklist if lock["type"] == kind]
     lock_rel_paths = tuple(
-        members
-        for lock in own
-        if (members := tuple(part.casefold() for part in parts(lock["rel_path"])))
+        members for lock in own if (members := _comparable_parts(lock["rel_path"]))
     )
     identifiers = frozenset(lock["identifier"] for lock in own if lock["identifier"])
     if not (excludes or lock_rel_paths or identifiers):

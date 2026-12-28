@@ -214,6 +214,13 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 name="blocklist",
                 fields=(_field("storage.blocklist"),),
             ),
+            domain.AdminSection(
+                name="structure",
+                fields=(
+                    _field("structure.office_words"),
+                    _field("structure.template_words"),
+                ),
+            ),
         ),
     ),
     domain.AdminPage(
@@ -247,6 +254,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
             domain.AdminSection(
                 name="series",
                 fields=(
+                    _field("read.series_enabled"),
                     _field("read.threshold_series"),
                     _field("read.threshold_series_folder"),
                     _field("read.series_sample", advanced=True),

@@ -130,24 +130,70 @@ def list_files(
     """The files of the case with date and size; ignored names and `_Notes.md` are missing,
     blocked and excluded subfolders are not entered. Not readable: `Environment`.
 
-    Blocks and exclusions are those of the volume on which the folder lies (a free folder can lie
-    on the volume of another type); without a matching volume those of the type of the folder.
+    Blocks and exclusions are those of the volume the folder is read from (`volume_root`): a free
+    folder can lie on the volume of another type.
+    For the loose files of a volume only the files directly in it, no subfolder.
     """
+    location = locations.compose(round_)
     root = Path(folder.path)
-    for _ in name_rule.parts(folder.folder_name):
-        root = root.parent
-    volume = locations.compose(round_).volume(root)
+    if dossier_assignment.loose_volume(folder.type, folder.folder_name, root, location) is not None:
+        return file_store.FileList(
+            folder_time=file_store.folder(root).time,  # before the list, as in `file_list`
+            folder=(),
+            files=loose_files(root, round_=round_),
+        )
+    volume = volume_root(folder.type, folder.folder_name, root, round_=round_)
     checker = name_rule.checker(
-        volume.type if volume is not None else folder.type,
-        root,
+        volume.type,
+        volume.path,
         round_.value("storage.sources"),
         round_.value("storage.blocklist"),
     )
     return file_store.file_list(
         Path(folder.path),
-        ignore=[*round_.value("read.ignore_file_names"), human_task.NOTES],
+        ignore=ignored(round_),
         excluded=checker,
     )
+
+
+def volume_root(
+    folder_type: str, folder_name: str, path: Path, *, round_: settings.Settings
+) -> locations.Volume:
+    """The volume a case or free folder is read from. The path alone does not tell, a volume can lie
+    in another one and two sources can share one path. The name of a case is its path below the
+    root, its volume one of its own type. For a free folder it is the volume that gives it this
+    name today, otherwise the innermost one above it, on a shared path that of its own source: the
+    name of a volume may contain a slash, so the segments do not count. Never the folder itself,
+    which can be a volume of its own by now."""
+    root = Path(path)
+    location = locations.compose(round_)
+    source = location.source(folder_type)
+    if source is not None and source.dossier_folder is None:
+        rule = name_rule.source_from(round_.value("storage.sources"), source.type)
+        today = name_rule.unit_names(rule, source, root)
+        if folder_name in today:
+            return today[folder_name]
+        above = location.volume(root.parent)
+        if above is not None:
+            same = [volume for volume in source.volumes if volume.path == above.path]
+            # Its own volumes come first. Only the first of all puts no name before its folders,
+            # so a former name with one before it is more likely from the last.
+            plain = folder_name == root.relative_to(above.path).as_posix()
+            return same[0 if plain else -1] if same else above
+    for _ in name_rule.parts(folder_name):
+        root = root.parent
+    return locations.Volume(type=folder_type, path=root, name="")
+
+
+def loose_files(volume: Path, *, round_: settings.Settings) -> tuple[file_store.File, ...]:
+    """The files directly in a volume that count as loose files: without the ignored names,
+    `_Notes.md` and the files of the operating system. Not readable: `Environment`."""
+    return file_store.loose_files(volume, ignore=[*ignored(round_), *name_rule.NOT_COUNTED])
+
+
+def ignored(round_: settings.Settings) -> list[str]:
+    """The names of files that reading in leaves out everywhere: the ignored names, `_Notes.md`."""
+    return [*round_.value("read.ignore_file_names"), human_task.NOTES]
 
 
 def state(items: file_store.FileList) -> str:
@@ -168,10 +214,15 @@ def due(
     round_: settings.Settings,
 ) -> change.Reason | None:
     """Why the case has to be read (manifest missing, folder changed, rating differs,
-    file without result), or nothing."""
+    file without result), or nothing. A dossier renamed since the last read, or a folder now
+    under another main folder, counts as a changed folder: the AI round finds the dossier by the
+    type and name in the manifest."""
     old_ones = manifest.read(round_.start.work_dir, _dossier_id(assignment))
     manifest_state = None
     if old_ones is not None:
+        header = old_ones.header
+        if (header.dossier, header.type) != (assignment.dossier_name, assignment.folder.type):
+            return change.Reason.FOLDER_CHANGE
         manifest_state = change.ManifestState(
             folder_name=old_ones.header.folder_name,
             folder_time=old_ones.header.folder_time,
@@ -517,9 +568,13 @@ class _Read:
         name = self.folder.folder_name
         what = wording.text("heartbeat.document_index", name=name)
         with log.by_product(what, __name__, log_as=f"document index of {name}"):
+            path = Path(self.folder.path)
+            loose = dossier_assignment.loose_volume(
+                self.folder.type, name, path, locations.compose(self.round)
+            )
             text = document_index.create(
                 number=self.name.number,
-                folder_name=Path(self.folder.path).name,
+                folder_name=path.name if loose is None else name,
                 with_dossier=self.is_dossier,
                 state=self.was_read_around,
                 files=was_read.files,

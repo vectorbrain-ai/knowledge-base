@@ -407,7 +407,7 @@ def test_empty_subfolders_go_when_given_up(tmp_path):
     dossier = _dossier_with_subfolders(tmp_path, "Privat", "Privat/Tief", "Plaene")
 
     remove = dossier_sheets.empty_subfolder_remove(
-        dossier, lambda rel_path: rel_path.split("/")[0] == "Privat", PLACEHOLDER
+        dossier, lambda rel_path: rel_path.split("/")[0] == "Privat", [PLACEHOLDER]
     )
 
     assert remove == ("Privat/Tief", "Privat")
@@ -418,7 +418,7 @@ def test_empty_subfolders_go_when_given_up(tmp_path):
 def test_subfolders_without_task_stay(tmp_path):
     dossier = _dossier_with_subfolders(tmp_path, "Plaene")
 
-    assert dossier_sheets.empty_subfolder_remove(dossier, lambda _: False, PLACEHOLDER) == ()
+    assert dossier_sheets.empty_subfolder_remove(dossier, lambda _: False, [PLACEHOLDER]) == ()
 
     assert (dossier / "Plaene" / human_task.PLACEHOLDER).is_file()
 
@@ -428,7 +428,7 @@ def test_what_a_person_put_in_stays(tmp_path):
     (dossier / "Privat" / "Eigene Datei.md").write_text("Text\n", encoding="utf-8")
     (dossier / "Geaendert" / human_task.PLACEHOLDER).write_text("Mein Text\n", encoding="utf-8")
 
-    remove = dossier_sheets.empty_subfolder_remove(dossier, lambda _: True, PLACEHOLDER)
+    remove = dossier_sheets.empty_subfolder_remove(dossier, lambda _: True, [PLACEHOLDER])
 
     assert remove == ("Fremd",)
     assert (dossier / "Privat" / "Eigene Datei.md").is_file()
@@ -442,6 +442,6 @@ def test_parts_are_never_entered(tmp_path):
     parts = dossier_parts.parts_folder(dossier)
     (parts / "empty").mkdir(parents=True)
 
-    dossier_sheets.empty_subfolder_remove(dossier, lambda _: True, PLACEHOLDER)
+    dossier_sheets.empty_subfolder_remove(dossier, lambda _: True, [PLACEHOLDER])
 
     assert (parts / "empty").is_dir()
