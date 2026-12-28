@@ -329,6 +329,7 @@ _ENTRIES: dict[str, Entry] = {
     "read.series_outlier_share": _comma(0.5),
     "read.ocr_language": _text("eng"),
     "read.ocr_pages": _figure(30, smallest=0),
+    "read.deadline_page_s": _figure(60),
     "read.ocr_max_edge_inch": _comma(17),
     "read.scan_threshold_char": _figure(20),
     "read.text_max_char": _figure(10_000_000),

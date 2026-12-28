@@ -354,7 +354,7 @@ def test_scan_stops_at_the_page_limit(tmp_path, environment):
     values, programs = environment(read={"ocr_pages": 3})
     was_read = reader.read(_scan(tmp_path, "Scan.pdf", 5), values=values)
     assert _ocr_pages(was_read) == (1, 2, 3) and len(programs.from_("tesseract")) == 3
-    assert was_read.truncated and was_read.ocr_limit == 3
+    assert was_read.truncated and was_read.ocr_limit == 3 and not was_read.pages_failed
     assert was_read.warning == (
         "Nur die ersten 3 von 5 gescannten Seiten gelesen (Einstellung „Seiten je Scan“)"
     )
@@ -465,6 +465,308 @@ def test_page_limit_counts_only_pages_without_text_of_their_own(tmp_path, enviro
     assert was_read.warning == (
         "Nur die ersten 2 von 3 gescannten Seiten gelesen (Einstellung „Seiten je Scan“)"
     )
+
+
+def _tesseract_fails(programs: Programs, how: dict[int, Exception | int]) -> list[int]:
+    """Tesseract raises or ends with the return value named per page; returns the pages tried."""
+    tried: list[int] = []
+
+    def tesseract(command, folder):
+        number = int(Path(command[command.index("stdout") - 1]).stem.removeprefix("page_"))
+        tried.append(number)
+        failure = how.get(number)
+        if isinstance(failure, Exception):
+            raise failure
+        if failure is not None:
+            return processes.Result(failure, b"", f"broken {number}".encode())
+        return Programs.tesseract(command, folder)
+
+    programs.behavior["tesseract"] = tesseract
+    return tried
+
+
+def test_pages_tesseract_fails_on_are_named_and_the_others_stay(tmp_path, environment):
+    values, programs = environment()
+    tried = _tesseract_fails(programs, {1: 1, 3: processes.Timeout(["tesseract"], 600)})
+    was_read = reader.read(_scan(tmp_path, "Scan.pdf", 4), values=values)
+    assert tried == [1, 2, 3, 4]  # one attempt per page
+    assert _ocr_pages(was_read) == (2, 4)
+    assert was_read.warning == (
+        "Seiten nicht gelesen, weil die Zeit nicht reichte: 3 "
+        "(Einstellung „Zeitlimit je gescannter Seite“); Wegen Fehlern nicht gelesene Seiten: 1"
+    )
+    assert was_read.truncated and was_read.pages_failed and was_read.ocr_limit is None
+    assert _content(_reader_folder(values)) == []
+
+
+def _load_page_fails(monkeypatch, number: int, action=lambda: None) -> None:
+    """PDFium cannot load the page for the page image; it could still be measured."""
+    real = reader._page_image
+
+    def page_image(path, page, image):
+        with monkeypatch.context() as patch:
+            if page == number:
+
+                def fail(document, index):
+                    action()
+                    raise pypdfium2.PdfiumError("Failed to load page.")
+
+                patch.setattr(pypdfium2.PdfDocument, "get_page", fail)
+            real(path, page, image)
+
+    monkeypatch.setattr(reader, "_page_image", page_image)
+
+
+def test_page_that_cannot_be_rendered_is_named_and_the_others_stay(
+    tmp_path, environment, monkeypatch
+):
+    values, _ = environment()
+    _load_page_fails(monkeypatch, 2)
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), _page(image=True), _page(image=True))
+    was_read = reader.read(path, values=values)
+    assert was_read.text.startswith(TEXT) and _ocr_pages(was_read) == (3,)
+    assert was_read.warning == "Wegen Fehlern nicht gelesene Seiten: 2"
+
+
+def test_page_that_fails_because_the_file_is_gone_aborts(tmp_path, environment, monkeypatch):
+    """PDFium swallows a read error of the file store and only says that the page is broken."""
+    values, _ = environment()
+    path = _scan(tmp_path, "Scan.pdf", 2)
+    gone = []
+    real_open = open
+
+    def open_(file, *args, **kwargs):
+        if gone and str(file).endswith("Scan.pdf"):
+            raise OSError(5, "E/A-Fehler")
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(reader, "open", open_, raising=False)
+    _load_page_fails(monkeypatch, 2, lambda: gone.append(True))
+    with pytest.raises(OSError, match="E/A-Fehler"):
+        reader.read(path, values=values)
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        (OSError(28, "No space left on device"), OSError),
+        (MemoryError(), MemoryError),
+        (FileNotFoundError(2, "tesseract"), domain.Environment),
+        (0xC000013A, reader.ToolError),
+        (-9, reader.ToolError),
+        (KeyError("bug"), KeyError),
+    ],
+    ids=["disk_full", "memory", "program_missing", "ctrl_c", "signal", "bug"],
+)
+def test_error_of_the_machine_on_a_page_aborts(tmp_path, environment, failure, expected):
+    values, programs = environment()
+    tried = _tesseract_fails(programs, {2: failure})
+    with pytest.raises(expected):
+        reader.read(_scan(tmp_path, "Scan.pdf", 3), values=values)
+    assert tried == [1, 2]
+
+
+@pytest.mark.parametrize(("pages", "expected"), [(2, [1, 2]), (5, [1, 2, 3])])
+def test_without_a_recognized_page_the_first_error_goes_out(tmp_path, environment, pages, expected):
+    """After three failed pages at once: each may use up the whole deadline."""
+    values, programs = environment()
+    tried = _tesseract_fails(programs, dict.fromkeys(range(1, 6), 1))
+    with pytest.raises(reader.ToolError, match="broken 1"):
+        reader.read(_scan(tmp_path, "Scan.pdf", pages), values=values)
+    assert tried == expected
+
+
+def test_no_early_stop_once_a_page_was_recognized(tmp_path, environment):
+    values, programs = environment()
+    _tesseract_fails(programs, dict.fromkeys((1, 2, 4, 5, 6), 1))
+    was_read = reader.read(_scan(tmp_path, "Scan.pdf", 7), values=values)
+    assert _ocr_pages(was_read) == (3, 7)
+    assert was_read.warning == "Wegen Fehlern nicht gelesene Seiten: 1, 2, 4, 5, 6"
+
+
+def test_failed_page_counts_towards_the_page_limit(tmp_path, environment):
+    values, programs = environment(read={"ocr_pages": 3})
+    tried = _tesseract_fails(programs, {2: 1})
+    was_read = reader.read(_scan(tmp_path, "Scan.pdf", 5), values=values)
+    assert tried == [1, 2, 3] and _ocr_pages(was_read) == (1, 3)
+    assert was_read.truncated and was_read.ocr_limit == 3
+    assert was_read.warning == (
+        "Nur die ersten 3 von 5 gescannten Seiten gelesen (Einstellung „Seiten je Scan“); "
+        "Wegen Fehlern nicht gelesene Seiten: 2"
+    )
+
+
+def _broken_pages(
+    tmp_path: Path, programs: Programs, pages: tuple[dict, ...], broken: set[int], texts=None
+) -> Path:
+    """A PDF whose pages `broken` PDFium cannot load at all; pdftotext delivers `texts`."""
+    data = _pdf_bytes(pages)
+    kids = re.findall(rb"(\d+) 0 R", re.search(rb"/Kids \[(.*?)\]", data).group(1))
+    for number in broken:
+        head = b"\n%s 0 obj\n" % kids[number - 1]
+        assert head + b"<<" in data
+        data = data.replace(head + b"<<", head + b"55")
+    output = "".join(f"{text}\f" for text in texts or [""] * len(pages)).encode()
+    programs.behavior["pdftotext"] = lambda command, folder: processes.Result(0, output, b"")
+    return _file(tmp_path, "Scan.pdf", data)
+
+
+@pytest.mark.parametrize("broken", [1, 2])
+def test_page_that_cannot_be_loaded_is_named_and_the_others_stay(tmp_path, environment, broken):
+    """Also page 1: then no other page decides whether it is a plan, the rest is recognized."""
+    values, programs = environment()
+    path = _broken_pages(tmp_path, programs, (_page(image=True),) * 3, {broken})
+    was_read = reader.read(path, values=values)
+    assert was_read.kind == "scan-pdf"
+    assert _ocr_pages(was_read) == tuple(n for n in (1, 2, 3) if n != broken)
+    assert was_read.warning == f"Wegen Fehlern nicht gelesene Seiten: {broken}"
+    assert was_read.truncated
+
+
+def test_unloadable_and_unrecognized_pages_stand_in_one_note(tmp_path, environment):
+    values, programs = environment()
+    _tesseract_fails(programs, {3: 1})
+    path = _broken_pages(tmp_path, programs, (_page(image=True),) * 4, {2})
+    was_read = reader.read(path, values=values)
+    assert _ocr_pages(was_read) == (1, 4)
+    assert was_read.warning == "Wegen Fehlern nicht gelesene Seiten: 2, 3"
+
+
+def test_three_unloadable_pages_at_the_start_abort(tmp_path, environment):
+    values, programs = environment()
+    path = _broken_pages(tmp_path, programs, (_page(image=True),) * 5, {1, 2, 3})
+    with pytest.raises(domain.UnitError, match="PdfiumError: Failed to load page"):
+        reader.read(path, values=values)
+    assert programs.from_("tesseract") == []
+
+
+def test_unloadable_page_with_a_text_of_its_own_has_not_failed(tmp_path, environment):
+    """Whatever pdftotext delivers for it stays, also a short text."""
+    values, programs = environment()
+    pages = (_page(TEXT), _page("Anlage 2"), _page(image=True), _page(image=True))
+    texts = [TEXT, "Anlage 2", "", ""]
+    path = _broken_pages(tmp_path, programs, pages, {1, 2}, texts)
+    was_read = reader.read(path, values=values)
+    assert was_read.text.startswith(f"{TEXT}\fAnlage 2\f") and _ocr_pages(was_read) == (3, 4)
+    assert was_read.warning is None and not was_read.truncated
+    path = _broken_pages(tmp_path, programs, pages, {1, 2, 3}, texts)
+    was_read = reader.read(path, values=values)
+    assert _ocr_pages(was_read) == (4,)
+    assert was_read.warning == "Wegen Fehlern nicht gelesene Seiten: 3"
+
+
+@pytest.mark.parametrize(("scans", "tried"), [(1, [2]), (3, [2, 3, 4]), (5, [2, 3, 4])])
+def test_typed_text_stays_even_if_no_scanned_page_is_recognized(
+    tmp_path, environment, scans, tried
+):
+    """After three failed pages at the start the rest is not tried, but named too."""
+    values, programs = environment()
+    attempts = _tesseract_fails(programs, dict.fromkeys(range(2, 7), 1))
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), *[_page(image=True)] * scans)
+    was_read = reader.read(path, values=values)
+    assert attempts == tried
+    assert was_read.kind == "text-pdf" and was_read.text.startswith(TEXT)
+    assert _ocr_pages(was_read) == () and was_read.truncated and was_read.ocr_limit is None
+    named = ", ".join(str(n) for n in range(2, 2 + scans))
+    assert was_read.warning == f"Wegen Fehlern nicht gelesene Seiten: {named}"
+
+
+def test_pages_not_tried_share_the_reason_of_the_last_failure(tmp_path, environment):
+    values, programs = environment()
+    late = processes.Timeout(["tesseract"], 60)
+    _tesseract_fails(programs, {2: 1, 3: late, 4: late})
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), *[_page(image=True)] * 5)
+    assert reader.read(path, values=values).warning == (
+        "Seiten nicht gelesen, weil die Zeit nicht reichte: 3, 4, 5, 6 "
+        "(Einstellung „Zeitlimit je gescannter Seite“); Wegen Fehlern nicht gelesene Seiten: 2"
+    )
+
+
+def test_typed_text_stays_if_its_only_scanned_page_cannot_be_loaded(tmp_path, environment):
+    values, programs = environment()
+    pages = (_page(TEXT), _page(image=True))
+    path = _broken_pages(tmp_path, programs, pages, {2}, [TEXT, ""])
+    was_read = reader.read(path, values=values)
+    assert was_read.text.startswith(TEXT)
+    assert was_read.warning == "Wegen Fehlern nicht gelesene Seiten: 2"
+
+
+def test_typed_pdf_with_failed_pages_keeps_the_page_limit(tmp_path, environment):
+    values, programs = environment(read={"ocr_pages": 4})
+    _tesseract_fails(programs, dict.fromkeys(range(2, 7), 1))
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), *[_page(image=True)] * 5)
+    was_read = reader.read(path, values=values)
+    assert was_read.text.startswith(TEXT) and was_read.ocr_limit == 4
+    assert was_read.warning == (
+        "Nur die ersten 4 von 5 gescannten Seiten gelesen (Einstellung „Seiten je Scan“); "
+        "Wegen Fehlern nicht gelesene Seiten: 2, 3, 4, 5"
+    )
+
+
+def test_error_of_the_machine_aborts_a_typed_pdf_too(tmp_path, environment):
+    values, programs = environment()
+    _tesseract_fails(programs, {2: OSError(28, "No space left on device")})
+    path = _pdf(tmp_path, "Brief.pdf", _page(TEXT), _page(image=True))
+    with pytest.raises(OSError, match="No space left"):
+        reader.read(path, values=values)
+
+
+def _unopenable(tmp_path: Path, programs: Programs, *texts: str) -> Path:
+    """A PDF that PDFium cannot open; pdftotext delivers `texts`."""
+    output = "".join(f"{text}\f" for text in texts).encode()
+    programs.behavior["pdftotext"] = lambda command, folder: processes.Result(0, output, b"")
+    return _file(tmp_path, "Brief.pdf", b"%PDF-1.7\nbroken")
+
+
+def test_typed_text_stays_if_pdfium_cannot_open_the_file(tmp_path, environment):
+    values, programs = environment()
+    path = _unopenable(tmp_path, programs, TEXT, "", "Anlage 2", TEXT)
+    was_read = reader.read(path, values=values)
+    assert was_read.kind == "text-pdf" and was_read.text == f"{TEXT}\f\fAnlage 2\f{TEXT}\f"
+    assert was_read.truncated and was_read.pages_failed and was_read.ocr_limit is None
+    assert was_read.warning == (
+        "Gescannte Seiten konnten nicht gelesen werden (möglicherweise betroffen: 2, 3)"
+    )
+    assert programs.from_("tesseract") == []
+
+
+def test_scan_that_pdfium_cannot_open_fails(tmp_path, environment):
+    values, programs = environment()
+    with pytest.raises(domain.UnitError, match="PdfiumError: Failed to load document"):
+        reader.read(_unopenable(tmp_path, programs, "", ""), values=values)
+
+
+def test_error_of_the_machine_when_pdfium_opens_a_typed_pdf_aborts(
+    tmp_path, environment, monkeypatch
+):
+    """PDFium swallows the read error of the file store here too."""
+    values, programs = environment()
+    path = _unopenable(tmp_path, programs, TEXT, "")
+    real_open, opened = open, []
+
+    def open_(file, *args, **kwargs):
+        if str(file).endswith("Brief.pdf"):
+            opened.append(file)
+            if len(opened) > 1:
+                raise OSError(5, "E/A-Fehler")
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(reader, "open", open_, raising=False)
+    with pytest.raises(OSError, match="E/A-Fehler"):
+        reader.read(path, values=values)
+
+
+@pytest.mark.parametrize("program", ["tesseract", "pdftotext"])
+def test_only_the_deadline_per_page_is_named_in_the_error(tmp_path, environment, program):
+    values, programs = environment()
+
+    def late(command, folder):
+        raise processes.Timeout([program], 60)
+
+    programs.behavior[program] = late
+    with pytest.raises(domain.Timeout) as error:
+        reader.read(_scan(tmp_path, "Scan.pdf", 2), values=values)
+    assert ("read.deadline_page_s" in str(error.value)) is (program == "tesseract")
 
 
 def test_scan_threshold_counts_spaces_in_the_text(tmp_path, environment):
@@ -586,16 +888,16 @@ def test_pdftotext_and_tesseract_take_deadline_and_language_from_the_config(tmp_
     reader.read(_scan(tmp_path, "Scan.pdf", 1), values=values)
     assert programs.from_("pdftotext")[0]["deadline_s"] == 600
     tesseract = programs.from_("tesseract")[0]
-    assert tesseract["deadline_s"] == 600
+    assert tesseract["deadline_s"] == 60
     assert tesseract["command"][-2:] == ["-l", "eng"]
 
     tessdata = tmp_path / "tessdata"
-    config = {"read": {"ocr_language": "deu+pol", "deadline_text_s": 120}}
+    config = {"read": {"ocr_language": "deu+pol", "deadline_text_s": 120, "deadline_page_s": 30}}
     values, programs = environment(machine={"tessdata": str(tessdata)}, **config)
     reader.read(_scan(tmp_path, "Scan2.pdf", 1), values=values)
     assert programs.from_("pdftotext")[-1]["deadline_s"] == 120
     tesseract = programs.from_("tesseract")[-1]
-    assert tesseract["deadline_s"] == 120
+    assert tesseract["deadline_s"] == 30
     assert tesseract["command"][-2:] == ["-l", "deu+pol"]
     assert tesseract["command"][3:5] == ["--tessdata-dir", str(tessdata)]
 

@@ -14,11 +14,12 @@ Two steps, so that the caller can decide in between what is read (series):
    `features.archives.depth`.
    Without the building block a mail is a loose file.
 
-A file that cannot be read is missing individually (`Without`); the rest is read. Only a text
-that was cut off at a page limit stays when reading more of it fails (`WasRead.failed`). How it
-failed is decided by the read pipeline: on the machine (locked, missing, network gone, program
-or library missing, tool ended from outside, file just not reachable) it is `Environment` and
-never counts; the deadline of a tool is a `Timeout`; any other error with a readable file is an
+A file that cannot be read is missing individually (`Without`); the rest is read. A text with
+missing pages is read again once the page limit allows more of them (`WasRead.failed`) or, if pages
+failed, on a request; it stays if that fails, and losing a page recognized before is a failure.
+How it failed is decided by the read pipeline: on the machine (locked, missing, network gone,
+program or library missing, tool ended from outside, file just not reachable) it is `Environment`
+and never counts; the deadline of a tool is a `Timeout`; any other error with a readable file is an
 error of the file. A crash (base exception) goes out unchecked.
 """
 
@@ -41,8 +42,6 @@ FEATURES_FROM = "feature archive off — content not read"
 TOO_DEPTH = "nested too deeply, content not captured"
 NOT_REMEMBER = "not remembered, stays open for the next run"
 FROM_ARCHIVE = "not readable from the archive"
-# Return values of a tool that was ended from outside (Ctrl+C, abort of the debugger).
-FROM_OUTSIDE_FINISH = frozenset({0xC000013A, 0x40010004})
 
 # Access errors are environment, whether or not the file is reachable again afterwards.
 _ACCESS = (PermissionError, FileNotFoundError, TimeoutError, ConnectionError)
@@ -93,8 +92,8 @@ class Without:
 
     `error_type`: how this attempt failed (`environment` never counts and is not remembered,
     `error`, `timeout`); empty if no attempt was made because the content is `abandon`
-    (then the type of the last failure). `checksum` is empty if even the checksum could not be
-    formed.
+    (then the type of the last failure). `page_late`: the deadline per scanned page was the reason.
+    `checksum` is empty if even the checksum could not be formed.
     """
 
     rel_path: str
@@ -102,6 +101,7 @@ class Without:
     warning: str
     error_type: domain.Result | None = None
     abandon: tally_rule.FailType | None = None
+    page_late: bool = False
     archive: str | None = None
     member: text_cache.ArchiveContent | None = None
 
@@ -163,10 +163,13 @@ def read(
     dossier_id: str,
     run: str,
     values: settings.Settings,
+    again: bool = False,
 ) -> dict[str, Result]:
     """Reads the jobs; one result per path in the order of the jobs, archive members
-    right behind their archive. Identical contents are read once."""
-    engine = _Engine(book=book, dossier_id=dossier_id, run=run, values=values)
+    right behind their archive. Identical contents are read once; only a text that is read again
+    and still misses pages is tried anew at each archive it lies in. `again` (a request): texts
+    with failed pages are read again."""
+    engine = _Engine(book=book, dossier_id=dossier_id, run=run, values=values, again=again)
     jobs = list(jobs)
     first: dict[str, Job] = {}
     for job in jobs:
@@ -231,7 +234,8 @@ class _Engine:
     dossier_id: str
     run: str
     values: settings.Settings
-    # Texts from the text cache that are to be read again because more pages are allowed now.
+    again: bool
+    # Texts from the text cache that are to be read again, see `look_up`.
     cut: dict[str, WasRead] = dataclasses.field(default_factory=dict)
 
     def container_content(self, rel_path: str, path: Path) -> text_cache.Entry:
@@ -242,27 +246,33 @@ class _Engine:
 
     def look_up(self, rel_path: str, total: str, **more) -> WasRead | None:
         """The text read, in the text cache; a locked entry is an `OSError`. A text that was cut
-        off at a page limit counts as missing once `read.ocr_pages` allows more pages."""
+        off at a page limit counts as missing once `read.ocr_pages` allows more pages, one with
+        failed pages if the case is read `again`."""
         entry = text_cache.read(self.values.start.work_dir, total)
         if entry is None:
             return None
         cached = _was_read(rel_path, total, entry, from_cache=True, **more)
-        limit = entry.ocr_limit
-        if limit is None or 0 < self.values.value("read.ocr_pages") <= limit:
+        if not (self.more_allowed(entry) or (self.again and entry.pages_failed)):
             return cached
         self.cut[total] = cached
         return None
 
+    def more_allowed(self, entry: text_cache.Entry) -> bool:
+        limit = entry.ocr_limit
+        return limit is not None and not 0 < self.values.value("read.ocr_pages") <= limit
+
     def keep_cut(self, result: Result) -> Result:
-        """If reading more of a cut-off text failed or was given up, the text there was so far."""
+        """If reading more of a cut-off text failed or was given up, the text there was so far. The
+        case is due again only for pages allowed now, not for failed ones: that takes a request."""
         if isinstance(result, WasRead) or result.checksum not in self.cut:
             return result
+        kept = self.cut[result.checksum]
         return dataclasses.replace(
-            self.cut[result.checksum],
+            kept,
             rel_path=result.rel_path,
             archive=result.archive,
             member=result.member,
-            failed=result.failed,
+            failed=result.failed if self.more_allowed(kept.entry) else None,
         )
 
     def tallies(self, units: Sequence[tuple[str, str]]) -> dict[tuple[str, str], tally_rule.Tally]:
@@ -294,19 +304,30 @@ class _Engine:
         archive: str | None = None,
         member: text_cache.ArchiveContent | None = None,
     ) -> Result:
-        result = self.attempt(
+        entry = self.attempt(
             rel_path,
             total,
             test,
-            lambda: reader.read(file(), values=self.values),
+            lambda: self.read_whole(total, file()),
             archive=archive,
             member=member,
         )
-        if isinstance(result, Without):
-            return result
-        entry = _entry(result)
+        if isinstance(entry, Without):
+            return entry
         text_cache.store(self.values.start.work_dir, total, entry)
         return _was_read(rel_path, total, entry, archive=archive, member=member)
+
+    def read_whole(self, total: str, path: Path) -> text_cache.Entry:
+        """What the reader delivers. Reading a text again can miss pages recognized before (busy
+        machine, lower page limit); that is a failure, so that `keep_cut` keeps the text so far."""
+        entry = _entry(reader.read(path, values=self.values))
+        before = text_cache.read(self.values.start.work_dir, total) if total in self.cut else None
+        if before is not None:
+            lost = reader.recognized_pages(before.text) - reader.recognized_pages(entry.text)
+            if lost:
+                pages = ", ".join(sorted(lost, key=int))
+                raise domain.UnitError(f"pages recognized before are missing now: {pages}")
+        return entry
 
     def attempt(
         self,
@@ -536,7 +557,7 @@ def _classify(error: Exception, test: Path) -> Exception:
         return error
     text = log.error_text(error)
     text = f"{type(error).__name__}: {text}" if text != type(error).__name__ else text
-    if isinstance(error, reader.ToolError) and _from_outside_finish(error.return_value):
+    if isinstance(error, reader.ToolError) and error.from_outside:
         return domain.Environment(f"tool terminated from outside — {text}")
     if isinstance(error, _ACCESS):
         return domain.Environment(f"access failed — {text}")
@@ -545,10 +566,6 @@ def _classify(error: Exception, test: Path) -> Exception:
     if isinstance(error, domain.UnitError):
         return error
     return domain.UnitError(text)
-
-
-def _from_outside_finish(return_value: int) -> bool:
-    return return_value < 0 or (return_value & 0xFFFFFFFF) in FROM_OUTSIDE_FINISH
 
 
 def _reachable(path: Path) -> bool:
@@ -605,6 +622,7 @@ def _entry(was_read: reader.WasRead) -> text_cache.Entry:
         attachments=tuple(was_read.attachments),
         content=tuple(was_read.content),
         ocr_limit=was_read.ocr_limit,
+        pages_failed=was_read.pages_failed,
     )
 
 
@@ -649,6 +667,7 @@ def _without(
         checksum=total,
         warning=warning,
         error_type=kind,
+        page_late=reader.PAGE_DEADLINE in reason,
         archive=archive,
         member=member,
     )
@@ -669,6 +688,7 @@ def _abandon(
         warning=f"unreadable — given up after {tally.unsuccessful} unsuccessful attempts "
         f"({last.type})",
         abandon=last.type,
+        page_late=reader.PAGE_DEADLINE in (last.reason or ""),
         archive=archive,
         member=member,
     )

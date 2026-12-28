@@ -191,6 +191,34 @@ def test_web_output_after_the_request_fails_silently(world, monkeypatch, caplog,
     log.forget_by_products()
 
 
+def test_deep_scan_request_reads_files_with_failed_pages_again(world, monkeypatch):
+    """The full-text sheet then has the pages; the other file of the case is not opened."""
+    world.case("4779 Halle", {"Scan.txt": "Seite 1 und Seite 2\n", "Plan.txt": "Plan\n"})
+    real, opened = reader.read, []
+
+    def read(path, **arguments):
+        opened.append(Path(path).name)
+        was_read = real(path, **arguments)
+        if Path(path).name != "Scan.txt" or opened.count("Scan.txt") > 1:
+            return was_read
+        return dataclasses.replace(
+            was_read, text="Seite 1", truncated=True, warning="Seite 2 fehlt", pages_failed=True
+        )
+
+    monkeypatch.setattr(reader, "read", read)
+    texts = []
+    for _ in range(3):
+        world.request(DEPTH, "4779")
+        assert world.depth().served[0].outcome is requests.Outcome.FINISHED
+        (name,) = world.dossier_names()
+        (sheet,) = world.dossier(name).rglob("Analysis_Scan.txt.md")
+        texts.append(sheet.read_text(encoding="utf-8"))
+
+    assert sorted(opened) == ["Plan.txt", "Scan.txt", "Scan.txt"]
+    assert "> [!warning] Seite 2 fehlt" in texts[0] and "Seite 1 und Seite 2" not in texts[0]
+    assert "[!warning]" not in texts[1] and "Seite 1 und Seite 2" in texts[1]
+
+
 def test_deep_scan_request_also_reads_a_current_case(world):
     world.case("4779 Halle")
     world.request(DEPTH, "4779")

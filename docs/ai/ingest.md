@@ -228,7 +228,7 @@ flowchart TD
     D -- Environment --> W["Without (not in ledger)"]
     C --> E["read(jobs): dedupe by checksum"]
     D --> E
-    E --> F{"text_cache.read(checksum), not cut below today's page limit?"}
+    E --> F{"text_cache.read(checksum), not cut below today's page limit, no failed pages on a request?"}
     F -- hit --> G["WasRead from_cache=True, no ledger line"]
     F -- miss --> H["attempt.tallies"]
     H -- abandon --> I["Without(abandon=type)"]
@@ -242,13 +242,15 @@ flowchart TD
     O --> P["archives.content / mail reader -> members -> same path per member"]
 ```
 
-- `Job(rel_path, path, checksum)`. Identical contents are read once, and duplicates get a copy of the result under their own path.
-- A text cut off at `read.ocr_pages` counts as missing once the setting allows more pages; if reading it again fails, the text so far stays (`_Engine.keep_cut`).
+- `Job(rel_path, path, checksum)`. Identical contents are read once, and duplicates get a copy of the result under their own path. Only a text that is read again and still misses pages is tried anew at each archive it lies in.
+- A text cut off at `read.ocr_pages` counts as missing once the setting allows more pages; the case is due until that worked or was given up.
+- If the full-text sheet names pages that are missing because of time or an error (`Entry.pages_failed`), a request for the case (deep scan, dossier or `vbkb run --case`; `run.read_again` with `again=True`) reads these files again, nothing else does. The case does not become due by it. If time is the reason repeatedly, the administrator raises `read.deadline_page_s`.
+- Reading again, for whichever of the two reasons, replaces the text only if no page recognized before is lost (`_Engine.read_whole`, by the `===== Page N =====` marks); a loss is a failed attempt like any other. After a failure the text so far stays with its warning (`_Engine.keep_cut`).
 - Workers: `values.worker()` from `machine.worker`. `_parallel` keeps the input order. A base exception (crash) stops new work and propagates.
 - Every read is wrapped in `attempt.attempt(kind=READ, unit=AttemptFile(rel_path, checksum))`. The tally counts by content across paths and cases.
 - `_classify(error, path)`:
   - `Environment`/`Timeout` pass through.
-  - A `reader.ToolError` with an exit code from outside (`FROM_OUTSIDE_FINISH`, negative) becomes `Environment`.
+  - A `reader.ToolError` with an exit code from outside (`ToolError.from_outside`: `reader.FROM_OUTSIDE_FINISH`, negative) becomes `Environment`.
   - `PermissionError`, `FileNotFoundError`, `TimeoutError` and `ConnectionError` become `Environment` ("access failed").
   - A file that is not readable right now becomes `Environment` ("file not reachable").
   - Everything else becomes `UnitError` (an error of the file).
@@ -288,9 +290,10 @@ flowchart TD
   - Text comes from `pdftotext` (`machine.pdftotext`).
   - If the whole text is below `read.scan_threshold_char` (default 20 real characters), the file is a scan: OCR of the first `read.ocr_pages` pages (default 30, 0 = all; `truncated` and a warning if more; pypdfium2 renders a gray PGM at 300 dpi, Tesseract with `--dpi 300` `machine.tesseract` and optional `machine.tessdata`, language `read.ocr_language`, default `eng`), kind `scan-pdf`, source `ocr`. Each OCR page starts with `===== Page N =====`. Only pages with an image or vector drawing are recognized. Each Tesseract call runs with `OMP_THREAD_LIMIT=1`: pages are already recognized in parallel.
   - A single page larger than `read.ocr_max_edge_inch` (default 17) is skipped with a warning and does not count towards the limit.
+  - A page that fails in PDFium (also when it cannot even be loaded) or Tesseract (one attempt) is named in the warning (`truncated`), the other pages stay. In a text PDF, a page that cannot be loaded but has any text from `pdftotext` keeps it and has not failed. If the first `OCR_GIVE_UP_PAGES` = 3 pages all fail, the rest is not tried. Without any recognized page a scan fails with the error of the first page; a text PDF keeps its text, and the warning names all pages not read; those that ran out of time stand in a sentence of their own that names the setting. So does the placeholder sheet of a scan that failed because of this deadline (`Without.page_late`). If PDFium cannot open a text PDF at all, its text stays too, and the warning names the pages with too little text as possibly scanned; a scan fails. Errors of the machine (`Environment`, `OSError`, `MemoryError`, a tool ended from outside) abort the file.
   - In a text PDF, pages below the threshold that contain an image or drawing are OCR'd, with the same limit.
 - Word `.docx` uses python-docx. `.doc` uses LibreOffice (`machine.soffice`, deadline `read.deadline_soffice_s`, never two at once, profile under `<work_dir>/running/reader/_soffice_profile`). Excel uses openpyxl/xlrd (`read.xlsx_max_lines`). Excel values are the last saved ones (no formulas). Plain text (txt, csv, md; text source `klartext-<charset>`) is capped by `read.plain_text_max_bytes`.
-- Truncation: `read.text_max_char` (default 10,000,000). External tools use deadline `read.deadline_text_s`.
+- Truncation: `read.text_max_char` (default 10,000,000). `pdftotext` uses deadline `read.deadline_text_s`, Tesseract `read.deadline_page_s` per page.
 
 ## Clean-up (sweep only, `vbkb/tasks/clean_up.py`)
 
@@ -364,7 +367,7 @@ Attempt semantics (`vbkb/rules/tally_rule.py`):
   - `own_tasks_extensions` (not used by ingest, but part of the rating), `core_documents`, `series_folder`, `series_file_word`, `never_series_file_word`, `always_ingest`
   - `protocol_folder`, `image_folder`, `phases`
 - `read.*` limits:
-  - `text_max_char` (10,000,000), `ocr_pages` (30, 0 = no limit), `ocr_language` (`eng`), `ocr_max_edge_inch` (17), `scan_threshold_char` (20)
+  - `text_max_char` (10,000,000), `ocr_pages` (30, 0 = no limit), `deadline_page_s` (60), `ocr_language` (`eng`), `ocr_max_edge_inch` (17), `scan_threshold_char` (20)
   - `xlsx_max_lines` (5000), `plain_text_max_bytes` (20 MB), `deadline_text_s` (600), `deadline_soffice_s` (180)
   - `threshold_series`, `threshold_series_folder`, `series_sample`, `series_similar`, `series_outlier_share`
   - `index_group_starting_at`, `index_group_names`

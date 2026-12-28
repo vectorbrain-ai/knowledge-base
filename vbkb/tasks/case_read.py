@@ -253,10 +253,12 @@ def read(
     book: ledger.Ledger,
     run: str,
     features: Features | None = None,
+    again: bool = False,
 ) -> Result:
     """Reads the case in an attempt of the type `case`; the manifest last.
 
-    `features` empty means: those of the config (`from_round`). If the case is given up at
+    `features` empty means: those of the config (`from_round`). `again` as in
+    `read_pipeline.read`. If the case is given up at
     this state, nothing happens. Every exception goes out unchanged after the entry in the
     ledger; a dossier that belongs to another folder is a `domain.UnitError`, and nothing is
     written.
@@ -280,6 +282,7 @@ def read(
             book,
             run,
             features if features is not None else from_round(round_),
+            again,
         ).execute()
     return Result(assignment=assignment, was_read=True, manifest=written)
 
@@ -323,6 +326,7 @@ class _Read:
         book: ledger.Ledger,
         run: str,
         features: Features,
+        again: bool,
     ) -> None:
         self.assignment = assignment
         self.folder = assignment.folder
@@ -331,6 +335,7 @@ class _Read:
         self.book = book
         self.run = run
         self.features = features
+        self.again = again
         self.dossier_id = _dossier_id(assignment)
         self.dossier = Path(assignment.dossier)
         self.is_dossier = assignment.dossier_name is not None
@@ -423,6 +428,7 @@ class _Read:
             dossier_id=self.dossier_id,
             run=self.run,
             values=self.round,
+            again=self.again,
         )
         decide = series_rule.decide(
             proposal, {rel_path: _beginning(results[rel_path]) for rel_path in proposal.too_read}
@@ -655,10 +661,11 @@ class _Read:
 
     def _placeholder_text(self, result: read_pipeline.Without) -> str:
         """Reason and hint as in the block "Not readable"; a first timeout and a problem of the
-        machine are provisional."""
+        machine are provisional. Names the setting if the time per scanned page ran out."""
+        late = f"\n\n{wording.text('deep_scan.page_late')}" if result.page_late else ""
         kind = result.not_readable
         if kind is None:
-            return wording.text("deep_scan.just_not_readable")
+            return wording.text("deep_scan.just_not_readable") + late
         sentence = wording.text(
             "deep_scan.not_readable_sentence", reason=side_sheets.not_readable_text(kind)
         )
@@ -667,7 +674,7 @@ class _Read:
         else:
             number = self.name.number or self.folder.folder_name
             hint = wording.text("deep_scan.once_more_hint", number=number)
-        return f"{sentence}\n\n{hint}"
+        return f"{sentence}{late}\n\n{hint}"
 
     def _sheet_failed(self, rel_path: str, error: OSError) -> str:
         """Why the sheet stays as it is, also as a warning."""

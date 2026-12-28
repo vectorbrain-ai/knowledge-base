@@ -295,8 +295,8 @@ def read_again(
 ) -> case_read.Result | Exception:
     """Reads an assigned case now, even if unchanged: list, "once more" by `who` (with
     `once_more`; for a request with its file name), read. If listing fails, nothing is entered.
-    An error that prevented the reading is returned, not raised. The caller holds the ingest
-    lock."""
+    Files with failed pages are read again. An error that prevented the reading is returned, not
+    raised. The caller holds the ingest lock."""
     try:
         items = case_read.list_files(assignment.folder, round_=round_)
     except Exception as error:
@@ -308,7 +308,7 @@ def read_again(
         errors_clear(round_, assignment)
     try:
         return case_read.read(
-            assignment, items, round_=round_, book=book, run=run, features=features
+            assignment, items, round_=round_, book=book, run=run, features=features, again=True
         )
     except Exception as error:
         return error

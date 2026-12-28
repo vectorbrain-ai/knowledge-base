@@ -1705,6 +1705,27 @@ def test_unreadable_file_gets_a_placeholder_with_the_reason(world, monkeypatch):
     assert "## Volltext\n\n```\neins\n```" in _sheet(dossier, "kaputt.txt")
 
 
+def test_placeholder_names_the_setting_if_the_time_per_page_ran_out(world, monkeypatch):
+    """After the first timeout and after giving up; a deadline of another program has no setting
+    the sheet could name."""
+    world.case("Projekt", "1001_Halle", {"scan.txt": "eins\n", "lang.txt": "zwei\n"})
+    texts = {"scan.txt": "Tesseract (read.deadline_page_s)", "lang.txt": "pdftotext"}
+
+    def read(path, **arguments):
+        raise domain.Timeout(texts[Path(path).name])
+
+    monkeypatch.setattr(reader, "read", read)
+    dossier = _dossier(world, "Projekt", "1001_Halle")
+    for expected in ("gerade nicht lesbar", "zweimal zu lange gebraucht"):
+        if expected.startswith("zweimal"):
+            _read(world, "Projekt", "1001_Halle")
+        _read(world, "Projekt", "1001_Halle")
+        scan, other = _sheet(dossier, "scan.txt"), _sheet(dossier, "lang.txt")
+        assert expected in scan and expected in other
+        assert "(Einstellung „Zeitlimit je gescannter Seite“)" in scan
+        assert "Einstellung" not in other
+
+
 def test_more_text_read_in_another_case_reaches_the_sheet(world, monkeypatch):
     """One text per content: after `read.ocr_pages` was raised, the other case reads more of it."""
     for name in ("1001_Halle", "1002_Lager"):

@@ -503,6 +503,11 @@ TEXTS: dict[str, str] = {
     "reader.ocr_pages_cut": (
         "Only the first {limit} of {count} scanned pages read (setting “Pages per scan”)"
     ),
+    "reader.pages_late": (
+        "Pages not read because time ran out: {pages} (setting “Time limit per scanned page”)"
+    ),
+    "reader.pages_failed": "Pages not read because of errors: {pages}",
+    "reader.scanned_pages_failed": "Scanned pages could not be read (possibly affected: {pages})",
     "reader.attachment_without_name": "Attachment",
     "series.remark.without_text": "sample without text",
     "series.remark.partial": "sample only partly has text",
@@ -535,6 +540,7 @@ TEXTS: dict[str, str] = {
         "This file cannot be read right now (for example, it is open), so there is no text "
         "from it. It will be tried again in the next run."
     ),
+    "deep_scan.page_late": "Time ran out (setting “Time limit per scanned page”).",
     "deep_scan.once_more_hint": "Tell your AI “try again for project {number}”.",
     # --- Archives: warnings in the table of contents ------------------------------------------
     "archives.encrypted": "{count} file(s) encrypted, not read",
@@ -1959,6 +1965,10 @@ TEXTS: dict[str, str] = {
         "Of the pages without text of their own, the text recognition reads at most this many per "
         "file; 0 = no limit. After raising it, only the files that were cut off are read again."
     ),
+    "config.read.deadline_page_s": (
+        "If the recognition of a scanned page takes longer than this many seconds, the page is "
+        "left out and named in the full-text sheet."
+    ),
     "config.read.ocr_max_edge_inch": (
         "If one edge of the first page of a scan is longer than this many inches, it counts as a "
         "plan and gets no text recognition."
@@ -1977,8 +1987,8 @@ TEXTS: dict[str, str] = {
         "At most this many bytes of a plain text file are read; the rest is missing."
     ),
     "config.read.deadline_text_s": (
-        "If the extract from a PDF or the recognition of a page takes longer than this many "
-        "seconds, it is broken off."
+        "If the extract of the text from a PDF takes longer than this many seconds, it is broken "
+        "off."
     ),
     "config.read.deadline_soffice_s": (
         "If the conversion of an old Word file takes longer than this many seconds, it is broken "
@@ -2637,6 +2647,8 @@ TEXTS: dict[str, str] = {
     "admin.label.read.ocr_language": "Languages",
     "admin.label.read.ocr_pages": "Pages per scan",
     "admin.unit.read.ocr_pages": "pages",
+    "admin.label.read.deadline_page_s": "Time limit per scanned page",
+    "admin.unit.read.deadline_page_s": "seconds",
     "admin.label.read.ocr_max_edge_inch": "Skip as a plan if an edge is longer than",
     "admin.unit.read.ocr_max_edge_inch": "inches",
     "admin.label.read.scan_threshold_char": "Counts as a scan below",
@@ -2703,7 +2715,7 @@ TEXTS: dict[str, str] = {
     "admin.unit.read.xlsx_max_lines": "rows",
     "admin.label.read.plain_text_max_bytes": "Of plain text files at most",
     "admin.unit.read.plain_text_max_bytes": "bytes",
-    "admin.label.read.deadline_text_s": "Time limit per PDF extract or recognized page",
+    "admin.label.read.deadline_text_s": "Time limit per PDF extract",
     "admin.unit.read.deadline_text_s": "seconds",
     "admin.label.read.deadline_soffice_s": "Time limit per old Word file",
     "admin.unit.read.deadline_soffice_s": "seconds",

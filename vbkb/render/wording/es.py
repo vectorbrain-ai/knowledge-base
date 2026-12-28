@@ -505,6 +505,14 @@ TEXTS: dict[str, str] = {
         "Solo se han leído las primeras {limit} de {count} páginas escaneadas (ajuste «Páginas por "
         "escaneo»)"
     ),
+    "reader.pages_late": (
+        "Páginas no leídas por falta de tiempo: {pages} (ajuste «Plazo máximo por página "
+        "escaneada»)"
+    ),
+    "reader.pages_failed": "Páginas no leídas por errores: {pages}",
+    "reader.scanned_pages_failed": (
+        "No se han podido leer páginas escaneadas (posiblemente afectadas: {pages})"
+    ),
     "reader.attachment_without_name": "Adjunto",
     "series.remark.without_text": "muestra sin texto",
     "series.remark.partial": "muestra solo parcialmente con texto",
@@ -537,6 +545,7 @@ TEXTS: dict[str, str] = {
         "Este archivo no se puede leer ahora mismo (por ejemplo, está abierto), por lo que no hay "
         "texto de él. Se volverá a intentar en la próxima pasada."
     ),
+    "deep_scan.page_late": "No alcanzó el tiempo (ajuste «Plazo máximo por página escaneada»).",
     "deep_scan.once_more_hint": "Dile a tu IA «vuelve a intentarlo para el proyecto {number}».",
     # --- Archives: warnings in the table of contents ------------------------------------------
     "archives.encrypted": "{count} archivo(s) cifrado(s), no leído(s)",
@@ -2054,6 +2063,10 @@ TEXTS: dict[str, str] = {
         "De las páginas sin texto propio, el reconocimiento de texto lee como máximo esta cantidad "
         "por archivo; 0 = sin límite. Al aumentarla, solo se vuelven a leer los archivos cortados."
     ),
+    "config.read.deadline_page_s": (
+        "Si el reconocimiento de una página escaneada tarda más de estos segundos, la página se "
+        "omite y se indica en la hoja de texto completo."
+    ),
     "config.read.ocr_max_edge_inch": (
         "Si un borde de la primera página de un escaneo mide más de estas pulgadas, cuenta como "
         "plano y no se reconoce su texto."
@@ -2073,8 +2086,7 @@ TEXTS: dict[str, str] = {
         "De un archivo de texto sin formato se leen como máximo estos bytes; el resto falta."
     ),
     "config.read.deadline_text_s": (
-        "Si el extracto de un PDF o el reconocimiento de una página tarda más de estos segundos, "
-        "se interrumpe."
+        "Si el extracto del texto de un PDF tarda más de estos segundos, se interrumpe."
     ),
     "config.read.deadline_soffice_s": (
         "Si la conversión de un archivo antiguo de Word tarda más de estos segundos, se interrumpe."
@@ -2771,6 +2783,8 @@ TEXTS: dict[str, str] = {
     "admin.label.read.ocr_language": "Idiomas",
     "admin.label.read.ocr_pages": "Páginas por escaneo",
     "admin.unit.read.ocr_pages": "páginas",
+    "admin.label.read.deadline_page_s": "Plazo máximo por página escaneada",
+    "admin.unit.read.deadline_page_s": "segundos",
     "admin.label.read.ocr_max_edge_inch": "Omitir como plano si un borde mide más de",
     "admin.unit.read.ocr_max_edge_inch": "pulgadas",
     "admin.label.read.scan_threshold_char": "Cuenta como escaneo por debajo de",
@@ -2840,7 +2854,7 @@ TEXTS: dict[str, str] = {
     "admin.unit.read.xlsx_max_lines": "filas",
     "admin.label.read.plain_text_max_bytes": "De archivos de texto sin formato, como máximo",
     "admin.unit.read.plain_text_max_bytes": "bytes",
-    "admin.label.read.deadline_text_s": "Plazo máximo por extracto de PDF o página reconocida",
+    "admin.label.read.deadline_text_s": "Plazo máximo por extracto de PDF",
     "admin.unit.read.deadline_text_s": "segundos",
     "admin.label.read.deadline_soffice_s": "Plazo máximo por archivo antiguo de Word",
     "admin.unit.read.deadline_soffice_s": "segundos",

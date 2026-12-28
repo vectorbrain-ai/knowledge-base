@@ -233,6 +233,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 fields=(
                     _field("read.ocr_language"),
                     _field("read.ocr_pages"),
+                    _field("read.deadline_page_s"),
                     _field("read.ocr_max_edge_inch", advanced=True),
                     _field("read.scan_threshold_char", advanced=True),
                 ),

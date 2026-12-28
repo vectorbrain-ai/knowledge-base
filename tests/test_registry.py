@@ -203,6 +203,7 @@ def test_defaults_from_the_configurability_spec():
     assert registry.ENTRIES["read.ocr_pages"].smallest == 0
     assert default["read.xlsx_max_lines"] == 5000
     assert default["read.deadline_text_s"] == 600
+    assert default["read.deadline_page_s"] == 60
     assert default["read.text_max_char"] == 10_000_000
     assert default["read.mail_extensions"] == ("msg", "eml")
     assert default["read.ignore_file_names"] == ("thumbs.db",)

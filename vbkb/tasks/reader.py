@@ -7,9 +7,10 @@ via LibreOffice; Excel via openpyxl and xlrd; mails via `email` and olefile; pla
 extension without a reader yields only the name with a warning, an empty file empty text; neither
 is an error.
 
-What the reader cannot do, it reports with the kind of failure and catches nothing:
-`terms.Environment` if it is the machine (program missing, library cannot be loaded),
-`terms.Timeout` after the deadline of an external program, `ToolError` with the
+What the reader cannot do, it reports with the kind of failure and catches nothing but a single
+page the text recognition fails on (`_ocr`):
+`domain.Environment` if it is the machine (program missing, library cannot be loaded),
+`domain.Timeout` after the deadline of an external program, `ToolError` with the
 return value if an external program fails. Errors of the libraries and `OSError` when opening
 go out unchanged; whether it is the file or the machine is decided by the caller.
 
@@ -31,6 +32,7 @@ import html.parser
 import importlib
 import io
 import os
+import re
 import secrets
 import shutil
 import struct
@@ -53,6 +55,8 @@ EXTENSIONS = frozenset(
 )
 
 OCR_DPI = 300
+OCR_GIVE_UP_PAGES = 3
+PAGE_DEADLINE = "read.deadline_page_s"
 INCH_PER_POINT = 1 / 72
 OFFICE_LOCK_FILE = "~$"
 ZIP_IDENTIFIER = b"PK\x03\x04"
@@ -61,6 +65,8 @@ RUNNING = "running"
 READER_FOLDER = "reader"
 SOFFICE_PROFILE = "_soffice_profile"
 SOFFICE_FILTER = "txt:Text (encoded):UTF8"
+# Return values of a tool that was ended from outside (Ctrl+C, abort of the debugger).
+FROM_OUTSIDE_FINISH = frozenset({0xC000013A, 0x40010004})
 # On Windows an NTSTATUS error: the program crashed at start or in the middle.
 FAILED_START_MASK = 0xC0000000
 PROFILE_WAIT_TICKS = 20
@@ -98,8 +104,8 @@ _load_lock = threading.Lock()
 class WasRead:
     """What the reader delivers from a file; empty means not present.
 
-    `truncated` means: text truncated or not all pages recognized. `ocr_limit` as in
-    `text_cache.Entry`; mail fields only for mails.
+    `truncated` means: text truncated or not all pages recognized. `ocr_limit` and
+    `pages_failed` as in `text_cache.Entry`; mail fields only for mails.
     `content` is, for a mail, the attachments as files, as `attachment_fetch` fetches them out;
     `attachments` by contrast names every attachment of the top level as it stands in the mail.
     """
@@ -110,6 +116,7 @@ class WasRead:
     truncated: bool = False
     warning: str | None = None
     ocr_limit: int | None = None
+    pages_failed: bool = False
     subject: str | None = None
     sender: str | None = None
     date_mail: datetime | None = None
@@ -123,6 +130,12 @@ class ToolError(domain.UnitError):
     def __init__(self, text: str, return_value: int) -> None:
         super().__init__(text)
         self.return_value = return_value
+
+    @property
+    def from_outside(self) -> bool:
+        """Whether the program was ended from outside: the machine, not the file."""
+        value = self.return_value
+        return value < 0 or (value & 0xFFFFFFFF) in FROM_OUTSIDE_FINISH
 
 
 class _WithoutOutput(domain.UnitError):
@@ -233,18 +246,21 @@ def _program(values: settings.Settings, key: str, name: str) -> str:
 def _run(
     name: str,
     command: Sequence[str],
-    deadline_s: float,
+    values: settings.Settings,
+    deadline: str,
     *,
     folder: str | None = None,
     environment: dict[str, str] | None = None,
 ) -> processes.Result:
-    """Starts an external program with a deadline; deadline and missing program as terms."""
+    """Starts an external program with the deadline of the setting `deadline`, which the error
+    names; deadline and missing program as terms."""
+    deadline_s = values.value(deadline)
     try:
         return processes.run_with_deadline(
             command, deadline_s=deadline_s, work_dir=folder, environment=environment
         )
     except processes.Timeout as error:
-        text = f"{name}: deadline of {deadline_s:g} s exceeded"
+        text = f"{name}: deadline of {deadline_s:g} s exceeded ({deadline})"
         raise domain.Timeout(text) from error
     except FileNotFoundError as error:
         raise domain.Environment(f"{name} not found ({command[0]}) — on the computer") from error
@@ -301,6 +317,7 @@ class _Page:
     width_inch: float
     height_inch: float
     with_image: bool
+    measured: bool = True
 
     def large(self, limit: float) -> bool:
         return max(self.width_inch, self.height_inch) > limit
@@ -312,7 +329,8 @@ class _Page:
 def _pdf(path: Path, values: settings.Settings) -> WasRead:
     """Text via pdftotext; a scan (too little text) by text recognition, a plan not at all.
 
-    In a typed PDF the pages with too little text, but with an image, are recognized.
+    In a typed PDF the pages with too little text, but with an image, are recognized; one PDFium
+    cannot measure only if it has no text at all. If PDFium cannot open the file, they are missing.
     """
     text = _pdftotext(path, values)
     threshold = values.value("read.scan_threshold_char")
@@ -325,9 +343,20 @@ def _pdf(path: Path, values: settings.Settings) -> WasRead:
     was_read = WasRead(kind="text-pdf", text_source="pdftotext", text=text)
     if not arm:
         return _truncated(was_read, values)
-    pages = _pdf_pages(path, arm)
-    candidates = [pages[n] for n in arm if n in pages and pages[n].with_image]
-    detect, fields = _ocr(path, candidates, values)
+    try:
+        pages = _pdf_pages(path, arm)
+    except domain.UnitError:
+        warning = wording.text("reader.scanned_pages_failed", pages=", ".join(map(str, arm)))
+        failed = dataclasses.replace(was_read, truncated=True, pages_failed=True, warning=warning)
+        return _truncated(failed, values)
+    candidates = [
+        pages[n]
+        for n in arm
+        if n in pages
+        and pages[n].with_image
+        and (pages[n].measured or not _char(page_texts[n - 1]))
+    ]
+    detect, fields = _ocr(path, candidates, values, typed=True)
     for number, page_text in detect.items():
         page_texts[number - 1] = page_text
     text = "".join(f"{t}\f" for t in page_texts)
@@ -346,7 +375,7 @@ def _scan(path: Path, values: settings.Settings) -> WasRead:
             warning=wording.text("reader.large_format", dimension=first.dimension()),
         )
     candidates = [page for _, page in sorted(pages.items()) if page.with_image]
-    detect, fields = _ocr(path, candidates, values)
+    detect, fields = _ocr(path, candidates, values, typed=False)
     return WasRead(kind="scan-pdf", text_source="ocr", text="".join(detect.values()), **fields)
 
 
@@ -360,7 +389,7 @@ def _pdftotext(path: Path, values: settings.Settings) -> str:
 
 def _pdftotext_run(program: str, path: Path, values: settings.Settings) -> str:
     command = [program, "-enc", "UTF-8", files.for_program(files.long(path)), "-"]
-    result = _run("pdftotext", command, values.value("read.deadline_text_s"))
+    result = _run("pdftotext", command, values, "read.deadline_text_s")
     if result.return_value != 0:
         raise _failed("pdftotext", result)
     return result.output.decode("utf-8", "replace")
@@ -376,20 +405,25 @@ def _char(text: str) -> int:
 @contextlib.contextmanager
 def _pdf_document(path: Path) -> Iterator[tuple[ModuleType, Any]]:
     """The PDF opened by PDFium, never in two threads at once. PDFium gets the file stream, so
-    long paths and umlauts go through Python as with Word."""
+    long paths and umlauts go through Python as with Word. If PDFium fails: `UnitError`."""
     pdfium = _library("pypdfium2")
     with _pdf_lock, open(files.long(path), "rb") as stream:
-        document = pdfium.PdfDocument(stream)
         try:
-            yield pdfium, document
-        finally:
-            document.close()
+            document = pdfium.PdfDocument(stream)
+            try:
+                yield pdfium, document
+            finally:
+                document.close()
+        except pdfium.PdfiumError as error:
+            _read_again(path)
+            raise domain.UnitError(f"PdfiumError: {error}") from error
 
 
 def _pdf_pages(path: Path, numbers: Iterable[int] | None = None) -> dict[int, _Page]:
     """Size (crop box, rotation included) including "has an image" of the named pages (`None` =
     all); a drawing (vector graphic, such as a plan) counts like an image, also
-    inside a form object, only an empty page does not."""
+    inside a form object, only an empty page does not. A page PDFium fails on counts as one with
+    an image and no size: the text recognition tries it and notes the failure."""
     with _pdf_document(path) as (pdfium, document):
         drawn = (pdfium.raw.FPDF_PAGEOBJ_IMAGE, pdfium.raw.FPDF_PAGEOBJ_PATH)
         count = len(document)
@@ -397,26 +431,47 @@ def _pdf_pages(path: Path, numbers: Iterable[int] | None = None) -> dict[int, _P
         pages = {}
         for number in choose:
             if 1 <= number <= count:
-                page = document[number - 1]
                 try:
-                    width, height = page.get_size()
-                    pages[number] = _Page(
-                        number=number,
-                        width_inch=round(width * INCH_PER_POINT, 1),
-                        height_inch=round(height * INCH_PER_POINT, 1),
-                        with_image=next(page.get_objects(filter=drawn), None) is not None,
-                    )
-                finally:
-                    page.close()
+                    page = document[number - 1]
+                    try:
+                        width, height = page.get_size()
+                        pages[number] = _Page(
+                            number=number,
+                            width_inch=round(width * INCH_PER_POINT, 1),
+                            height_inch=round(height * INCH_PER_POINT, 1),
+                            with_image=next(page.get_objects(filter=drawn), None) is not None,
+                        )
+                    finally:
+                        page.close()
+                except pdfium.PdfiumError:
+                    _read_again(path)
+                    pages[number] = _Page(number, 0, 0, with_image=True, measured=False)
     return pages
 
 
+def _read_again(path: Path) -> None:
+    """PDFium swallows a read error of the file store and only says that the file or the page is
+    broken; if the file is gone, this brings out the `OSError`."""
+    with open(files.long(path), "rb") as stream:
+        stream.read(1)
+
+
+def recognized_pages(text: str) -> set[str]:
+    """The numbers of the pages in the text that come from the text recognition (`_ocr`)."""
+    return set(re.findall(r"===== Page (\d+) =====$", text, re.M))
+
+
 def _ocr(
-    path: Path, candidates: list[_Page], values: settings.Settings
+    path: Path, candidates: list[_Page], values: settings.Settings, *, typed: bool
 ) -> tuple[dict[int, str], dict[str, Any]]:
     """Recognizes the first `read.ocr_pages` pages in turn, per page `===== Page N =====` (fixed
     English, the text goes to the AI) and its text; at most one page image lies on disk at a
     time. Large-format pages are only noted and do not count towards the limit.
+
+    A page that fails is only noted too, after one attempt. If the first `OCR_GIVE_UP_PAGES` all
+    fail, the rest is not tried: each page may use up the whole deadline. Without any recognized
+    page the error of the first one goes out, unless the PDF has text of its own (`typed`).
+    Errors of the machine always go out.
 
     Returns the recognized texts by page and the fields of `WasRead` that follow from them.
     """
@@ -445,17 +500,39 @@ def _ocr(
     }
     if not too_read:
         return detect, fields
+    failures: dict[int, domain.UnitError] = {}
     with _workplace(values) as folder:
         for page in too_read:
             image = folder / f"page_{page.number}.pgm"
-            _page_image(path, page.number, image)
             try:
-                text = _tesseract(image, values)
-            finally:
-                os.remove(files.long(image))
+                _page_image(path, page.number, image)
+                try:
+                    text = _tesseract(image, values)
+                finally:
+                    os.remove(files.long(image))
+            except domain.UnitError as error:
+                if isinstance(error, ToolError) and error.from_outside:
+                    raise
+                failures[page.number] = error
+                if not detect and len(failures) == OCR_GIVE_UP_PAGES:
+                    break
+                continue
             if not text.endswith("\n"):
                 text += "\n"
             detect[page.number] = f"===== Page {page.number} =====\n{text}"
+    if failures:
+        if not detect and not typed:
+            raise next(iter(failures.values()))
+        # A page not tried shares the reason of the last failure.
+        last = failures[max(failures)]
+        missing = {
+            p.number: failures.get(p.number, last) for p in too_read if p.number not in detect
+        }
+        for key, late in (("reader.pages_late", True), ("reader.pages_failed", False)):
+            pages = [str(n) for n, e in missing.items() if isinstance(e, domain.Timeout) is late]
+            if pages:
+                warnings.append(wording.text(key, pages=", ".join(pages)))
+        fields |= {"truncated": True, "pages_failed": True, "warning": "; ".join(warnings)}
     return detect, fields
 
 
@@ -495,7 +572,8 @@ def _tesseract(image: Path, values: settings.Settings) -> str:
     result = _run(
         "Tesseract",
         command,
-        values.value("read.deadline_text_s"),
+        values,
+        PAGE_DEADLINE,
         environment={"OMP_THREAD_LIMIT": "1"},
     )
     if result.return_value != 0:
@@ -1339,10 +1417,11 @@ def _soffice_attempts(program: str, path: Path, folder: Path, profile: Path | No
     command += ["--headless", "--norestore", "--convert-to", SOFFICE_FILTER]
     command += ["--outdir", output_folder, files.for_program(files.long(path))]
     output = folder / f"{path.stem}.txt"
-    deadline = values.value("read.deadline_soffice_s")
     for attempt in (1, 2):
         try:
-            result = _run("LibreOffice", command, deadline, folder=output_folder)
+            result = _run(
+                "LibreOffice", command, values, "read.deadline_soffice_s", folder=output_folder
+            )
         except domain.Timeout:
             if profile is not None:
                 _profile_discard(profile)

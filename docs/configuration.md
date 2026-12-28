@@ -138,12 +138,13 @@ Every setting with its default and explanation: the core first, then the fields 
 | `read.series_outlier_share` | `0.5` | Number. Above this share of series files, single files in the folder are outliers. |
 | `read.ocr_language` | `"eng"` | Text. Language(s) of the text recognition, such as deu or deu+pol. |
 | `read.ocr_pages` | `30` | Whole number (at least 0). Of the pages without text of their own, the text recognition reads at most this many per file; 0 = no limit. After raising it, only the files that were cut off are read again. |
+| `read.deadline_page_s` | `60` | Whole number. If the recognition of a scanned page takes longer than this many seconds, the page is left out and named in the full-text sheet. |
 | `read.ocr_max_edge_inch` | `17` | Number. If one edge of the first page of a scan is longer than this many inches, it counts as a plan and gets no text recognition. |
 | `read.scan_threshold_char` | `20` | Whole number. If a PDF page has fewer real characters than this, the text recognition reads it. |
 | `read.text_max_char` | `10000000` | Whole number. This many characters of text per document are read; what comes after that is missing. |
 | `read.xlsx_max_lines` | `5000` | Whole number. If a workbook has more rows with content than this, it is not read, only noted as bulk data. |
 | `read.plain_text_max_bytes` | `20000000` | Whole number. At most this many bytes of a plain text file are read; the rest is missing. |
-| `read.deadline_text_s` | `600` | Whole number. If the extract from a PDF or the recognition of a page takes longer than this many seconds, it is broken off. |
+| `read.deadline_text_s` | `600` | Whole number. If the extract of the text from a PDF takes longer than this many seconds, it is broken off. |
 | `read.deadline_soffice_s` | `180` | Whole number. If the conversion of an old Word file takes longer than this many seconds, it is broken off. |
 | `read.index_group_starting_at` | `5` | Whole number. In each folder, this many files without text and with the same extension share one line instead of one each; 0 = never. |
 | `read.index_group_names` | `5` | Whole number. Name this many files per group in the document index. |

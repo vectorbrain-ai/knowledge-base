@@ -23,6 +23,10 @@ cannot be asked is no yes: request nothing, put the question into your answer an
 > sentence, offer to run the setup (skill `vbkb-setup`), and go on only as far as it works without.
 <!-- read-config:end -->
 
+If an `Analysis_<file>.md` says that pages or the whole file were not read, because time ran out or
+because of errors, a deep scan reads that file again. If time is the reason again and again, the administrator
+raises the setting “Time limit per scanned page” (`read.deadline_page_s`); then request once more.
+
 ## Request it
 
 1. **Name:** the case number, or for a free folder its folder name, as the user means it. Look the

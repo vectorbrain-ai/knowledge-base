@@ -520,6 +520,14 @@ TEXTS: dict[str, str] = {
         "Nur die ersten {limit} von {count} gescannten Seiten gelesen (Einstellung „Seiten je "
         "Scan“)"
     ),
+    "reader.pages_late": (
+        "Seiten nicht gelesen, weil die Zeit nicht reichte: {pages} (Einstellung „Zeitlimit je "
+        "gescannter Seite“)"
+    ),
+    "reader.pages_failed": "Wegen Fehlern nicht gelesene Seiten: {pages}",
+    "reader.scanned_pages_failed": (
+        "Gescannte Seiten konnten nicht gelesen werden (möglicherweise betroffen: {pages})"
+    ),
     "reader.attachment_without_name": "Anhang",
     "series.remark.without_text": "Stichprobe ohne Text",
     "series.remark.partial": "Stichprobe nur teilweise mit Text",
@@ -554,6 +562,9 @@ TEXTS: dict[str, str] = {
     "deep_scan.just_not_readable": (
         "Diese Datei ist gerade nicht lesbar (z. B. geöffnet), deshalb gibt es von ihr keinen "
         "Text. Das wird beim nächsten Durchgang neu versucht."
+    ),
+    "deep_scan.page_late": (
+        "Die Zeit reichte nicht (Einstellung „Zeitlimit je gescannter Seite“)."
     ),
     "deep_scan.once_more_hint": "Sagen Sie Ihrer KI ‚versuch's nochmal bei Projekt {number}‘.",
     # --- Gepackte Dateien: Warnungen im Inhaltsverzeichnis ------------------------------------
@@ -2024,6 +2035,10 @@ TEXTS: dict[str, str] = {
         "Von den Seiten ohne eigenen Text liest die Texterkennung je Datei höchstens so viele; "
         "0 = ohne Grenze. Nach dem Erhöhen werden nur die abgeschnittenen Dateien neu gelesen."
     ),
+    "config.read.deadline_page_s": (
+        "Dauert die Erkennung einer gescannten Seite länger als so viele Sekunden, wird die Seite "
+        "ausgelassen und im Volltextblatt genannt."
+    ),
     "config.read.ocr_max_edge_inch": (
         "Ist die erste Seite eines Scans an einer Kante länger als so viele Zoll, gilt er als Plan "
         "und bekommt keine Texterkennung."
@@ -2042,8 +2057,7 @@ TEXTS: dict[str, str] = {
         "Von Klartextdateien werden höchstens so viele Byte gelesen; der Rest fehlt."
     ),
     "config.read.deadline_text_s": (
-        "Dauert der Auszug aus einem PDF oder die Erkennung einer Seite länger als so viele "
-        "Sekunden, wird abgebrochen."
+        "Dauert der Auszug des Textes aus einem PDF länger als so viele Sekunden, wird abgebrochen."
     ),
     "config.read.deadline_soffice_s": (
         "Dauert die Umwandlung einer alten Word-Datei länger als so viele Sekunden, wird sie "
@@ -2712,6 +2726,8 @@ TEXTS: dict[str, str] = {
     "admin.label.read.ocr_language": "Sprachen",
     "admin.label.read.ocr_pages": "Seiten je Scan",
     "admin.unit.read.ocr_pages": "Seiten",
+    "admin.label.read.deadline_page_s": "Zeitlimit je gescannter Seite",
+    "admin.unit.read.deadline_page_s": "Sekunden",
     "admin.label.read.ocr_max_edge_inch": "Als Plan überspringen, wenn eine Kante länger ist als",
     "admin.unit.read.ocr_max_edge_inch": "Zoll",
     "admin.label.read.scan_threshold_char": "Gilt als Scan unter",
@@ -2777,7 +2793,7 @@ TEXTS: dict[str, str] = {
     "admin.unit.read.xlsx_max_lines": "Zeilen",
     "admin.label.read.plain_text_max_bytes": "Von Klartextdateien höchstens",
     "admin.unit.read.plain_text_max_bytes": "Byte",
-    "admin.label.read.deadline_text_s": "Zeitlimit je PDF-Auszug oder erkannter Seite",
+    "admin.label.read.deadline_text_s": "Zeitlimit je PDF-Auszug",
     "admin.unit.read.deadline_text_s": "Sekunden",
     "admin.label.read.deadline_soffice_s": "Zeitlimit je alter Word-Datei",
     "admin.unit.read.deadline_soffice_s": "Sekunden",

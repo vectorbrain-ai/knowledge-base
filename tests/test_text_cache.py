@@ -77,7 +77,12 @@ def _archive() -> text_cache.Entry:
 
 def _pdf() -> text_cache.Entry:
     return _entry(
-        kind="scan-pdf", text_source="ocr", text="Seite 1\fSeite 2", truncated=True, ocr_limit=2
+        kind="scan-pdf",
+        text_source="ocr",
+        text="Seite 1\fSeite 2",
+        truncated=True,
+        ocr_limit=2,
+        pages_failed=True,
     )
 
 
@@ -161,6 +166,7 @@ def test_location_and_shape_of_the_file(tmp_path):
         "attachments": [{"name": "Plan.pdf", "checksum": _total("plan")}],
         "content": [],
         "ocr_limit": None,
+        "pages_failed": False,
     }
 
 
@@ -284,6 +290,7 @@ def _valid() -> dict[str, Any]:
         "attachments": [],
         "content": [],
         "ocr_limit": None,
+        "pages_failed": False,
     }
 
 
@@ -317,6 +324,8 @@ CORRUPT: dict[str, Any] = {
     "without_mail_field": _without("subject"),
     "without_content": _without("content"),
     "without_ocr_limit": _without("ocr_limit"),
+    "without_pages_failed": _without("pages_failed"),
+    "pages_failed_figure": _with(pages_failed=1),
     "kind_error": _with(kind="error"),
     "kind_empty": _with(kind=""),
     "source_empty": _with(text_source=None),

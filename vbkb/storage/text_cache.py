@@ -62,7 +62,8 @@ class Entry:
 
     `text_source` says what was used for reading and is never empty. Mail fields only for mails,
     `content` only for archives and mails. `ocr_limit` is the page limit at which the text
-    recognition broke off; empty means no page was cut off.
+    recognition broke off; empty means no page was cut off. `pages_failed`: pages are missing
+    because reading them failed or took too long.
     """
 
     kind: str
@@ -76,6 +77,7 @@ class Entry:
     attachments: tuple[domain.Attachment, ...] = ()
     content: tuple[ArchiveContent, ...] = ()
     ocr_limit: int | None = None
+    pages_failed: bool = False
 
 
 _FIELDS = tuple(field.name for field in dataclasses.fields(Entry))
@@ -223,6 +225,8 @@ def _entry_from_value(value: Any) -> Entry:
         raise _Invalid("text is not a text")
     if type(value["truncated"]) is not bool:
         raise _Invalid("truncated is not yes/no")
+    if type(value["pages_failed"]) is not bool:
+        raise _Invalid("pages_failed is not yes/no")
     ocr_limit = value["ocr_limit"]
     if ocr_limit is not None and (type(ocr_limit) is not int or ocr_limit < 1):
         raise _Invalid(f"not a page limit: {ocr_limit!r}"[:200])
@@ -239,6 +243,7 @@ def _entry_from_value(value: Any) -> Entry:
         attachments=tuple(_attachment_from(a) for a in _list(value["attachments"])),
         content=tuple(_content_from(i) for i in _list(value["content"])),
         ocr_limit=ocr_limit,
+        pages_failed=value["pages_failed"],
     )
 
 

@@ -55,6 +55,7 @@ class World:
         values: settings.Settings | None = None,
         known: dict | None = None,
         dossier: str = DOSSIER,
+        again: bool = False,
     ) -> dict:
         """The whole path: file list, checksums, reading; results of both stages by path."""
         values = values or self.values()
@@ -62,7 +63,7 @@ class World:
         totals = read_pipeline.check_totals(case, items.files, known=known or {}, values=values)
         jobs = _jobs(case, totals)
         was_read = read_pipeline.read(
-            jobs, book=self.book, dossier_id=dossier, run=run, values=values
+            jobs, book=self.book, dossier_id=dossier, run=run, values=values, again=again
         )
         without = {
             rel_path: total
@@ -306,6 +307,113 @@ def test_reader_result_keeps_its_page_limit_in_the_cache(world, monkeypatch):
     monkeypatch.setattr(reader, "read", lambda path, *, values: cut)
     world.read(world.case({"scan.pdf": "Scan"}), RUNS[0])
     assert world.in_cache(_total("Scan")).ocr_limit == 30
+
+
+def _with_failed_pages(world, content: str, text: str = "Seite 1 und 3") -> text_cache.Entry:
+    entry = text_cache.Entry(
+        kind="scan-pdf",
+        text_source="ocr",
+        text=text,
+        truncated=True,
+        warning="Seite 2 fehlt",
+        pages_failed=True,
+    )
+    assert text_cache.store(world.locations.work_dir, _total(content), entry)
+    return entry
+
+
+def _reads(monkeypatch, **fields) -> list[str]:
+    opened = []
+
+    def read(path, *, values):
+        opened.append(Path(path).name)
+        return reader.WasRead(kind="scan-pdf", text_source="ocr", **fields)
+
+    monkeypatch.setattr(reader, "read", read)
+    return opened
+
+
+def test_only_a_request_reads_files_with_failed_pages_again(world, monkeypatch):
+    """Also in an archive; a complete text and one cut off at the page limit stay."""
+    member = _zip_bytes({"innen.pdf": b"Innen"})
+    case = world.case({"scan.pdf": "Scan", "cut.pdf": "Cut", "a.txt": "A", "paket.zip": member})
+    values = world.values(features={"archives": {"enabled": True}})
+    world.read(case, RUNS[0], values=values)
+    _with_failed_pages(world, "Scan")
+    _with_failed_pages(world, "Innen")
+    _cut_in_cache(world, "Cut")
+    opened = _reads(monkeypatch, text="ganz")
+
+    result = world.read(case, RUNS[1], values=values)
+    assert opened == [] and result["scan.pdf"].entry.pages_failed
+
+    result = world.read(case, RUNS[1], values=values, again=True)
+    assert opened == ["scan.pdf", "innen.pdf"]
+    for name, content in (("scan.pdf", "Scan"), ("paket.zip › innen.pdf", "Innen")):
+        assert result[name].entry.text == "ganz" and not result[name].from_cache
+        assert world.in_cache(_total(content)) == result[name].entry
+
+
+@pytest.mark.parametrize("error", [domain.UnitError("kaputt"), domain.Environment("gesperrt")])
+def test_failed_reading_on_request_keeps_the_text_and_is_not_due_again(world, monkeypatch, error):
+    before = _with_failed_pages(world, "Scan")
+    case = world.case({"scan.pdf": "Scan"})
+    replace = Replace(monkeypatch, {"scan.pdf": lambda path: _raise(error)})
+    kept = world.read(case, RUNS[0], again=True)["scan.pdf"]
+    assert replace.calls == ["scan.pdf"]
+    assert (kept.entry, kept.from_cache, kept.failed) == (before, True, None)
+    assert world.in_cache(_total("Scan")) == before
+
+
+def _ocr_text(*pages: int) -> str:
+    return "".join(f"===== Page {n} =====\nText {n}\n" for n in pages)
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "kept"),
+    [
+        ((1, 3), (1,), True),
+        ((1, 3), (1, 2), True),
+        ((1, 3), (1, 3), False),
+        ((1, 3), (1, 2, 3), False),
+    ],
+)
+@pytest.mark.parametrize("raised", [True, False], ids=["limit_raised", "request"])
+def test_reading_again_never_loses_a_recognized_page(world, monkeypatch, before, now, kept, raised):
+    """Whatever the reason for reading again; the attempt that loses a page has failed."""
+    entry = text_cache.Entry(
+        kind="scan-pdf",
+        text_source="ocr",
+        text=_ocr_text(*before),
+        truncated=True,
+        warning="Seite 2 fehlt",
+        ocr_limit=3 if raised else None,
+        pages_failed=True,
+    )
+    text_cache.store(world.locations.work_dir, _total("Scan"), entry)
+    case = world.case({"scan.pdf": "Scan"})
+    values = world.values(read={"ocr_pages": 8})
+    opened = _reads(monkeypatch, text=_ocr_text(*now), truncated=True, pages_failed=True)
+
+    result = world.read(case, RUNS[0], values=values, again=not raised)["scan.pdf"]
+    assert opened == ["scan.pdf"] and result.from_cache is kept
+    assert result.entry.text == _ocr_text(*(before if kept else now))
+    assert (result.entry == entry) is kept
+    assert world.in_cache(_total("Scan")) == result.entry
+    assert (result.failed is not None) is (kept and raised)  # only then due again
+
+    for run in RUNS[1:3]:
+        result = world.read(case, run, values=values)["scan.pdf"]
+    assert result.failed is None and len(opened) == (2 if kept and raised else 1)
+
+
+def test_request_after_lowering_the_limit_keeps_the_pages_beyond_it(world, monkeypatch):
+    before = _with_failed_pages(world, "Scan", _ocr_text(1, 3, 4, 5))
+    _reads(monkeypatch, text=_ocr_text(1, 2, 3), truncated=True, ocr_limit=3)
+    case = world.case({"scan.pdf": "Scan"})
+    values = world.values(read={"ocr_pages": 3})
+    result = world.read(case, RUNS[0], values=values, again=True)["scan.pdf"]
+    assert result.entry == before == world.in_cache(_total("Scan")) and result.failed is None
 
 
 def test_same_content_is_read_once(world, monkeypatch):
