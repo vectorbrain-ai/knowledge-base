@@ -342,6 +342,88 @@ def test_missing_folder_nothing_created(world):
     assert "1001/Neu" in world.answer()
 
 
+@pytest.mark.parametrize("front", ["Projekt", "Akten", "Laufwerk P", "server/Laufwerk P"])
+def test_target_with_the_name_of_its_place_in_front(world, tmp_path, front):
+    """The AI puts the type, the folder in the memory or the end of the drive in front."""
+    drive = tmp_path / "server" / "Laufwerk P"
+    (drive / FOLDER).mkdir(parents=True)
+    source = {
+        "type": "Projekt",
+        "dossier_folder": "Akten",
+        "number_pattern": test_locations.NUMBER_PATTERN,
+    }
+    world.a_places(
+        {
+            "storage": {"sources": [source]},
+            "machine": {"volumes": [{"type": "Projekt", "path": str(drive)}]},
+        }
+    )
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(f"{front}/{FOLDER}")
+    world.run()
+    assert (drive / FOLDER / "vertrag.pdf").read_bytes() == PDF, world.answer()
+
+
+def test_a_real_folder_called_like_the_type_goes_first(world):
+    folder = world.folder(f"Projekt/{FOLDER}")
+    world.folder()
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(f"Projekt/{FOLDER}")
+    world.run()
+    assert (folder / "vertrag.pdf").read_bytes() == PDF
+
+
+def test_the_type_in_front_never_picks_the_drive(world):
+    """As with a drive in the answer of the AI: two places, only the message decides."""
+    folders = two_folders(world)
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(f"Angebot/{FOLDER}")
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    assert all(str(folder) in world.answer() for folder in folders)
+
+
+@pytest.mark.parametrize("front", ["type", "end", "without_letter"])
+@pytest.mark.parametrize("quoted", [False, True])
+def test_a_folder_missing_at_the_named_place_is_never_swapped(world, front, quoted):
+    """The folder is only on the other drive: the place in front must be right."""
+    world.folder(kind="Projekt")
+    offers = world.locations.volume("Angebot")
+    ahead = {
+        "type": "Angebot",
+        "end": offers.name,
+        "without_letter": "/".join(offers.parts[1:]),
+    }[front]
+    text = f"Bitte nach {offers / FOLDER}" if quoted else "Bitte ablegen"
+    world.message(world.attachment("vertrag.pdf"), text=text)
+    world.ai(f"{ahead}/{FOLDER}")
+    world.run()
+    assert world.files("Projekt") == world.files("Angebot") == []
+    assert "nicht abgelegt" in world.answer().lower()
+
+
+def test_a_drive_inside_the_named_one_is_not_the_named_one(world, tmp_path):
+    """The folder is missing at the root of the named drive and is only on the drive inside it."""
+    outer, inner = tmp_path / "Daten", tmp_path / "Daten" / "Angebote"
+    (inner / FOLDER).mkdir(parents=True)
+    volumes = [{"type": "Projekt", "path": str(outer)}, {"type": "Angebot", "path": str(inner)}]
+    world.a_places({"machine": {"volumes": volumes}})
+    world.message(world.attachment("vertrag.pdf"), text="Bitte ablegen")
+    world.ai(f"Projekt/{FOLDER}")
+    world.run()
+    assert not (inner / FOLDER / "vertrag.pdf").exists()
+
+
+@pytest.mark.parametrize("target", ["Projekt", "Projekt/1001/Neu"])
+def test_the_type_in_front_of_nothing_is_a_missing_folder(world, target):
+    world.folder()
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(target)
+    world.run()
+    assert world.files() == []
+    assert target in world.answer()
+
+
 def test_ai_without_target_nothing_filed(world):
     world.folder()
     world.message(world.attachment("vertrag.pdf"))
@@ -796,6 +878,16 @@ def test_switched_off_a_blocked_folder_is_answered_like_a_missing_one(world):
     world.ai("1001/Neu")
     world.run()
     assert world.answer().replace("1001/Neu", FOLDER) == blocked
+
+
+def test_switched_off_a_blocked_folder_with_the_type_in_front_stays_blocked(world):
+    blocked_folder(world, may=False)
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(f"Projekt/{FOLDER}")
+    world.run()
+    assert world.files() == []
+    (line,) = world.lines("TARGET REFUSED")
+    assert line.endswith(": blocked")
 
 
 @pytest.mark.parametrize("form", [lambda folder: FOLDER, str, from_root])

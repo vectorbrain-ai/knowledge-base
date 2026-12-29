@@ -218,6 +218,24 @@ def _behind_end(parts: tuple[str, ...], folder: PurePath) -> list[tuple[str, ...
     return [rest for end in ends if (rest := _behind(parts, end))]
 
 
+def behind_known_places(
+    round_: Any, rel_path: str
+) -> list[tuple[str, tuple[locations.Volume, ...]]]:
+    """What is left of a way if a place stands in front that the AI knows from the memory — the type
+    of a source, its folder in the memory or the last parts of the path of a volume — and the
+    volumes this place means."""
+    parts = tuple(rel_path.split("/"))
+    rests = []
+    for source in locations.compose(round_).sources:
+        rule = round_.source(source.type)
+        for front in (rule["type"], rule["dossier_folder"]):
+            if front and (rest := _behind(parts, Path(front).parts)):
+                rests.append(("/".join(rest), tuple(source.volumes)))
+        for volume in source.volumes:
+            rests += [("/".join(rest), (volume,)) for rest in _behind_end(parts, volume.path)]
+    return rests
+
+
 def _dossier_places(
     location: locations.Locations, source: locations.Source, way: tuple[str, ...]
 ) -> list[tuple[locations.Volume, Path]]:

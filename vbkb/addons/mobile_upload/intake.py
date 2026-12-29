@@ -277,7 +277,9 @@ def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
             )
         )
         return None, wording.text("mobile_upload.reason.target", target=target, reason=reason)
-    hits, barred = _hits(message.round, rel_path, all_)
+    hits, barred = _hits(message.round, [rel_path], all_)
+    if not hits and not barred.ways:
+        hits, barred = _behind_place(message.round, rel_path, all_)
     if barred.ways:
         _log.warning(
             wording.LOG_TARGET_REFUSE.format(
@@ -319,16 +321,27 @@ def _from_volume(target: str, all_: Sequence[Any]) -> str:
     return str(Path(target).relative_to(max(roots, key=lambda root: len(root.parts))))
 
 
-def _hits(round_: Any, rel_path: str, all_: Sequence[Any]) -> tuple[list[_Hit], _Hit]:
-    """The folders for a way under all volumes, each once — and the blocked places that must not be
-    used (there it is not even looked up whether the folder exists). A way from the root of a
+def _behind_place(round_: Any, rel_path: str, all_: Sequence[Any]) -> tuple[list[_Hit], _Hit]:
+    """`_hits` for a way with a place in front that the AI sees in the memory: the type, the folder
+    of the source or the end of the drive. The folder must be there at the place named; then the
+    same folder of the other volumes counts too: the AI must not pick the drive."""
+    ways = []
+    for rest, named in send.behind_known_places(round_, rel_path):
+        hits, barred = _hits(round_, [rest], named)
+        if hits or barred.ways:
+            ways.append(rest)
+    return _hits(round_, list(dict.fromkeys(ways)), all_)
+
+
+def _hits(round_: Any, rel_paths: Sequence[str], all_: Sequence[Any]) -> tuple[list[_Hit], _Hit]:
+    """The folders for the ways under all volumes, each once — and the blocked places that must not
+    be used (there it is not even looked up whether the folder exists). A way from the root of a
     drive also counts from its volume on, under all volumes: the AI must not pick the drive."""
     hits: list[_Hit] = []
     barred = _Hit()
-    if os.name == "nt" and ":" in rel_path:
-        return hits, barred  # no name has a colon there; it would be a second spelling of a folder
     may_blocked = round_.value(key.BLOCKED_FOLDERS)
-    ways = [Path(rel_path)]
+    # Under Windows no name has a colon; it would be a second spelling of a folder.
+    ways = [Path(way) for way in rel_paths if os.name != "nt" or ":" not in way]
     for way in ways:  # grows while it runs
         for volume in all_:
             for base in dict.fromkeys((volume.path, Path(volume.path.anchor))):
