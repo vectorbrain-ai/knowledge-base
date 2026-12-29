@@ -18,7 +18,7 @@ import pytest
 
 from tests.environment import locations as test_locations
 from tests.environment import private_addons
-from vbkb import cli, domain
+from vbkb import addons, cli, domain
 from vbkb.addons.ai_claude import wording as ai_claude_wording
 from vbkb.addons.mail import wording as mail_wording
 from vbkb.addons.mobile_upload import wording as mobile_upload_wording
@@ -73,6 +73,14 @@ CATALOGS = {CORE: wording.CORE, **ADDON_CATALOGS}
 FRIDAY_0745 = datetime(2026, 7, 3, 7, 45)
 FRIDAY_0900 = datetime(2026, 7, 3, 9, 0)
 THURSDAY = datetime(2026, 7, 2, 12, 0)
+
+
+@pytest.fixture
+def addon_path(monkeypatch):
+    """The search path of `vbkb.addons` as when the catalogs were loaded: an earlier test that
+    read a config without `features.addon_paths` has set it back to the own folder."""
+    monkeypatch.setattr(addons, "__path__", [str(folder) for folder in FOLDERS])
+    importlib.invalidate_caches()
 
 
 @pytest.fixture
@@ -273,7 +281,7 @@ def test_addon_catalogs_come_from_the_mount_point():
 
 
 @pytest.mark.parametrize("name", ADDON_CATALOGS)
-def test_addon_keys_prefixed(name):
+def test_addon_keys_prefixed(name, addon_path):
     """Also the texts of its page in the admin interface: `admin.<kind>.<name>.`, and the names of
     its own secrets there: `admin.secret.<secret>`."""
     own = re.compile(rf"((config|admin\.\w+)\.)?{name}\.")
@@ -425,7 +433,7 @@ def test_date_de_unchanged():
     assert wording.text("web.night_run.date", d="03", m="07", y=2026) == "03.07.2026"
 
 
-def test_every_language_has_a_name():
+def test_every_language_has_a_name(addon_path):
     """`NAME` stands in every language file of the core (for the job to the AI), in no language
     file of a package."""
     names = {code: file.NAME for code, file in catalog.language_files(catalog.CORE).items()}
@@ -452,7 +460,7 @@ def _language_dependent() -> dict[str, registry.Entry]:
     return {name: e for name, e in entries.items() if e.language_defaults}
 
 
-def test_every_language_file_has_every_language_dependent_default():
+def test_every_language_file_has_every_language_dependent_default(addon_path):
     """Guard: a new language file is complete only with `DEFAULTS` for every marked setting of
     its part (core or add-on), each value valid like a value of the company; no other keys."""
     marked = _language_dependent()

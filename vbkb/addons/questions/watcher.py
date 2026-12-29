@@ -480,6 +480,9 @@ def _edit(run: _Run, open_: channel.Channel, incoming: Incoming) -> str:
         dispatch = send.Dispatch()
         if query is not None and result.files:
             dispatch = _without_environment(send.plan, query, result.files)
+        elif result.files:
+            # The AI was told that the program says whether a file is attached.
+            dispatch = send.Dispatch(text=wording.text("questions.sending_off"))
         text = "\n\n".join(part for part in (result.text, dispatch.text) if part)
     if not text:
         return _quiet(run, incoming, "none_answer")

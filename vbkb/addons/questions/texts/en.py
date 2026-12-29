@@ -29,6 +29,7 @@ TEXTS: dict[str, str] = {
     "questions.several_line": "{number}. {name} — {date} — {folder}",
     "questions.none": "No matching file found, nothing attached. Searched in: {locations}",
     "questions.none_line": "- {rel_path}: {reason}",
+    "questions.partly": "Cannot be sent:",
     "questions.none_volume": "(no drive set up)",
     "questions.upper_limit": (
         "{count} files have already been sent to you today; no more than {limit} are sent per "
@@ -42,6 +43,7 @@ TEXTS: dict[str, str] = {
     "questions.reason.missing": "does not exist",
     "questions.decimal_mark": ".",
     "questions.reason.too_large": "too large ({mb} MB, limit {limit} MB for this channel)",
+    "questions.sending_off": "Files are not sent this way.",
     # Feste Antworttexte, wenn ihre Einstellung (gleicher Schlüssel) leer ist
     "questions.texts.timeout": (
         "Your question could not be answered — it took longer than {minutes} minutes. Please "
@@ -72,7 +74,7 @@ TEXTS: dict[str, str] = {
     ),
     "questions.texts.understood": "Understood: “{text}”",
     "questions.texts.forwarding_not_store": (
-        "The forwarded mail itself is not stored, only its attachments. To put it in the dossier, "
+        "The forwarded mail itself is not stored. To put it in the dossier, "
         "forward it again with “Forward as attachment”."
     ),
     # Prüfung (`vbkb check`)

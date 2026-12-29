@@ -2234,3 +2234,49 @@ def test_core_document_only_in_the_archive_counts_for_not_yet_worked_in(world):
     dossier_parts.change(dossier, lambda _: dossier_parts.Change(state=base))
     _read(world, "Projekt", "1001_Halle")
     assert dossier_parts.state_read(dossier)["still_not_incorporated"] is None
+
+
+def _scans_read_as(monkeypatch, **fields) -> None:
+    """`reader.read` delivers `fields` for every PDF; everything else is read as usual."""
+    real = reader.read
+
+    def read(path, *, values):
+        if Path(path).suffix != ".pdf":
+            return real(path, values=values)
+        return reader.WasRead(kind="scan-pdf", text_source="ocr", text="Seite 1", **fields)
+
+    monkeypatch.setattr(reader, "read", read)
+
+
+def _warnings(caplog) -> list[str]:
+    return sorted(r.getMessage() for r in caplog.records if r.levelno == logging.WARNING)
+
+
+@pytest.mark.parametrize(
+    "files, rel_paths",
+    [
+        ({"scan.pdf": "Scan"}, ["scan.pdf"]),
+        ({"a.pdf": "Scan", "Kopie/a.pdf": "Scan"}, ["Kopie/a.pdf", "a.pdf"]),
+        ({"Paket.zip": _zip({"innen.pdf": b"Scan"})}, ["Paket.zip › innen.pdf"]),
+    ],
+)
+def test_pages_not_read_are_logged_once_per_path(world, monkeypatch, caplog, files, rel_paths):
+    """Only when really read: the next run takes the text from the text cache."""
+    world.config({"features": {"archives": {"enabled": True}}})
+    world.case("Projekt", "1001_Halle", files)
+    _scans_read_as(monkeypatch, warning="Seite 2 fehlt", truncated=True, pages_failed=True)
+    expected = [f"Case Projekt 1001_Halle: {p} — Seite 2 fehlt" for p in rel_paths]
+    with caplog.at_level(logging.WARNING):
+        _read(world, "Projekt", "1001_Halle")
+        assert _warnings(caplog) == expected
+        caplog.clear()
+        _read(world, "Projekt", "1001_Halle")
+        assert _warnings(caplog) == []
+
+
+def test_text_cut_only_at_the_page_limit_is_not_logged(world, monkeypatch, caplog):
+    world.case("Projekt", "1001_Halle", {"scan.pdf": "Scan"})
+    _scans_read_as(monkeypatch, warning="Nur 1 Seite", truncated=True, ocr_limit=1)
+    with caplog.at_level(logging.WARNING):
+        _read(world, "Projekt", "1001_Halle")
+    assert _warnings(caplog) == []

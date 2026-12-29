@@ -29,6 +29,7 @@ TEXTS: dict[str, str] = {
     "questions.several_line": "{number}. {name} — {date} — {folder}",
     "questions.none": "Keine passende Datei gefunden, nichts angehängt. Gesucht in: {locations}",
     "questions.none_line": "- {rel_path}: {reason}",
+    "questions.partly": "Nicht verschickt werden kann:",
     "questions.none_volume": "(kein Laufwerk eingetragen)",
     "questions.upper_limit": (
         "Heute sind schon {count} Dateien an Sie gegangen; mehr als {limit} je Tag werden nicht "
@@ -42,6 +43,7 @@ TEXTS: dict[str, str] = {
     "questions.reason.missing": "nicht vorhanden",
     "questions.decimal_mark": ",",
     "questions.reason.too_large": "zu groß ({mb} MB, Grenze {limit} MB für diesen Kanal)",
+    "questions.sending_off": "Dateien werden auf diesem Weg nicht verschickt.",
     # Feste Antworttexte, wenn ihre Einstellung (gleicher Schlüssel) leer ist.
     # `{minutes}` und `{text}` füllt, wer den Text benutzt.
     "questions.texts.timeout": (
@@ -75,7 +77,7 @@ TEXTS: dict[str, str] = {
     ),
     "questions.texts.understood": "Verstanden: „{text}“",
     "questions.texts.forwarding_not_store": (
-        "Die weitergeleitete Mail selbst ist nicht abgelegt, nur ihre Anhänge. Soll sie in die "
+        "Die weitergeleitete Mail selbst ist nicht abgelegt. Soll sie in die "
         "Akte, leiten Sie sie noch einmal mit „Als Anlage weiterleiten“ weiter."
     ),
     # Prüfung (`vbkb check`)

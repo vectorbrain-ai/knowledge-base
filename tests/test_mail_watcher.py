@@ -207,6 +207,26 @@ def test_forwarded_normally_says_the_mail_is_not_stored(world, subject, as_enclo
     assert (hint in content) is with_hint
 
 
+def test_forwarded_normally_with_a_refused_attachment_claims_no_storage(world):
+    """The attachment of a forwarded mail is not stored: the reply names the reason, the note
+    on the mail stands below it, and nowhere does it say that attachments are stored."""
+    world.a_places(
+        {
+            "features": {"addons": ["questions", "mail", "mobile_upload"]},
+            connector_example.ADDON: {"answer": "=== target\nfolder:\n=== end"},
+        }
+    )
+    _create(world, f"10:555:{T0}")
+    world.store(_with_pdf("WG: Angebot", 14), T0 + 14, uid=14)
+    _cycle(world)
+    (answer,) = world.smtp.messages
+    content = answer.get_content()
+    refusal = "Nicht abgelegt: plan14.pdf — die KI hat kein Ziel genannt"
+    hint = question_wording.CATALOG.per_language["de"]["questions.texts.forwarding_not_store"]
+    assert content.index(refusal) < content.index(hint)
+    assert "Anhänge" not in content and "Abgelegt:" not in content
+
+
 def test_mailbox_move_continues_reading_by_arrival_time(world, caplog):
     """After a move (new validity, new numbers) the next run answers only the new
     question, not the old ones again; log `READ POINTER`."""

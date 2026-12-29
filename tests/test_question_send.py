@@ -447,6 +447,59 @@ def test_too_large_for_the_channel(world):
     assert attachments == () and "zu groß (1,0 MB, Grenze 1 MB" in text
 
 
+# --- One comes, another does not ----------------------------------------------------------------
+
+ANNEX = f"{CASE}/Verträge/anlage.pdf"
+TOO_LARGE = "zu groß (1,0 MB, Grenze 1 MB"
+PARTLY = "Nicht verschickt werden kann:"
+
+
+def test_too_large_second_file_is_named_under_the_attached_one(world):
+    world.attachment_mb = 1
+    world.file(CONTRACT)
+    world.file(ANNEX, b"x" * 1_000_001)
+    text = _ask(world, CONTRACT, ANNEX, ANNEX)
+    assert [a.name for a in world.last()[2]] == ["vertrag.pdf"]
+    assert text.startswith("Anbei: vertrag.pdf")
+    assert f"\n\n{PARTLY}\n- {ANNEX}: {TOO_LARGE}" in text
+    assert text.count(ANNEX) == 1
+
+
+def test_missing_second_file_is_named_and_a_blocked_one_looks_the_same(world):
+    _block(world, "**/Personal")
+    world.file(CONTRACT)
+    missing = _ask(world, CONTRACT, SECRET)
+    assert missing.endswith(f"\n\n{PARTLY}\n- {SECRET}: nicht vorhanden")
+    world.file(SECRET)
+    assert _ask(world, CONTRACT, SECRET) == missing
+
+
+def test_refused_file_is_named_under_the_list(world):
+    world.attachment_mb = 1
+    world.file(CONTRACT)
+    world.file(DRAFT, b"Entwurf")
+    world.file(ANNEX, b"x" * 1_000_001)
+    text = _ask(world, DRAFT, CONTRACT, ANNEX)
+    assert world.last()[2] == () and "2. vertrag.pdf" in text
+    assert f"\n\n{PARTLY}\n- {ANNEX}: {TOO_LARGE}" in text
+
+
+def test_path_that_goes_from_another_volume_is_not_named(world):
+    world.attachment_mb = 1
+    world.file(CONTRACT, b"x" * 1_000_001)
+    world.file(CONTRACT, kind="Angebot")
+    text = _ask(world, CONTRACT)
+    assert len(world.last()[2]) == 1 and PARTLY not in text and TOO_LARGE not in text
+
+
+@pytest.mark.parametrize("files", [(CONTRACT,), (CONTRACT, "  ")])
+def test_nothing_is_added_without_a_refused_path(world, files):
+    path = world.file(CONTRACT)
+    text = _ask(world, *files)
+    assert text.startswith("Anbei: vertrag.pdf") and text.endswith(str(path.parent))
+    assert PARTLY not in text
+
+
 # --- Blocked folders ----------------------------------------------------------------------------
 
 SECRET = f"{CASE}/Personal/akte.pdf"
@@ -545,7 +598,7 @@ def test_only_the_free_file_of_several_goes(world):
     world.file(CONTRACT)
     text = _ask(world, SECRET, CONTRACT)
     assert [a.name for a in world.last()[2]] == ["vertrag.pdf"]
-    assert "akte.pdf" not in text
+    assert f"- {SECRET}: nicht vorhanden" in text
 
 
 def test_same_path_free_on_another_volume_goes_without_a_hint(world):
@@ -1366,8 +1419,9 @@ def test_upper_limit_zero_never_sends(world):
 
 @pytest.mark.parametrize("disabled", ["switch", "channel"])
 def test_sending_off_skips_the_paths(world, disabled):
-    """`send.enabled` off (or a channel that sends no files): only text, no file,
-    no list; without text the message stays quiet."""
+    """`send.enabled` off (or a channel that sends no files): no file, no list; if the AI
+    named files, a fixed sentence says so (alone if there is no text); without files the
+    answer stays as it is and without text the message stays quiet."""
     if disabled == "switch":
         world.a_places({"questions": {"send": {"enabled": False}}})
     else:
@@ -1378,8 +1432,17 @@ def test_sending_off_skips_the_paths(world, disabled):
     world.ai("Der Vertrag liegt im Ordner Verträge.", CONTRACT)
     world.question()
     world.ai("", CONTRACT, DRAFT)
+    world.question()
+    world.ai("Der Vertrag gilt bis Ende März.")
+    world.question()
+    world.ai("")
     balance = world.run()
-    assert world.sent == [(BOSS, "Der Vertrag liegt im Ordner Verträge.", ())]
+    off = "Dateien werden auf diesem Weg nicht verschickt."
+    assert world.sent == [
+        (BOSS, f"Der Vertrag liegt im Ordner Verträge.\n\n{off}", ()),
+        (BOSS, off, ()),
+        (BOSS, "Der Vertrag gilt bis Ende März.", ()),
+    ]
     assert balance.quiet == 1 and world.dispatch() == []
     assert state.selection(world.locations.log_folder, CHANNEL, BOSS, 30) is None
 

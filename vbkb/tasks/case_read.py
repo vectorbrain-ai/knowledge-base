@@ -430,6 +430,19 @@ class _Read:
             values=self.round,
             again=self.again,
         )
+        for result in results.values():
+            if (
+                isinstance(result, read_pipeline.WasRead)
+                and not result.from_cache
+                and result.entry.pages_failed
+            ):
+                _log.warning(
+                    "Case %s %s: %s — %s",
+                    self.folder.type,
+                    self.folder.folder_name,
+                    result.rel_path,
+                    result.entry.warning,
+                )
         decide = series_rule.decide(
             proposal, {rel_path: _beginning(results[rel_path]) for rel_path in proposal.too_read}
         )

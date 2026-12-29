@@ -238,9 +238,37 @@ def test_fixed_answer_texts_verbatim():
         "Verstanden: „Stand Vorgang 4711?“"
     )
     assert de[questions.FORWARDING_NOT_STORE] == (
-        "Die weitergeleitete Mail selbst ist nicht abgelegt, nur ihre Anhänge. Soll sie in die "
+        "Die weitergeleitete Mail selbst ist nicht abgelegt. Soll sie in die "
         "Akte, leiten Sie sie noch einmal mit „Als Anlage weiterleiten“ weiter."
     )
+
+
+ENGLISH_FORWARDING_NOTE = (
+    "The forwarded mail itself is not stored. To put it in the dossier, forward it again with "
+    "“Forward as attachment”."
+)
+
+
+@pytest.mark.parametrize(
+    ("language", "note"),
+    [
+        (
+            "de",
+            "Die weitergeleitete Mail selbst ist nicht abgelegt. Soll sie in die Akte, leiten "
+            "Sie sie noch einmal mit „Als Anlage weiterleiten“ weiter.",
+        ),
+        ("en", ENGLISH_FORWARDING_NOTE),
+        ("en_gb", ENGLISH_FORWARDING_NOTE),
+        (
+            "es",
+            "El correo reenviado en sí no se guarda. Para incluirlo en el expediente, reenvíalo "
+            "de nuevo con «Reenviar como datos adjuntos».",
+        ),
+    ],
+)
+def test_forwarding_note_claims_nothing_about_the_attachments(language, note):
+    """The note also stands below a refused attachment: it speaks of the mail only."""
+    assert wording.CATALOG.per_language[language][questions.FORWARDING_NOT_STORE] == note
 
 
 TEXT_KEYS = (

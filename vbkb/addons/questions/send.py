@@ -34,11 +34,12 @@ module alone, never by the AI and never by a similarity:
   folder), remembered per channel and identifier; a message starting with a number of
   this list (whatever follows: signature, header, quote) sends that file within
   `questions.send.selection_min` minutes, without AI.
-  **None** → say where it was searched and why each path did not count.
+  **None** → say where it was searched and why each path did not count. If only some paths bring
+  nothing, they follow the hit or the list with their reason.
 - **Upper limit:** at most `questions.send.per_day` files per identifier and calendar day,
   counted from the table `questions_dispatch`; above that only a hint.
 - **Off:** `questions.send.enabled` off, or a channel without size limit (it sends no files):
-  the paths are ignored.
+  the paths are ignored; the watcher only says that files are not sent.
 
 The file store is read only through `storage.file_store`. Sending happens only through the
 channel interface (`answer`, latch d) — the watcher does that; after sending, `remark` enters
@@ -92,12 +93,13 @@ class Occurrence:
 class Refuse:
     """A path of the AI that does not count; `reason` is the catalog text for the answer, `code` the
     English keyword for the log; `security`: it pointed out of the file store or to a blocked
-    file."""
+    file; `found`: the same path has another file that counts."""
 
     rel_path: str
     reason: str
     code: str
     security: bool = False
+    found: bool = False
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -428,6 +430,7 @@ def search(
             refuse.append(_blocked(text.strip()) if barred else _missing(text.strip()))
         elif barred:
             _log_refuse(query, _blocked(text.strip()))
+        found = any(not _too_large(occurrence, query) for occurrence in candidates)
         for occurrence in candidates:
             too_large = _too_large(occurrence, query)
             if too_large:
@@ -436,6 +439,7 @@ def search(
                         rel_path=text.strip(),
                         reason=too_large,
                         code=_too_large_code(occurrence, query),
+                        found=found,
                     )
                 )
             else:
@@ -450,13 +454,14 @@ def search(
 
 def plan(query: Query, files: Sequence[str]) -> Dispatch:
     """What happens with the paths of the AI: exactly one hit → attach (under the upper limit),
-    several → list (remembered), none → where it was searched."""
+    several → list (remembered), none → where it was searched. Below a hit or a list stand the
+    paths of which nothing comes."""
     hit, refuse, all_ = search(query, files)
     if not hit:
         return Dispatch(text=_none(refuse, all_))
-    if len(hit) > 1:
-        return _list(query, hit)
-    return _one(query, hit[0])
+    dispatch = _list(query, hit) if len(hit) > 1 else _one(query, hit[0])
+    text = "\n\n".join(part for part in (dispatch.text, _partly(refuse)) if part)
+    return dataclasses.replace(dispatch, text=text)
 
 
 def selection(query: Query, question: str) -> Dispatch | None:
@@ -544,10 +549,18 @@ def _list(query: Query, hit: Sequence[Occurrence]) -> Dispatch:
 def _none(refuse: Sequence[Refuse], all_: Sequence[locations.Volume]) -> str:
     search = ", ".join(str(volume.path) for volume in all_) or wording.text("questions.none_volume")
     lines = [wording.text("questions.none", locations=search)]
-    lines += [
-        wording.text("questions.none_line", rel_path=a.rel_path, reason=a.reason) for a in refuse
-    ]
+    lines += [_none_line(a) for a in refuse]
     return "\n".join(lines)
+
+
+def _none_line(refuse: Refuse) -> str:
+    return wording.text("questions.none_line", rel_path=refuse.rel_path, reason=refuse.reason)
+
+
+def _partly(refuse: Sequence[Refuse]) -> str:
+    """The refused paths of which no file comes, each line once; empty if there is none."""
+    lines = dict.fromkeys(_none_line(a) for a in refuse if a.code != "empty" and not a.found)
+    return "\n".join([wording.text("questions.partly"), *lines]) if lines else ""
 
 
 # --- Count, read, remark ----------------------------------------------------------------------

@@ -35,6 +35,7 @@ TEXTS: dict[str, str] = {
         "{locations}"
     ),
     "questions.none_line": "- {rel_path}: {reason}",
+    "questions.partly": "No se puede enviar:",
     "questions.none_volume": "(ninguna unidad configurada)",
     "questions.upper_limit": (
         "Hoy ya se te han enviado {count} archivos; no se envían más de {limit} al día. No se "
@@ -48,6 +49,7 @@ TEXTS: dict[str, str] = {
     "questions.reason.missing": "no existe",
     "questions.decimal_mark": ",",
     "questions.reason.too_large": "demasiado grande ({mb} MB, límite {limit} MB para este canal)",
+    "questions.sending_off": "Por esta vía no se envían archivos.",
     # Feste Antworttexte, wenn ihre Einstellung (gleicher Schlüssel) leer ist
     "questions.texts.timeout": (
         "No se ha podido responder a tu pregunta — ha tardado más de {minutes} minutos. Por favor, "
@@ -78,7 +80,7 @@ TEXTS: dict[str, str] = {
     ),
     "questions.texts.understood": "Entendido: «{text}»",
     "questions.texts.forwarding_not_store": (
-        "El correo reenviado en sí no se guarda, solo sus adjuntos. Para incluirlo en el "
+        "El correo reenviado en sí no se guarda. Para incluirlo en el "
         "expediente, reenvíalo de nuevo con «Reenviar como datos adjuntos»."
     ),
     # Prüfung (`vbkb check`)
