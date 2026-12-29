@@ -7,7 +7,9 @@ The text itself stays untouched, so the positions are those of the text.
 Rare words come first and every word gets one place before any gets a second one: a word that
 stands on every page does not push out one that stands in the text once.
 
-No cut goes through a number, an amount or a date: half of one looks like a whole value.
+A cut does not go through a number, an amount or a date in digits: half of one looks like a whole
+value. A minus before or after it belongs to it. Its ends are looked for only 40 characters to each
+side of the cut, and a date with the name of its month is not protected.
 
 Pure: text and values in, positions out.
 """
@@ -27,7 +29,14 @@ _DIVISION = rf"(?:\u00ad(?:{_LINE_END})?|-{_LINE_END})?"
 _BLANK = r"[ \u00a0\u2007\u2009\u202f]"
 _JOIN = rf"(?:{_BLANK}?[.,:/\-'\u2019]{_BLANK}?|{_BLANK})"
 _JOIN_CHAR = 3  # the longest join
-_NUMBER = re.compile(rf"\d+(?:{_JOIN}\d+)*")
+# A minus, also as Word writes it: hyphen, minus sign or en dash, with a blank or without. Between
+# two numbers, with a blank on each side, it belongs to the second.
+_MINUS = r"[-\u2212\u2013]"
+_SIGN_CHAR = 2  # the longest sign with its blank
+_NUMBER = re.compile(
+    rf"(?:(?<![\w.,/]){_MINUS}{_BLANK}?)?\d+(?:{_JOIN}\d+)*"
+    rf"(?:{_MINUS}(?!\w)|{_BLANK}{_MINUS}(?!\w|{_BLANK}\d))?"
+)
 _NUMBER_CHAR = 40  # how far from a cut the ends of a number are looked for
 
 
@@ -92,7 +101,7 @@ def number_at(text: str, cut: int) -> tuple[int, int]:
     """Beginning and end of the number that a cut at `cut` would go through, otherwise twice `cut`.
     An end more than `_NUMBER_CHAR` characters away does not count: on that side it is `cut`."""
     # A number that goes on outside this range begins or ends in it too far away to count.
-    reach = _NUMBER_CHAR + _JOIN_CHAR + 1
+    reach = _NUMBER_CHAR + _JOIN_CHAR + _SIGN_CHAR + 1
     for hit in _NUMBER.finditer(text, max(0, cut - reach), max(0, cut + reach)):
         beginning, end = hit.span()
         if beginning < cut < end:

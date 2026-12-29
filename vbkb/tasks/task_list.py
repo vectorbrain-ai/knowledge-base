@@ -62,7 +62,8 @@ What is open for a document or a note is decided by `open_questions`, here and i
 The version of the facts job is computed once per list (`ai_jobs.version` over the facts value in
 the `Switch`). A note of another version raises nothing. Facts of a long text also carry the
 edition of the keywords and values that chose the excerpt; it counts for core documents only
-(`Switch.words`).
+(`Switch.words`). Facts for which only the first and the last of many dates counted carry a fixed
+mark instead, whatever the length of the text: a core document is read again.
 
 If no document and no note is open, the documents step is due all the same as long as the
 look-up of a total is (`look_up_due`, the same rule as in `document_ai`): the time was over,
@@ -714,7 +715,8 @@ def core_room(round_: settings.Settings) -> word_places.Room:
 
 def facts_job(version: str, chosen_by: str) -> str:
     """What stands in `job` of stored facts, read by `open_questions`: the version of the job and,
-    if the keywords chose the excerpt, behind a colon the edition of their list."""
+    if the keywords chose the excerpt, behind a colon the edition of their list; instead of it a
+    fixed mark if only the first and the last date counted (`document_ai`)."""
     return f"{version}:{chosen_by}" if chosen_by else version
 
 
@@ -731,8 +733,8 @@ def open_questions(
     """Whether keywords and whether facts of a content are still to be asked. Facts read with
     another version of the job (`edition`; `None`: the version does not count) are open again;
     those of a core document (`core`) also if another list of keywords or other values than those
-    of `words` chose the excerpt (`facts_job`). The task list and `document_ai` both ask here: if
-    they differed, a dossier would stay due."""
+    of `words` chose the excerpt or only the first and the last date counted (`facts_job`). The
+    task list and `document_ai` both ask here: if they differed, a dossier would stay due."""
     line = facts.get(total)
     if line is None:
         facts_open = True

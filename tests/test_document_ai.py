@@ -1602,6 +1602,109 @@ def test_broken_answer_leaves_facts_open(world):
     assert world.run(run=RUN_2, dry=True).documents == 1
 
 
+# --- Many dates: read as another document, later a core document ----------------------------------
+
+DAYS = [f"2025-03-{day:02d}" for day in range(1, 21)]
+PLAN = "Termine: " + ", ".join(f"{day:02d}.03.2025" for day in range(1, 21))
+PLAN_FACTS = {"appointments": [{"type": "Lieferung", "from": day} for day in DAYS]}
+CUT = [DAYS[0], DAYS[-1]]
+
+
+def _days(world: World, total: str) -> list[str]:
+    return [a["from"] for a in world.facts()[total].facts.get("appointments", [])]
+
+
+def _asks(world: World, *answers: Responder, **more: Any) -> int:
+    """Runs the documents step; how many sessions it took."""
+    before = len(world.jobs)
+    world.run(*answers, **more)
+    return len(world.jobs) - before
+
+
+def _documents_due(world: World, values: document_ai.Values = VALUES) -> list[tuple[str, ...]]:
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=_switch(values), run=RUN_2)
+    return [p.documents for p in items.item if p.step is domain.AiStep.DOCUMENTS]
+
+
+def _move(world: World, from_: str, to: str) -> None:
+    files = world.files["4711"]
+    files[to] = files.pop(from_)
+    world.manifest_write()
+
+
+SAME_ROOM = dataclasses.replace(
+    VALUES,
+    core_room=dataclasses.replace(VALUES.other_room, at_most=3000),
+    passages_char=3000,
+)
+
+
+@pytest.mark.parametrize("to", ["D/Vertrag plan.txt", "Vertrag/plan.txt"])
+@pytest.mark.parametrize(
+    ("content", "values"),
+    [
+        (PLAN, VALUES),
+        # A long text whose excerpt is the same for a core document.
+        (PLAN + " " + "x" * 9000, SAME_ROOM),
+    ],
+    ids=["short", "long"],
+)
+def test_many_dates_are_read_again_once_as_core_document(world, content, values, to):
+    world.standard = regular(facts=PLAN_FACTS)
+    world.dossier(keywords_read=True)
+    total = world.file("D/plan.txt", content)
+    assert _asks(world, values=values) == 1 and _days(world, total) == CUT
+    # As it is, it is not asked again.
+    assert _documents_due(world, values) == [] and _asks(world, values=values) == 0
+    _move(world, "D/plan.txt", to)
+    assert _documents_due(world, values) == [(total,)]
+    assert _asks(world, values=values, run=RUN_2) == 1 and _days(world, total) == DAYS
+    assert _documents_due(world, values) == [] and _asks(world, values=values) == 0
+
+
+def test_same_content_in_two_cases_keeps_all_dates(world):
+    """Another document in one case, a core document in the other; also after a new version of
+    the job, whichever comes first."""
+    world.standard = regular(facts=PLAN_FACTS)
+    for number, rel_path in ((1, "Vertrag/plan.txt"), (2, "Anlagen/plan.txt")):
+        world.dossier(number, keywords_read=True)
+        total = world.file(rel_path, PLAN, number=number, total=_total(PLAN))
+    changed = dataclasses.replace(VALUES, hints=("Summen netto.",))
+    for values in (VALUES, changed):
+        assert _asks(world, number=2, values=values) == 1 and _days(world, total) == CUT
+        assert _asks(world, number=1, values=values) == 1 and _days(world, total) == DAYS
+        assert _asks(world, number=2, values=values) == 0
+        assert _asks(world, number=1, values=values) == 0
+        assert _days(world, total) == DAYS and _documents_due(world, values) == []
+
+
+@pytest.mark.parametrize("read_before", [False, True])
+def test_core_document_with_many_dates_left_out_twice_is_not_due(world, read_before):
+    world.dossier(keywords_read=True)
+    total = world.file("D/plan.txt", PLAN)
+    if read_before:
+        world.run(regular(facts=PLAN_FACTS))
+    _move(world, "D/plan.txt", "Vertrag/plan.txt")
+    omitted = regular(without={total})
+    assert _asks(world, omitted, omitted) == 2
+    assert _days(world, total) == (CUT if read_before else [])
+    assert _documents_due(world) == [] and _asks(world, run=RUN_2) == 0
+
+
+def test_other_document_with_many_dates_left_out_twice_is_open_as_core_document(world):
+    """A new version of the job leaves the two dates of the earlier reading: they stay marked."""
+    world.dossier(keywords_read=True)
+    total = world.file("D/plan.txt", PLAN)
+    world.run(regular(facts=PLAN_FACTS))
+    changed = dataclasses.replace(VALUES, hints=("Summen netto.",))
+    omitted = regular(without={total})
+    assert _asks(world, omitted, omitted, values=changed) == 2 and _days(world, total) == CUT
+    assert _documents_due(world, changed) == []
+    _move(world, "D/plan.txt", "Vertrag/plan.txt")
+    assert _asks(world, regular(facts=PLAN_FACTS), values=changed, run=RUN_2) == 1
+    assert _days(world, total) == DAYS and _documents_due(world, changed) == []
+
+
 # --- Notes ---------------------------------------------------------------------------------------
 
 NOTES = (

@@ -184,6 +184,9 @@ def test_places_never_exceed_the_limit_and_never_overlap():
 # --- Never within a number -------------------------------------------------------------------
 
 NUMBERS = ["1.250.000,00", "1 250 000", "1\u00a0250\u00a0000", "12.03.2024", "12. 03. 2024"]
+# A minus belongs to its amount: before or after it, with or without a blank.
+NUMBERS += ["-1.500,00", "\u22121.500,00", "\u20131.500,00", "- 1.500,00", "\u2013\u00a01.500,00"]
+NUMBERS += ["1.500,00-", "1.500,00\u2212", "1.500,00\u2013", "1.500,00 -", "-1 500"]
 
 
 @pytest.mark.parametrize("number", NUMBERS)
@@ -233,6 +236,34 @@ def test_number_ends_at_the_line_and_at_other_text():
     assert word_places.number_at("ab 12", 1) == (1, 1)
     assert word_places.number_at("12", 0) == (0, 0)
     assert word_places.number_at("12", 9) == (9, 9)
+
+
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [
+        ("E-12", "12"),
+        ("x.-12", "12"),
+        ("x,-12", "12"),
+        ("x/-12", "12"),
+        ("A44-Blatt", "44"),
+        ("-\n12", "12"),
+        ("12\n-", "12"),
+        ("Summe:-12", "-12"),
+        ("(12-)", "12-"),
+    ],
+)
+def test_what_is_a_sign_of_a_number(text, number):
+    start = text.index(number)
+    inside = text.index(number.strip("-")) + 1
+    assert word_places.number_at(text, inside) == (start, start + len(number))
+
+
+@pytest.mark.parametrize("minus", ["\u2212", "\u2013"])
+def test_minus_between_two_numbers_belongs_to_the_second(minus):
+    text = f"500,00 {minus} 1.500,00"
+    assert word_places.number_at(text, 3) == (0, 6)
+    for inside in range(10, len(text)):
+        assert word_places.number_at(text, inside) == (7, len(text))
 
 
 @pytest.mark.parametrize("row", ["7" * 500, "77 " * 200, "7. " * 200, "a" * 500])

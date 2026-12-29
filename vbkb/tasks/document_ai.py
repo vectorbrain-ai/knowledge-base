@@ -69,6 +69,9 @@ HEADER_CHAR = 500
 # Characters on both sides of a keyword in a document that is no core document. Fixed: in its small
 # room, longer surroundings find less.
 OTHER_WINDOW_CHAR = 200
+# Stands in `job` of stored facts instead of the edition of the excerpt if only the earliest and
+# the latest date counted: as a core document the content is read again.
+ONLY_FIRST_AND_LAST = "dates"
 WITHOUT_MANIFEST = "case manifest missing"
 WITHOUT_DOSSIER = "case without dossier"
 WITHOUT_STATE = "dossier state missing or invalid"
@@ -1019,11 +1022,12 @@ def _bundle_questions(
     if missing is None or not missing or condition.halt:
         return
     to = {e.total: e for e in entries}
+    left_out = {d.checksum: d for d in documents if d.checksum in missing}
     again = _questions(
         condition,
         kind,
         [to[s] for s in missing],
-        [d for d in documents if d.checksum in missing],
+        list(left_out.values()),
         parts=missing,
     )
     if again is None or condition.halt:
@@ -1037,7 +1041,7 @@ def _bundle_questions(
             )
             condition.keywords += 1
         if _FACTS in parts:
-            _facts_save(condition, entry, None)
+            _facts_save(condition, entry, None, _mark_from(condition, entry, left_out[total]))
             kept += bool(entry.earlier and entry.earlier.facts)
     if kept:
         _log.warning("[AI] Documents: %d left out twice, earlier facts kept.", kept)
@@ -1109,7 +1113,7 @@ def _questions(
                 if was_read is None:
                     open_.add(_FACTS)
                 else:
-                    _facts_save(condition, entry, was_read)
+                    _facts_save(condition, entry, was_read, allowed[total])
             if open_:
                 missing[total] = open_
         condition.date_fields += sum(len(m.date_fields) for m in allowed.values())
@@ -1146,15 +1150,19 @@ def _question(entry: _Entry, with_keywords: bool, with_facts: bool) -> set[str]:
     return question
 
 
-def _facts_save(condition: _Run, entry: _Entry, facts: Mapping[str, Any] | None) -> None:
-    """Stores the facts with the version of the job and the edition of the excerpt. `None`: the AI
-    left the entry out; as its text is the same, the earlier facts stay, if there are any."""
+def _facts_save(
+    condition: _Run, entry: _Entry, facts: Mapping[str, Any] | None, dates: Marks
+) -> None:
+    """Stores the facts with the version of the job and the edition of the excerpt, or
+    `ONLY_FIRST_AND_LAST` if `dates` is a timeline (never in a core document). `facts` is `None`:
+    the AI left the entry out; as its text is the same, the earlier facts stay, if there are any."""
     earlier = entry.earlier if facts is None else None
+    chosen_by = ONLY_FIRST_AND_LAST if dates.timeline else entry.excerpt.edition
     ai_cache.facts_save(
         condition.book,
         checksum=entry.total,
         facts=earlier.facts if earlier else facts or {},
-        job=task_list.facts_job(condition.version, entry.excerpt.edition),
+        job=task_list.facts_job(condition.version, chosen_by),
         total_look_up=earlier.total_look_up if earlier else False,
         model=earlier.model if earlier else condition.model,
     )
