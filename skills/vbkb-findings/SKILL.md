@@ -7,7 +7,8 @@ description: 'Contradictions and unclear places in the documents of a case (proj
 
 A finding is a contradiction between documents of a case, or a place that can be read in two ways.
 Each case has one list of them for everyone. **Every finding goes into the list, none is thrown away;**
-the filter only decides what people are shown. When in doubt: it is new, it is open, it is shown.
+the filter only decides what people are shown. When in doubt: it is new, it is open, the filter shows
+it. What you bring up during other work is narrower ("While you work on a case").
 
 <!-- read-config:start -->
 > **Settings of this computer.** The vbkb block in the rules of your AI agent (opencode:
@@ -35,7 +36,7 @@ Read these at the start of work on a case (find it with `vbkb-navigation`):
   `<dossier_id>` stands in `_Parts/key.json` of the case.
 - `_Notes.md` of the case: what people decided.
 - `<memory>/_Dossier_Structure.json`, key `findings`: `definition` (what counts as a finding; follow
-  it), `filter` (the company's filter text) and `filter_checksum`. Without `filter` the company
+  it. "Report" there means: into the list, not: tell the user), `filter` (the company's filter text) and `filter_checksum`. Without `filter` the company
   filters nothing: everything open is shown.
 
 The first that applies:
@@ -56,12 +57,19 @@ document. The same values for another thing are a finding of its own. Unsure: it
 ## While you work on a case
 
 1. Do the work and answer first. Never search for contradictions on your own; what counts here is what
-   you come across in the documents you read anyway.
-2. After the answer, one sentence for each open finding that is new and that the filter shows: both
-   values, both documents. One you already named in this conversation is not new.
+   you come across in the documents you read anyway, and what the list already holds.
+2. After the answer, one sentence for each open finding that **belongs to the topic of this work** and
+   that the filter shows, whether new or long in the list: both values, both documents. The user likes
+   to settle these right away. Each only once per conversation.
+   - Work on the contract: the contract sum, the payment term, an agreed deadline. Not the date of a
+     meeting, not the quantity in a delivery note.
+   - A value your answer rests on always belongs.
+   - Another topic, or unsure whether it belongs: say nothing, not even that there are more. It is not
+     lost: step 4 enters it.
 3. Name a filtered one only if it affects this very piece of work. Of a settled one, name only the
    decision, and work with it.
-4. Enter what is not in the list yet, the filtered ones too, without asking ("Hand in").
+4. Enter what is not in the list yet, those you did not name too, without asking and without
+   mentioning it ("Hand in").
 5. If the user says what applies, or that it is none: settle it ("Settle").
 
 ## Search on request
@@ -150,7 +158,7 @@ conversation goes into a new file with only that: the first may already have bee
    On Linux the script below the list.
    It prints the id of each finding; you need them to settle.
 3. An error: nothing was handed in. Correct the list and run it again. If the inbox is not reachable, say
-   so and write nowhere else.
+   so with the number of findings not entered, show them if the user wants, and write nowhere else.
 
 Step 2 on Linux:
 
