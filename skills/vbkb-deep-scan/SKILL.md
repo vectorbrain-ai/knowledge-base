@@ -1,6 +1,6 @@
 ---
 name: vbkb-deep-scan
-description: 'Moves one case or free folder to the front of the queue of the vbkb scan machine. Use it for "make a dossier for 4711", "erzeuge eine Akte für 4711", "crea un expediente para 4711", "prepare 4711 now", "read 4711 now", "deep scan of project 4711", "try again for project 4711" (the case page says so when a file could not be read), when the user asks how such a request stands ("is 4711 done?"), or when the skill vbkb-navigation finds a case without a written dossier. Only drops one request file into the inbox; the scan machine does the work.'
+description: 'Moves one case or free folder to the front of the queue of the vbkb scan machine. Use it for "make a dossier for 4711", "erzeuge eine Akte für 4711", "crea un expediente para 4711", "prepare 4711 now", "read 4711 now", "deep scan of project 4711", "try again for project 4711" (the case page says so when a file could not be read), when the user asks how such a request stands ("is 4711 done?"), "bring 4711 up to date", or when the skill vbkb-navigation finds a case without a written dossier or with new documents that are not in it yet. Only drops one request file into the inbox; the scan machine does the work.'
 ---
 
 # vbkb-deep-scan
@@ -8,12 +8,13 @@ description: 'Moves one case or free folder to the front of the queue of the vbk
 The scan machine reads every new or changed case whole by itself; where the company uses the AI part of
 vbkb, the AI then writes the dossiers, one after the other. With a large stock the reading is through after
 several days, with a very large one later, the dossiers of old cases only after months, or never if the company set a cutoff date. This
-skill moves one case to the front. There are two requests:
+skill moves one case to the front. There are two requests, the first for two purposes:
 
 | Request | For | What happens |
 |---|---|---|
 | **Create a dossier** | a case without a written dossier, where the AI part is on | read now what has not been read yet, then the AI writes the dossier, both before all others |
-| **Deep scan** | a free folder; a file that could not be read; a case that has its dossier; every case where there is no AI part | read now, before all others, with a new attempt for files that failed. No dossier is written for it |
+| **Bring up to date** (the same request as for a dossier) | a case that has its dossier, but with new documents that are not read or not in the dossier yet, where the AI part is on | read now what is new, then the AI works it into the dossier, both before all others |
+| **Deep scan** | a free folder; a file that could not be read; a case whose dossier is up to date; every case where there is no AI part | read now, before all others, with a new attempt for files that failed. No dossier is written for it |
 
 The user need not know the difference: take the one that fits. After reading there is an
 `Analysis_<file>.md` with the full text for each document the scan machine can read. Only ever on the
@@ -90,8 +91,11 @@ Read `<inbox>/_pulse.json`, block `ai_condition`:
 
 - **Dossier:** "The dossier is requested. The scan machine reads what is missing, then the AI
   writes it, before all others. Until then I work with the full texts. Ask me later whether it is done."
+- **Bring up to date:** "Requested. The scan machine reads what is new, then the AI works it into the
+  dossier, before all others. Until then I work with the documents themselves."
 - **Deep scan:** "The deep scan is requested; the scan machine starts it as soon as it has finished the
   case it is just reading, or, if it is asleep, after it wakes. Ask me later whether it is done."
+- Name no time for it: `window` in `_pulse.json` is for the night work, requests are taken at any time.
 - Nothing reports back by itself: you look when the user asks. Do not wait for it.
 
 ## Asked how it stands
@@ -117,7 +121,8 @@ answer, not the ID. Which request it was, you see from where the file lies: `<in
    for its quota) or has a fault. Moved to `<inbox>/hub/_done/<name>_<YYYYmmdd_HHMMSS_ffffff>.json` →
    look at the case:
    - **`_Project.md` no longer has the line "Not prepared yet …"** ("Noch nicht aufbereitet …", "Aún
-     sin preparar …") → done.
+     sin preparar …") → done. To bring a dossier up to date: done when `still_not_incorporated` is gone
+     from the header; still there → part of it did not fit into one go, the rest follows by itself.
    - **`_Parts/edit.md` has the line "Not possible: …"** ("Nicht möglich: …", "No es posible: …") → pass
      it on and send the user to the administrator, do not request again.
    - **Neither** → there was nothing to read in the case, or it was not found. Check the name with

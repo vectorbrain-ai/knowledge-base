@@ -79,10 +79,11 @@ Many have both: free folders for general matters and a few cases for customers o
 |---|---|---|
 | search in a free folder | "Which invoices from the city utilities did I get in 2026?" | The AI searches the Invoices folder, in the full text as well |
 | find something in any document | "Where does my rental contract state the notice period?" | The AI searches across all folders |
-| work on a case | "Open case 1234" · "The case on Garden Street" | The AI reads the dossier and tells you where things stand |
+| work on a case | "Open case 1234" · "The case on Garden Street" | The AI reads the dossier, tells you where things stand and names new documents that have not been read yet or are not in the dossier yet |
 | find a document | "Where is the expert report for 1234?" | The AI names the folder and file name |
 | ask across all cases | "Which cases did we have with company X?" | The AI searches across all dossiers. It does not find cases without a dossier this way |
 | get a dossier for a case that has none yet | "Make a dossier for 1234" · later "Is it done?" | The case goes ahead of all others |
+| have new documents in the dossier right away | "Bring 1234 up to date" · later "Is it done?" | What is new is read before all others and worked into the dossier |
 | have a case read right away or once more | "Request a deep scan for 1234" · later "Is it done?" | The scan computer reads it before all others; the AI checks when you ask |
 | find contradictions | "Find all contradictions in 1234" | The AI goes through the full text of the case and names what does not fit together |
 | settle a contradiction | "March 14 is right" · "That is not a contradiction" | Your decision is in the notes, the contradiction counts as settled |
@@ -105,10 +106,10 @@ The skills are supplied for opencode and Claude Code.
 
 | Skill | What for | Does it change anything? |
 |---|---|---|
-| `vbkb-navigation` | find cases, documents and folders, read the dossier | No, it only reads. |
+| `vbkb-navigation` | find cases, documents and folders, read the dossier, name new documents | No, it only reads. |
 | `vbkb-case-notes` | notes for the team, corrections to the dossier, settled contradictions | It writes only into the `_Notes.md` of the case. |
 | `vbkb-findings` | name, search for and filter contradictions between the documents of a case, and settle them with you | It adds to the case's list of contradictions. Your decisions go into the `_Notes.md`. |
-| `vbkb-deep-scan` | request a dossier or a deep scan; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
+| `vbkb-deep-scan` | request a dossier or a deep scan, have a dossier brought up to date; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
 | `vbkb-docs` | answer questions about the knowledge base; say whether the scan computer is running or has a fault | No, it only reads. |
 | `vbkb-mail` | work on mails from Thunderbird; only there if you have set up the mail assistant | It writes answers and appointments into a folder on your computer. At your word it files a mail or an attachment in the folder of the case. It cannot send anything. |
 | `vbkb-setup` | set up a computer, check or change the setup | Yes: the vbkb settings on this computer and entries in the settings of your AI agent; on the scan computer also the skills in the memory. |
@@ -217,6 +218,30 @@ The scan computer can also be set up so that it **sleeps** in between and wakes 
 (energy saving mode). Then it works through everything as soon as it is awake, during the day as
 well. While it is asleep, nothing happens: new documents and requests wait until it next wakes.
 
+### New documents when you open a case
+
+A colleague put documents into the folder of the case this morning, and you open it at noon? When you open
+a case, your AI compares the folder with the memory and tells you what is missing:
+
+| The AI says, for example | means |
+|---|---|
+| "3 new files are not in the memory yet: …" | The scan computer has not read them yet. The AI names changed files in the same way. |
+| "Documents of December 29 are not in the dossier yet." | They have been read, but the overview does not know them yet. The AI says this only for the important documents the dossier is built from, such as a contract or an order. |
+| none of this | It found nothing new. |
+
+**You can work with them right away.** If the new documents belong to your question, the AI reads them itself
+and tells you that the overview does not contain them yet.
+
+At the end it asks: **"Shall I have the case brought up to date now?"** Say yes if the dossier cannot wait
+until the next morning. If you say no, the new documents still get into it by themselves.
+
+- **If a file has been there for more than two days** and is still missing, your company may have excluded it
+  from being read in. The AI then tells you so.
+- **With very large folders** or a slow network, the comparison stops after about 20 seconds. The AI tells
+  you that it could not look at everything.
+- **Claude Code** may ask whether it is allowed to run a script for this. That is fine: it only reads the
+  names and times of the files and changes nothing.
+
 ### Requesting a dossier
 
 If you open a case that has no dossier yet, your AI tells you so and answers your question from the full
@@ -236,7 +261,7 @@ computer reads every new or changed case in full by itself. It helps if
 - a file was not read, or not completely: it is then tried once more,
 - your company has excluded old years from being read in and you need a case from them.
 
-This does not create a dossier. If there is none, request the dossier; the case is then read as well.
+This does not create a dossier, and it does not add to an existing one. If there is none, request the dossier; the case is then read as well.
 
 ### Asking whether it is done
 

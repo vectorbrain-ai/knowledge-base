@@ -78,10 +78,11 @@ Viele haben beides: freie Ordner für das Allgemeine und ein paar Vorgänge für
 |---|---|---|
 | in einem freien Ordner suchen | „Welche Rechnungen der Stadtwerke habe ich 2026 bekommen?“ | Die KI sucht im Ordner Rechnungen, auch im vollen Text |
 | etwas in irgendeinem Dokument finden | „Wo steht die Kündigungsfrist meines Mietvertrags?“ | Die KI sucht quer durch alle Ordner |
-| an einem Vorgang arbeiten | „Öffne Vorgang 1234“ · „Der Vorgang in der Gartenstraße“ | Die KI liest die Akte und sagt Ihnen den Stand |
+| an einem Vorgang arbeiten | „Öffne Vorgang 1234“ · „Der Vorgang in der Gartenstraße“ | Die KI liest die Akte, sagt Ihnen den Stand und nennt neue Unterlagen, die noch nicht eingelesen oder noch nicht in der Akte sind |
 | ein Dokument finden | „Wo ist das Gutachten zu 1234?“ | Die KI nennt Ordner und Dateinamen |
 | über alle Vorgänge fragen | „Welche Vorgänge hatten wir mit Firma X?“ | Die KI sucht quer durch alle Akten. Vorgänge ohne Akte findet sie so nicht |
 | eine Akte für einen Vorgang, der noch keine hat | „Erzeuge eine Akte für 1234“ · später „Ist sie fertig?“ | Der Vorgang kommt vor allen anderen dran |
+| neue Unterlagen gleich in der Akte haben | „Bring 1234 auf Stand“ · später „Ist er fertig?“ | Das Neue wird vor allen anderen gelesen und in die Akte eingearbeitet |
 | einen Vorgang sofort oder noch einmal einlesen lassen | „Fordere einen Tiefenscan für 1234 an“ · später „Ist er fertig?“ | Der Scan-Rechner liest ihn vor allen anderen; die KI sieht auf Ihre Frage nach |
 | Widersprüche finden | „Suche in 1234 alle Widersprüche“ | Die KI geht den vollen Text des Vorgangs durch und nennt, was nicht zusammenpasst |
 | einen Widerspruch klären | „Es gilt der 14. März“ · „Das ist kein Widerspruch“ | Ihre Entscheidung steht in den Notizen, der Widerspruch gilt als geklärt |
@@ -104,10 +105,10 @@ passenden Skill von selbst. Mitgeliefert werden die Skills für opencode und Cla
 
 | Skill | Wofür | Ändert er etwas? |
 |---|---|---|
-| `vbkb-navigation` | Vorgänge, Dokumente und Ordner finden, die Akte lesen | Nein, er liest nur. |
+| `vbkb-navigation` | Vorgänge, Dokumente und Ordner finden, die Akte lesen, neue Unterlagen nennen | Nein, er liest nur. |
 | `vbkb-case-notes` | Notizen fürs Team, Berichtigungen der Akte, geklärte Widersprüche | Er schreibt nur in die `_Notes.md` des Vorgangs. |
 | `vbkb-findings` | Widersprüche zwischen den Dokumenten eines Vorgangs nennen, suchen, filtern und mit Ihnen klären | Er ergänzt die Liste der Widersprüche des Vorgangs. Ihre Entscheidungen kommen in die `_Notes.md`. |
-| `vbkb-deep-scan` | eine Akte oder einen Tiefenscan anfordern; auf Ihre Frage nachsehen, ob es fertig ist | Erst nach Ihrem Ja legt er eine Anforderung in den Briefkasten. Liegt schon eine, sagt er Ihnen, dass sie noch wartet. |
+| `vbkb-deep-scan` | eine Akte oder einen Tiefenscan anfordern, eine Akte auf Stand bringen lassen; auf Ihre Frage nachsehen, ob es fertig ist | Erst nach Ihrem Ja legt er eine Anforderung in den Briefkasten. Liegt schon eine, sagt er Ihnen, dass sie noch wartet. |
 | `vbkb-docs` | Fragen zur Wissensdatenbank beantworten; sagen, ob der Scan-Rechner läuft oder eine Störung hat | Nein, er liest nur. |
 | `vbkb-mail` | Mails aus Thunderbird bearbeiten; nur da, wenn Sie den Mailassistenten eingerichtet haben | Er schreibt Antworten und Termine in einen Ordner auf Ihrem Rechner. Auf Ihr Wort legt er eine Mail oder einen Anhang im Ordner des Vorgangs ab. Senden kann er nichts. |
 | `vbkb-setup` | einen Rechner einrichten, die Einrichtung prüfen oder ändern | Ja: die Einstellungen von vbkb auf diesem Rechner und Einträge in den Einstellungen Ihres KI-Agenten; am Scan-Rechner auch die Skills im Gedächtnis. |
@@ -220,6 +221,30 @@ Der Scan-Rechner kann auch so eingestellt sein, dass er zwischendurch **schläft
 aufwacht (Energiesparmodus). Dann arbeitet er alles ab, sobald er wach ist, auch am Tag. Solange er
 schläft, passiert nichts: Neue Dokumente und Anforderungen warten bis zum nächsten Aufwachen.
 
+### Neue Unterlagen beim Öffnen
+
+Ein Kollege hat heute Vormittag Unterlagen in den Ordner des Vorgangs gelegt, und Sie öffnen ihn am
+Mittag? Ihre KI vergleicht beim Öffnen den Ordner mit dem Gedächtnis und sagt Ihnen, was fehlt:
+
+| Die KI sagt zum Beispiel | heißt |
+|---|---|
+| „3 neue Dateien sind noch nicht im Gedächtnis: …“ | Der Scan-Rechner hat sie noch nicht gelesen. Geänderte Dateien nennt die KI genauso. |
+| „Unterlagen vom 29.12. sind noch nicht in der Akte.“ | Gelesen sind sie, die Übersicht kennt sie noch nicht. Das sagt die KI nur bei den wichtigen Dokumenten, aus denen die Akte entsteht, etwa Vertrag oder Auftrag. |
+| nichts davon | Sie hat nichts Neues gefunden. |
+
+**Sie können sofort damit arbeiten.** Gehören die neuen Unterlagen zu Ihrer Frage, liest die KI sie selbst
+und sagt dazu, dass die Übersicht sie noch nicht enthält.
+
+Am Ende fragt sie: **„Soll ich das Projekt jetzt auf Stand bringen lassen?“** Sagen Sie Ja, wenn die Akte
+nicht bis zum nächsten Morgen warten kann. Sagen Sie Nein, kommt das Neue trotzdem von selbst hinein.
+
+- **Liegt eine Datei schon länger als zwei Tage da** und fehlt immer noch, hat Ihre Firma sie vielleicht vom
+  Einlesen ausgenommen. Die KI sagt das dann dazu.
+- **Bei sehr großen Ordnern** oder langsamem Netz hört der Vergleich nach etwa 20 Sekunden auf. Die KI
+  sagt Ihnen, dass sie nicht alles ansehen konnte.
+- **Claude Code** fragt vielleicht, ob es dafür ein Skript ausführen darf. Das ist in Ordnung: Es liest nur
+  Namen und Zeiten der Dateien und ändert nichts.
+
 ### Eine Akte anfordern
 
 Öffnen Sie einen Vorgang, der noch keine Akte hat, sagt Ihre KI das und beantwortet Ihre Frage aus dem
@@ -239,7 +264,7 @@ Scan-Rechner liest jeden neuen oder geänderten Vorgang von selbst ganz ein. Er 
 - eine Datei nicht oder nicht ganz gelesen wurde: Sie wird dann noch einmal versucht,
 - Ihre Firma alte Jahrgänge vom Einlesen ausgenommen hat und Sie einen Vorgang daraus brauchen.
 
-Eine Akte entsteht dabei nicht. Fehlt sie, fordern Sie die Akte an; gelesen wird dann auch.
+Eine Akte entsteht dabei nicht, und eine vorhandene wird dabei nicht ergänzt. Fehlt sie, fordern Sie die Akte an; gelesen wird dann auch.
 
 ### Nachfragen, ob es fertig ist
 

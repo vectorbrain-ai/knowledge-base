@@ -80,10 +80,11 @@ proyectos.
 |---|---|---|
 | buscar en una carpeta libre | «¿Qué facturas de la compañía de suministros municipales recibí en 2026?» | La IA busca en la carpeta Facturas, también en el texto completo |
 | encontrar algo en cualquier documento | «¿Dónde pone el plazo de preaviso de mi contrato de alquiler?» | La IA busca en todas las carpetas |
-| trabajar en un caso | «Abre el caso 1234» · «El caso de la calle del Jardín» | La IA lee el expediente y te dice cómo está |
+| trabajar en un caso | «Abre el caso 1234» · «El caso de la calle del Jardín» | La IA lee el expediente, te dice cómo está y te indica los documentos nuevos que aún no se han leído o aún no están en el expediente |
 | encontrar un documento | «¿Dónde está el informe pericial del 1234?» | La IA indica la carpeta y el nombre del archivo |
 | preguntar sobre todos los casos | «¿Qué casos tuvimos con la empresa X?» | La IA busca en todos los expedientes. Así no encuentra los casos sin expediente |
 | un expediente para un caso que aún no lo tiene | «Crea un expediente para el 1234» · más tarde «¿Ya está?» | El caso pasa por delante de todos los demás |
+| tener enseguida los documentos nuevos en el expediente | «Pon al día el 1234» · más tarde «¿Ya está?» | Lo nuevo se lee antes que todo lo demás y se incorpora al expediente |
 | que se lea un caso enseguida o una vez más | «Solicita un escaneo profundo para el 1234» · más tarde «¿Ya está?» | El equipo de escaneo lo lee antes que todos los demás; la IA lo comprueba cuando se lo preguntas |
 | encontrar contradicciones | «Busca todas las contradicciones del 1234» | La IA recorre el texto completo del caso y te dice qué no encaja |
 | aclarar una contradicción | «Lo correcto es el 14 de marzo» · «Eso no es una contradicción» | Tu decisión queda en las notas y la contradicción se da por aclarada |
@@ -106,10 +107,10 @@ skill adecuado. Los skills se suministran para opencode y Claude Code.
 
 | Skill | Para qué | ¿Cambia algo? |
 |---|---|---|
-| `vbkb-navigation` | encontrar casos, documentos y carpetas, leer el expediente | No, solo lee. |
+| `vbkb-navigation` | encontrar casos, documentos y carpetas, leer el expediente, indicar documentos nuevos | No, solo lee. |
 | `vbkb-case-notes` | notas para los compañeros, correcciones del expediente, contradicciones aclaradas | Solo escribe en el `_Notes.md` del caso. |
 | `vbkb-findings` | nombrar, buscar y filtrar contradicciones entre los documentos de un caso, y aclararlas contigo | Completa la lista de contradicciones del caso. Tus decisiones van al `_Notes.md`. |
-| `vbkb-deep-scan` | solicitar un expediente o un escaneo profundo; mirar, cuando se lo preguntas, si ya está | Solo tras tu sí deja una petición en el buzón. Si ya hay una, te dice que sigue esperando. |
+| `vbkb-deep-scan` | solicitar un expediente o un escaneo profundo, hacer que se ponga al día un expediente; mirar, cuando se lo preguntas, si ya está | Solo tras tu sí deja una petición en el buzón. Si ya hay una, te dice que sigue esperando. |
 | `vbkb-docs` | responder preguntas sobre la base de conocimiento; decir si el equipo de escaneo está funcionando o tiene una avería | No, solo lee. |
 | `vbkb-mail` | trabajar con correos de Thunderbird; solo está si has instalado el asistente de correo | Escribe respuestas y citas en una carpeta de tu equipo. Cuando se lo dices, archiva un correo o un adjunto en la carpeta del caso. No puede enviar nada. |
 | `vbkb-setup` | instalar un equipo, comprobar o cambiar la instalación | Sí: los ajustes de vbkb en este equipo y entradas en los ajustes de tu agente de IA; en el equipo de escaneo, también los skills de la memoria. |
@@ -222,6 +223,30 @@ a horas fijas (modo de ahorro de energía). Entonces lo hace todo en cuanto est�
 de día. Mientras duerme no ocurre nada: los documentos nuevos y las peticiones esperan hasta la
 próxima vez que se despierte.
 
+### Documentos nuevos al abrir un caso
+
+¿Un compañero ha dejado esta mañana documentos en la carpeta del caso y tú lo abres a mediodía? Al abrirlo,
+tu IA compara la carpeta con la memoria y te dice qué falta:
+
+| La IA dice, por ejemplo | significa |
+|---|---|
+| «3 archivos nuevos aún no están en la memoria: …» | El equipo de escaneo aún no los ha leído. La IA indica igualmente los archivos modificados. |
+| «Los documentos del 29 de diciembre aún no están en el expediente.» | Ya están leídos, pero el resumen aún no los conoce. La IA solo lo dice de los documentos importantes con los que se crea el expediente, como un contrato o un pedido. |
+| nada de esto | No ha encontrado nada nuevo. |
+
+**Puedes trabajar con ellos enseguida.** Si los documentos nuevos tienen que ver con tu pregunta, la IA los
+lee ella misma y te dice que el resumen aún no los contiene.
+
+Al final pregunta: **«¿Quieres que se ponga al día el caso ahora?»** Di que sí si el expediente no puede
+esperar hasta la mañana siguiente. Si dices que no, lo nuevo se incorpora de todos modos por sí solo.
+
+- **Si un archivo lleva más de dos días ahí** y sigue faltando, quizá tu empresa lo haya excluido de la
+  lectura. En ese caso, la IA te lo dice.
+- **Con carpetas muy grandes** o una red lenta, la comparación se detiene a los 20 segundos
+  aproximadamente. La IA te dice que no ha podido mirarlo todo.
+- **Claude Code** quizá pregunte si puede ejecutar un script para ello. No hay problema: solo lee los
+  nombres y las horas de los archivos y no cambia nada.
+
 ### Solicitar un expediente
 
 Si abres un caso que aún no tiene expediente, tu IA te lo dice y responde a tu pregunta con el texto
@@ -242,7 +267,7 @@ porque el equipo de escaneo lee por sí solo y por completo cada caso nuevo o mo
 - un archivo no se ha leído, o no del todo: entonces se vuelve a intentar,
 - tu empresa ha excluido los años antiguos de la importación y necesitas un caso de esos años.
 
-Con esto no se crea ningún expediente. Si falta, solicita el expediente; el caso se lee entonces
+Con esto no se crea ningún expediente ni se completa uno existente. Si falta, solicita el expediente; el caso se lee entonces
 también.
 
 ### Preguntar si ya está

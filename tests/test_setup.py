@@ -581,10 +581,11 @@ def test_the_bench_notices_a_missing_stand_in_of_the_script(bench, name):
 
 
 def test_no_test_starts_the_script_past_the_bench():
-    """The script is started in one place, `_Bench.call`. Besides this file, only two tests
+    """The script is started in one place, `_Bench.call`. Besides this file, only three tests
     name PowerShell: the one of the mail assistant, for `mail_setup.ps1`, always with a target of
-    its own, and the one of the skill for contradictions, for its script `hand_in.ps1`, which puts
-    a file into the inbox of the test.
+    its own, the one of the skill for contradictions, for its script `hand_in.ps1`, which puts
+    a file into the inbox of the test, and the one of the navigation skill, for `new_files.ps1`,
+    which only reads.
     """
     program = re.compile(
         r"""["'](?:[^"'\n]*[\\/])?(?:powershell|pwsh)(?:\.exe)?["']""", re.IGNORECASE
@@ -596,6 +597,7 @@ def test_no_test_starts_the_script_past_the_bench():
         Path(__file__).name: 3,
         "test_findings_skill.py": 1,
         "test_mail_setup.py": 1,
+        "test_navigation_skill.py": 1,
     }
 
 

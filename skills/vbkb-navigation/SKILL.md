@@ -190,6 +190,45 @@ unreadable files together: one message, one question. Only on yes request a deep
 `vbkb-deep-scan`); the one request gives both new attempts. If the user already did that and it is
 back: administrator.
 
+## Open a case: is anything new?
+
+The scan machine reads new files by itself, but not at once, and the AI works them into the dossier
+later, mostly at night. The user cannot see that, so look both up once per case and conversation, when
+you open the case and before you answer:
+
+1. **Not read yet.** Always run this script, never compare by listing the folder yourself: it knows the
+   times and what counts. The original folder as in "Find a case";
+   `<skill>` is the folder of this file, on Windows:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File "<skill>/assets/new_files.ps1" "<memory>/<dossier folder>/<case>/_Document_Index.md" "<original folder>"
+   ```
+   On Linux:
+   ```sh
+   python3 "<skill>/assets/new_files.py" "<memory>/<dossier folder>/<case>/_Document_Index.md" "<original folder>"
+   ```
+   It prints when the case was last read, then `new`, `changed` or `missing`, time and file, the
+   newest first.
+   `new` and `changed`: tell the user: "3 new files are not in the memory yet: …" (many: the number and the newest few).
+   `missing` has been there for more than two days: say only that it is not in the memory, perhaps
+   because the company excluded it, and offer nothing for it. An error, or "stopped after": say in half a sentence that you could
+   not check the folder, or not all of it.
+2. **Read, but not in the dossier.** `still_not_incorporated: <date>` in the header of `_Project.md`:
+   "Documents of <date> are not in the dossier yet." The full texts already have them. The field stands
+   only for the kinds of documents the dossier is built from; without it, say nothing.
+
+Nothing new: not a word about it, not even that you looked. **If the new files can matter to the question, read them now:** the
+originals for 1, the full texts for 2, and say that the case page does not have them yet.
+
+**Then offer once**, at the end of your answer: "Shall I have the case brought up to date now?"
+(German: "Soll ich das Projekt jetzt auf Stand bringen lassen?", Spanish: "¿Quieres que se ponga al
+día el caso ahora?"). Without it, it happens by itself. Only
+on a yes, with the skill `vbkb-deep-scan`, which says which request fits. Do not offer it if a request is
+already pending (say so instead), if `_Parts/edit.md` has the line "Not possible: …", if there are
+only `missing` files, or together with another question of this section or the one above: one
+question is enough, the one request does it all.
+
+## Work on a case
+
 **Working on one known case, work with its full texts.** The case page is for finding the case and for
 an overview; what counts in detail stands in the documents ("Find a document"). Which of their
 values contradict each other, and what was decided about it, the skill `vbkb-findings` tells you: load it
