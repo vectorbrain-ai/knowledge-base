@@ -96,6 +96,10 @@ TEXTS: dict[str, str] = {
         "Modelo para las partes de un caso a partir de las menciones. Vacío = el modelo para todas "
         "las tareas."
     ),
+    "config.ai_opencode.findings.model": (
+        "Modelo para clasificar las contradicciones abiertas según el texto de filtro de la "
+        "empresa. Vacío = el modelo para todas las tareas."
+    ),
     "config.ai_opencode.calibration.model": (
         "Modelo para la calibración, es decir, las propuestas para las listas de palabras. Vacío = "
         "el modelo para todas las tareas."
@@ -134,6 +138,7 @@ TEXTS: dict[str, str] = {
     "admin.row.ai_opencode.tasks.update": "Actualizar un expediente",
     "admin.row.ai_opencode.tasks.key_facts": "Datos clave",
     "admin.row.ai_opencode.tasks.parties": "Partes",
+    "admin.row.ai_opencode.tasks.findings": "Clasificar las contradicciones",
     "admin.row.ai_opencode.tasks.documents": "Palabras clave y datos de cada documento",
     "admin.row.ai_opencode.tasks.calibration": "Calibración",
     "admin.row.ai_opencode.tasks.check": "Comprobar un texto ajeno",

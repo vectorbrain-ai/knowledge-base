@@ -23,6 +23,7 @@ TASKS = (
     "update",
     "key_facts",
     "parties",
+    "findings",
     "documents",
     "calibration",
     "check",

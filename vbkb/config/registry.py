@@ -359,6 +359,9 @@ _ENTRIES: dict[str, Entry] = {
     "dossier.web_folder": _text("Web"),
     "dossier.field_type": _text("type"),
     "dossier.refill": _objects("refill", []),
+    # Decides only which contradictions are shown, so it is not in the imprint of the rating
+    # (`rules.change`): a change makes no case due.
+    "dossier.findings_filter": _text(""),
     # 9 Features, as far as reading them in needs
     "features.archives.enabled": _switch(True),
     "features.archives.depth": _figure(3),

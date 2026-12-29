@@ -6,14 +6,13 @@ import dataclasses
 import json
 import shutil
 import subprocess
-import types
 from pathlib import Path
 
 from tests.environment import playback
 from vbkb.addons.ai_claude import output
 from vbkb.config import page_shape
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines
+from vbkb.rules import answer_lines, facts_list
 from vbkb.tasks import document_ai
 
 S1 = "a" * 64
@@ -214,12 +213,11 @@ def _parts_read(text: str, shape: page_shape.PageShape, *parts: str, header: boo
     return {block.name: block.data for block in answer.blocks}
 
 
-def _parties_read(text: str, fields, value_lists) -> tuple[list[dict], list[str]]:
-    """Parties and contradictions, as the program reads them; every line must be readable."""
+def _parties_read(text: str, fields, value_lists) -> list[dict]:
+    """The parties as the program reads them; every line must be readable."""
     answer = answer_lines.read_blocks(text, ai_jobs.parties_heads(fields, value_lists))
     assert answer.end and not answer.unreadable
-    points = [p for data in answer.of(ai_jobs.CONTRADICTIONS) for p in data["point"]]
-    return list(answer.of(ai_jobs.PARTY)), points
+    return list(answer.of(ai_jobs.PARTY))
 
 
 def _was_read(text: str, job: ai_jobs.BundleJob) -> dict[int, dict]:
@@ -298,9 +296,7 @@ def test_only_keywords_gives_empty_lists(tmp_path):
 
 
 def test_basic_facts_by_folder_name_only_fields_of_the_job(tmp_path):
-    job = ai_jobs.key_facts(
-        folder_name="1 Beispiel", shape=SHAPE, items=types.SimpleNamespace(text="- Angabe")
-    )
+    job = ai_jobs.key_facts(folder_name="1 Beispiel", shape=SHAPE, items=facts_list.compose([]))
     result = _answer(tmp_path, job)
     assert result["key"] == "1 Beispiel"
     assert _key_facts_read(result["text"], SHAPE) == {
@@ -313,7 +309,6 @@ def test_basic_facts_by_folder_name_only_fields_of_the_job(tmp_path):
             ],
         },
         "type": {"types": ["Rohbau"]},
-        "uncertain": {"point": ["Punkt eins"]},
     }
     assert "key_figures.foreign" in result["dropped"]
 
@@ -331,7 +326,7 @@ def test_every_field_type_of_the_key_facts_in_lines():
     )
     section = dataclasses.replace(SHAPE.sections[0], snippet=(_snippet("p", *fields),))
     shape = dataclasses.replace(SHAPE, sections=(section,))
-    job = ai_jobs.key_facts(folder_name="1", shape=shape, items=types.SimpleNamespace(text=""))
+    job = ai_jobs.key_facts(folder_name="1", shape=shape, items=facts_list.compose([]))
     content = {
         "free": "a\nb | c",
         "items": ["a; b", "c"],
@@ -340,14 +335,12 @@ def test_every_field_type_of_the_key_facts_in_lines():
         "kinds": ["Rohbau", "Ausbau"],
         "lines": [{"num": "7", "role": ["Ausbau", "Rohbau"], "notes": ["x", "y"]}, {"num": "8"}],
     }
-    text = playback.in_blocks({"p": content}, playback.sections(job), [])
-    assert _key_facts_read(text, shape) == {"p": content, "uncertain": {}}
+    text = playback.in_blocks({"p": content}, playback.sections(job))
+    assert _key_facts_read(text, shape) == {"p": content}
 
 
 def test_unknown_folder_gets_no_answer(tmp_path):
-    job = ai_jobs.key_facts(
-        folder_name="9 Anderes", shape=SHAPE, items=types.SimpleNamespace(text="")
-    )
+    job = ai_jobs.key_facts(folder_name="9 Anderes", shape=SHAPE, items=facts_list.compose([]))
     assert _answer(tmp_path, job)["text"] is None
 
 
@@ -384,14 +377,13 @@ def test_participants_role_instead_of_roles_only_allowed_terms(tmp_path):
         fields=fields,
         value_lists=value_lists,
     )
-    assert _parties_read(_answer(tmp_path, job)["text"], fields, value_lists) == (
-        [{"role": ["Auftraggeber"], "company": "A GmbH"}],
-        ["Zwei Namen für A."],
-    )
+    assert _parties_read(_answer(tmp_path, job)["text"], fields, value_lists) == [
+        {"role": ["Auftraggeber"], "company": "A GmbH"}
+    ]
 
 
 def test_parties_with_contact_persons_and_without_anything_new():
-    """Entries with subfields as lines; without party and contradiction only the closing line."""
+    """Entries with subfields as lines; without a party only the closing line."""
     persons = _field("persons", "entries", under=[_field("name", "text"), _field("mail", "text")])
     fields = (_field("company", "text"), persons)
     job = ai_jobs.parties(
@@ -404,9 +396,9 @@ def test_parties_with_contact_persons_and_without_anything_new():
     )
     was_read = playback.field_read(playback.party_field_lines(job))
     party = {"company": "A GmbH", "persons": [{"name": "B"}, {"name": "C", "mail": "c@d.de"}]}
-    text = playback.in_party_blocks([party, {"company": "E"}], was_read, [])
-    assert _parties_read(text, fields, {}) == ([party, {"company": "E"}], [])
-    assert playback.in_party_blocks([], was_read, []) == "=== end"
+    text = playback.in_party_blocks([party, {"company": "E"}], was_read)
+    assert _parties_read(text, fields, {}) == [party, {"company": "E"}]
+    assert playback.in_party_blocks([], was_read) == "=== end"
 
 
 def test_participants_roles_stays_when_the_job_names_it(tmp_path):
@@ -423,10 +415,9 @@ def test_participants_roles_stays_when_the_job_names_it(tmp_path):
         value_lists=value_lists,
     )
     result = _answer(tmp_path, job)
-    assert _parties_read(result["text"], fields, value_lists) == (
-        [{"rollen": ["Auftraggeber"], "company": "A GmbH"}],
-        ["Zwei Namen für A."],
-    )
+    assert _parties_read(result["text"], fields, value_lists) == [
+        {"rollen": ["Auftraggeber"], "company": "A GmbH"}
+    ]
     assert not [w for w in result["dropped"] if w.endswith((".rollen", ".role"))]
 
 
@@ -472,7 +463,7 @@ def test_playback_finds_every_job_type(tmp_path):
         "documents": ai_jobs.document_job([_document(S1)], keywords=ai_jobs.KeywordValue()).text,
         "amounts": document_ai.look_up_job([_document(S1)], LOOK_UP).text,
         "key_facts": ai_jobs.key_facts(
-            folder_name="1 Beispiel", shape=SHAPE, items=types.SimpleNamespace(text="")
+            folder_name="1 Beispiel", shape=SHAPE, items=facts_list.compose([])
         ),
         "initial_fill": ai_jobs.initial_fill(dossier),
         "update": ai_jobs.update(dossier, parts={}, header=None),
@@ -690,7 +681,7 @@ def test_playback_reads_real_recording(tmp_path):
         ai_jobs.key_facts(
             folder_name="6436 Musterstadt - Halle",
             shape=REAL_SHAPE,
-            items=types.SimpleNamespace(text="- Angabe"),
+            items=facts_list.compose([]),
         ),
         "key_facts",
     )
@@ -699,9 +690,6 @@ def test_playback_reads_real_recording(tmp_path):
         {"wer": "Auftraggeber (Projekt-Nr.)", "nr": "2500012685"}
     ]
     assert content["ort"] == {"ort": "Musterstadt", "plz": "27568"}
-    assert content["uncertain"] == {
-        "point": ["Auftragssumme: zwei Fassungen; welche gilt, ist offen."]
-    }
 
     header = {"teilnehmer": "AG: Muster AG", "projekt_status": "Offen"}
     update = ai_jobs.update(dossier, parts={"worum": {"kurzfassung": "alt"}}, header=header)
@@ -731,7 +719,6 @@ def test_playback_reads_real_recording(tmp_path):
         ),
         "parties",
     )
-    assert _parties_read(parties["text"], fields, value_lists) == (
-        [{"role": ["Auftraggeber"], "firma": "Muster AG"}],
-        ["Auftraggeber: zwei Firmen genannt."],
-    )
+    assert _parties_read(parties["text"], fields, value_lists) == [
+        {"role": ["Auftraggeber"], "firma": "Muster AG"}
+    ]

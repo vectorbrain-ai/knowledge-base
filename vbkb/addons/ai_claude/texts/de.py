@@ -74,6 +74,13 @@ TEXTS: dict[str, str] = {
         "Denkstufe (etwa low, medium oder high) für die Beteiligten eines Vorgangs aus den "
         "Fundstellen."
     ),
+    "config.ai_claude.findings.model": (
+        "Modell für das Einordnen der offenen Widersprüche nach dem Filtertext der Firma."
+    ),
+    "config.ai_claude.findings.effort": (
+        "Denkstufe (etwa low, medium oder high) für das Einordnen der offenen Widersprüche nach "
+        "dem Filtertext der Firma."
+    ),
     "config.ai_claude.calibration.model": (
         "Modell für die Kalibrierung, also die Vorschläge für die Wortlisten."
     ),
@@ -134,6 +141,7 @@ TEXTS: dict[str, str] = {
     "admin.row.ai_claude.models.update": "Akte fortschreiben",
     "admin.row.ai_claude.models.key_facts": "Grundangaben",
     "admin.row.ai_claude.models.parties": "Beteiligte",
+    "admin.row.ai_claude.models.findings": "Widersprüche einordnen",
     "admin.row.ai_claude.models.documents": "Stichwörter und Angaben je Dokument",
     "admin.row.ai_claude.models.calibration": "Kalibrierung",
     "admin.row.ai_claude.models.check": "Fremden Text prüfen",

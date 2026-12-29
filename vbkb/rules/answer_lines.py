@@ -16,12 +16,14 @@ lines also come back as text; they never belong in the log. `page_lines` is the 
 object as lines, for a job that shows the content of today; `page_form` sends it through both.
 
 One block can hold free text instead of facts, with paragraphs and blank lines (`text_section`,
-`read_text`): it is taken out before the rest goes to `read_blocks`.
+`read_text`): it is taken out before the rest goes to `read_blocks`. `read_beside` does the same
+with a block of facts whose faults must not cost the others anything.
 
 Pure: the text of the answer is passed in.
 """
 
 import dataclasses
+import difflib
 import enum
 import functools
 import re
@@ -62,6 +64,7 @@ _SEPARATING = re.compile(
     r"[-*_–—](?:\s*[-*_–—]){2,}|`{3,}\s*(?:text|txt|plaintext|markdown|md|json)?"
 )
 _AROUND_NAME = "#*>`=:- \t"
+_SIMILAR_NAME = 0.85  # one or two mistyped letters in a name of eight
 # The marks of an unknown head in free text; `==word==` is a highlight and stays.
 _MARKS_BEFORE = re.compile(r"^([#*>`\s-]*)(?:={3,}|==(?=\s|$))\s*")
 _MARKS_AFTER = re.compile(r"\s*={2,}\s*$")
@@ -204,7 +207,7 @@ def section(fields: Sequence[Field], *, count: int) -> list[str]:
     """The lines of the section `## Answer` for `count` entries, with a blank line at the end."""
     rules = [
         "Answer in plain text lines, no JSON, no Markdown, no text before or after. Start every "
-        f"document with a line `{_MARK} <entry number>`, then one line per fact. Leave out lines "
+        f"entry with a line `{_MARK} <entry number>`, then one line per fact. Leave out lines "
         "for facts that are not there."
     ]
     always = [f"`{field.name}:`" for field in fields if field.always]
@@ -382,13 +385,8 @@ def read_blocks(text: str | None, heads: Sequence[Head]) -> Blocks:
     by_key = {head.name: head for head in heads}
     known = _Heads(heads)
     fields = {head.name: _Names((field.name, field) for field in head.fields) for head in heads}
-    lines = (line.strip() for line in (text or "").strip().lstrip(_BYTE_ORDER_MARK).split("\n"))
     walk = _walk(
-        "\n".join(
-            line.strip("`") if line.startswith(_FENCE) else line
-            for line in lines
-            if not _SEPARATING.fullmatch(line)
-        ),
+        "\n".join(_block_lines(text)),
         lambda line, current: known.key(line, fields.get(current)),
         fields.__getitem__,
         repeat={head.name for head in heads if head.repeat},
@@ -435,6 +433,104 @@ def read_blocks(text: str | None, heads: Sequence[Head]) -> Blocks:
         misplaced=walk.misplaced,
         end=walk.end,
     )
+
+
+def _block_lines(text: str | None) -> list[str]:
+    """The lines of an answer in named blocks, without blank and separating ones."""
+    lines = (line.strip() for line in (text or "").strip().lstrip(_BYTE_ORDER_MARK).split("\n"))
+    return [
+        line.strip("`") if line.startswith(_FENCE) else line
+        for line in lines
+        if line and not _SEPARATING.fullmatch(line)
+    ]
+
+
+def read_beside(text: str | None, heads: Sequence[Head], beside: Head) -> tuple[Blocks, Blocks]:
+    """The blocks `heads` of an answer, and apart from them the block `beside`, which the job asks
+    for as the last one. Whatever is wrong in `beside` shows only in the second result.
+
+    Its head also counts mistyped, and any line that looks like a head without a known name counts
+    as it if a line of `beside` follows. Without any head, a line that can only belong to `beside`
+    opens it; the open block goes on if one of its fields follows directly.
+
+    In the first result the head of `beside` closes the block before it: if the answer broke off
+    in `beside`, that block is whole, and `cut_off` is the name of `beside`. Any other line there
+    with a field of the others is `misplaced` as usual: the head of its block was forgotten."""
+    place = Head(name=beside.name, fields=(), repeat=True)
+    known = _Heads([*heads, place])
+    fields = {head.name: _Names((f.name, f) for f in head.fields) for head in [*heads, beside]}
+    own = fields[beside.name]
+
+    def of_others(line: str) -> bool:
+        return any(n.split(line) is not None for n in fields.values() if n is not own)
+
+    def only_own(line: str) -> bool:
+        return SEPARATOR in line and own.split(line) is not None and not of_others(line)
+
+    def begins(line: str, following: str, key: _Unusable) -> bool:
+        if key.mentions - {beside.name} or of_others(line.strip(_AROUND_NAME)):
+            return False
+        if only_own(following):
+            return True
+        marked = _MARKED.match(line) or _HEADING.match(line)
+        return bool(marked and (key.mentions or _is_nearest(line, beside.name, fields)))
+
+    lines = _block_lines(text)
+    head = f"{_MARK} {beside.name}"
+    rest: list[str] = []
+    apart: list[str] = []
+    current: str | _Mark | None = None
+    interrupted: str | _Mark | None = None  # by lines of `beside` without a head
+    for line, following in zip(lines, [*lines[1:], ""], strict=True):
+        key = known.key(line, fields.get(current))
+        inside = current == beside.name
+        bare = line.strip(_AROUND_NAME)
+        if key == beside.name or (isinstance(key, _Unusable) and begins(line, following, key)):
+            current, interrupted = beside.name, None
+            rest.append(head)
+            apart = apart or [head]
+            if content := bare.partition(":")[2].strip(_AROUND_NAME):
+                apart.append(content)
+        elif not inside and key is None and current is not _Mark.END and only_own(line):
+            current, interrupted = beside.name, current
+            rest.append(head)
+            apart = apart or [head]
+            apart.append(line)
+        elif inside and key is None and (own.split(line) or not of_others(line)):
+            apart.append(line)
+            if not only_own(line):
+                interrupted = None  # the line may have been one of that block
+        elif key is None and interrupted and fields[interrupted].split(line):
+            rest[-1] = line  # in place of the head of `beside`
+            current, interrupted = interrupted, None
+        elif (
+            inside
+            and isinstance(key, _Unusable)
+            and not (key.mentions or _MARKED.match(line) or of_others(bare))
+        ):
+            apart.append(bare)  # a heading within the block
+            interrupted = None
+        else:
+            rest.append(line)
+            interrupted = None
+            if key is not None:
+                current = None if isinstance(key, _Unusable) else key
+    if current != beside.name:
+        apart.append(f"{_MARK} end")
+    blocks = read_blocks("\n".join(rest), [*heads, place])
+    others = dataclasses.replace(
+        blocks,
+        blocks=tuple(block for block in blocks.blocks if block.name != beside.name),
+        lost=tuple(name for name in blocks.lost if name != beside.name),
+    )
+    return others, read_blocks("\n".join(apart), [beside])
+
+
+def _is_nearest(line: str, name: str, names: Iterable[str]) -> bool:
+    """Whether the head means `name`, mistyped, rather than another one of `names`."""
+    bare = _plain(line.strip(_AROUND_NAME).partition(":")[0])
+    plain = [_plain(other) for other in names]
+    return difflib.get_close_matches(bare, plain, n=1, cutoff=_SIMILAR_NAME) == [_plain(name)]
 
 
 def read_text(text: str | None, name: str, heads: Sequence[Head] = ()) -> FreeText:

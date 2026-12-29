@@ -427,7 +427,6 @@ def test_box_from_the_notes_of_the_key_facts():
 def test_parties_and_calibration():
     """Title and headings of the parties page; reasons for the calibration."""
     assert wording.text("parties.title", case="4711 Halle") == "Beteiligte — 4711 Halle"
-    assert wording.text("parties.contradictions") == "Widersprüche"
     assert wording.text("parties.without_role") == "Ohne Rolle"
     assert wording.text("calibration.too_short", minimum=3) == "zu kurz (unter 3 Zeichen)"
     assert wording.text("calibration.trigger", case="4711_Halle") == (

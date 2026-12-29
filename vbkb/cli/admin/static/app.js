@@ -2570,6 +2570,7 @@ function fieldParts(field, compact) {
     hint: shape.explanation,
     value: valueOf(key),
     suggestions: field.suggestions || [],
+    long: field.long,
     set: (value) => {
       forgetRejection(inputId(key));
       rejected.hidden = true;

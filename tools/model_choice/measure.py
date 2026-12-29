@@ -28,6 +28,7 @@ HEADINGS = {
     "# Read documents": "documents",
     "# Key facts for": "key_facts",
     "# Parties for case": "parties",
+    "# Filter contradictions": "findings",
     "# Initial fill of the dossier": "initial_fill",
     "# Update of the dossier": "update",
     "# Refill of the dossier": "refill",

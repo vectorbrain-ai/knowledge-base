@@ -71,6 +71,23 @@ def test_absolute(text, absolute):
 
 
 @pytest.mark.parametrize(
+    ("text", "beneath"),
+    [
+        ("a/b.pdf", True),
+        ("a\\b.pdf", True),
+        ("a..b/c.pdf", True),
+        ("../b.pdf", False),
+        ("a\\..\\..\\b.pdf", False),
+        ("C:\\a\\b.pdf", False),
+        ("/a/b.pdf", False),
+        ("\\\\rechner\\freigabe\\a.pdf", False),
+    ],
+)
+def test_beneath(text, beneath):
+    assert rel_path_text.beneath(text) is beneath
+
+
+@pytest.mark.parametrize(
     ("text", "shape"),
     [
         ("C:\\a\\b", "C:/a/b"),

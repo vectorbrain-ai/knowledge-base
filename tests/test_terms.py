@@ -482,6 +482,7 @@ def test_broken_request_without_machine_and_time():
                 "key_facts",
                 "documents",
                 "parties",
+                "findings",
                 "calibration",
             },
         ),

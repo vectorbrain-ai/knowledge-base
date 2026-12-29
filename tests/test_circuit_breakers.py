@@ -27,6 +27,7 @@ UNTIL = datetime(2026, 11, 23, 14, 0)
 TRIGGER = domain.FaultTrigger
 CATEGORY = domain.AiCategory
 STEP = domain.AiStep
+OTHER_STEPS = [STEP.DOCUMENTS, STEP.PARTIES, STEP.FINDINGS, STEP.CALIBRATION]
 RESULT = domain.Result
 CONDITION = circuit_breakers.Condition
 AI = domain.Process.AI
@@ -277,7 +278,7 @@ def test_ok_of_a_dossier_step_ends_the_sequence(book, step):
     assert _sequence(book) is None
 
 
-@pytest.mark.parametrize("step", [STEP.DOCUMENTS, STEP.PARTIES, STEP.CALIBRATION])
+@pytest.mark.parametrize("step", OTHER_STEPS)
 def test_ok_of_another_kind_in_between_does_not_interrupt(book, step):
     """An `ok` of another kind in between does not interrupt the count: documents, parties do not
     reset."""
@@ -288,7 +289,7 @@ def test_ok_of_another_kind_in_between_does_not_interrupt(book, step):
     assert _sequence(book) == ("id-3301", "id-3302", "id-3303")
 
 
-@pytest.mark.parametrize("step", [STEP.DOCUMENTS, STEP.PARTIES, STEP.CALIBRATION])
+@pytest.mark.parametrize("step", OTHER_STEPS)
 def test_other_kinds_do_not_trigger(book, step):
     for dossier in ("id-3301", "id-3302", "id-3303"):
         _failed(book, dossier, step)

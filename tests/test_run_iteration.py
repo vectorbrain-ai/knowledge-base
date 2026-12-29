@@ -25,7 +25,7 @@ from vbkb import domain
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, settings
 from vbkb.flows import run
-from vbkb.rules import time_rule
+from vbkb.rules import findings, time_rule
 from vbkb.storage import (
     dossier_key,
     dossier_parts,
@@ -36,7 +36,7 @@ from vbkb.storage import (
     pulse,
     web_folder,
 )
-from vbkb.tasks import case_read
+from vbkb.tasks import case_read, dossier_publish
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
 NOW = datetime.now().replace(microsecond=0)
@@ -1349,6 +1349,66 @@ def test_customization_follows_in_a_run_without_work(world):
     time_beforehand = page.stat().st_mtime_ns
     assert world.poll().was_read == ()
     assert page.stat().st_mtime_ns == time_beforehand
+
+
+def test_filter_text_follows_in_a_run_without_work(world):
+    """The AI at the workstation judges with it."""
+    world.case("Projekt", "1001_Halle")
+    world.sweep()
+    file = world.test_locations.memory / web_folder.DOSSIER_STRUCTURE
+
+    world.test_locations.config_change({"dossier": {"findings_filter": "Only sums count."}})
+    assert world.poll().was_read == ()
+    assert "Only sums count." in file.read_text(encoding="utf-8")
+
+    time_beforehand = file.stat().st_mtime_ns
+    assert world.poll().was_read == ()
+    assert file.stat().st_mtime_ns == time_beforehand
+
+
+def test_emptied_filter_text_shows_all_in_a_run_without_work(world):
+    """Also of a dormant case, and without AI."""
+    world.test_locations.config_change({"dossier": {"findings_filter": "Only sums count."}})
+    world.case("Projekt", "1001_Halle", time=DORMANT)
+    world.sweep()
+    dossier = world.dossier("Projekt", "1001_Halle")
+    hidden = findings.Finding(
+        id="a3f9c1",
+        kind=findings.UNCLEAR,
+        subject="Liefertag",
+        places=(findings.Place(checksum="", rel_path="a.txt", date="", value="Woche 5"),),
+        what="",
+        found_by="key_facts",
+        found_on="2026-12-28",
+        filter=findings.Judgement(
+            show=False, reason="", checksum=findings.filter_checksum("Only sums count.")
+        ),
+    )
+    parts = {"about_what": {"summary": "Halle"}, dossier_parts.FINDINGS: findings.dump([hidden])}
+    dossier_publish.change(
+        dossier,
+        lambda _: dossier_parts.Change(state={"base": []}, parts=parts),
+        dossier_id=dossier_key.read(dossier).dossier_id,
+        values=dossier_publish.values(world.round),
+    )
+    pages = [dossier / dossier_sheets.PAGE, dossier / dossier_sheets.WEB_PAGE]
+    assert "Woche 5" not in pages[0].read_text(encoding="utf-8")
+
+    world.test_locations.config_change({"dossier": {"findings_filter": ""}})
+    assert world.poll().was_read == ()
+    assert ["Woche 5" in page.read_text(encoding="utf-8") for page in pages] == [True, True]
+
+
+def test_dossier_structure_failing_in_a_run_without_work_costs_only_it(world):
+    """With an invalid page shape there is no structure; the customization is written anyway."""
+    world.test_locations.config_change({"language": "en", "dossier": {"page": []}})
+    log.forget_by_products()
+
+    assert world.poll().outcome is run.Outcome.FINISHED
+
+    assert [what for what, _ in log.failure_by_products()] == ["Dossier structure"]
+    assert (world.test_locations.memory / web_folder.CUSTOMIZATION).is_file()
+    log.forget_by_products()
 
 
 def test_customization_failing_in_a_run_without_work_costs_only_it(world, monkeypatch, caplog):

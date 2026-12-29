@@ -165,6 +165,7 @@ Every setting with its default and explanation: the core first, then the fields 
 | `dossier.web_folder` | `"Web"` | Text. Folder of the web pages in the memory. |
 | `dossier.field_type` | `"type"` | Text. Name of the header field holding the case type; the skills depend on it, change only together. |
 | `dossier.refill` | `[]` | List of objects (fields under _parts.refill). Orders to fill one part anew in all finished dossiers. The scan computer notes the part there once, then the AI writes it again bit by bit. Until then the text so far stays. This uses AI quota. An entry that is done may stay; a new text for the same part is a new order. If a part is removed in the administration or with vbkb set, its entry is removed with it. Whoever changes the structure of the dossier directly in the config file has to enter the order themselves. |
+| `dossier.findings_filter` | `""` | Text. In your own sentences: what settles itself, from what amount on something counts, which topics matter. Empty means: all are shown. After a change the AI sorts the open contradictions again; it reads no documents for that. |
 
 ### `features`
 
@@ -378,6 +379,8 @@ Its settings are in its own section of the config and take effect only when it i
 | `ai_claude.key_facts.effort` | `"medium"` | Text. Effort (for example low, medium or high) for the key facts of a dossier from the facts of the documents. |
 | `ai_claude.parties.model` | `"sonnet"` | Text. Model for the parties of a case from the occurrences. |
 | `ai_claude.parties.effort` | `"medium"` | Text. Effort (for example low, medium or high) for the parties of a case from the occurrences. |
+| `ai_claude.findings.model` | `"sonnet"` | Text. Model for sorting the open contradictions by the filter text of the company. |
+| `ai_claude.findings.effort` | `"low"` | Text. Effort (for example low, medium or high) for sorting the open contradictions by the filter text of the company. |
 | `ai_claude.calibration.model` | `"sonnet"` | Text. Model for the calibration, that is the proposals for the word lists. |
 | `ai_claude.calibration.effort` | `"medium"` | Text. Effort (for example low, medium or high) for the calibration, that is the proposals for the word lists. |
 | `ai_claude.documents.model` | `"claude-haiku-5-5"` | Text. Model for the keywords and facts per document. |
@@ -404,6 +407,7 @@ Its settings are in its own section of the config and take effect only when it i
 | `ai_opencode.update.model` | `""` | Text. Model for updating an existing dossier. Empty = the model for all tasks. |
 | `ai_opencode.key_facts.model` | `""` | Text. Model for the key facts of a dossier from the facts of the documents. Empty = the model for all tasks. |
 | `ai_opencode.parties.model` | `""` | Text. Model for the parties of a case from the occurrences. Empty = the model for all tasks. |
+| `ai_opencode.findings.model` | `""` | Text. Model for sorting the open contradictions by the filter text of the company. Empty = the model for all tasks. |
 | `ai_opencode.calibration.model` | `""` | Text. Model for the calibration, that is the proposals for the word lists. Empty = the model for all tasks. |
 | `ai_opencode.documents.model` | `""` | Text. Model for the keywords and facts per document. Empty = the model for all tasks. |
 | `ai_opencode.check.model` | `""` | Text. Model for checking a third-party text; only add-ons use this. Empty = the model for all tasks. |

@@ -71,7 +71,7 @@ setting (`OWN_SETTING`). An unknown task type is `ValueError` (`defaults.model`,
 |---|---|---|
 | `initial_fill`, `update`, `refill` (`WITH_TOOL`) | dossier, `vbkb-file` | working copy of the dossier (`working_copy.folder`; without dossier `ValueError`) |
 | `inquiry` (`ONLY_READ`) | read-only, `vbkb-inquiry` | `settings.start.memory` |
-| `key_facts`, `documents`, `parties`, `calibration`, `hello`, `check` | no tools, `vbkb-plain` | `<work_dir>\running\ai\` |
+| `key_facts`, `documents`, `parties`, `findings`, `calibration`, `hello`, `check` | no tools, `vbkb-plain` | `<work_dir>\running\ai\` |
 
 Model: `defaults.model(settings, task_type)` = `ai_opencode.<type>.model` of the type whose
 setting applies, else `ai_opencode.model`; written as opencode names it (`provider/model`). Every
@@ -299,7 +299,7 @@ Connector keys live under `ai_opencode.*` and are registered only when this conn
 | Key | Default | Effect |
 |---|---|---|
 | `ai_opencode.model` | `""` | model for all task types (`provider/model`) |
-| `ai_opencode.<type>.model` | `""` | overrides it for one type of `OWN_SETTING` (`initial_fill`, `update`, `key_facts`, `parties`, `calibration`, `documents`, `check`, `inquiry`) |
+| `ai_opencode.<type>.model` | `""` | overrides it for one type of `OWN_SETTING` (`initial_fill`, `update`, `key_facts`, `parties`, `findings`, `calibration`, `documents`, `check`, `inquiry`) |
 | `ai_opencode.program` | Windows `opencode`, Linux `%HOME%/.opencode/bin/opencode` | program path; under Linux the official installer puts it there, a path a service does not search |
 
 Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.start`: `memory`,

@@ -14,6 +14,7 @@
    "Fertigstellung",
    "Schlusszahlung"
   ],
+  "dossier.findings_filter": "Wichtig sind Leistungsumfang, Auftragssumme, Nachträge, Rechnungen, Zahlungen, Sicherheiten, Vertragsstrafen, Termine, Fristen, Gewährleistung und Mängel. Beträge zählen ab einem Unterschied von 100 Euro. Nicht anzeigen: Rundungen, netto und brutto derselben Summe sowie verschiedene Schreibweisen desselben Namens oder derselben Adresse. Eine andere Hausnummer oder Postleitzahl ist eine andere Adresse und wird angezeigt. Von selbst erledigt sich, was nur zwischen einem Angebot oder Entwurf und dem später unterschriebenen Vertrag abweicht, denn dann gilt der Vertrag. Weicht dagegen ein Nachtrag, ein Bauzeitenplan, ein Abnahmeprotokoll oder eine Rechnung vom Vertrag ab, immer anzeigen, soweit es nicht nur um einen Betrag unter dieser Grenze geht.",
   "dossier.page": [
    {
     "title": "Bearbeitung durch den Scan-Rechner",

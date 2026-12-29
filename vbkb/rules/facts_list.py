@@ -10,6 +10,11 @@ Rules:
 - A note takes precedence over every document; among notes the newest applies (without
 time <
   day < time of day), among documents the one with the newest document date.
+- A deviating value of a document stays beside the note that decides, with the remark
+  `NOTE_DIFFERS`: it may be about something else, or be newer than the note. The note's line
+  names the documents with its value: a contradiction needs two documents. The same holds for
+  another address of the same company.
+- Different values of the same kind in the newest note all apply.
 - Only a note revokes. A revoke removes the matching fact from all documents and from
   older notes, never from newer ones; it appears as "Revoked" in the text.
 - If an older document deviates from the applying value, it appears as "move" (the
@@ -17,12 +22,14 @@ applying one
   carries the remark of a change) or as "DEVIATES". Amounts of the same type all
 appear, without
   remark: several versions of a quote or supplements are no contradiction.
-- A document without a date names its path so that the version stays recognizable.
+- A fact names its document by a number; `FactsList.documents` says which one it is.
 - Equal companies (legal form, umlaut, typo) are one line with the number of sources.
 The
   own company is not in the list.
 - The fingerprint computes with normalized values; it changes only if a fact,
-  its kind of source (note or document) or a revoke changes.
+  its kind of source (note, document, document beside a deviating note) or a revoke
+  changes. The numbers of the documents do not count; the address of a party counts only beside
+  a deviating note.
 """
 
 from __future__ import annotations
@@ -30,10 +37,11 @@ from __future__ import annotations
 import dataclasses
 import difflib
 import hashlib
+import itertools
 import json
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -42,6 +50,8 @@ _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
 KEY_LENGTH = 20
 SUBSTRING_MINIMUM = 4
+DOCUMENTS_AT_MOST = 3
+NOTE_DIFFERS = "note_differs"
 
 GROUPS = ("appointment", "party", "location", "number", "amount", "criterion", "performance")
 
@@ -98,20 +108,35 @@ class Revoke:
 @_fixed
 class Entry:
     """A fact of the list: `group`, `content` (fields as stored), `remark` (empty,
-    `move` or `abweichend`), `source` (text) and `note` (comes from a note)."""
+    `move`, `abweichend` or `NOTE_DIFFERS`), `note` (comes from a note), `source` (text of
+    the note, otherwise empty) and `documents` (numbers from `FactsList.documents`, newest
+    first)."""
 
     group: str
     content: Mapping[str, Any]
     remark: str
     source: str
     note: bool
+    documents: tuple[int, ...]
     count: int = 1
     reference: str = ""
     tally: bool = True
 
 
 @_fixed
+class Listed:
+    """A document that a line of the list names; `date` is YYYY-MM-DD or empty."""
+
+    number: int
+    checksum: str
+    rel_path: str
+    date: str
+    kind: str
+
+
+@_fixed
 class FactsList:
+    documents: tuple[Listed, ...]
     entries: tuple[Entry, ...]
     revokes: tuple[Revoke, ...]
     contradictions: tuple[str, ...]
@@ -183,7 +208,7 @@ def amount_normal(value: Any) -> str:
     """The amount as a number with two decimals, without currency, `net` and thousands dots; if
     no number can be recognized, the normalized spelling."""
     text = str(value or "").casefold()
-    for word in ("eur", "euro", "€", "netto", "brutto", "zzgl", "mwst", "ust"):
+    for word in ("euros", "euro", "eur", "€", "netto", "brutto", "zzgl", "mwst", "ust"):
         text = text.replace(word, " ")
     text = "".join(text.split())
     if re.fullmatch(r"\d[\d.,]*", text):
@@ -259,11 +284,15 @@ def note_text(header: NoteHeader) -> str:
     return f"Note by {who}" if who else "Note without date"
 
 
-def _source_text(source: Source) -> str:
-    if source.note is not None:
-        return note_text(source.note)
+def _listed(number: int, source: Source) -> Listed:
     day = _date(source.facts.get("document_date"))
-    return f"Document dated {day:%Y-%m-%d}" if day else f"Document without date: {source.rel_path}"
+    return Listed(
+        number=number,
+        checksum=source.checksum,
+        rel_path=source.rel_path,
+        date=day.isoformat() if day else "",
+        kind=str(source.facts.get("document_type") or ""),
+    )
 
 
 # --- Collect inputs ----------------------------------------------------------------------------
@@ -271,16 +300,15 @@ def _source_text(source: Source) -> str:
 
 @_fixed
 class _Raw:
-    """A fact before selection; `rank` comes from its source."""
+    """A fact before selection; `position` is the place of its source in the rank order."""
 
     group: str
     content: dict[str, Any]
-    rank: tuple[Any, ...]
+    position: int
     source: str
     note: bool
     reference: str
     tally: bool
-    checksum: str
 
 
 def _list(value: Any) -> list[dict[str, Any]]:
@@ -289,9 +317,10 @@ def _list(value: Any) -> list[dict[str, Any]]:
     return [dict(element) for element in value if isinstance(element, Mapping)]
 
 
-def _raw(source: Source, rules: Rules) -> list[_Raw]:
+def _raw(position: int, source: Source, rules: Rules) -> list[_Raw]:
     facts = source.facts
-    rank, text, note = _rank(source), _source_text(source), source.note is not None
+    note = source.note is not None
+    text = note_text(source.note) if source.note is not None else ""
     reference = str(facts.get("reference") or "")
     kind = str(facts.get("document_type") or "")
     # A note has no document type and always counts; a document without a type, or with a type
@@ -304,12 +333,11 @@ def _raw(source: Source, rules: Rules) -> list[_Raw]:
             _Raw(
                 group=group,
                 content=content,
-                rank=rank,
+                position=position,
                 source=text,
                 note=note,
                 reference=reference,
                 tally=tally,
-                checksum=source.checksum,
             )
         )
 
@@ -337,9 +365,10 @@ def _raw(source: Source, rules: Rules) -> list[_Raw]:
     return result
 
 
-def _revokes(sources: Sequence[Source]) -> list[tuple[tuple[Any, ...], Revoke]]:
+def _revokes(sources: Sequence[Source]) -> list[tuple[int, Revoke]]:
+    """The revocations, each with the position of its source."""
     find = []
-    for source in sources:
+    for position, source in enumerate(sources):
         if source.note is None:
             continue
         for entry in _list(source.facts.get("revokes")):
@@ -348,7 +377,7 @@ def _revokes(sources: Sequence[Source]) -> list[tuple[tuple[Any, ...], Revoke]]:
                 continue
             find.append(
                 (
-                    _rank(source),
+                    position,
                     Revoke(
                         group=group,
                         type=str(entry.get("type") or ""),
@@ -387,6 +416,20 @@ def _match(raw: _Raw, revoke: Revoke, rules: Rules) -> bool:
         equal = amount_normal(content.get("value")) == amount_normal(value)
         return match and (not normal(value) or equal)
     return not normal(value) or normal(content.get("performance")) == normal(value)
+
+
+def _named_beside(raw: _Raw, revoke: Revoke, note: Iterable[_Raw], rules: Rules) -> bool:
+    """Whether the revoking note itself names this company in the revoked role. Names are compared
+    loosely: revoking another spelling would otherwise also remove the company that applies."""
+    kind = normal(revoke.type)
+    return raw.group == "party" and any(
+        n.group == "party"
+        and (not kind or normal(n.content.get("role")) == kind)
+        and equal_company(
+            n.content.get("name"), raw.content.get("name"), rules.similar, rules.legal_forms
+        )
+        for n in note
+    )
 
 
 def _allowed(allowed: tuple[str, ...] | None, term: Any) -> bool:
@@ -428,30 +471,39 @@ def compose(sources: Iterable[Source], rules: Rules | None = None) -> FactsList:
 
     revokes = _revokes(sort)
     raw: list[_Raw] = []
-    for source in sort:
-        raw += [r for r in _raw(source, rules) if _permitted(r, rules)]
+    for position, source in enumerate(sort):
+        raw += [r for r in _raw(position, source, rules) if _permitted(r, rules)]
     raw = [
         r
         for r in raw
-        if not any(rank_w > r.rank and _match(r, revoke, rules) for rank_w, revoke in revokes)
+        if not any(
+            at > r.position
+            and _match(r, revoke, rules)
+            and not _named_beside(r, revoke, [n for n in raw if n.position == at], rules)
+            for at, revoke in revokes
+        )
     ]
     own = {normal(role) for role in rules.own_roles}
     raw = [r for r in raw if not (r.group == "party" and normal(r.content.get("role")) in own)]
 
     entries: list[Entry] = []
-    contradictions: list[str] = []
     entries += _appointments([r for r in raw if r.group == "appointment"], rules)
-    parties, contradiction = _parties([r for r in raw if r.group == "party"], rules)
+    parties, disputed = _parties([r for r in raw if r.group == "party"], rules)
     entries += parties
-    contradictions += contradiction
     entries += _single([r for r in raw if r.group == "location"], lambda r: "")
     entries += _single([r for r in raw if r.group == "number"], _to_type)
     entries += _single([r for r in raw if r.group == "amount"], _to_type, all_=True)
     entries += _single([r for r in raw if r.group == "criterion"], _to_type, all_=True)
     entries += _single([r for r in raw if r.group == "performance"], lambda r: "", all_=True)
 
+    # Until here `documents` holds positions; only the documents named get a number.
+    named = sorted({p for e in itertools.chain(entries, *disputed) for p in e.documents})
+    numbers = {position: number for number, position in enumerate(named, 1)}
+    entries = _numbered(entries, numbers)
+    contradictions = [_contradiction(_numbered(lines, numbers)) for lines in disputed]
     visible_revokes = _dedupe([w for _, w in revokes])
-    items = FactsList(
+    return FactsList(
+        documents=tuple(_listed(number, sort[p]) for p, number in numbers.items()),
         entries=tuple(entries),
         revokes=visible_revokes,
         contradictions=tuple(contradictions),
@@ -459,7 +511,12 @@ def compose(sources: Iterable[Source], rules: Rules | None = None) -> FactsList:
         text=_text(entries, visible_revokes, contradictions),
         terms=_terms(entries),
     )
-    return items
+
+
+def _numbered(entries: Iterable[Entry], numbers: Mapping[int, int]) -> list[Entry]:
+    return [
+        dataclasses.replace(e, documents=tuple(numbers[p] for p in e.documents)) for e in entries
+    ]
 
 
 def _to_type(raw: _Raw) -> str:
@@ -478,7 +535,8 @@ def _dedupe(revokes: Sequence[Revoke]) -> tuple[Revoke, ...]:
 
 def _appointments(raw: list[_Raw], rules: Rules) -> list[Entry]:
     """Per type the newest appointment applies; older deviating ones appear as move or
-    DEVIATES.
+    DEVIATES. If a note applies, all its appointments do (as move beside a change), older notes
+    are settled and documents carry `NOTE_DIFFERS`.
     Types without fingerprint (e.g. "Misc") are no contradictions: every appointment
     appears."""
     groups: dict[str, list[_Raw]] = {}
@@ -489,81 +547,115 @@ def _appointments(raw: list[_Raw], rules: Rules) -> list[Entry]:
                 f"{kind}|{normal(entry.content.get('from'))}|{normal(entry.content.get('until'))}"
             )
         groups.setdefault(kind, []).append(entry)
-    result: list[tuple[tuple[Any, ...], Entry]] = []
+    result: list[tuple[int, Entry]] = []
     for members in groups.values():
-        members.sort(key=lambda r: r.rank)
-        applicable = members[-1]
-        values = (normal(applicable.content.get("from")), normal(applicable.content.get("until")))
-        seen = {values}
-        result.append((applicable.rank, _entry(applicable, "")))
-        move = _yes(applicable.content.get("change"))
-        has_note = applicable.note
+        members.sort(key=lambda r: r.position)
+        newest = members[-1]
+        change = _yes(newest.content.get("change"))
+        applying = _applying(members, _span)
+        for entry in applying:
+            remark = "move" if change and entry is not newest else ""
+            result.append((entry.position, _applicable(entry, members, _span, remark)))
+        seen = {_span(entry) for entry in applying}
+        remark = NOTE_DIFFERS if newest.note else "move" if change else "abweichend"
         for old in reversed(members[:-1]):
-            key = (normal(old.content.get("from")), normal(old.content.get("until")))
-            if key in seen or has_note:
+            key = _span(old)
+            if key in seen or old.note:
                 continue
             seen.add(key)
-            result.append((old.rank, _entry(old, "move" if move else "abweichend")))
+            result.append((old.position, _entry(old, remark)))
     return [entry for _, entry in sorted(result, key=lambda pair: pair[0])]
+
+
+def _span(raw: _Raw) -> tuple[str, str]:
+    return normal(raw.content.get("from")), normal(raw.content.get("until"))
 
 
 def _yes(value: Any) -> bool:
     return normal(value) in ("yes", "ja", "true", "1", "j")
 
 
-def _entry(raw: _Raw, remark: str, count: int = 1) -> Entry:
+def _entry(raw: _Raw, remark: str) -> Entry:
     return Entry(
         group=raw.group,
         content=raw.content,
         remark=remark,
         source=raw.source,
         note=raw.note,
-        count=count,
+        documents=() if raw.note else (raw.position,),
         reference=normal(raw.reference),
         tally=raw.tally,
     )
+
+
+def _applying(members: Sequence[_Raw], value: Callable[[_Raw], Any]) -> list[_Raw]:
+    """What applies of the sorted `members`: the newest; of a note every different value."""
+    newest = members[-1]
+    if not newest.note:
+        return [newest]
+    return list({value(r): r for r in members if r.position == newest.position}.values())
+
+
+def _applicable(
+    raw: _Raw, members: Sequence[_Raw], value: Callable[[_Raw], Any], remark: str = ""
+) -> Entry:
+    """The line of an applying value; a note names the newest documents with this value."""
+    entry = _entry(raw, remark)
+    if not raw.note:
+        return entry
+    same = dict.fromkeys(
+        r.position for r in reversed(members) if not r.note and value(r) == value(raw)
+    )
+    return dataclasses.replace(entry, documents=tuple(same)[:DOCUMENTS_AT_MOST])
 
 
 def _single(raw: list[_Raw], key, *, all_: bool = False) -> list[Entry]:
     """Per key the newest value applies, a deviating older one appears as DEVIATES; with
     `all` every different value appears without remark (amounts: versions, supplements;
     conditions; performance).
-    If the newest value is in a note, only it applies."""
+    If the newest value is in a note, all values of this note apply, older notes are settled and
+    the deviating values of the documents carry `NOTE_DIFFERS`."""
     groups: dict[str, list[_Raw]] = {}
     for entry in raw:
         groups.setdefault(key(entry), []).append(entry)
     result: list[Entry] = []
     for members in groups.values():
-        members.sort(key=lambda r: r.rank)
-        applicable = members[-1]
-        apply = _value(applicable)
-        result.append(_entry(applicable, ""))
-        if applicable.note:
-            continue
-        seen = {apply}
+        members.sort(key=lambda r: r.position)
+        applying = _applying(members, _value)
+        result += [_applicable(entry, members, _value) for entry in applying]
+        remark = NOTE_DIFFERS if members[-1].note else "" if all_ else "abweichend"
+        seen = {_value(entry) for entry in applying}
         for old in reversed(members[:-1]):
-            if _value(old) not in seen:
-                seen.add(_value(old))
-                result.append(_entry(old, "" if all_ else "abweichend"))
+            value = _value(old)
+            if value not in seen and not old.note:
+                seen.add(value)
+                result.append(_entry(old, remark))
     return result
 
 
 def _value(raw: _Raw) -> str:
-    if raw.group == "amount":
-        return amount_normal(raw.content.get("value"))
-    if raw.group == "location":
-        return "|".join(normal(raw.content.get(f)) for f in ("street", "postal_code", "location"))
-    if raw.group == "performance":
-        return normal(raw.content.get("performance"))
-    return normal(raw.content.get("value"))
+    return value_key(raw.group, raw.content)
 
 
-def _parties(raw: list[_Raw], rules: Rules) -> tuple[list[Entry], list[str]]:
+def value_key(group: str, content: Mapping[str, Any]) -> str:
+    """The value of a fact in the form for every comparison."""
+    if group == "amount":
+        return amount_normal(content.get("value"))
+    if group == "location":
+        return "|".join(normal(content.get(f)) for f in ("street", "postal_code", "location"))
+    if group == "performance":
+        return normal(content.get("performance"))
+    return normal(content.get("value"))
+
+
+def _parties(raw: list[_Raw], rules: Rules) -> tuple[list[Entry], list[list[Entry]]]:
     """Equal companies of the same role are one line (name and address of the best source).
-    A single role with several companies is a contradiction, unless a note decides."""
+    A single role with several companies is a contradiction (second result, the lines of each),
+    unless a note decides: then all its companies apply and the others of documents carry
+    `NOTE_DIFFERS`."""
     single = {normal(role) for role in rules.single_role}
     roles: dict[str, list[list[_Raw]]] = {}
-    for entry in sorted(raw, key=lambda r: r.rank, reverse=True):
+    for entry in sorted(raw, key=lambda r: r.position, reverse=True):
         pile = roles.setdefault(normal(entry.content.get("role")), [])
         for group in pile:
             if equal_company(
@@ -577,53 +669,81 @@ def _parties(raw: list[_Raw], rules: Rules) -> tuple[list[Entry], list[str]]:
         else:
             pile.append([entry])
     entries: list[Entry] = []
-    contradictions: list[str] = []
+    disputed: list[list[Entry]] = []
     for role, pile in roles.items():
-        lines = [_line_company(group) for group in pile]
-        if role in single and len(lines) > 1:
-            if lines[0].note:
-                lines = lines[:1]
-            else:
-                names = " / ".join(_company_text(line) for line in lines)
-                contradictions.append(f"Contradiction for {lines[0].content.get('role')}: {names}")
-                continue
-        entries += lines
-    return entries, contradictions
+        if role not in single or len(pile) == 1:
+            entries += [line for group in pile for line in _lines_company(group)]
+        elif pile[0][0].note:
+            for group in pile:
+                if group[0].position == pile[0][0].position:
+                    entries += _lines_company(group)
+                elif others := [r for r in group if not r.note]:
+                    entries.append(_line_company(others, NOTE_DIFFERS))
+        else:
+            disputed.append([_line_company(group) for group in pile])
+    return entries, disputed
 
 
-def _line_company(group: list[_Raw]) -> Entry:
+def _lines_company(group: list[_Raw]) -> list[Entry]:
+    """One line; if the address is from a note, one more per other address of documents."""
+    applying = next((r for r in group if _postal_address(r)), None)
+    if applying is None or not applying.note:
+        return [_line_company(group)]
+    same: list[_Raw] = []
+    others: dict[str, list[_Raw]] = {}
+    for raw in group:
+        address = normal(_postal_address(raw))
+        if raw.note or address in ("", normal(_postal_address(applying))):
+            same.append(raw)
+        else:
+            others.setdefault(address, []).append(raw)
+    return [_line_company(same), *(_line_company(o, NOTE_DIFFERS) for o in others.values())]
+
+
+def _postal_address(raw: _Raw) -> str:
+    return str(raw.content.get("postal_address") or "").strip()
+
+
+def _line_company(group: list[_Raw], remark: str = "") -> Entry:
     best = group[0]
-    postal_addresses = (str(r.content.get("postal_address") or "").strip() for r in group)
-    postal_address = next((a for a in postal_addresses if a), "")
     content = dict(best.content)
-    content["postal_address"] = postal_address
-    count = len({r.checksum for r in group})
+    content["postal_address"] = next((a for a in map(_postal_address, group) if a), "")
+    documents = tuple(dict.fromkeys(r.position for r in group if not r.note))
     return Entry(
         group="party",
         content=content,
-        remark="",
+        remark=remark,
         source=best.source,
-        note=any(r.note for r in group),
-        count=count,
+        note=best.note,
+        documents=documents[:DOCUMENTS_AT_MOST],
+        count=len({r.position for r in group}),
         tally=any(r.tally for r in group),
     )
 
 
-def _company_text(entry: Entry) -> str:
-    return f"{entry.content.get('name')} ({entry.count} docs)"
+def _contradiction(lines: Sequence[Entry]) -> str:
+    names = " / ".join(
+        f"{line.content.get('name')} ({line.count} docs) [{_origin(line)}]" for line in lines
+    )
+    return f"Contradiction for {lines[0].content.get('role')}: {names}"
 
 
 # --- Text --------------------------------------------------------------------------------------
 
 
-def _remark(entry: Entry) -> str:
-    parts = []
-    if entry.remark == "move":
-        parts.append("move")
-    elif entry.remark == "abweichend":
-        parts.append("DEVIATES")
-    parts.append(f"according to {entry.source}" if entry.note else entry.source)
-    return f" ({', '.join(parts)})"
+_REMARK = {
+    "move": "move",
+    "abweichend": "DEVIATES",
+    NOTE_DIFFERS: "a note says otherwise",
+}
+
+
+def _origin(entry: Entry) -> str:
+    parts = [_REMARK[entry.remark]] if entry.remark else []
+    if entry.note:
+        parts.append(f"according to {entry.source}")
+    parts += [f"Document {number}" for number in entry.documents]
+    return ", ".join(parts)
 
 
 def _line(entry: Entry) -> str:
@@ -632,21 +752,20 @@ def _line(entry: Entry) -> str:
         from_, until = str(content.get("from") or ""), str(content.get("until") or "")
         span = f"{from_} to {until}" if from_ and until and from_ != until else from_ or until
         what = f" — {content['what']}" if content.get("what") else ""
-        return f"- {content.get('type')}: {span}{what}{_remark(entry)}"
+        return f"- {content.get('type')}: {span}{what} ({_origin(entry)})"
     if entry.group == "party":
         postal_address = f", {content['postal_address']}" if content.get("postal_address") else ""
-        tally = f" ({entry.count} docs)"
-        note = f" [according to {entry.source}]" if entry.note else ""
-        return f"- {content.get('role')}: {content.get('name')}{postal_address}{tally}{note}"
+        origin = f"({entry.count} docs) [{_origin(entry)}]"
+        return f"- {content.get('role')}: {content.get('name')}{postal_address} {origin}"
     if entry.group == "location":
         parts = [str(content.get(f) or "") for f in ("street", "postal_code", "location")]
-        return f"- {' '.join(t for t in parts if t)}{_remark(entry)}"
+        return f"- {' '.join(t for t in parts if t)} ({_origin(entry)})"
     if entry.group in ("number", "criterion"):
-        return f"- {content.get('type')}: {content.get('value')}{_remark(entry)}"
+        return f"- {content.get('type')}: {content.get('value')} ({_origin(entry)})"
     if entry.group == "amount":
         net = " net" if _yes(content.get("net")) else ""
-        return f"- {content.get('type')}: {content.get('value')}{net}{_remark(entry)}"
-    return f"- {content.get('performance')}{_remark(entry)}"
+        return f"- {content.get('type')}: {content.get('value')}{net} ({_origin(entry)})"
+    return f"- {content.get('performance')} ({_origin(entry)})"
 
 
 _TITLE = {
@@ -715,17 +834,16 @@ def _fingerprint(entries: Sequence[Entry], revokes: Sequence[Revoke], rules: Rul
     for entry in entries:
         content = entry.content
         source = "note" if entry.note else "document"
+        if entry.remark == NOTE_DIFFERS:
+            source = NOTE_DIFFERS
         if entry.group == "performance" or not entry.tally:
             continue
         if entry.group == "party":
-            parts.add(
-                (
-                    "party",
-                    normal(content.get("role")),
-                    company_key(content.get("name"), rules.legal_forms),
-                    source,
-                )
-            )
+            name = company_key(content.get("name"), rules.legal_forms)
+            part: tuple[str, ...] = ("party", normal(content.get("role")), name, source)
+            if entry.remark == NOTE_DIFFERS:
+                part += (normal(content.get("postal_address")),)
+            parts.add(part)
             continue
         reference = entry.reference
         if entry.group == "appointment":
@@ -744,29 +862,13 @@ def _fingerprint(entries: Sequence[Entry], revokes: Sequence[Revoke], rules: Rul
                     source,
                 )
             )
-        elif entry.group == "location":
-            parts.add(("location", _value_from(entry), reference, source))
-        elif entry.group in ("number", "criterion"):
-            parts.add(
-                (entry.group, normal(content.get("type")), _value_from(entry), reference, source)
-            )
-        elif entry.group == "amount":
-            parts.add(
-                ("amount", normal(content.get("type")), _value_from(entry), reference, source)
-            )
+        else:
+            value = value_key(entry.group, content)
+            parts.add((entry.group, normal(content.get("type")), value, reference, source))
     for revoke in revokes:
         parts.add(("revoke", revoke.group, normal(revoke.type), normal(revoke.value)))
     text = json.dumps(sorted(parts), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _value_from(entry: Entry) -> str:
-    content = entry.content
-    if entry.group == "amount":
-        return amount_normal(content.get("value"))
-    if entry.group == "location":
-        return "|".join(normal(content.get(f)) for f in ("street", "postal_code", "location"))
-    return normal(content.get("value"))
 
 
 # --- Check what the AI did not adopt -------------------------------------------------------------
@@ -785,7 +887,7 @@ class NotAdopt:
 def not_adopt(items: FactsList, texts: Iterable[str], rules: Rules | None = None) -> NotAdopt:
     """What from the list occurs in none of the texts: companies (without legal form, umlaut
     irrelevant), appointments (ISO or DD.MM.YYYY) and amounts (currency, thousands dot
-    irrelevant)."""
+    irrelevant). What a note overrides is left out on purpose and not named."""
     rules = rules or Rules()
     texts = tuple(texts)
     everything = " ".join(texts)
@@ -794,6 +896,8 @@ def not_adopt(items: FactsList, texts: Iterable[str], rules: Rules | None = None
     figures = {amount_normal(t) for t in re.findall(r"\d[\d.,]*\d|\d", everything)}
     company, appointments, amounts = [], [], []
     for entry in items.entries:
+        if entry.remark == NOTE_DIFFERS:
+            continue
         content = entry.content
         if entry.group == "party":
             name = str(content.get("name") or "")

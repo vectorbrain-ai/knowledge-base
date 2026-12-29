@@ -165,7 +165,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 | active / archived case | active: newest file at most `times.active_days` (7) old; every other case is an archived one. The AI prepares archived cases (category `legacy`, `ai.legacy_prepare`) after new and active ones. Not a packed file (ZIP and the like, `features.archives.*`) | `time_rule.is_active`, `tasks/task_list.py` |
 | archive hours | hours for archived cases: `times.legacy_window_start`, `…_end`, `times.legacy_rest_days`; with start equal to end, the quiet window | `time_rule.legacy_from` |
 | energy saving mode / wake plan | all seven days rest days / the full hours per weekday at which the computer is woken | `time_rule.energy_saving`, `time_rule.wake_times` |
-| request | JSON in the inbox: deep scan `<case>.json`, dossier request `hub/<case>.json`; acknowledged by moving to `_done` | `storage/inbox.py`, `domain.RequestType` |
+| request | JSON in the inbox: deep scan `<case>.json`, dossier request `hub/<case>.json`; findings of a workstation `findings/<dossier ID>_<6 hex>.json`; acknowledged by moving to `_done` | `storage/inbox.py`, `domain.RequestType` |
 | notice | feedback file per workstation `anf-<type>-<case>.json` | `storage/notice_folder.py`, `tasks/feedback.py` |
 | session | one AI job = one attempt of type `ai`; category `request` > `maintenance` > `legacy` | `tasks/ai_session.py`, `domain.AiCategory` |
 | agent | one thread of the AI process when sessions run side by side: works through the items of one dossier in one category; never two on one dossier | `flows/ai_round.py` `_SideBySide`, `_Agent`, `flows/ai_agents.py` `Pool` |
@@ -244,7 +244,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 | Fault triggers, alert mails, notices folder, attempts and tally | [faults-and-alerts.md](faults-and-alerts.md) |
 | Ledger tables, domain types, error classes, file locations, locks, logs, pure rules | [data-and-storage.md](data-and-storage.md) |
 | Questions by mail/Telegram, sending originals, mobile upload, take-back | [questions-on-the-road.md](questions-on-the-road.md) |
-| Skills (opencode and Claude Code): setup of scan machine and workstation, skills distributor, skill sync, `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-docs`, `vbkb-mail` | [skills.md](skills.md) |
+| Skills (opencode and Claude Code): setup of scan machine and workstation, skills distributor, skill sync, `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-findings`, `vbkb-docs`, `vbkb-mail` | [skills.md](skills.md) |
 | Mail assistant for Thunderbird (optional, `vbkb-mail`): parts, places, setup, formats, commands, error codes | [skills.md](skills.md#12-mail-assistant-vbkb-mail) |
 | Add a setting / add-on / connector / command | [config-and-addons.md](config-and-addons.md#where-to-change-what) |
 | Add a new file kind or page | [data-and-storage.md](data-and-storage.md), [rendering.md](rendering.md) |

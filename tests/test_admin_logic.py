@@ -423,6 +423,13 @@ def test_state_hands_over_the_suggestions_of_a_field(world):
     assert world.save({KEY: "other"})["ok"]
 
 
+def test_state_hands_over_which_field_is_long(world):
+    """Every page describes its fields the same way, so the browser needs no list of its own."""
+    found = _found(world.state(), "dossier")["sections"]
+    long = {field["key"]: field["long"] for section in found for field in section["fields"]}
+    assert long["dossier.findings_filter"] is True and long["dossier.misc_caption"] is False
+
+
 def test_own_page_of_an_addon(world):
     page = _page(section={"condition": (KEY, 3)})
     world.addon(SETTINGS=(LIMIT,), WORDING=_catalog(), ADMIN_PAGE=page)

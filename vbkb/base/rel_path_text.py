@@ -97,6 +97,11 @@ def absolute(text: PathLike) -> bool:
     return PureWindowsPath(text).is_absolute() or PurePosixPath(text).is_absolute()
 
 
+def beneath(text: PathLike) -> bool:
+    """Whether a relative path stays below its folder: not absolute, no `..` in either form."""
+    return not absolute(text) and ".." not in PureWindowsPath(text).parts
+
+
 def with_slash(text: PathLike) -> str:
     """The path in Windows reading, written with `/` (`C:\\a\\b` → `C:/a/b`)."""
     return PureWindowsPath(text).as_posix()

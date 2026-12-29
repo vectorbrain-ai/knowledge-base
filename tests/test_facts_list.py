@@ -1,6 +1,8 @@
 """Tests of the facts list: precedence of the notes, revocation, companies, fingerprint, "fehlt"."""
 
+import dataclasses
 import itertools
+import re
 from datetime import date, datetime
 
 from vbkb.render.wording import de as wording_de
@@ -123,8 +125,8 @@ def test_different_conditions_all_stand_equal_ones_once():
     b = document("2025-07-23", **_criterion("Gesamtdauer", "14 Wochen"))
     items = fl.compose([a, b])
     lines = items.text.split("Conditions and durations:", 1)[1].splitlines()
-    assert any(z.startswith("- Gesamtdauer: 12 Wochen (Document dated") for z in lines)
-    assert any(z.startswith("- Gesamtdauer: 14 Wochen (Document dated") for z in lines)
+    assert "- Gesamtdauer: 12 Wochen (Document 1)" in lines
+    assert "- Gesamtdauer: 14 Wochen (Document 2)" in lines
     assert "DEVIATES" not in items.text
     equal = fl.compose([a, document("2025-08-01", **_criterion("Gesamtdauer", "12 Wochen"))])
     assert len([e for e in equal.entries if e.group == "criterion"]) == 1
@@ -144,13 +146,15 @@ def test_revocation_of_a_condition_by_note():
     assert "Revoked: Gesamtdauer 12 Wochen — Müller" in items.text
 
 
-def test_document_without_date_names_its_path():
-    # "Dokument ohne Datum" alone does not let the AI tell which version it is.
+def test_document_without_date_has_its_path_in_the_list():
     without = document(
         "", rel_path="Angebot/Kalkulation_250610.xlsx", numbers=[{"type": "Nr", "value": "1"}]
     )
-    text = fl.compose([without]).text
-    assert "Angebot/Kalkulation_250610.xlsx" in text
+    items = fl.compose([without])
+    assert [(d.rel_path, d.date) for d in items.documents] == [
+        ("Angebot/Kalkulation_250610.xlsx", "")
+    ]
+    assert "- Nr: 1 (Document 1)" in items.text
 
 
 # --- Companies ---------------------------------------------------------------------------------
@@ -206,11 +210,13 @@ def test_note_has_precedence_and_stands_as_source():
     young = document("2026-11-01", appointments=[appointment("Zustellung", "2026-07-10")])
     old = document("2026-01-01", appointments=[appointment("Zustellung", "2026-07-11")])
     n = note(TIME1, appointments=[appointment("Zustellung", "2026-08-01")])
-    for sources in ([young, n], [old, n], [young, old, n]):
-        items = fl.compose(sources)
+    for documents in ([young], [old], [young, old]):
+        items = fl.compose([*documents, n])
         lines = [z for z in items.text.splitlines() if z.startswith("- Zustellung")]
-        assert len(lines) == 1
-        assert "2026-08-01" in lines[0] and "Müller, 2026-12-01 14:30" in lines[0]
+        [from_note] = [z for z in lines if "a note says otherwise" not in z]
+        assert "2026-08-01" in from_note and "Müller, 2026-12-01 14:30" in from_note
+        assert len(lines) == len(documents) + 1
+        assert "DEVIATES" not in items.text and "move" not in items.text
 
 
 def test_note_time_in_three_forms():
@@ -224,7 +230,7 @@ def test_note_time_in_three_forms():
     time = note(TIME1, numbers=[{"type": "Auftrag", "value": "C"}])
     for row in itertools.permutations([without, day, time]):
         items = fl.compose(row)
-        assert [e.content["value"] for e in items.entries] == ["C"]
+        assert [e.content["value"] for e in items.entries] == ["C"]  # older notes are settled
     assert fl.compose([without, day]).entries[0].content["value"] == "B"
 
 
@@ -232,7 +238,117 @@ def test_party_from_note_takes_precedence_over_younger_document():
     d = document("2026-11-01", parties=[company("Auftraggeber", "Alpha GmbH", "Alte Straße 1")])
     n = note(TIME1, parties=[company("Auftraggeber", "Alpha GmbH", "Neue Straße 2")])
     text = fl.compose([d, n]).text
-    assert "Neue Straße 2" in text and "Alte Straße 1" not in text
+    assert "- Auftraggeber: Alpha GmbH, Neue Straße 2 (1 docs) [according to Note by" in text
+    assert "Alpha GmbH, Alte Straße 1 (1 docs) [a note says otherwise, Document 1]" in text
+
+
+def _party_lines(items):
+    return [
+        (e.content["name"], e.content["postal_address"], e.remark, e.note, e.count, e.documents)
+        for e in items.entries
+        if e.group == "party"
+    ]
+
+
+def test_other_address_of_the_same_company_stays_visible_beside_a_note():
+    def client(address):
+        return {"parties": [company("Auftraggeber", "Alpha GmbH", address)]}
+
+    n = note(TIME1, **client("Weg 1"))
+    same = document("2026-10-01", **client("weg 1"))
+    without = document("2026-10-02", **client(""))
+    later = document("2026-12-20", **client("Weg 12"))
+    again = document("2026-12-21", **client("Weg 12"))
+    third = document("2026-12-22", **client("Weg 3"))
+    for rules in (fl.Rules(), fl.Rules(single_role=("Auftraggeber",))):
+        confirmed = fl.compose([same, without, n], rules)
+        assert _party_lines(confirmed) == [("Alpha GmbH", "Weg 1", "", True, 3, (2, 1))]
+        one = fl.compose([same, without, n, later, again], rules)
+        assert one.contradictions == ()
+        assert _party_lines(one) == [
+            ("Alpha GmbH", "Weg 1", "", True, 3, (2, 1)),
+            ("Alpha GmbH", "Weg 12", fl.NOTE_DIFFERS, False, 2, (4, 3)),
+        ]
+        two = fl.compose([same, without, n, later, again, third], rules)
+        assert [line[1] for line in _party_lines(two)] == ["Weg 1", "Weg 3", "Weg 12"]
+        # The second deviating address makes the case due too, a repeated one does not.
+        assert len({i.fingerprint for i in (confirmed, one, two)}) == 3
+        assert one.fingerprint == fl.compose([same, n, later], rules).fingerprint
+
+
+def test_address_of_a_document_applies_where_no_note_names_one():
+    old = document("2026-01-01", parties=[company("Auftraggeber", "Alpha GmbH", "Weg 1")])
+    new = document("2026-02-01", parties=[company("Auftraggeber", "Alpha GmbH", "Weg 2")])
+    n = note(TIME1, parties=[company("Auftraggeber", "Alpha")])
+    assert _party_lines(fl.compose([old, new])) == [
+        ("Alpha GmbH", "Weg 2", "", False, 2, (2, 1)),
+    ]
+    assert _party_lines(fl.compose([old, new, n])) == [("Alpha", "Weg 2", "", True, 3, (2, 1))]
+
+
+def test_every_appointment_of_the_newest_note_applies():
+    def on(*days):
+        return {"appointments": [appointment("Zustellung", day) for day in days]}
+
+    older = note(TIME1, **on("2026-08-20"))
+    n = note(TIME2, **on("2026-08-03", "2026-08-17"))
+    confirms = document("2026-11-01", **on("2026-08-03"))
+    other = document("2026-11-02", **on("2026-08-09"))
+    items = fl.compose([older, n, confirms, other])
+    assert [(e.content["from"], e.remark, e.note, e.documents) for e in items.entries] == [
+        ("2026-08-09", fl.NOTE_DIFFERS, False, (2,)),
+        ("2026-08-03", "", True, (1,)),
+        ("2026-08-17", "", True, ()),
+    ]
+
+
+def test_postponement_within_a_note_is_a_move():
+    n = note(
+        TIME1,
+        appointments=[
+            appointment("Zustellung", "2026-08-03"),
+            appointment("Zustellung", "2026-08-17", "yes"),
+        ],
+    )
+    d = document("2026-11-01", appointments=[appointment("Zustellung", "2026-08-03")])
+    items = fl.compose([d, n])
+    assert [(e.content["from"], e.remark, e.note, e.documents) for e in items.entries] == [
+        ("2026-08-03", "move", True, (1,)),
+        ("2026-08-17", "", True, ()),
+    ]
+
+
+def test_every_amount_and_number_of_the_newest_note_applies():
+    for group, kind in (("amounts", "Abschlag"), ("numbers", "Auftrag")):
+
+        def values(*given, group=group, kind=kind):
+            return {group: [{"type": kind, "value": value} for value in given]}
+
+        older = note(TIME1, **values("400"))
+        n = note(TIME2, **values("100", "200"))
+        confirms = document("2026-11-01", **values("100"))
+        other = document("2026-11-02", **values("300"))
+        items = fl.compose([older, n, confirms, other])
+        assert [(e.content["value"], e.remark, e.note, e.documents) for e in items.entries] == [
+            ("100", "", True, (1,)),
+            ("200", "", True, ()),
+            ("300", fl.NOTE_DIFFERS, False, (2,)),
+        ]
+
+
+def test_two_companies_of_a_single_role_in_one_note_both_apply():
+    n = note(TIME2, parties=[company("Absender", "Alpha"), company("Absender", "Delta")])
+    older = note(TIME1, parties=[company("Absender", "Omikron")])
+    d = document("2026-01-01", parties=[company("Absender", "Delta AG")])
+    e = document("2026-02-01", parties=[company("Absender", "Gamma")])
+    rules = fl.Rules(single_role=("Absender",), legal_forms=GERMAN_LEGAL_FORMS)
+    items = fl.compose([n, older, d, e], rules)
+    assert items.contradictions == ()
+    assert _party_lines(items) == [
+        ("Alpha", "", "", True, 1, ()),
+        ("Delta", "", "", True, 2, (1,)),
+        ("Gamma", "", fl.NOTE_DIFFERS, False, 1, (2,)),
+    ]
 
 
 def test_contradiction_on_single_role_is_decided_by_the_note_and_counts():
@@ -242,7 +358,97 @@ def test_contradiction_on_single_role_is_decided_by_the_note_and_counts():
     items = fl.compose([d, e, n], fl.Rules(single_role=("Absender",)))
     assert items.contradictions == ()
     line = next(z for z in items.text.splitlines() if "Alpha" in z)
-    assert "(2 docs)" in line and "Delta" not in items.text
+    assert "(2 docs)" in line and "Document 1" in line
+
+
+def test_single_role_decided_by_a_note_is_no_contradiction():
+    d = document("2026-01-01", parties=[company("Absender", "Alpha GmbH")])
+    e = document("2026-02-01", parties=[company("Absender", "Delta AG")])
+    older = note(TIME1, parties=[company("Absender", "Delta"), company("Absender", "Gamma")])
+    newer = note(TIME2, parties=[company("Absender", "Alpha")])
+    rules = fl.Rules(single_role=("Absender",))
+    items = fl.compose([d, e, older, newer], rules)
+    assert items.contradictions == () and "Contradiction" not in items.text
+    # The older note is settled by the newer one, the value of the document stays.
+    assert [(p.content["name"], p.remark, p.note, p.count) for p in items.entries] == [
+        ("Alpha", "", True, 2),
+        ("Delta AG", fl.NOTE_DIFFERS, False, 1),
+    ]
+    assert "- Absender: Delta AG (1 docs) [a note says otherwise, Document 2]" in items.text
+    assert items.fingerprint != fl.compose([d, older, newer], rules).fingerprint
+    assert not fl.not_adopt(items, ["Alpha"], rules)
+
+
+def test_later_document_value_stays_visible_beside_a_note():
+    def amount(value):
+        return {"amounts": [{"type": "Auftragssumme", "value": value, "net": "yes"}]}
+
+    n = note(TIME1, **amount("18.900 €"))
+    same = document("2026-11-01", **amount("18.900,00 EUR"))
+    later = document("2026-12-20", **amount("19.100 €"))
+    before, after = fl.compose([same, n]), fl.compose([same, n, later])
+    assert [(e.content["value"], e.remark) for e in before.entries] == [("18.900 €", "")]
+    assert [(e.content["value"], e.remark, e.documents) for e in after.entries] == [
+        ("18.900 €", "", (1,)),
+        ("19.100 €", fl.NOTE_DIFFERS, (2,)),
+    ]
+    # A contradiction needs two documents: the note's line names the one with its value.
+    assert [d.checksum for d in after.documents] == [same.checksum, later.checksum]
+    assert "18.900 € net (according to Note by Müller, 2026-12-01 14:30, Document 1)" in after.text
+    assert "- Auftragssumme: 19.100 € net (a note says otherwise, Document 2)" in after.text
+    assert after.fingerprint != before.fingerprint
+    # A document that only confirms the note is no new fact.
+    assert before.fingerprint == fl.compose([n]).fingerprint
+
+
+def test_later_appointment_beside_a_note_leaves_two_documents_to_compare():
+    n = note(TIME1, appointments=[appointment("Zustellung", "2026-08-01")])
+    same = document("2026-11-01", appointments=[appointment("Zustellung", "2026-08-01")])
+    later = document("2026-12-20", appointments=[appointment("Zustellung", "2026-08-15")])
+    items = fl.compose([same, n, later])
+    assert [(e.content["from"], e.note, e.remark, e.documents) for e in items.entries] == [
+        ("2026-08-15", False, fl.NOTE_DIFFERS, (2,)),
+        ("2026-08-01", True, "", (1,)),
+    ]
+    assert [d.checksum for d in items.documents] == [same.checksum, later.checksum]
+
+
+def test_note_names_the_newest_documents_with_its_value():
+    value = {"numbers": [{"type": "Auftrag", "value": "A-1"}]}
+    documents = [document(f"2026-0{month}-01", **value) for month in range(1, 6)]
+    items = fl.compose([*documents, note(TIME1, **value)])
+    assert [e.documents for e in items.entries] == [(3, 2, 1)]
+    assert [d.date for d in items.documents] == ["2026-03-01", "2026-04-01", "2026-05-01"]
+
+
+def test_value_a_note_overrides_is_not_reported_as_not_adopted():
+    d = document(
+        appointments=[appointment("Zustellung", "2026-07-10")],
+        amounts=[{"type": "Angebot", "value": "1.000 €", "net": "no"}],
+    )
+    n = note(
+        TIME1,
+        appointments=[appointment("Zustellung", "2026-08-01")],
+        amounts=[{"type": "Angebot", "value": "2.000 €", "net": "no"}],
+    )
+    items = fl.compose([d, n])
+    assert len(items.entries) == 4
+    missing = fl.not_adopt(items, ["nichts davon"])
+    assert missing.appointments == (("Zustellung", "2026-08-01"),)
+    assert missing.amounts == ("Angebot 2.000 €",)
+
+
+def test_fingerprint_counts_that_a_note_differs_for_every_kind():
+    site = {"street": "Hauptweg 1", "postal_code": "10115", "location": "Stadt"}
+    for facts, other in (
+        ({"site": site}, {"site": {**site, "street": "Nebenweg 2"}}),
+        ({"numbers": [{"type": "Nr", "value": "1"}]}, {"numbers": [{"type": "Nr", "value": "2"}]}),
+        (_criterion("Zugang", "a"), _criterion("Zugang", "b")),
+    ):
+        # The same document value beside the same note value, once without the note's say on it.
+        beside = fl.compose([document(**facts), note(TIME1, **other)]).entries
+        plain = [dataclasses.replace(e, remark="") for e in beside]
+        assert fl._fingerprint(beside, (), fl.Rules()) != fl._fingerprint(plain, (), fl.Rules())
 
 
 def test_place_and_number_from_note_take_precedence_with_remark():
@@ -258,13 +464,12 @@ def test_place_and_number_from_note_take_precedence_with_remark():
     )
     lines = fl.compose([d, n]).text.splitlines()
     location = [z for z in lines if "10115" in z]
-    assert (
-        len(location) == 1
-        and "Nebenweg 2" in location[0]
-        and "according to Note by Müller" in location[0]
-    )
+    assert len(location) == 2
+    assert "Nebenweg 2" in location[0] and "according to Note by Müller" in location[0]
+    assert "Hauptweg 1" in location[1] and "a note says otherwise, Document 1" in location[1]
     number = [z for z in lines if z.startswith("- Auftrag:")]
-    assert len(number) == 1 and "A-2" in number[0] and "according to Note" in number[0]
+    assert "A-2" in number[0] and "according to Note" in number[0]
+    assert number[1:] == ["- Auftrag: A-1 (a note says otherwise, Document 1)"]
 
 
 # --- Revocation --------------------------------------------------------------------------------
@@ -303,6 +508,39 @@ def test_revocation_of_a_party_uses_the_legal_forms_of_the_config():
     assert fl.compose([d, n], english).entries == ()
     kept = fl.compose([d, n], fl.Rules(legal_forms=GERMAN_LEGAL_FORMS))
     assert [e.content["name"] for e in kept.entries] == ["Kappa Ltd"]
+
+
+def test_revocation_spares_a_company_the_same_note_names():
+    """ "X, not Y" with Y only another spelling or a part of the name of X: address and documents
+    of X stay, with and without a role in the revocation."""
+    rules = fl.Rules(legal_forms=ENGLISH_LEGAL_FORMS)
+    right = "Kappa North Ltd"
+    for wrong in ("Kapa North Ltd", "Kappa Ltd"):
+        for role in ("Client", ""):
+            d1 = document("2026-06-01", parties=[company("Client", right, "Way 1")])
+            d2 = document("2026-06-02", parties=[company("Client", wrong)])
+            n = note(TIME1, parties=[company("Client", right)], **_revoke("party", role, wrong))
+            items = fl.compose([d1, d2, n], rules)
+            assert _party_lines(items) == [(right, "Way 1", "", True, 3, (2, 1))]
+            assert len(items.revokes) == 1
+
+
+def test_revocation_beside_a_named_company_still_removes_the_others():
+    """Another company, and the same company in another role than the one the note names."""
+    rules = fl.Rules(legal_forms=ENGLISH_LEGAL_FORMS)
+    d = document(parties=[company("Client", "Sigma Ltd"), company("Client", "Kappa Ltd")])
+    n = note(
+        TIME1, parties=[company("Client", "Kappa Ltd")], **_revoke("party", "Client", "Sigma Ltd")
+    )
+    assert _party_lines(fl.compose([d, n], rules)) == [("Kappa Ltd", "", "", True, 2, (1,))]
+    n = note(
+        TIME1, parties=[company("Supplier", "Kappa Ltd")], **_revoke("party", "Client", "Kappa Ltd")
+    )
+    items = fl.compose([d, n], rules)
+    assert {(e.content["role"], e.content["name"]) for e in items.entries} == {
+        ("Client", "Sigma Ltd"),
+        ("Supplier", "Kappa Ltd"),
+    }
 
 
 def test_newer_correction_cancels_older_one_changing_back():
@@ -418,6 +656,15 @@ def test_fingerprint_same_note_from_other_time_or_person_is_equal():
     assert fp(note(day=date(2026, 1, 1), **facts)) == fp(note(TIME2, **facts))
 
 
+def test_value_key_is_the_comparison_form_of_every_group():
+    site = {"street": "Hauptstraße 1", "postal_code": "10115", "location": "Köln"}
+    assert fl.value_key("amount", {"value": "1.234,50 €"}) == "1234.50"
+    assert fl.value_key("location", site) == "hauptstrasse1|10115|koeln"
+    assert fl.value_key("performance", {"performance": "Lieferung, 2 Stück"}) == "lieferung2stueck"
+    assert fl.value_key("number", {"value": "A-1"}) == "a1"
+    assert fl.value_key("criterion", {}) == ""
+
+
 def test_fingerprint_amount_notation_irrelevant_other_amount_not():
     def amount(value, kind="Angebot", net="no"):
         return document(amounts=[{"type": kind, "value": value, "net": net}])
@@ -430,6 +677,9 @@ def test_fingerprint_amount_notation_irrelevant_other_amount_not():
     assert fp(amount("1.234,50 €", kind="Rechnung")) != base
     assert fl.amount_normal("12.345") == "12345.00"
     assert fl.amount_normal("12,5") == "12.50"
+    assert fl.amount_normal("100,50 Euro") == "100.50"
+    assert fl.amount_normal("10050 Euro") == "10050.00"
+    assert fl.amount_normal("10.050 euros") == "10050.00"
 
 
 def test_fingerprint_texts_case_and_punctuation_irrelevant():
@@ -445,6 +695,54 @@ def test_fingerprint_texts_case_and_punctuation_irrelevant():
     assert fp(with_("AB-12/4", "Bad Musterstadt", "Nachtrag 1")) != base
     assert fp(with_("AB-12/3", "Anderswo", "Nachtrag 1")) != base
     assert fp(with_("AB-12/3", "Bad Musterstadt", "Nachtrag 2")) != base
+
+
+def test_fingerprint_does_not_know_the_numbers():
+    known = {
+        "appointments": [appointment("Zustellung", "2026-07-17")],
+        "parties": [company("Auftraggeber", "Alpha GmbH")],
+    }
+    a = document("2026-06-01", **known)
+    before, after = fl.compose([a]), fl.compose([a, document("2026-01-01", **known)])
+    [appointment_before] = [e for e in before.entries if e.group == "appointment"]
+    [appointment_after] = [e for e in after.entries if e.group == "appointment"]
+    assert (appointment_before.documents, appointment_after.documents) == ((1,), (2,))
+    assert after.fingerprint == before.fingerprint
+
+
+def test_document_list_names_every_number_used():
+    client = company("Auftraggeber", "Alpha GmbH")
+    sources = [
+        document("2026-01-01", rel_path="old.pdf", parties=[client]),
+        document("2026-02-01", rel_path="mail.txt"),  # no fact
+        document("2026-03-01", rel_path="a.pdf", parties=[client]),
+        document("2026-04-01", rel_path="b.pdf", kind="Rechnung", parties=[client]),
+        document("2026-05-01", rel_path="c.pdf", parties=[client]),
+        document("2026-06-01", rel_path="d.pdf", parties=[company("Absender", "Beta")]),
+        document("2026-07-01", rel_path="e.pdf", parties=[company("Absender", "Delta")]),
+        note(TIME1, numbers=[{"type": "Nr", "value": "1"}]),
+    ]
+    items = fl.compose(sources, fl.Rules(single_role=("Absender",)))
+    # Parties name their three newest documents, a contradiction its documents too.
+    assert [(d.number, d.rel_path) for d in items.documents] == [
+        (1, "a.pdf"),
+        (2, "b.pdf"),
+        (3, "c.pdf"),
+        (4, "d.pdf"),
+        (5, "e.pdf"),
+    ]
+    second = items.documents[1]
+    assert (second.checksum, second.date, second.kind) == (
+        sources[3].checksum,
+        "2026-04-01",
+        "Rechnung",
+    )
+    assert "Alpha GmbH (4 docs) [Document 3, Document 2, Document 1]" in items.text
+    assert items.contradictions == (
+        "Contradiction for Absender: Delta (1 docs) [Document 5] / Beta (1 docs) [Document 4]",
+    )
+    used = {int(n) for n in re.findall(r"Document (\d+)", items.text)}
+    assert used == {d.number for d in items.documents}
 
 
 def test_fingerprint_does_not_depend_on_the_order():
@@ -535,9 +833,7 @@ def test_same_content_counts_once():
 
 def test_facts_list_dates_iso():
     d = document("2026-12-15", **_criterion("Gesamtdauer", "12 Wochen"))
-    assert "Document dated 2026-12-15" in fl.compose([d]).text
-    undated = document("", rel_path="a/b.pdf", **_criterion("Gesamtdauer", "12 Wochen"))
-    assert "Document without date: a/b.pdf" in fl.compose([undated]).text
+    assert fl.compose([d]).documents[0].date == "2026-12-15"
     n = note(
         datetime(2026, 12, 15, 7, 45),
         revokes=[{"group": "appointment", "type": "Zustellung", "value": "2026-07-17"}],

@@ -19,6 +19,10 @@
       "_model": "Text. Model for the parties of a case from the occurrences. Empty = the model for all tasks.",
       "model": ""
     },
+    "findings": {
+      "_model": "Text. Model for sorting the open contradictions by the filter text of the company. Empty = the model for all tasks.",
+      "model": ""
+    },
     "calibration": {
       "_model": "Text. Model for the calibration, that is the proposals for the word lists. Empty = the model for all tasks.",
       "model": ""

@@ -1,8 +1,8 @@
 # Text block "Settings of this computer"
 
 The vbkb skills that need a path of this computer take this block word for word, between the two
-marks: today `vbkb-navigation`, `vbkb-deep-scan`, `vbkb-docs` and `vbkb-mail`. It is changed only
-here, then in those skills.
+marks: today `vbkb-navigation`, `vbkb-deep-scan`, `vbkb-findings`, `vbkb-docs` and `vbkb-mail`. It is
+changed only here, then in those skills.
 
 <!-- read-config:start -->
 > **Settings of this computer.** The vbkb block in the rules of your AI agent (opencode:

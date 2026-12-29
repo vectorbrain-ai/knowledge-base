@@ -88,6 +88,10 @@ TEXTS: dict[str, str] = {
     "config.ai_opencode.parties.model": (
         "Model for the parties of a case from the occurrences. Empty = the model for all tasks."
     ),
+    "config.ai_opencode.findings.model": (
+        "Model for sorting the open contradictions by the filter text of the company. Empty = the "
+        "model for all tasks."
+    ),
     "config.ai_opencode.calibration.model": (
         "Model for the calibration, that is the proposals for the word lists. Empty = the model "
         "for all tasks."
@@ -125,6 +129,7 @@ TEXTS: dict[str, str] = {
     "admin.row.ai_opencode.tasks.update": "Update a dossier",
     "admin.row.ai_opencode.tasks.key_facts": "Key facts",
     "admin.row.ai_opencode.tasks.parties": "Parties",
+    "admin.row.ai_opencode.tasks.findings": "Sort contradictions",
     "admin.row.ai_opencode.tasks.documents": "Keywords and facts per document",
     "admin.row.ai_opencode.tasks.calibration": "Calibration",
     "admin.row.ai_opencode.tasks.check": "Check a third-party text",

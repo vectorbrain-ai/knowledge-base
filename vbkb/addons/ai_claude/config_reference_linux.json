@@ -25,6 +25,12 @@
       "_effort": "Text. Effort (for example low, medium or high) for the parties of a case from the occurrences.",
       "effort": "medium"
     },
+    "findings": {
+      "_model": "Text. Model for sorting the open contradictions by the filter text of the company.",
+      "model": "sonnet",
+      "_effort": "Text. Effort (for example low, medium or high) for sorting the open contradictions by the filter text of the company.",
+      "effort": "low"
+    },
     "calibration": {
       "_model": "Text. Model for the calibration, that is the proposals for the word lists.",
       "model": "sonnet",

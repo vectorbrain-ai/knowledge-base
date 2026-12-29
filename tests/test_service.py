@@ -30,7 +30,16 @@ from vbkb.config import locations, settings
 from vbkb.flows import ai_round, run, service, tick
 from vbkb.render import wording
 from vbkb.rules import fault_state
-from vbkb.storage import dossier_key, inbox, ledger, manifest, notice_folder, pulse, web_folder
+from vbkb.storage import (
+    dossier_key,
+    dossier_parts,
+    inbox,
+    ledger,
+    manifest,
+    notice_folder,
+    pulse,
+    web_folder,
+)
 from vbkb.tasks import faults, feedback, web_output
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
@@ -807,6 +816,62 @@ def test_error_in_the_requests_costs_only_that_step(world, monkeypatch, caplog):
     assert TRIGGER.ROUND not in world.open()
     assert result.rounds[0].failed is None
     assert "Briefkasten kaputt" in caplog.text
+
+
+# --- Contradictions of the workstations -------------------------------------------------------
+
+
+def _findings_place(world: World, dossier: Path) -> Path:
+    dossier_id = dossier_key.read(dossier).dossier_id
+    folder = locations.compose(world.round).inbox / inbox.FINDINGS_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    place = {"rel_path": "Brief.txt", "value": "3 or 4"}
+    entry = {"id": "a3f9c1", "kind": "unclear", "subject": "Doors", "places": [place], "what": ""}
+    content = {"dossier_id": dossier_id, "computer": "PC-01", "findings": [entry]}
+    file = folder / f"{dossier_id}_aaaaaa.json"
+    file.write_text(json.dumps(content), encoding="utf-8")
+    return file
+
+
+def _finding_ids(dossier: Path) -> list[str]:
+    name = dossier_parts.FINDINGS
+    content = dossier_parts.read(dossier, [name]).parts[name] or {"findings": []}
+    return [entry["id"] for entry in content["findings"]]
+
+
+def test_findings_are_entered_in_the_round(world):
+    world.case("1001_Halle")
+    world.launch()
+    file = _findings_place(world, world.dossier("1001_Halle"))
+
+    (only,) = world.launch().rounds
+
+    assert _finding_ids(world.dossier("1001_Halle")) == ["a3f9c1"]
+    assert not file.exists() and only.failed is None and only.pause is True
+
+
+def test_findings_that_arrive_while_reading_end_the_run(world, monkeypatch):
+    """A first pass that takes days does not hold them up."""
+    world.case("1001_Halle")
+    world.launch()
+    for name in ("1002_Lager", "1003_Turm"):
+        world.case(name)
+    dossier = world.dossier("1001_Halle")
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: _findings_place(world, dossier))
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED
+    assert second.iteration.outcome is run.Outcome.FINISHED
+    assert _finding_ids(dossier) == ["a3f9c1"]
+
+
+def test_error_in_the_findings_costs_only_that_step(world, monkeypatch, caplog):
+    world.case("1001_Halle")
+    places.feed(monkeypatch, "vbkb.tasks.findings_intake.run", error=RuntimeError("inbox broken"))
+    (only,) = world.launch().rounds
+    assert only.failed is None and len(only.iteration.was_read) == 1
+    assert "inbox broken" in caplog.text
 
 
 # --- Round failed -------------------------------------------------------------------------------

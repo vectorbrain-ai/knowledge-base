@@ -27,7 +27,7 @@ from vbkb.addons.telegram import wording as telegram_wording
 from vbkb.base import catalog
 from vbkb.config import load, module_directory, registry, settings
 from vbkb.render import document_index, side_sheets, wording
-from vbkb.tasks import parties_ai, reader
+from vbkb.tasks import reader
 
 CODE = Path(__file__).resolve().parent.parent / "vbkb"
 # Own add-on folder, then the extra folders (`VBKB_ADDON_PATHS`): their add-ons count too.
@@ -630,18 +630,12 @@ def test_addon_jobs_english():
 
 
 def test_ai_job_code_is_english():
-    """The job texts of parties, documents and reader are English, without German words, umlauts
-    or German date and page forms."""
-    assert not re.search("[äöüÄÖÜß]", parties_ai.CONTRADICTION_HINT)
-    assert "Widerspr" not in parties_ai.CONTRADICTION_HINT
-    assert "`=== contradictions`" in parties_ai.CONTRADICTION_HINT
-    assert "widersprueche" not in parties_ai.CONTRADICTION_HINT
+    """The job texts of parties, documents and reader are without German date and page forms."""
     for module in ("document_ai", "parties_ai", "reader"):
         source = (CODE / "tasks" / f"{module}.py").read_text(encoding="utf-8")
         assert "%d.%m" not in source, module
         assert "Seite" not in source, module
     assert "===== Page " in (CODE / "tasks" / "reader.py").read_text(encoding="utf-8")
-    assert parties_ai.CONTRADICTIONS == "contradictions"
     assert reader.__name__.endswith("reader")
 
 

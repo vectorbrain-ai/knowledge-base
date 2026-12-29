@@ -15,8 +15,10 @@ Updating happens only after a run with work: without a processed case everything
 is. Dossier structure and customization are by-products; if one fails, the pages are written
 anyway. Both are built from the customization of the round every time and written only if their
 content changed, so they cost nothing when nothing changed. After a run without work the run
-writes the customization alone (`customization_write`), so a change is on the page after the
-next run in any case.
+writes these two alone (`settings_write`), so a change is there after the next run in any case.
+
+The checksum of the filter text in the dossier structure also says by which text the pages of the
+dossiers are built: if it changes, those that hide a contradiction are rebuilt first, without AI.
 
 **Page "KI-Kontingent"**: only with the AI part (`heartbeat.Ai`, passed by
 the caller as long as the AI round is on); then the start page also carries its card. Without
@@ -36,8 +38,8 @@ from typing import Any
 from vbkb import domain
 from vbkb.base import clock, files, log
 from vbkb.config import config_reference, locations, module_directory, page_shape, settings
-from vbkb.render import side_sheets, web_pages, wording
-from vbkb.rules import document_rule, name_rule, tally_rule, time_rule
+from vbkb.render import ai_jobs, side_sheets, web_pages, wording
+from vbkb.rules import document_rule, findings, name_rule, tally_rule, time_rule
 from vbkb.storage import (
     dossier_key,
     dossier_parts,
@@ -159,6 +161,17 @@ def _page_general(round_: settings.Settings) -> str:
 # --- Overview ---------------------------------------------------------------------------------
 
 
+def settings_write(round_: settings.Settings) -> None:
+    """The two files that follow the settings, each as a by-product: dossier structure and
+    customization."""
+    what = wording.text("heartbeat.dossier_structure")
+    with log.by_product(what, __name__, log_as="dossier structure"):
+        dossier_structure_write(round_)
+    what = wording.text("heartbeat.customization")
+    with log.by_product(what, __name__, log_as="customization"):
+        customization_write(round_)
+
+
 def overview_write(
     round_: settings.Settings,
     *,
@@ -168,19 +181,16 @@ def overview_write(
     ai: heartbeat.Ai | None = None,
 ) -> tuple[str, ...]:
     """Writes start page, activity and (with `with_lists`) the lists and "Allgemein" into the web
-    folder; plus the dossier structure and the customization. With `ai` (AI round on) also the
+    folder; with the lists also the dossier structure and the customization (`settings_write`: it
+    may rebuild pages of dossiers, which would hold up the tick). With `ai` (AI round on) also the
     page "KI-Kontingent" with card, without it a page lying there is dropped. Result: the names of
     the newly written pages in the order start page, activity, lists, KI-Kontingent."""
     now = now or clock.now()
     location = locations.compose(round_)
     web = location.memory / round_.value("dossier.web_folder")
     web_folder.web_create(web)
-    what = wording.text("heartbeat.dossier_structure")
-    with log.by_product(what, __name__, log_as="dossier structure"):
-        dossier_structure_write(round_)
-    what = wording.text("heartbeat.customization")
-    with log.by_product(what, __name__, log_as="customization"):
-        customization_write(round_)
+    if with_lists:
+        settings_write(round_)
     directory = dossier_key.read_all(location)
     stock = manifest.stock(location.work_dir)
     days = round_.value("times.overview_days")
@@ -622,16 +632,43 @@ def customization(round_: settings.Settings) -> str:
 def dossier_structure_write(round_: settings.Settings) -> bool:
     """Writes `_Dossier_Structure.json` into memory if the content changes (`True`).
 
-    If the page shape is faulty, there is no structure: `terms.UnitError`.
+    If the page shape is faulty, there is no structure: `terms.UnitError`. If the filter text
+    changed, the pages come first: after an abort the next run still sees the change.
     """
-    return web_folder.dossier_structure_write(round_.start.memory, dossier_structure(round_))
+    memory = round_.start.memory
+    structure = dossier_structure(round_)
+    before = web_folder.dossier_structure_read(memory)
+    if before is None or _filter_checksum(before) != _filter_checksum(structure):
+        _hidden_rebuild(round_)
+    return web_folder.dossier_structure_write(memory, structure)
+
+
+def _filter_checksum(structure: Mapping[str, Any]) -> str:
+    return structure.get("findings", {}).get("filter_checksum", "")
+
+
+def _hidden_rebuild(round_: settings.Settings) -> None:
+    """Rebuilds page and web page of every dossier with a judgement "do not show", whatever text
+    it is by. One that fails is reported and costs the others nothing; it is not repeated."""
+    values = dossier_publish.values(round_)
+    directory = dossier_key.read_all(locations.compose(round_))
+    for dossier_id, discovery in directory.dossiers.items():
+        dossier, name = discovery.dossier, discovery.dossier_name
+        what = wording.text("heartbeat.web_page", name=name)
+        with log.by_product(what, __name__, log_as=f"web page of {name}"):
+            parts = dossier_parts.read(dossier, [dossier_parts.FINDINGS]).parts
+            items = findings.load(parts[dossier_parts.FINDINGS])
+            if any(item.filter is not None and not item.filter.show for item in items):
+                dossier_publish.maintain(dossier, dossier_id=dossier_id, values=values)
+                dossier_publish.web_page(dossier, dossier_id=dossier_id, values=values)
 
 
 def dossier_structure(round_: settings.Settings) -> dict[str, Any]:
     """How a dossier is built, for the AI at the workstation: header, snippets with section,
     value lists and a hint. Without instructions and empty values. With the building block
     `parties` on, plus the list of parties with their fields (file as in memory,
-    `parties_list.json`)."""
+    `parties_list.json`). Last, where contradictions stand and are handed in, what counts as
+    one, and the filter text, if any, with the checksum a judgement must carry."""
     shape = page_shape.shape(round_)
     if not shape.valid:
         raise domain.UnitError("page shape invalid: " + "; ".join(shape.error))
@@ -658,6 +695,16 @@ def dossier_structure(round_: settings.Settings) -> dict[str, Any]:
     structure["value_lists"] = {name: list(values) for name, values in shape.value_lists.items()}
     structure["hint"] = HINT.format(
         parts=dossier_parts.PARTS, header=f"{dossier_parts.HEADER}.json"
+    )
+    filter_ = round_.value("dossier.findings_filter").strip()
+    structure["findings"] = _without_empty(
+        {
+            "file": f"{dossier_parts.FINDINGS}.json",
+            "inbox": inbox.FINDINGS_FOLDER,
+            "filter": filter_,
+            "filter_checksum": findings.filter_checksum(filter_),
+            "definition": ai_jobs.FINDING_DEFINITION,
+        }
     )
     return structure
 

@@ -25,7 +25,8 @@ Sequence per item of the task list:
    empty; otherwise it stays as it is, with its note. The update takes all or nothing: if anything
    may have been lost outside of the blocks, the new documents must not count as incorporated.
    Within a block what cannot be read never removes anything; a changed text beside it is an error
-   (`_supplement`).
+   (`_supplement`). Initial fill and update also report contradictions; their block is read apart
+   from the parts, and what is wrong in it costs nothing else.
 5. Adopt via `dossier_publish` under the dossier lock: parts, the "Nicht möglich" line removed,
    the state last; then the web page. Incorporated is only what stood in the job: initial fill and
    update set `base` (all core documents of the session without the new ones that did not fit,
@@ -36,11 +37,12 @@ Sequence per item of the task list:
    parts they write off the note of the refill orders (`dossier_refill`).
    Inventory and number of documents are set only by reading in.
 6. Always: restore the dossier if nothing was adopted, and discard the copy — also on an abort
-   that continues afterwards.
+   that continues afterwards. The list of contradictions does not belong to the snapshot: others
+   enter something at any time.
 
 An update without a part it may write starts no AI: it counts as succeeded, only base and day
-advance. Corrections from the open block of the notes go into every job; open corrections make
-all AI parts updatable. If the step fails for the second time, the line
+advance. Corrections from the notes go into every job, as far as `Marks.as_correction` counts them;
+open corrections make all AI parts updatable. If the step fails for the second time, the line
 "Nicht möglich: …" stands in the dossier.
 """
 
@@ -53,10 +55,10 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import files, log
+from vbkb.base import clock, files, log
 from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines, document_rule, word_places
+from vbkb.rules import answer_lines, document_rule, findings, word_places
 from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
@@ -86,7 +88,6 @@ AI_FIELDS = (
     "change_until",
     "facts_fingerprint",
     "facts_missing",
-    "facts_uncertain",
     "facts_from_notes",
     "facts_not_adopt",
     dossier_parts.REWRITE,
@@ -128,6 +129,7 @@ class _Dossier:
     case: manifest.Manifest | None
     cores: tuple[_Core, ...]
     corrections: tuple[str, ...]
+    known: tuple[findings.Known, ...]
 
 
 # --- Snapshot of the real dossier --------------------------------------------------------------
@@ -297,14 +299,17 @@ def _read(
     shape: page_shape.PageShape,
     item: task_list.Item,
 ) -> _Dossier:
-    names = [s.part for s in shape.snippet("ai")] + [dossier_parts.HEADER]
+    names = [s.part for s in shape.snippet("ai")] + [dossier_parts.HEADER, dossier_parts.FINDINGS]
     parts = dossier_parts.read(item.dossier, names)
     case = manifest.read(round_.start.work_dir, item.dossier_id)
     cores = () if case is None else _cores(round_, case)
+    notes = human_task.note_read(item.dossier, dossier_publish.notes_blocks())
+    listed = findings.load(parts.parts[dossier_parts.FINDINGS])
+    marks = findings.marks(notes, listed)
     corrections = tuple(
-        e.text
-        for e in human_task.note_read(item.dossier, task_list.notes_blocks())
-        if e.type == human_task.CHANGE and e.text.strip()
+        findings.without_mark(e.text)
+        for e in notes
+        if e.type == human_task.CHANGE and marks.as_correction(e)
     )
     return _Dossier(
         state=parts.state,
@@ -312,6 +317,7 @@ def _read(
         case=case,
         cores=cores,
         corrections=tuple(dict.fromkeys(corrections)),
+        known=findings.known(listed, marks),
     )
 
 
@@ -367,13 +373,16 @@ class _Prepare:
     """The prepared session: job, allowed parts, whether the header belongs to it, and today's
     content of both (name → value): for the update without foreign fields, except in parts noted
     for the refill; for the refill with them, and only if not all core documents fit into the
-    extract or one of the base is gone. `state`: what a success enters in the state."""
+    extract or one of the base is gone. `state`: what a success enters in the state. `documents`:
+    the core documents by their number in the job, `known`: the contradictions it names."""
 
     job: domain.AiJob
     allowed: tuple[str, ...]
     with_header: bool
     today: Mapping[str, Any]
     state: Mapping[str, Any]
+    documents: Mapping[int, findings.Place]
+    known: tuple[findings.Known, ...]
 
 
 def _prepare(
@@ -436,6 +445,7 @@ def _prepare(
         ),
         corrections=was_read.corrections,
         hints=tuple(round_.value("features.facts.hint_dossier")),
+        known=was_read.known,
     )
     with_header = True
     state = _incorporated(was_read, left_out)
@@ -471,6 +481,15 @@ def _prepare(
         with_header=with_header,
         today=today,
         state=state,
+        documents={
+            core.number: findings.Place(
+                checksum=core.checksum,
+                rel_path=core.rel_path,
+                date=core.date.date().isoformat(),
+            )
+            for core in was_read.cores
+        },
+        known=was_read.known,
     )
 
 
@@ -564,11 +583,13 @@ def _core_document(
 
 @_fixed
 class _Adopt:
-    """What goes into the dossier: parts by name, fields of the state, removed entries."""
+    """What goes into the dossier: parts by name, fields of the state, removed entries,
+    contradictions."""
 
     parts: Mapping[str, Any]
     state: Mapping[str, Any]
     remove: str | None = None
+    found: findings.Accepted = findings.Accepted()
 
 
 def _check(
@@ -578,7 +599,12 @@ def _check(
     What was unreadable appears in the log only as a number: it is content of documents."""
     update = item.step is domain.AiStep.UPDATE
     heads = ai_jobs.dossier_heads(shape, prepare.allowed, header=prepare.with_header, update=update)
-    blocks = answer_lines.read_blocks(answer, heads)
+    found = findings.Accepted()
+    if item.step is domain.AiStep.REFILL:
+        blocks = answer_lines.read_blocks(answer, heads)
+    else:
+        blocks, reported = answer_lines.read_beside(answer, heads, ai_jobs.finding_head())
+        found = _found(item, prepare, reported)
     if blocks.unreadable:
         _log.warning(
             "[AI] %s: %s — %d unreadable line(s) or term(s) in the answer discarded.",
@@ -592,7 +618,28 @@ def _check(
         parts = _delivered(item, [head.name for head in heads], blocks, prepare.today)
         remove = _replaced(item.name, shape, prepare.today, parts)
     reason = ("remove: " + "; ".join(remove))[:REASON_LENGTH] if remove else None
-    return _Adopt(parts=parts, state=prepare.state, remove=reason)
+    return _Adopt(parts=parts, state=prepare.state, remove=reason, found=found)
+
+
+def _found(
+    item: task_list.Item, prepare: _Prepare, blocks: answer_lines.Blocks
+) -> findings.Accepted:
+    """The contradictions of the answer, as far as they can be read and have their evidence."""
+    found = findings.accept(
+        next(iter(blocks.of(ai_jobs.FINDINGS)), {}),
+        prepare.documents,
+        known=prepare.known,
+        found_by=str(item.step),
+        day=clock.now().date().isoformat(),
+    )
+    if discarded := blocks.unreadable + found.dropped:
+        _log.warning(
+            "[AI] %s: %s — %d line(s) of the findings unreadable or without evidence, discarded.",
+            item.name,
+            item.step,
+            discarded,
+        )
+    return found
 
 
 def _delivered(
@@ -676,11 +723,13 @@ def _changed(
     shape: page_shape.PageShape, prepare: _Prepare, blocks: answer_lines.Blocks
 ) -> tuple[dict[str, Any], list[str]]:
     """Update: the parts that change, and the removed list entries as the page shows them. An
-    answer in which something may be missing outside of the blocks is `UnitError`."""
+    answer in which something may be missing outside of the blocks is `UnitError`. If it broke off
+    in the contradictions, the parts before them are whole: the job asks for them as the last
+    block. Without a part before them it cannot be told whether some were still to come."""
     error = [f"{name}: nothing readable" for name in blocks.lost]
     if blocks.misplaced:
         error.append("facts under an unusable head or outside of the blocks")
-    if not blocks.end:
+    if not blocks.end and not (blocks.cut_off == ai_jobs.FINDINGS and blocks.blocks):
         error.append("no closing line: the answer broke off")
     if error:
         raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
@@ -797,7 +846,7 @@ def _adopt(
             )
         return dossier_parts.Change(
             state=state,
-            parts=adopt.parts,
+            parts={**adopt.parts, **dossier_publish.findings_part(parts, adopt.found)},
             texts={dossier_parts.EDIT: None},
         )
 

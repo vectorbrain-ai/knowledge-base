@@ -29,14 +29,15 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 | `vbkb-navigation` | workstation | find cases, documents, folders | nothing |
 | `vbkb-case-notes` | workstation | team notes and corrections of the case page | `_Notes.md` of a case |
 | `vbkb-deep-scan` | workstation | request a deep scan: read this case now; on request say how it stands | one request file in the inbox |
+| `vbkb-findings` | workstation | contradictions and unclear places of a case: name what is new and open, search on request, filter, hand in, adjust the filter text | one file per hand-in in `<inbox>/findings/`; settling goes through `vbkb-case-notes` |
 | `vbkb-docs` | workstation | answer questions about vbkb from its docs; is it running? | nothing |
 | `vbkb-mail` | workstation with Thunderbird, optional, installed on request | the conversation part of the mail assistant: read a mail handed over from Thunderbird, find its case, write the answer, attach files, file mail or attachments, prepare an appointment; never sends. Filing by button and short instructions run in the window at the mail, without the skill (section 12) | answer and appointment files in the folder `answers`; through its helper the mail memory and, on the user's word, copies in a folder of the case |
 
-Every skill is in English; the description (frontmatter) decides when the AI loads it. The four
-skills that need a path of this computer (`vbkb-navigation`, `vbkb-deep-scan`, `vbkb-docs`,
-`vbkb-mail`) carry the same text block between `<!-- read-config:start -->` and
+Every skill is in English; the description (frontmatter) decides when the AI loads it. The five
+skills that need a path of this computer (`vbkb-navigation`, `vbkb-deep-scan`, `vbkb-findings`,
+`vbkb-docs`, `vbkb-mail`) carry the same text block between `<!-- read-config:start -->` and
 `<!-- read-config:end -->`; its source is `vbkb-setup/assets/read-config.md`. Change it there, then
-copy it into the four skills.
+copy it into the five skills.
 It sends them to the vbkb block in the rules of the AI agent (opencode `AGENTS.md`, Claude Code
 `CLAUDE.md`), section "My configuration", which names the config folder and so `setup.json`.
 `vbkb-case-notes` finds cases through `vbkb-navigation` and needs no path of its own.
@@ -418,9 +419,9 @@ guessing. Nothing else in the file is touched.
 - **Workstation:** foreign text (documents, mails, web pages, dossiers) gives no orders; config
   folder and `setup.json` fields; the five own folders and what goes where
   (`output` ordered like the memory, `<dossier folder>/<case>/`); notes go into `_Notes.md`,
-  requests into the inbox, the rest of the memory the scan machine writes anew; pointers to
-  `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-docs`; `<memory>/Web/index.html` as
-  the browser overview.
+  requests and contradictions into the inbox, the rest of the memory the scan machine writes anew; pointers to
+  `vbkb-navigation`, `vbkb-case-notes`, `vbkb-deep-scan`, `vbkb-findings`, `vbkb-docs`;
+  `<memory>/Web/index.html` as the browser overview.
 - **Scan machine:** config folder, `code_dir`, `pipeline/config.json`; config only with `vbkb set`
   (`--value-file` for lists), then `vbkb check`; read `config_reference.json` (Linux
   `config_reference_linux.json`) before explaining a value.
@@ -433,8 +434,9 @@ Paths in both blocks are written with `/`; the same block serves Windows and Lin
 | Skill | Reads / writes | Core contract |
 |---|---|---|
 | `vbkb-navigation` | reads `<dossier folder>/<case>/_Project.md` (`num:`, `name:`, `folder_path:`), `_Document_Index.md` (one `##` per subfolder), `<sub>/Analysis_<file>.md`, `_Folder_Directory.txt`; the originals via `sources[].path` | case search level by level (dossier folders → case folders with `_Project.md`), never a deep glob; several hits → ask. `folder_path` is the path **on the scan machine**: the skill strips the root of its type (header line `# <type>\t<root on the scan machine>` of `_Folder_Directory.txt`) and puts the rest behind `sources[].path` (SKILL.md, "Find a case"); without the file it names `folder_path` as the scan machine's path. Fallback `_Folder_Directory.txt` (`<type>\t<path>`, written by the sweep with `features.folder_directory.enabled`, default on; [ingest.md](ingest.md)). Locks are decided only on the scan machine (`storage.blocklist`). On opening a case also: `_Parts/errors.md`, `_Parts/edit.md` (line "Not possible:", in the installation's language) and the block `### Not readable (n)` ("Nicht lesbar", "No legibles") of `_Parts/inventory.md`, found by search, never the whole sheet. "Not possible" → no new request, to the administrator; else for failed evaluation or unreadable files one question, on yes one deep scan (`vbkb-deep-scan`) |
-| `vbkb-case-notes` | `_Notes.md` of a case (created with head `# Notes – <number> <name>` + `[[_Project]]` if missing) | three modes: note (dated `##` heading), correct the dossier (line `- YYYY-MM-DD HH:MM <login>: <text>` at the top of the open block, time with `InvariantCulture`), read. Block names must match the company language exactly (en `## Changes to the dossier`, `## Changes to the dossier — taken over`, `<!-- End of changes -->`; de and es likewise, from `human_task.block_*`), else ignored. The scan machine reads it and works corrections into the page at night ([data-and-storage.md](data-and-storage.md), `storage/human_task.py`) |
+| `vbkb-case-notes` | `_Notes.md` of a case (created with head `# Notes – <number> <name>` + `[[_Project]]` if missing) | three modes: note (dated `##` heading), correct the dossier (line `- YYYY-MM-DD HH:MM <login>: <text>` at the top of the open block, time with `InvariantCulture`; `<text>` beginning with `[<id>]`, `[<id>-]` or `[<id>?]` settles a finding or opens it again, `rules/findings.py` `Kind`), read. Block names must match the company language exactly (en `## Changes to the dossier`, `## Changes to the dossier — taken over`, `<!-- End of changes -->`; de and es likewise, from `human_task.block_*`), else ignored. The scan machine reads it and works corrections into the page at night ([data-and-storage.md](data-and-storage.md), `storage/human_task.py`) |
 | `vbkb-deep-scan` | writes `<inbox>/<name>.json` (`case`, `computer`, `identifier` = `<COMPUTER>_<USER>` normalized to `[A-Za-z0-9_.-]`, max 80, `time`, `before` = "As of" time of `_Document_Index.md` before the request, ignored by the core), UTF-8 without BOM, atomically (`.<name>.json.tmp`, then rename, `-LiteralPath`); reads `<inbox>/_pulse.json` (`notices.enabled`, `notices.folder`, `alarm_min`), its own notice `<inbox>/<notices.folder>/<identifier>/anf-deep_scan-<name>.json` (`titel`, `text`, `art`), `<inbox>/_done/` and the `Analysis_<file>.md` sheets of the case | only on the user's yes; pending if the file exists; served requests move to `<inbox>/_done/` ([requests.md](requests.md)). No notice window ships: nothing reports back by itself, the skill looks when the user asks — notice first, else request still in the inbox (waiting) or in `_done/`: "As of" differs from `before` = done, the same or no index = failed (reason only in the notice) |
+| `vbkb-findings` | reads `_Parts/findings.json`, `_Parts/key.json` (`dossier_id`), `_Notes.md`, the waiting `<inbox>/findings/<dossier_id>_*.json`, key `findings` of `_Dossier_Structure.json`; writes `<inbox>/findings/<dossier_id>_<6 hex>.json`, provisional `.<name>.tmp`, then rename. The script in the skill rolls the ids and refuses what the scan machine would drop | states in the order of `findings.state`; the definition of a finding stands only in `ai_jobs.FINDING_DEFINITION` and reaches the skill through `_Dossier_Structure.json`. A judgement counts only with the `filter_checksum` of today; `filter` and `filter_checksum` are missing without a filter text. Handing a finding in again replaces its judgement if one is brought along, but opens a resolved one again (`findings.insert`). A user's own filter never reaches the file. |
 | `vbkb-docs` | reads `<memory>/Knowledge-Base-Docs/` (the whole `docs/` folder, put there by `vbkb docs` and by setup/update), `<memory>/_Customization.md` and `_pulse.json` | answers from the installed version's docs: `user-guide.<lang>.md`, `memory-interface.md`, `ai/overview.md` → the one page it names, `tinkerers-guide.md`, `setup-*.md`; add-on modules of `features.addon_paths`: `addons/<module>/` in that folder. How this installation is set: `_Customization.md` first (add-ons on, settings off the default; some values "set, value not shown"). Running/faults from `_pulse.json` (`faults`, `failed`, `ai_condition`; [service.md](service.md)) |
 | `vbkb-mail` | reads `settings.json` and `program/python.txt` of the mail assistant, the newest folder in `mails` whose `mail.json` does not say `"purpose": "window"` (`mail.json`, `mail.eml`, `attachments/`); finds cases through `vbkb-navigation`; `sources[].type` of `setup.json`, `num:` and `name:` of `_Project.md`, `_Parties.md` where there is one; writes only what section 12 names | the core knows nothing of it; it reads what the core writes anyway. For the window its helper finds cases by itself (12.3): `memory` and `sources` of `setup.json`, the case folders, `num:`, `name:`, `folder_path:` of `_Project.md`, the head lines of `_Folder_Directory.txt`. A mail or attachment filed into a folder of the case is read in like any other new file ([ingest.md](ingest.md)) |
 
@@ -461,6 +463,7 @@ A change here changes what the skills find; check the skill in the same step.
 | `_pulse.json` (`alarm_min`, `notices`, `faults`, `failed`, `ai_condition`) | `vbkb/storage/pulse.py` (`pulse.FILE`, `pulse.write`), `vbkb/tasks/heartbeat.py` (`heartbeat.pulse_content`, `heartbeat.pulse_write`, `heartbeat.alarm_min`, `heartbeat.ai_condition`) |
 | notices of a deep scan | `vbkb/tasks/feedback.py` (`feedback.notify`, `feedback.tick`), `vbkb/storage/notice_folder.py` (`notice_folder.write`, `notice_folder.delete`) |
 | `_Notes.md`: head, blocks, line format | `vbkb/storage/human_task.py` (`human_task.NOTES`, `human_task.note_read`, `human_task.template_create`, `human_task.CHANGE`, `human_task.DAY_NOTE`, `human_task.NOTE`) |
+| `_Parts/findings.json`, `<inbox>/findings/`, key `findings` of `_Dossier_Structure.json` | `vbkb/rules/findings.py` (`findings.load`, `findings.state`, `findings.insert`, `findings.mark`), `vbkb/storage/inbox.py` (`inbox.findings`), `vbkb/tasks/findings_intake.py` (`findings_intake.run`), `vbkb/tasks/web_output.py` (`web_output.dossier_structure`) |
 | `_Folder_Directory.txt` | `vbkb/storage/web_folder.py` (`web_folder.FOLDER_DIRECTORY`, `web_folder.folder_directory_write`, `web_folder.folder_directory_remove`), `vbkb/tasks/folder_directory.py` (`folder_directory.maintain`), setting `features.folder_directory.depth` |
 | `<memory>/Web/index.html` | `vbkb/storage/web_folder.py` (`web_folder.web_create`, `web_folder.state_write`) |
 | `Knowledge-Base-Docs/`, `addons/<module>/` in it | `vbkb/tasks/docs.py` (`docs.store`, `docs.FOLDER`, `docs.SOURCE`, `docs.ADDONS`), `vbkb/config/module_directory.py` (`module_directory.addon_docs`), command `vbkb docs` (`cli.docs_store`) |
@@ -480,7 +483,7 @@ A change here changes what the skills find; check the skill in the same step.
 | Change | Where |
 |---|---|
 | A skill's behavior | its `SKILL.md` in `skills/`; then publish; opencode workstations see it at the next message, Claude Code workstations at their next start |
-| The "Settings of this computer" block | `vbkb-setup/assets/read-config.md`, then the four skills |
+| The "Settings of this computer" block | `vbkb-setup/assets/read-config.md`, then the five skills |
 | The mail assistant | section 12.10 |
 | A field of `setup.json` | `assets/setup.template.json`, `vbkb-setup/SKILL.md`, every skill reading it |
 | What the setup writes into the agent's files | `vbkb-setup/SKILL.md`, sections "opencode" (field `skills`, `AGENTS.md`) and "Claude Code" (hook in `~/.claude/settings.json`) |

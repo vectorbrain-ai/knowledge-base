@@ -13,6 +13,7 @@ from tests.environment import access
 from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.config import settings
+from vbkb.rules import findings
 from vbkb.storage import ai_cache, dossier_key, dossier_parts, dossier_sheets, ledger, manifest
 from vbkb.tasks import dossier_publish as dp
 
@@ -185,6 +186,82 @@ def test_excluded_exactly_once_incorporated_until_stays(tmp_path):
     assert parts.state["incorporated_until"] == "2030-03-01"
     assert _page(dossier).count("excluded: 2030-03-04\n") == 1
     assert "incorporated_until: 2030-03-01\n" in _page(dossier)
+
+
+# --- Contradictions ---------------------------------------------------------------------------
+
+
+def _finding(id_, first, second, **more) -> findings.Finding:
+    def place(rel_path, value):
+        return findings.Place(checksum="", rel_path=rel_path, date="2030-03-01", value=value)
+
+    return findings.Finding(
+        id=id_,
+        kind=findings.CONTRADICTION,
+        subject="Summe",
+        places=(place("Auftrag.pdf", first), place("Bestätigung.pdf", second)),
+        what="Die Summen weichen ab.",
+        found_by="key_facts",
+        found_on="2030-03-02",
+        **more,
+    )
+
+
+FILTER = "Schreibweisen zählen nicht."
+HIDE = findings.Judgement(
+    show=False, reason="Schreibweise", checksum=findings.filter_checksum(FILTER)
+)
+FOUND = (_finding("a00000", "100 €", "200 €"), _finding("b00000", "300 €", "400 €", filter=HIDE))
+
+
+def _found(round_) -> Path:
+    dossier = _dossier(round_)
+    part = {dossier_parts.FINDINGS: findings.dump(FOUND)}
+    dp.change(
+        dossier,
+        lambda _: dossier_parts.Change(parts=part),
+        dossier_id=DOSSIER_ID,
+        values=dp.values(round_),
+    )
+    return dossier
+
+
+def _notes(dossier: Path, *lines: str) -> None:
+    text = "\n".join(f"- 2030-03-0{day} 10:00 Anna: {line}" for day, line in enumerate(lines, 1))
+    head = dp.notes_blocks().open
+    (dossier / "_Notes.md").write_text(f"# Notizen\n\n## {head}\n{text}\n", encoding="utf-8")
+
+
+def test_settled_in_the_notes_disappears_and_reopened_comes_back(tmp_path):
+    """Notes and list are read when the page is built; no caller has to ask for them."""
+    round_ = _round(tmp_path, {"dossier": {"findings_filter": FILTER}})
+    dossier = _found(round_)
+    page = _page(dossier)
+    assert "Offene Widersprüche (1)" in page and "100 € (Auftrag.pdf, 01.03.2030)" in page
+    assert "300 €" not in page and "1 weiterer Befund" in page
+
+    _notes(dossier, "[a00000] 200 € gilt")
+    _maintain(dossier, round_)
+    assert "Offene Widersprüche" not in _page(dossier) and "2 weitere Befunde" in _page(dossier)
+
+    _notes(dossier, "[a00000] 200 € gilt", "[b00000?] doch wichtig")
+    _maintain(dossier, round_)
+    page = _page(dossier)
+    assert "Offene Widersprüche (1)" in page and "300 €" in page and "100 €" not in page
+
+
+@pytest.mark.parametrize("text", [" \n", "Nur Termine zählen."])
+def test_without_a_judgement_by_the_text_of_today_all_are_shown(tmp_path, text):
+    page = _page(_found(_round(tmp_path, {"dossier": {"findings_filter": text}})))
+    assert "Offene Widersprüche (2)" in page and "300 €" in page and "weiter" not in page
+
+
+def test_page_without_the_list_has_no_box(tmp_path):
+    round_ = _round(tmp_path)
+    dossier = _dossier(round_)
+    _maintain(dossier, round_)
+    assert "Widerspr" not in _page(dossier) and "Befund" not in _page(dossier)
+    assert not (dossier / "_Parts" / "findings.json").exists()
 
 
 # --- all or nothing --------------------------------------------------------------------------
@@ -621,90 +698,3 @@ def test_web_page_of_the_unit_has_only_the_documents_tab(tmp_path):
     assert 'id="view-hub"' not in html
     assert 'href="../../../Web/Allgemein.html"' in html
     assert 'href="../../../Web/index.html"' in html
-
-
-# --- Parties section via the part `parties` ----------------------------------------------------
-
-
-def _shape_config(parties_title: str | None) -> dict:
-    """Page form with three sections; the part `parties` is in the second (or missing)."""
-
-    def section(title: str, part: str) -> dict:
-        return {
-            "title": title,
-            "source": "ai",
-            "links": part == "summary",
-            "snippet": [
-                {
-                    "part": part,
-                    "instruction": "Say it.",
-                    "fields": [{"name": "text", "type": "text"}],
-                }
-            ],
-        }
-
-    return {
-        "dossier": {
-            "page": [
-                section("B. Overview", "summary"),
-                section(parties_title or "C. Other", "parties" if parties_title else "other"),
-                section("D. Inventory", "closing"),
-            ]
-        }
-    }
-
-
-_PARTIES_BOX = (
-    "# Beteiligte\n\n- Beispiel GmbH\n\n> [!warning] Widersprüche in den Unterlagen (2)\n> - eins\n"
-)
-
-
-def _project_view(html: str) -> str:
-    return html.split('id="view-hub"')[1].split('id="view-docs"')[0]
-
-
-@pytest.mark.parametrize("title", ["C. Who is involved", "C. Beteiligte"])
-def test_parties_ref_follows_heading_of_part(tmp_path, title):
-    """The route page form → `_parties_title` → `dossier_page`: the reference follows the part."""
-    round_ = _round(tmp_path, _shape_config(title))
-    dossier = _dossier(round_)
-    _manifest_write(round_, "Angebot.txt")
-    dossier_sheets.write(
-        dossier,
-        dossier_sheets.PAGE,
-        f"## B. Overview\n\nx\n\n## {title}\n\nText\n\n## D. Inventory\n\ny\n",
-    )
-    dossier_sheets.write(
-        dossier,
-        dossier_sheets.PARTIES,
-        _PARTIES_BOX,
-    )
-    assert dp.values(round_).shape.valid
-    _html(dossier, round_)
-    project = _project_view(_web_page(dossier))
-    heading = f'<h2 data-part="parties">{title}</h2>'
-    ref = "Widersprüche in den Unterlagen (2)"
-    assert project.count('data-part="parties"') == 1
-    assert project.index(heading) < project.index(ref) < project.index("D. Inventory")
-
-
-def test_parties_ref_above_box_without_part(tmp_path):
-    """Without the part `parties` in the page form: no marker, reference above the box."""
-    round_ = _round(tmp_path, _shape_config(None))
-    dossier = _dossier(round_)
-    _manifest_write(round_, "Angebot.txt")
-    dossier_sheets.write(
-        dossier,
-        dossier_sheets.PAGE,
-        "## B. Overview\n\nx\n\n## C. Who is involved\n\nText\n\n## D. Inventory\n\ny\n",
-    )
-    dossier_sheets.write(
-        dossier,
-        dossier_sheets.PARTIES,
-        _PARTIES_BOX,
-    )
-    assert dp.values(round_).shape.valid
-    _html(dossier, round_)
-    project = _project_view(_web_page(dossier))
-    assert "data-part=" not in project
-    assert project.index("Widersprüche in den Unterlagen (2)") < project.index("B. Overview")

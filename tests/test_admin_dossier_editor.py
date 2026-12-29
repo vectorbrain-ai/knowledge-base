@@ -22,6 +22,7 @@ PAGE, HEADER, LISTS = page_shape.PAGE, page_shape.HEADER, page_shape.VALUE_LISTS
 PARTIES = "features.parties.enabled"
 PARTY_FIELDS = "features.parties.fields"
 KEYWORDS = "features.facts.keywords"
+FILTER = "dossier.findings_filter"
 
 
 class World:
@@ -95,6 +96,16 @@ def test_template_uses_each_of_its_lists_and_every_block(file):
     assert blocks == set(page_shape.BLOCKS)
 
 
+def test_templates_leave_deviating_documents_to_the_findings():
+    """The old block `uncertain` is gone, and no caption or title promises what the box of the
+    contradictions shows."""
+    for file in FILES:
+        text = file.read_text(encoding="utf-8")
+        assert "uncertain" not in text, file
+        shown = re.findall(r'"(?:caption|title)": "([^"]+)"', text)
+        assert not re.findall("discrepan|contradic|widerspr", " ".join(shown), re.I), file
+
+
 def test_date_of_the_inquiry_is_never_that_of_another_document():
     template = dossier_templates.read(dossier_templates.FOLDER / "de" / "construction_company.json")
     (field,) = (f for f in template["settings"][HEADER] if f["name"] == "anfrage_vom")
@@ -147,6 +158,7 @@ def test_new_file_is_a_new_template_and_a_broken_one_is_left_out(tmp_path, monke
         "g_unknown_field": json.dumps({**good, "settings": {**good["settings"], PAGE: [{"x": 1}]}}),
         "h_setting_missing": json.dumps({**good, "settings": {PAGE: [], KEYWORDS: ["One"]}}),
         "i_no_words": json.dumps({**good, "settings": {**good["settings"], KEYWORDS: "One"}}),
+        "j_no_text": json.dumps({**good, "settings": {**good["settings"], FILTER: ["One."]}}),
     }
     (tmp_path / "en").mkdir()
     for name, text in {"a_good": json.dumps(good), **broken}.items():
@@ -157,9 +169,9 @@ def test_new_file_is_a_new_template_and_a_broken_one_is_left_out(tmp_path, monke
     assert dossier_templates.of_language("es") == []
 
 
-@pytest.mark.parametrize("words", [{}, {KEYWORDS: ["One", "Two"]}])
-def test_template_may_bring_keywords(words, tmp_path):
-    settings = {PAGE: [], HEADER: [], LISTS: [], **words}
+@pytest.mark.parametrize("more", [{}, {KEYWORDS: ["One", "Two"]}, {FILTER: "Only sums."}])
+def test_template_may_bring_keywords_and_a_filter_text(more, tmp_path):
+    settings = {PAGE: [], HEADER: [], LISTS: [], **more}
     file = tmp_path / "own.json"
     file.write_text(json.dumps({"title": "T", "text": "x", "settings": settings}), encoding="utf-8")
     assert dossier_templates.read(file)["settings"] == settings
@@ -170,6 +182,25 @@ def test_supplied_template_brings_words_the_default_does_not_have(file):
     words = dossier_templates.read(file)["settings"][KEYWORDS]
     default = registry.default_value(KEYWORDS, registry.ENTRIES[KEYWORDS], file.parent.name)
     assert len({word.casefold() for word in (*words, *default)}) == len(words) + len(default) == 10
+
+
+@pytest.mark.parametrize("file", FILES, ids=lambda file: f"{file.parent.name}-{file.stem}")
+def test_supplied_template_brings_a_filter_text_of_a_few_sentences(file):
+    text = dossier_templates.read(file)["settings"][FILTER]
+    assert 3 <= len(re.findall(r"\.(?: |$)", text)) <= 6
+    assert text == text.strip()
+
+
+@pytest.mark.parametrize("file", FILES, ids=lambda file: f"{file.parent.name}-{file.stem}")
+def test_supplied_filter_text_shows_another_house_number(file):
+    """Otherwise the AI takes 14 and 41 in the same street for two spellings of one address."""
+    sentence = {
+        "de": "Eine andere Hausnummer oder Postleitzahl ist eine andere Adresse und wird",
+        "en": "A different house number or ZIP code is a different address and is shown.",
+        "en_gb": "A different house number or postcode is a different address and is shown.",
+        "es": "Otro número de calle u otro código postal es otra dirección y se muestra.",
+    }[file.parent.name]
+    assert sentence in dossier_templates.read(file)["settings"][FILTER]
 
 
 # --- Rules and patterns -----------------------------------------------------------------------

@@ -8,17 +8,18 @@ Sequence per item of the task list (step `parties`):
 2. Without occurrence and without mail header nobody asks the AI: if the list is missing, an
    empty one is created; an existing one stays as it is. The base advances (a succeeded attempt).
 3. Otherwise a session without tools via `ai_session` (type `parties`), the job with the
-   company template, all occurrences and mail headers, the fields and the parties already
-   known. The answer comes in lines (`rules.answer_lines`), a block per party and one for the
-   contradictions; only the closing line means nothing new. An unreadable line or a role that is
-   not in the value list drops out alone and is only counted in the log. If the answer breaks
-   off, if nothing of the parties is readable although something was there, if several parties
-   stand in one block, or if contradictions are unreadable, nothing is written and the base stays,
-   so that the dossier is due again.
-4. Adopt: new entries and new contradictions at the end of the list (existing ones never leave
-   it), then `_Parties.md` (only with parties or contradictions), last the base
-   (`parties_base`) and with it the page with the reference; then the web page. If the answer
-   brings nothing new, an existing list stays byte-identical.
+   company template, all occurrences and mail headers, the fields, the parties and the
+   contradictions already known. The answer comes in lines (`rules.answer_lines`), a block per
+   party and one for the contradictions, whose document numbers are those of the occurrences;
+   only the closing line means nothing new. An unreadable line or a role that is not in the
+   value list drops out alone and is only counted in the log. If the answer breaks off, if
+   nothing of the parties is readable although something was there, if several parties stand in
+   one block, or if contradictions are unreadable, nothing is written and the base stays, so
+   that the dossier is due again.
+4. Adopt: new entries at the end of the list (existing ones never leave it) and the
+   contradictions into their list as it lies on disk, then `_Parties.md` (only with parties),
+   last the base (`parties_base`) and with it the page with the reference; then the web page.
+   If the answer brings nothing new, an existing list stays byte-identical.
 
 A list that is unreadable or broken is never overwritten: no AI, fault (environment). The
 same for a read or write that fails at the file system. If the page fails, the list is already
@@ -40,15 +41,14 @@ from vbkb import domain
 from vbkb.base import files, log
 from vbkb.config import page_shape, registry, settings
 from vbkb.render import ai_jobs, wording
-from vbkb.rules import answer_lines
-from vbkb.storage import dossier_parts, dossier_sheets, ledger, manifest
+from vbkb.rules import answer_lines, findings
+from vbkb.storage import dossier_parts, dossier_sheets, human_task, ledger, manifest
 from vbkb.tasks import ai_session, attempt, dossier_publish, task_list
 
 TASK_TYPE = str(domain.AiStep.PARTIES)
 FEATURES = "parties"
 TEMPLATE_KEY = "features.parties.template"
 ITEMS = "parties"
-CONTRADICTIONS = "contradictions"
 REASON_LENGTH = 300
 KB = 1024
 
@@ -58,14 +58,10 @@ WITHOUT_STATE = "dossier state missing or invalid"
 WITHOUT_MANIFEST = "case manifest missing"
 WITHOUT_TEMPLATE = f"no list template set ({TEMPLATE_KEY})"
 BROKEN = "the parties list is broken — it will not be overwritten"
-# What belongs in the block that `ai_jobs.parties_heads` adds to the answer.
-CONTRADICTION_HINT = (
-    "If occurrences contradict each other (for example two companies for a role that only one can "
-    "have), give each contradiction as one sentence under "
-    f"`=== {ai_jobs.CONTRADICTIONS}`."
-)
 # An unreadable line that begins like this was a contradiction or the head of their block.
-_CONTRADICTION_LOST = re.compile(rf"\W*(?:{ai_jobs.POINT.name}\W*:|contradictions?\b)", re.I)
+_FINDING_LOST = re.compile(
+    rf"\W*(?:{findings.UNCLEAR}\W*:|(?:{findings.CONTRADICTION}|finding)s?\b)", re.I
+)
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -175,15 +171,19 @@ def execute(
             company=company,
             case=values.case,
             known=[_known(e, values.fields) for e in _entries(was_read["list"])],
-            hints=(*values.hints, CONTRADICTION_HINT),
+            known_findings=_known_findings(item.dossier),
+            hints=values.hints,
         )
         size.append(-(-len(text.encode("utf-8")) // KB))
         return domain.AiJob(task_type=TASK_TYPE, text=text)
 
     def evaluate(answer: str) -> None:
-        new, contradictions = answer_check(answer, values.fields, shape.value_lists, what=item.name)
+        new, reported = answer_check(answer, values.fields, shape.value_lists, what=item.name)
+        found = dossier_publish.findings_accept(
+            reported, _documents(case), found_by=TASK_TYPE, what=item.name
+        )
         imprint = manifest.occurrence_imprint(case)
-        _adopt(round_, item, state, was_read["list"], new, contradictions, imprint, values)
+        _adopt(round_, item, state, was_read["list"], new, found, imprint, values)
 
     session = ai_session.execute(
         round_,
@@ -257,7 +257,7 @@ def _without_occurrences(
                 raise domain.UnitError(WITHOUT_STATE)
             items = list_read(item.dossier)
             imprint = manifest.occurrence_imprint(case)
-            _adopt(round_, item, state, items, [], [], imprint, values)
+            _adopt(round_, item, state, items, [], findings.Accepted(), imprint, values)
     except (domain.Environment, domain.UnitError) as error:
         result = (
             domain.Result.ENVIRONMENT
@@ -274,15 +274,9 @@ def _without_occurrences(
 
 
 def list_valid(value: Any) -> bool:
-    """Whether a value is a list of parties: object with `parties` (list of objects)
-    and optionally `contradictions` (list of texts)."""
-    if not isinstance(value, Mapping):
-        return False
-    entries = value.get(ITEMS)
-    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
-        return False
-    contradictions = value.get(CONTRADICTIONS, [])
-    return isinstance(contradictions, list) and all(isinstance(w, str) for w in contradictions)
+    """Whether a value is a list of parties: object with `parties` (list of objects)."""
+    entries = value.get(ITEMS) if isinstance(value, Mapping) else None
+    return isinstance(entries, list) and all(isinstance(e, Mapping) for e in entries)
 
 
 def list_read(dossier: Path) -> dict[str, Any] | None:
@@ -310,14 +304,34 @@ def _entries(items: Mapping[str, Any] | None) -> list[Mapping[str, Any]]:
     return list(items.get(ITEMS, [])) if items is not None else []
 
 
-def _contradictions(items: Mapping[str, Any] | None) -> list[str]:
-    return list(items.get(CONTRADICTIONS, [])) if items is not None else []
-
-
 def _known(entry: Mapping[str, Any], fields: Sequence[page_shape.Field]) -> str:
     """A known party as one line for the job: the values of the fields."""
     parts = [_value_text(entry.get(field.name)) for field in fields]
     return " · ".join(t for t in parts if t)
+
+
+# --- Contradictions ----------------------------------------------------------------------------
+
+
+def _known_findings(dossier: Path) -> tuple[findings.Known, ...]:
+    try:
+        today = dossier_parts.read(dossier, [dossier_parts.FINDINGS])
+        notes = human_task.note_read(dossier, dossier_publish.notes_blocks())
+    except OSError as error:
+        raise domain.Environment(f"findings not readable ({log.error_text(error)})") from None
+    return dossier_publish.findings_known(today, notes)
+
+
+def _documents(case: manifest.Manifest) -> dict[int, findings.Place]:
+    """The document of each occurrence under its number in the job. An occurrence in several
+    documents stands for the one the job names first, with the date of that one: the date of the
+    occurrence is that of the newest."""
+    entries = {file.rel_path: file for file in case.files}
+    places = ai_jobs.occurrence_sort(case.occurrences.occurrences)
+    return {
+        number: dossier_publish.finding_place(place.rel_path, entries.get(place.rel_path))
+        for number, place in enumerate(places, start=1)
+    }
 
 
 # --- Answer ------------------------------------------------------------------------------------
@@ -329,13 +343,13 @@ def answer_check(
     value_lists: Mapping[str, Sequence[str]],
     *,
     what: str,
-) -> tuple[list[dict[str, Any]], list[str]]:
-    """The new parties and the contradictions of an answer; `what` names it in the log. Only the
-    closing line is an answer without anything new. `UnitError` with all reasons: no closing line,
-    something unreadable and not a single party, unreadable contradictions. Any other unreadable
-    line drops out alone, a block without content is skipped. Several parties in one block
-    (`answer_lines.Blocks.mixed`) are an error even next to readable ones: the base would advance
-    without them. Contradictions become single-line."""
+) -> tuple[list[dict[str, Any]], dict[str, list[Any]]]:
+    """The new parties of an answer and the lines on contradictions per kind; `what` names it in the
+    log. Only the closing line is an answer without anything new. `UnitError` with all reasons: no
+    closing line, something unreadable and not a single party, unreadable contradictions. Any other
+    unreadable line drops out alone, a block without content is skipped. Several parties in one
+    block (`answer_lines.Blocks.mixed`) are an error even next to readable ones: the base would
+    advance without them."""
     # The job shows one block of contradictions; one block each must not lose any either.
     heads = [
         dataclasses.replace(head, repeat=True)
@@ -354,17 +368,17 @@ def answer_check(
         error.append(f"{ai_jobs.PARTY}: several in one block, a head is missing")
     elif blocks.unreadable and not new:
         error.append(f"{ai_jobs.PARTY}: nothing readable")
-    if ai_jobs.CONTRADICTIONS in blocks.lost or any(map(_CONTRADICTION_LOST.match, blocks.dropped)):
-        error.append(f"{ai_jobs.CONTRADICTIONS}: not readable")
+    if ai_jobs.FINDINGS in blocks.lost or any(map(_FINDING_LOST.match, blocks.dropped)):
+        error.append(f"{ai_jobs.FINDINGS}: not readable")
     if not blocks.end:
         error.append("no closing line: the answer broke off")
     if error:
         raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
-    points = [
-        p for data in blocks.of(ai_jobs.CONTRADICTIONS) for p in data.get(ai_jobs.POINT.name, ())
-    ]
-    # stored as the AI writes it, only without line break; single-line only when shown
-    return new, [" ".join(p.splitlines()).strip() for p in points]
+    reported: dict[str, list[Any]] = {}
+    for data in blocks.of(ai_jobs.FINDINGS):
+        for kind, lines in data.items():
+            reported.setdefault(kind, []).extend(lines)
+    return new, reported
 
 
 # --- Adopt -------------------------------------------------------------------------------------
@@ -376,33 +390,29 @@ def _adopt(
     state: Mapping[str, Any],
     old: Mapping[str, Any] | None,
     new: Sequence[Mapping[str, Any]],
-    contradictions: Sequence[str],
+    found: findings.Accepted,
     imprint: str | None,
     values: Values,
 ) -> None:
-    """List, page of the parties, base (with the page of the dossier), web page — in this
+    """Both lists, page of the parties, base (with the page of the dossier), web page — in this
     order. An error at the file system is a fault."""
     entries = _entries(old)
-    old_ones_contradictions = _contradictions(old)
     known = [_without_empty(e) for e in entries]
     additionally = [e for e in _without_duplicates(new) if _without_empty(e) not in known]
-    new_contradictions = [
-        w for w in dict.fromkeys(contradictions) if w not in old_ones_contradictions
-    ]
-    items = {
-        ITEMS: [*entries, *additionally],
-        CONTRADICTIONS: [*old_ones_contradictions, *new_contradictions],
-    }
+    items = {ITEMS: [*entries, *additionally]}
+    own = {dossier_parts.PARTIES: items} if old is None or additionally else {}
     page = dossier_publish.values(round_)
     try:
-        if old is None or additionally or new_contradictions:
+        if own or found.new:
             dossier_publish.change(
                 item.dossier,
-                lambda _: dossier_parts.Change(parts={dossier_parts.PARTIES: items}),
+                lambda today: dossier_parts.Change(
+                    parts={**own, **dossier_publish.findings_part(today, found)}
+                ),
                 dossier_id=item.dossier_id,
                 values=page,
             )
-        if items[ITEMS] or items[CONTRADICTIONS]:
+        if items[ITEMS]:
             dossier_sheets.write(
                 item.dossier, dossier_sheets.PARTIES, page_text(state, items, values.fields)
             )
@@ -416,10 +426,10 @@ def _adopt(
     except OSError as error:
         raise domain.Environment(f"Parties not written ({log.error_text(error)})") from None
     _log.info(
-        "[AI] %s: parties — %d new, %d new contradictions.",
+        "[AI] %s: parties — %d new, %d finding(s) reported.",
         item.name,
         len(additionally),
-        len(new_contradictions),
+        len(found.new),
     )
 
 
@@ -449,19 +459,15 @@ def _without_empty(value: Any) -> Any:
 def page_text(
     state: Mapping[str, Any], items: Mapping[str, Any], fields: Sequence[page_shape.Field]
 ) -> str:
-    """The page of the parties: header with `num`, title, optionally the box "Widersprüche", then
-    per role combination a heading (without role "Ohne Rolle") with its entries in the
-    order of the list; the role appears only in the heading."""
+    """The page of the parties: header with `num`, title, then per role combination a heading
+    (without role "Ohne Rolle") with its entries in the order of the list; the role appears only
+    in the heading."""
     num = state.get("num")
     case = " ".join(t for t in (num, state.get("name")) if t)
     blocks = [
         "---\nnum: " + ("null" if num is None else json.dumps(num, ensure_ascii=False)) + "\n---",
         "# " + wording.text("parties.title", case=case),
     ]
-    contradictions = _contradictions(items)
-    if contradictions:
-        lines = ["> [!warning] " + wording.text("parties.contradictions")]
-        blocks.append("\n".join([*lines, *(f"> - {' '.join(w.split())}" for w in contradictions)]))
     blocks += dossier_publish.parties_blocks(
         _entries(items), fields, wording.text("parties.without_role")
     )

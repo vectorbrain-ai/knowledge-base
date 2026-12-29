@@ -21,7 +21,7 @@ from vbkb import domain
 from vbkb.base import checksum, clock
 from vbkb.config import settings
 from vbkb.render import ai_jobs
-from vbkb.rules import change, document_rule, facts_list
+from vbkb.rules import change, document_rule, facts_list, findings
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -31,7 +31,7 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import document_ai, dossier_assignment, key_facts, task_list
+from vbkb.tasks import document_ai, dossier_assignment, dossier_publish, key_facts, task_list
 
 TYPE = "Projekt"
 NUMBER = 4711
@@ -104,8 +104,8 @@ def appointment_part(*data: str) -> dict[str, Any]:
     return {"appointments": [{"type": "Zustellung", "date": day} for day in data]}
 
 
-def answer(parts: dict[str, Any] | None = None, uncertain: Sequence[str] = ()) -> str:
-    """The answer of the AI in lines: per part its entries, then the uncertain points."""
+def answer(parts: dict[str, Any] | None = None, found: Sequence[str] = ()) -> str:
+    """The answer of the AI in lines: per part its entries, then the lines on contradictions."""
     if parts is None:
         parts = {"appointments": appointment_part("2026-07-17"), "parties": {}}
     lines = []
@@ -113,8 +113,9 @@ def answer(parts: dict[str, Any] | None = None, uncertain: Sequence[str] = ()) -
         lines.append(f"=== {part}")
         for name, entries in fields.items():
             lines += [f"{name}: {' | '.join(entry.values())}" for entry in entries]
-    lines += ["=== uncertain", *(f"point: {point}" for point in uncertain), "=== end"]
-    return "\n".join(lines)
+    if found:
+        lines += ["=== findings", *found]
+    return "\n".join([*lines, "=== end"])
 
 
 @pytest.fixture
@@ -215,7 +216,7 @@ class World:
     def notes(self, text: str, facts: dict[str, dict[str, Any]] | None = None) -> None:
         """Writes `_Notes.md`; `angaben` per text of an entry its read facts."""
         (self.folder / human_task.NOTES).write_text(text, encoding="utf-8")
-        for entry in human_task.note_read(self.folder, task_list.notes_blocks()):
+        for entry in human_task.note_read(self.folder, dossier_publish.notes_blocks()):
             if facts is not None and entry.text in facts:
                 self.was_read(entry.checksum, facts[entry.text])
 
@@ -265,6 +266,10 @@ class World:
     def parts(self) -> dict[str, Any]:
         return dict(dossier_parts.read(self.folder, ["appointments", "parties"]).parts)
 
+    def findings(self) -> tuple[findings.Finding, ...]:
+        parts = dossier_parts.read(self.folder, [dossier_parts.FINDINGS]).parts
+        return findings.load(parts[dossier_parts.FINDINGS])
+
     def page(self) -> str:
         return dossier_sheets.page(self.folder).read_text(encoding="utf-8")
 
@@ -278,7 +283,8 @@ class World:
     def list_of_facts(self) -> facts_list.FactsList:
         return task_list.facts_list_of(
             document_rule.documents(manifest.read(self.work_dir, DOSSIER_ID).files),
-            human_task.note_read(self.folder, task_list.notes_blocks()),
+            human_task.note_read(self.folder, dossier_publish.notes_blocks()),
+            self.findings(),
             ai_cache.facts_load(self.book),
             key_facts.DEFAULT.rules,
         )
@@ -303,16 +309,16 @@ def _filled(world: World) -> None:
 def test_first_session_writes_parts_and_state(world):
     world.dossier()
     world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
-    end = world.session(answer(uncertain=["Zustellung  unklar"]))
+    end = world.session()
     assert end.result is RESULT.OK and not end.abandon
     assert world.parts()["appointments"] == appointment_part("2026-07-17")
     assert (world.folder / "_Parts" / "appointments.json").is_file()
     state = world.state()
     assert state["facts_fingerprint"] == world.list_of_facts().fingerprint
-    assert state["facts_uncertain"] == ["Zustellung unklar"]
     assert state["facts_missing"] == [] and state["facts_from_notes"] == []
     page = world.page()
-    assert "17.07.2026" in page and "> [!question] Unsicher" in page
+    assert "17.07.2026" in page
+    assert not (world.folder / "_Parts" / "findings.json").exists()  # nothing was found
     assert (world.folder / dossier_sheets.WEB_PAGE).is_file()
     [job] = world.jobs
     assert "Zustellung: 17.07.2026" in job or "Zustellung: 2026-07-17" in job
@@ -377,14 +383,12 @@ def test_empty_part_is_allowed(world):
 def test_second_session_replaces_the_state(world):
     world.dossier()
     world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
-    world.session(answer(uncertain=["ein Punkt"]))
-    assert world.state()["facts_uncertain"] == ["ein Punkt"]
+    world.session()
     new = {**DELIVERY, "type": "Abnahme", "from": "2026-08-01"}
     world.document("Abnahme/a.txt", {"appointments": [new]})
     both = {"appointments": appointment_part("2026-07-17", "2026-08-01"), "parties": {}}
     end = world.session(answer(both), run=RUN_2)
     assert end.result is RESULT.OK
-    assert world.state()["facts_uncertain"] == []
     assert world.parts()["appointments"] == appointment_part("2026-07-17", "2026-08-01")
     assert STEP.KEY_FACTS not in world.steps()
 
@@ -423,7 +427,7 @@ def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
         BLOCK.format(lines="- 2026-12-01 14:30 Müller: Bitte freundlich bleiben"),
         {"Bitte freundlich bleiben": {}},
     )
-    [note] = human_task.note_read(world.folder, task_list.notes_blocks())
+    [note] = human_task.note_read(world.folder, dossier_publish.notes_blocks())
     world.was_read(_total("foreign"), {"document_type": "Vertrag"})
     item = world.item()
     loaded: list[set[str]] = []
@@ -441,7 +445,7 @@ def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
 
 def _corrections(world: World, text: str) -> tuple[human_task.Entry, ...]:
     (world.folder / human_task.NOTES).write_text(text, encoding="utf-8")
-    return human_task.note_read(world.folder, task_list.notes_blocks())
+    return human_task.note_read(world.folder, dossier_publish.notes_blocks())
 
 
 def test_changes_until_never_advances_past_an_unread_one(world):
@@ -455,11 +459,11 @@ def test_changes_until_never_advances_past_an_unread_one(world):
         ),
     )
     was_read = [notes[0].checksum, notes[2].checksum]
-    assert key_facts.change_until(notes, was_read, None) == "2026-12-01T10:00"
-    assert key_facts.change_until(notes, [], None) is None
-    assert key_facts.change_until(notes, was_read, "2026-12-02T10:00") == "2026-12-03T10:00"
+    assert key_facts.change_until(notes, (), was_read, None) == "2026-12-01T10:00"
+    assert key_facts.change_until(notes, (), [], None) is None
+    assert key_facts.change_until(notes, (), was_read, "2026-12-02T10:00") == "2026-12-03T10:00"
     all_ = [n.checksum for n in notes]
-    assert key_facts.change_until(notes, all_, "2026-12-05T10:00") == "2026-12-05T10:00"
+    assert key_facts.change_until(notes, (), all_, "2026-12-05T10:00") == "2026-12-05T10:00"
 
 
 def test_adopted_change_counts_too(world):
@@ -472,8 +476,73 @@ def test_adopted_change_counts_too(world):
     [open_, old] = notes
     assert old.adopt
     was_read = [open_.checksum, old.checksum]
-    assert key_facts.change_until(notes, was_read, None) == "2026-12-02T10:00"
-    assert key_facts.change_until(notes, [open_.checksum], None) is None
+    assert key_facts.change_until(notes, (), was_read, None) == "2026-12-02T10:00"
+    assert key_facts.change_until(notes, (), [open_.checksum], None) is None
+
+
+def test_a_line_that_is_no_fact_counts_as_read(world):
+    world.dossier()
+    notes = _corrections(
+        world,
+        BLOCK.format(
+            lines="- 2026-12-03 10:00 Müller: [a3f9c1?] wieder offen\n"
+            "- 2026-12-02 10:00 Müller: [b00000-] ist egal\n"
+            "- 2026-12-01 10:00 Müller: [a3f9c1] es gilt der 24.07."
+        ),
+    )
+    assert key_facts.change_until(notes, (), [], None) == "2026-12-03T10:00"
+
+
+def test_settled_as_none_builds_the_page_without_ai(world):
+    _filled(world)
+    world.notes(BLOCK.format(lines="- 2026-12-01 14:30 Müller: [a3f9c1-] ist egal"))
+    assert world.item().only_advance
+    end = world.session(run=RUN_2)
+    assert end.result is RESULT.OK and end.session is None
+    assert len(world.jobs) == 1  # only the first session
+    assert "change_incorporated_until: 2026-12-01 14:30" in world.page()
+    assert STEP.KEY_FACTS not in world.steps()
+
+
+@pytest.mark.parametrize("id_", ["a3f9c1", "b00000"])
+def test_reopened_takes_the_value_out_of_list_and_box(world, id_):
+    """Under whichever id of the entry the value was settled. There is no filter text: the task
+    list has to read the contradictions all the same, otherwise the dossier would stay due."""
+    world.dossier()
+    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
+    found = findings.Finding(
+        id="a3f9c1",
+        also=("b00000",),
+        kind=findings.UNCLEAR,
+        subject="Delivery",
+        places=(findings.Place(checksum="", rel_path="Vertrag/v.txt", date="", value="soon"),),
+        what="When?",
+        found_by="workplace",
+        found_on="2026-11-23",
+    )
+    parts = {dossier_parts.FINDINGS: findings.dump([found])}
+    dossier_parts.change(world.folder, lambda _: dossier_parts.Change(parts=parts))
+    applies = f"- 2026-12-01 14:30 Müller: [{id_}] Zustellung am 24.07."
+    facts = {
+        f"[{id_}] Zustellung am 24.07.": {"appointments": [{**DELIVERY, "from": "2026-07-24"}]}
+    }
+    written = answer({"appointments": appointment_part("2026-07-24"), "parties": {}})
+
+    def from_notes() -> list[Any]:
+        return [e for e in world.list_of_facts().entries if e.content.get("from") == "2026-07-24"]
+
+    world.notes(BLOCK.format(lines=applies), facts)
+    assert from_notes()
+    world.session(written)
+    assert world.state()["facts_from_notes"] == ["Zustellung 24.07.2026 — Müller, 01.12.2026 14:30"]
+
+    again = "- 2026-12-02 09:00 Müller: [a3f9c1?] doch nicht sicher"
+    world.notes(BLOCK.format(lines=f"{again}\n{applies}"), facts)
+    assert not from_notes()
+    world.session(written, run=RUN_2)
+    assert world.state()["facts_from_notes"] == []
+    assert world.state()["change_until"] == "2026-12-02T09:00"
+    assert STEP.KEY_FACTS not in world.steps()
 
 
 # --- Unusable answers --------------------------------------------------------------------------
@@ -482,7 +551,7 @@ LINE = "appointments: Zustellung | 2026-07-17"
 CUT_OFF = "no closing line"
 # The part `appointments` has content in the dossier; none of these answers may touch it.
 UNUSABLE = {
-    "part_missing": (["=== parties", "=== uncertain", "=== end"], "appointments: missing"),
+    "part_missing": (["=== parties", "=== end"], "appointments: missing"),
     "other_part_missing": (["=== appointments", LINE, "=== end"], "parties: missing"),
     "only_the_closing_line": (["=== end"], "appointments: missing · parties: missing"),
     "invalid_date": (
@@ -497,14 +566,14 @@ UNUSABLE = {
         ["=== appointments", "# Appointments", LINE, "=== parties", "=== end"],
         "appointments",
     ),
-    "uncertain_without_its_field": (
-        ["=== appointments", LINE, "=== parties", "=== uncertain", "- a sentence", "=== end"],
-        "uncertain: nothing readable",
+    "findings_without_their_field": (
+        ["=== appointments", LINE, "=== parties", "=== findings", "- a sentence", "=== end"],
+        "findings: nothing readable",
     ),
     "cut_off_in_the_part": (["=== parties", "=== appointments", LINE, LINE[:-3]], CUT_OFF),
     "cut_off_after_the_head": (["=== parties", "=== appointments"], CUT_OFF),
     "only_the_closing_line_missing": (
-        ["=== appointments", LINE, "=== parties", "=== uncertain"],
+        ["=== appointments", LINE, "=== parties", "=== findings"],
         CUT_OFF,
     ),
     "no_lines": (["none of the facts is of use"], "no usable answer"),
@@ -541,13 +610,6 @@ def test_unreadable_line_drops_out_alone_and_only_its_number_is_logged(world, ca
     [message] = [r.getMessage() for r in caplog.records if "discarded" in r.getMessage()]
     assert NAME in message and " 2 " in message
     assert "geheim" not in caplog.text and "Abnahme" not in caplog.text
-
-
-def test_uncertain_may_be_missing(world):
-    world.dossier()
-    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
-    end = world.session("\n".join(["=== appointments", LINE, "=== parties", "=== end"]))
-    assert end.result is RESULT.OK and world.state()["facts_uncertain"] == []
 
 
 def test_term_outside_the_value_list_drops_out_and_its_entry_stays(world):
@@ -616,6 +678,9 @@ def test_adopted_from_notes_in_the_state(world):
     assert world.parts()["appointments"] == appointment_part("2026-07-24")
     assert world.state()["facts_from_notes"] == ["Zustellung 24.07.2026 — Müller, 01.12.2026 14:30"]
     assert world.state()["change_until"] == "2026-12-01T14:30"
+    # The value of the document reaches the AI, but is not reported as left out.
+    assert "Zustellung: 2026-07-17 (a note says otherwise, Document 1)" in world.jobs[-1]
+    assert world.state()["facts_not_adopt"] == []
 
 
 def test_box_from_notes_only_from_the_block_not_from_day_notes(world):
@@ -734,16 +799,159 @@ def test_box_shows_both_revocations_when_changing_back(world):
     assert "Widerrufen: Lieferant B AG — Schulz, 02.12.2026 10:00" in box
 
 
-# --- Uncertain facts, missing state, task after two failures -----------------------------------
+# --- Contradictions ----------------------------------------------------------------------------
 
 
-def test_uncertain_at_most_five_single_line(world):
+def _two_contracts(world: World, *, w_written: str = "") -> dict[str, findings.Place]:
+    """A dossier with two documents that name different days; their places by path."""
     world.dossier()
-    world.document("Vertrag/v.txt", {"appointments": [DELIVERY]})
-    points = ["", "  "] + [f"Punkt {num}\tmit  Abstand" for num in range(8)]
-    world.session(answer(uncertain=points))
-    uncertain = world.state()["facts_uncertain"]
-    assert uncertain == [f"Punkt {num} mit Abstand" for num in range(5)]
+    for rel_path, day, written in (
+        ("v.txt", "2026-07-17", "2026-06-01"),
+        ("w.txt", "2026-07-24", w_written),
+    ):
+        world.document(
+            rel_path, {"document_date": written, "appointments": [{**DELIVERY, "from": day}]}
+        )
+    return {
+        d.rel_path: findings.Place(checksum=d.checksum, rel_path=d.rel_path, date=d.date, value="")
+        for d in world.list_of_facts().documents
+    }
+
+
+def _number(world: World, rel_path: str) -> int:
+    [number] = [d.number for d in world.list_of_facts().documents if d.rel_path == rel_path]
+    return number
+
+
+def _deviating(world: World) -> str:
+    v, w = _number(world, "v.txt"), _number(world, "w.txt")
+    return f"contradiction: Delivery | {v} | 2026-07-17 | {w} | 2026-07-24 | The days differ."
+
+
+def test_finding_carries_both_documents_of_its_numbers(world):
+    places = _two_contracts(world)
+    assert places["v.txt"].date == "2026-06-01" and places["w.txt"].checksum == _total("w.txt")
+    assert world.session(answer(found=[_deviating(world)])).result is RESULT.OK
+    [found] = world.findings()
+    assert found.places == (
+        dataclasses.replace(places["v.txt"], value="2026-07-17"),
+        dataclasses.replace(places["w.txt"], value="2026-07-24"),
+    )
+    assert (found.kind, found.subject, found.what) == (
+        findings.CONTRADICTION,
+        "Delivery",
+        "The days differ.",
+    )
+    assert (found.found_by, found.found_on) == ("key_facts", "2026-11-23")
+    assert STEP.KEY_FACTS not in world.steps()
+
+
+def test_finding_with_an_unknown_number_is_only_counted(world, caplog):
+    _two_contracts(world)
+    lines = ["contradiction: Geheim | 1 | 3 | 99 | 4 | Secret.", _deviating(world)]
+    with caplog.at_level(logging.INFO):
+        assert world.session(answer(found=lines)).result is RESULT.OK
+    assert [f.subject for f in world.findings()] == ["Delivery"]
+    [message] = [r.getMessage() for r in caplog.records if "finding" in r.getMessage()]
+    assert NAME in message and " 1 " in message
+    assert "Geheim" not in caplog.text and "Secret" not in caplog.text
+
+
+def test_known_finding_stands_in_the_job_and_is_not_entered_twice(world):
+    _two_contracts(world)
+    world.session(answer(found=[_deviating(world)]))
+    before = world.findings()
+    world.document("x.txt", {"appointments": [{**DELIVERY, "type": "Abnahme"}]})
+    world.session(answer(found=[_deviating(world)]), run=RUN_2)
+    assert f"- {before[0].id} — open — Delivery: 2026-07-17 (v.txt, 2026-06-01)" in world.jobs[1]
+    assert world.findings() == before
+
+
+def test_finding_settled_in_the_notes_is_named_as_settled(world):
+    _two_contracts(world)
+    world.session(answer(found=[_deviating(world)]))
+    id_ = world.findings()[0].id
+    line = f"[{id_}-] ist egal"
+    world.notes(BLOCK.format(lines=f"- 2026-12-01 14:30 Müller: {line}"), {})
+    world.document("x.txt", {"appointments": [{**DELIVERY, "type": "Abnahme"}]})
+    world.session(run=RUN_2)
+    assert f"- {id_} — settled — Delivery" in world.jobs[1]
+
+
+def _acceptance(world: World, written: str) -> None:
+    world.document(
+        "x.txt",
+        {"document_date": written, "appointments": [{**DELIVERY, "type": "Abnahme"}]},
+    )
+
+
+def test_later_document_resolves_only_a_known_finding(world):
+    _two_contracts(world, w_written="2026-06-08")
+    world.session(answer(found=[_deviating(world)]))
+    [found] = world.findings()
+    _acceptance(world, "2026-06-15")
+    number = _number(world, "x.txt")
+    lines = [f"resolved: {i} | {number} | Names the day." for i in ("ffffff", found.id)]
+    assert world.session(answer(found=lines), run=RUN_2).result is RESULT.OK
+    how = findings.Resolved(rel_path="x.txt", reason="Names the day.", on="2026-11-23")
+    assert world.findings() == (dataclasses.replace(found, resolved=how),)
+
+
+def test_document_that_does_not_resolve_for_certain_is_named_with_the_finding(world):
+    """The date of a place is missing."""
+    _two_contracts(world)
+    world.session(answer(found=[_deviating(world)]))
+    [found] = world.findings()
+    _acceptance(world, "2026-06-15")
+    line = f"resolved: {found.id} | {_number(world, 'x.txt')} | Names the day."
+    world.session(answer(found=[line]), run=RUN_2)
+    how = findings.Resolved(rel_path="x.txt", reason="Names the day.", on="2026-11-23")
+    assert world.findings() == (dataclasses.replace(found, touched=how),)
+    assert "siehe auch x.txt" in (world.folder / "_Project.md").read_text(encoding="utf-8")
+
+
+def test_resolved_and_reported_again_stays_open(world):
+    _two_contracts(world, w_written="2026-06-08")
+    world.session(answer(found=[_deviating(world)]))
+    [found] = world.findings()
+    _acceptance(world, "2026-06-15")
+    number = _number(world, "x.txt")
+    lines = [_deviating(world), f"resolved: {found.id} | {number} | Names the day."]
+    world.session(answer(found=lines), run=RUN_2)
+    assert world.findings() == (found,)
+
+
+def test_finding_entered_during_the_session_stays(world):
+    _two_contracts(world)
+    item, connector = world.item(), world.connector(answer(found=[_deviating(world)]))
+    other = findings.Finding(
+        id="a3f9c1",
+        kind=findings.UNCLEAR,
+        subject="Other",
+        places=(findings.Place(checksum="", rel_path="z.txt", date="", value="soon"),),
+        what="When?",
+        found_by="workplace",
+        found_on="2026-11-23",
+    )
+
+    def launch(state, job):
+        parts = {dossier_parts.FINDINGS: findings.dump([other])}
+        dossier_parts.change(world.folder, lambda _: dossier_parts.Change(parts=parts))
+        return connector.launch(state, job)
+
+    end = key_facts.execute(
+        world.round,
+        world.book,
+        dataclasses.replace(connector, launch=launch),
+        item,
+        run=RUN,
+        names=lambda _: NAME,
+    )
+    assert end.result is RESULT.OK
+    assert [f.subject for f in world.findings()] == ["Other", "Delivery"]
+
+
+# --- Missing state, task after two failures ----------------------------------------------------
 
 
 def test_dossier_without_state_is_fault(world):

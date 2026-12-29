@@ -457,6 +457,21 @@ def test_case_page_without_header_block_wikilink_as_text_boxes_and_table():
     assert "<td>a</td><td>1</td>" in page
 
 
+def test_box_of_open_contradictions_keeps_one_paragraph_per_entry():
+    box = (
+        "> [!warning] Offene Widersprüche (2)\n>\n"
+        "> **Summe:** 1 &#124; 2 € (Auftrag.pdf) – 3 € (Brief.pdf)\n>\n"
+        "> **Termin:** Mai (Plan.pdf) – Offen.\n>\n"
+        "> 9 weitere Befunde sind festgehalten.\n"
+    )
+    assert (
+        "<p><strong>warning:</strong> Offene Widersprüche (2)</p>\n"
+        "<p><strong>Summe:</strong> 1 &#124; 2 € (Auftrag.pdf) – 3 € (Brief.pdf)</p>\n"
+        "<p><strong>Termin:</strong> Mai (Plan.pdf) – Offen.</p>\n"
+        "<p>9 weitere Befunde sind festgehalten.</p>"
+    ) in _dossier(case_page="# Titel\n\n" + box)
+
+
 def test_without_converter_the_text_is_escaped_in_preformat():
     """If the converter is missing, the page is shown as text in a preformatted block."""
     page = _dossier(case_page="<b>fett</b>\n", converter=None)
@@ -698,58 +713,14 @@ def test_badges_are_colored_and_override_the_neutral_rule():
 
 
 PARTIES = "# Beteiligte\n\n- Beispiel GmbH\n"
-CONTRADICTIONS = (
-    PARTIES + "\n> [!warning] Widersprüche in den Unterlagen (2)\n> - PLZ uneinheitlich\n"
-)
-PROJECT_WITH_SECTION = "## C. Beteiligte\n\nText\n\n## D. Inventar\n\nx\n"
 
 
 def test_parties_tab_only_with_file():
-    with_ = _dossier(parties=PARTIES)
+    with_ = _dossier(case_page="## C. Beteiligte\n\nText\n", parties=PARTIES)
     assert ">Beteiligte</button>" in with_
     assert "Beispiel GmbH" in with_
+    assert "data-goto" not in with_ and "warn-link" not in with_
     assert ">Beteiligte</button>" not in _dossier()
-
-
-def test_link_comes_after_the_parties_heading():
-    """After "Beteiligte", before "Inventar"; the box text only in the tab."""
-    page = _dossier(
-        case_page=PROJECT_WITH_SECTION, parties=CONTRADICTIONS, parties_title="C. Beteiligte"
-    )
-    project = page.split('id="view-hub"')[1].split('id="view-docs"')[0]
-    ref = "Widersprüche in den Unterlagen (2)"
-    assert project.index("C. Beteiligte") < project.index(ref) < project.index("D. Inventar")
-    assert "PLZ uneinheitlich" not in project
-    assert "PLZ uneinheitlich" in page
-
-
-def test_parties_ref_by_part():
-    """The link follows the heading of the part `parties`, whatever its title."""
-    english = "## C. Who is involved\n\nText\n\n## D. Inventory\n\nx\n"
-    for case_page, title in (
-        (english, "C. Who is involved"),
-        (PROJECT_WITH_SECTION, "C. Beteiligte"),
-    ):
-        page = _dossier(case_page=case_page, parties=CONTRADICTIONS, parties_title=title)
-        project = page.split('id="view-hub"')[1].split('id="view-docs"')[0]
-        ref = "Widersprüche in den Unterlagen (2)"
-        assert f'<h2 data-part="parties">{title}</h2>' in project
-        assert project.index(title) < project.index(ref) < project.index("D. ")
-
-
-def test_link_moves_to_the_top_without_section():
-    page = _dossier(case_page="## D. Inventar\n\nx\n", parties=CONTRADICTIONS)
-    project = page.split('id="view-hub"')[1].split('id="view-docs"')[0]
-    assert project.index("Widersprüche in den Unterlagen (2)") < project.index("D. Inventar")
-
-
-def test_link_title_from_the_box_and_none_without_box():
-    box = PARTIES + "\n> [!warning] Widersprüche\n> - eins\n> - zwei\n"
-    page = _dossier(case_page=PROJECT_WITH_SECTION, parties=box)
-    assert 'data-goto="parties">Widersprüche</button>' in page
-    assert '<button class="tab" data-view="parties">' in page  # the target the button goes to
-    without = _dossier(case_page=PROJECT_WITH_SECTION, parties=PARTIES)
-    assert 'class="warn-link"' not in without
 
 
 def _keyword_dossier(files, keywords, with_text):
@@ -1624,12 +1595,3 @@ def test_general_page_name_independent_of_title():
     assert f"<title>{wording.text('web.general.title')}</title>" in page
     assert wording.text("web.general.title") != "Allgemein"
     assert web_pages.page_name("Allgemein") == "Allgemein.html"
-
-
-def test_contradictions_found_in_both_languages():
-    """Box "Widersprüche": writer (`parties_ai`) and finder take the same key."""
-    for language in ("de", "en"):
-        wording.use(language)
-        title = wording.text("parties.contradictions")
-        parties = f"# x\n\n> [!warning] {title}\n> - a\n"
-        assert web_pages._contradiction_title(parties) == title

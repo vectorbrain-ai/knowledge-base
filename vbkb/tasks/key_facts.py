@@ -8,15 +8,15 @@ Sequence per item of the task list:
 2. If a correction that was read brings no fact (`only_advance`), no AI runs: only the read
    position of the corrections (`change_until`) advances.
 3. Otherwise a session without tools via `ai_session` (type `key_facts`). The answer comes in
-   lines (`rules.answer_lines`), a block per key facts part and one for the uncertain points; an
+   lines (`rules.answer_lines`), a block per key facts part and one for the contradictions; an
    unreadable line drops out alone and is only counted in the log. If a part is missing or has
    nothing readable, or if the answer breaks off, nothing is adopted: the parts and the
    fingerprint stay, so that the dossier is due again.
 4. Adopt via `dossier_publish` under the dossier lock: all key facts parts and in the state
    fingerprint of the facts list, `facts_missing` (required facts of the case type),
-   `uncertain` (at most five single-line points), `facts_from_notes` (adopted corrections from
-   the open block of the notes and all revocations), `facts_not_adopt` and the read
-   position of the corrections; then the web page.
+   `facts_from_notes` (adopted corrections from the open block of the notes and all
+   revocations), `facts_not_adopt` and the read position of the corrections; the contradictions go
+   into the list as it lies on disk; then the web page.
 
 The read position advances only over corrections that were read (also adopted ones), never past
 the first unread one. If the step fails for the second time, the line "Nicht möglich: …" stands
@@ -34,12 +34,11 @@ from vbkb import domain
 from vbkb.base import log
 from vbkb.config import page_shape, registry, settings
 from vbkb.render import ai_jobs, wording
-from vbkb.rules import answer_lines, document_rule, facts_list
+from vbkb.rules import answer_lines, document_rule, facts_list, findings
 from vbkb.storage import ai_cache, dossier_parts, human_task, ledger, manifest
 from vbkb.tasks import ai_session, attempt, dossier_publish, dossier_refill, task_list
 
 TASK_TYPE = str(domain.AiStep.KEY_FACTS)
-UNCERTAIN_AT_MOST = 5
 REASON_LENGTH = 300
 WITHOUT_STATE = "dossier state missing or invalid"
 WITHOUT_MANIFEST = "case manifest missing"
@@ -80,7 +79,9 @@ class _WasRead:
     state: dict[str, Any] | None
     case: manifest.Manifest | None
     notes: tuple[human_task.Entry, ...]
+    listed: tuple[findings.Finding, ...]
     facts: Mapping[str, ai_cache.Facts]
+    known: tuple[findings.Known, ...]
 
 
 # --- Sequence ----------------------------------------------------------------------------------
@@ -105,7 +106,9 @@ def execute(
     if item.only_advance and was_read.state is not None:
         return _advance(round_, book, item, was_read, run=run)
     documents = document_rule.documents(was_read.case.files) if was_read.case else ()
-    items = task_list.facts_list_of(documents, was_read.notes, was_read.facts, values.rules)
+    items = task_list.facts_list_of(
+        documents, was_read.notes, was_read.listed, was_read.facts, values.rules
+    )
     line_removed = False
 
     def job() -> domain.AiJob:
@@ -124,13 +127,20 @@ def execute(
             ),
             case=values.case,
             hints=values.hints,
+            known=was_read.known,
         )
         return domain.AiJob(task_type=TASK_TYPE, text=text)
 
     def evaluate(answer: str) -> None:
-        parts, uncertain = answer_check(shape, answer, what=item.name)
+        parts, reported = answer_check(shape, answer, what=item.name)
+        documents = {
+            d.number: findings.Place(checksum=d.checksum, rel_path=d.rel_path, date=d.date)
+            for d in items.documents
+        }
+        found = dossier_publish.findings_accept(
+            reported, documents, known=was_read.known, found_by=TASK_TYPE, what=item.name
+        )
         state = _box(round_, was_read, items, parts, values)
-        state["facts_uncertain"] = uncertain
         page = dossier_publish.values(round_)
 
         def calculate(today: dossier_parts.Parts) -> dossier_parts.Change:
@@ -138,7 +148,7 @@ def execute(
             line_removed = today.edit is not None
             return dossier_parts.Change(
                 state={**state, **dossier_refill.done(today.state, parts)},
-                parts=parts,
+                parts={**parts, **dossier_publish.findings_part(today, found)},
                 texts={dossier_parts.EDIT: None},
             )
 
@@ -171,24 +181,36 @@ def execute(
 
 def _read(round_: settings.Settings, book: ledger.Ledger, item: task_list.Item) -> _WasRead:
     """What the step needs, the facts only for the documents and notes of the own case."""
-    state = dossier_parts.state_read(item.dossier)
+    today = dossier_parts.read(item.dossier, [dossier_parts.FINDINGS])
     case = manifest.read(round_.start.work_dir, item.dossier_id)
-    notes = human_task.note_read(item.dossier, task_list.notes_blocks())
+    notes = human_task.note_read(item.dossier, dossier_publish.notes_blocks())
     own = {note.checksum for note in notes}
     if case is not None:
         own.update(line.checksum for line in case.files)
-    return _WasRead(state=state, case=case, notes=notes, facts=ai_cache.facts_load(book, own))
+    return _WasRead(
+        state=today.state,
+        case=case,
+        notes=notes,
+        listed=findings.load(today.parts[dossier_parts.FINDINGS]),
+        facts=ai_cache.facts_load(book, own),
+        known=dossier_publish.findings_known(today, notes),
+    )
 
 
 # --- Read position of the corrections ----------------------------------------------------------
 
 
 def change_until(
-    notes: Iterable[human_task.Entry], was_read: Iterable[str], so_far: str | None
+    notes: Iterable[human_task.Entry],
+    listed: Iterable[findings.Finding],
+    was_read: Iterable[str],
+    so_far: str | None,
 ) -> str | None:
     """The read position of the corrections (`YYYY-MM-DDTHH:MM`): the time of the most recent
     correction up to which all are read (also adopted ones), never past the first unread one and
-    never back."""
+    never back. A line that is no fact counts as read (`Marks.as_fact`)."""
+    notes = tuple(notes)
+    marks = findings.marks(notes, listed)
     was_read = set(was_read)
     corrections = sorted(
         (e for e in notes if e.type == human_task.CHANGE and e.time is not None),
@@ -198,7 +220,7 @@ def change_until(
     for correction in corrections:
         if state is not None and correction.time <= state:
             continue
-        if correction.checksum not in was_read:
+        if correction.checksum not in was_read and marks.as_fact(correction):
             break
         state = correction.time
     return f"{state:%Y-%m-%dT%H:%M}" if state is not None else None
@@ -214,7 +236,9 @@ def _advance(
 ) -> SessionEnd:
     """A read correction without a fact: without AI only the read position advances (as a succeeded
     attempt, so that the dossier is not due again)."""
-    until = change_until(was_read.notes, was_read.facts, was_read.state.get("change_until"))
+    until = change_until(
+        was_read.notes, was_read.listed, was_read.facts, was_read.state.get("change_until")
+    )
     unit = domain.AttemptAi(step=item.step, inputs=item.inputs)
     line_removed = False
 
@@ -238,12 +262,11 @@ def _advance(
 
 def answer_check(
     shape: page_shape.PageShape, answer: str, *, what: str
-) -> tuple[dict[str, Any], list[str]]:
-    """The parts and the uncertain points of an answer; `what` names it in the log. An incomplete
-    answer is `UnitError` with all reasons: a part without its head, a part with lines of which
-    none is readable, no closing line. A head without lines is an empty part. The block of the
-    uncertain points may be missing but not be unreadable; the points become single-line, at most
-    `UNCERTAIN_AT_MOST`."""
+) -> tuple[dict[str, Any], Mapping[str, Any]]:
+    """The parts of an answer and the content of its block with the contradictions; `what` names it
+    in the log. An incomplete answer is `UnitError` with all reasons: a part without its head, a
+    part with lines of which none is readable, no closing line. A head without lines is an empty
+    part. The block of the contradictions may be missing but not be unreadable."""
     blocks = answer_lines.read_blocks(answer, ai_jobs.key_facts_heads(shape))
     if blocks.unreadable:
         _log.warning(
@@ -257,15 +280,14 @@ def answer_check(
         for name in names
         if name in blocks.missing
     ]
-    if ai_jobs.UNCERTAIN in blocks.lost:
-        error.append(f"{ai_jobs.UNCERTAIN}: nothing readable")
+    if ai_jobs.FINDINGS in blocks.lost:
+        error.append(f"{ai_jobs.FINDINGS}: nothing readable")
     if not blocks.end:
         error.append("no closing line: the answer broke off")
     if error:
         raise domain.UnitError(" · ".join(error)[:REASON_LENGTH])
     parts = {name: dict(blocks.of(name)[0]) for name in names}
-    points = [p for data in blocks.of(ai_jobs.UNCERTAIN) for p in data.get(ai_jobs.POINT.name, ())]
-    return parts, [" ".join(p.split()) for p in points][:UNCERTAIN_AT_MOST]
+    return parts, next(iter(blocks.of(ai_jobs.FINDINGS)), {})
 
 
 # --- Boxes -------------------------------------------------------------------------------------
@@ -278,7 +300,7 @@ def _box(
     parts: Mapping[str, Any],
     values: Values,
 ) -> dict[str, Any]:
-    """The fields of the state that the key facts write (without "unsicher")."""
+    """The fields of the state that the key facts write."""
     texts = [json.dumps(part, ensure_ascii=False) for part in parts.values()]
     required = facts_list.required_facts_of_type(
         round_.value("dossier.required_facts"), was_read.state.get("type") or ""
@@ -287,20 +309,23 @@ def _box(
     return {
         "facts_fingerprint": items.fingerprint,
         "facts_missing": list(items.missing(required)),
-        "facts_from_notes": from_notes(was_read.notes, was_read.facts, items, texts, values),
+        "facts_from_notes": from_notes(
+            was_read.notes, was_read.listed, was_read.facts, items, texts, values
+        ),
         "facts_not_adopt": [
             *missing.company,
             *(f"{kind} {_date_text(value)}" for kind, value in missing.appointments),
             *missing.amounts,
         ],
         "change_until": change_until(
-            was_read.notes, was_read.facts, was_read.state.get("change_until")
+            was_read.notes, was_read.listed, was_read.facts, was_read.state.get("change_until")
         ),
     }
 
 
 def from_notes(
     notes: Sequence[human_task.Entry],
+    listed: Iterable[findings.Finding],
     facts: Mapping[str, ai_cache.Facts],
     items: facts_list.FactsList,
     texts: Sequence[str],
@@ -311,7 +336,7 @@ def from_notes(
     with who and time; daily notes bring only their revocations."""
     lines: list[str] = []
     seen: set[str] = set()
-    for note in notes:
+    for note in findings.facts_of(notes, listed):
         if note.type != human_task.CHANGE or note.checksum in seen:
             continue
         seen.add(note.checksum)

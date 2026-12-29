@@ -5,10 +5,10 @@ changed", the poll never cleans up. Per dossier (read from the keys of the dossi
 with path and identifier of the folder) the following applies:
 
 - **Fully blocked or excluded:** document index, web page, list of logs and images, the
-  full-text sheets of the program (also in subfolders) and empty subfolders are dropped;
-  the state carries `excluded`, the page is rebuilt. Page, `_Parts`, notes and
-  parties stay. The manifest is deleted last: if cleaning up aborts before, the next sweep
-  carries on.
+  full-text sheets of the program (also in subfolders), empty subfolders and what workstations
+  found (inbox, waiting and done) are dropped; the state carries `excluded`, the page is rebuilt.
+  Page, `_Parts`, notes and parties stay. The manifest is deleted last: if cleaning up aborts
+  before, the next sweep carries on.
 - **Free again:** if a dossier carries `excluded` but the folder is no longer blocked, the
   mark is removed (it hangs on the dossier, not on a flag); the case is then read like any
   other.
@@ -59,6 +59,7 @@ from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
     file_store,
+    inbox,
     manifest,
 )
 from vbkb.tasks import case_read, dossier_assignment, dossier_publish
@@ -100,7 +101,7 @@ def in_sweep(round_: settings.Settings) -> Result:
         own = case_read.volume_root(discovery.type, key.folder_name, key.path, round_=round_)
         checker = name_rule.checker(own.type, own.path, rules, blocklist)
         if checker is not None and checker.match(key.folder_name, key.folder_identifier):
-            if _exclude(round_, discovery.dossier, key.dossier_id):
+            if _exclude(round_, location.inbox, discovery.dossier, key.dossier_id):
                 excluded.append(key.dossier_id)
             continue
         if _release(round_, discovery.dossier, key.dossier_id):
@@ -276,10 +277,11 @@ def analysis_clean_up(
 # --- Dossiers ---------------------------------------------------------------------------------
 
 
-def _exclude(round_: settings.Settings, dossier: Path, dossier_id: str) -> bool:
+def _exclude(round_: settings.Settings, box: Path, dossier: Path, dossier_id: str) -> bool:
     """Removes the machine text of the dossier, marks the exclusion and deletes the manifest
     last; `True` if there was something to do."""
     change = any(_machine_text_delete(round_, dossier, _readable(dossier)))
+    _delete(dossier.name, box, inbox.findings_remove, box, dossier_id)
     list_file = round_.value("features.sidecar.file_name")
     today = clock.now().date().isoformat()
 

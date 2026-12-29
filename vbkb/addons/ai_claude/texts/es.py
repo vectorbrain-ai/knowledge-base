@@ -77,6 +77,14 @@ TEXTS: dict[str, str] = {
         "Esfuerzo (por ejemplo, low, medium o high) para las partes de un caso a partir de las "
         "menciones."
     ),
+    "config.ai_claude.findings.model": (
+        "Modelo para clasificar las contradicciones abiertas según el texto de filtro de la "
+        "empresa."
+    ),
+    "config.ai_claude.findings.effort": (
+        "Esfuerzo (por ejemplo, low, medium o high) para clasificar las contradicciones abiertas "
+        "según el texto de filtro de la empresa."
+    ),
     "config.ai_claude.calibration.model": (
         "Modelo para la calibración, es decir, las propuestas para las listas de palabras."
     ),
@@ -144,6 +152,7 @@ TEXTS: dict[str, str] = {
     "admin.row.ai_claude.models.update": "Actualizar un expediente",
     "admin.row.ai_claude.models.key_facts": "Datos clave",
     "admin.row.ai_claude.models.parties": "Partes",
+    "admin.row.ai_claude.models.findings": "Clasificar las contradicciones",
     "admin.row.ai_claude.models.documents": "Palabras clave y datos de cada documento",
     "admin.row.ai_claude.models.calibration": "Calibración",
     "admin.row.ai_claude.models.check": "Comprobar un texto ajeno",

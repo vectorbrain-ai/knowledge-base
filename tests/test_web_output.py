@@ -21,13 +21,14 @@ from pathlib import Path
 import pytest
 
 from tests import connector_example as example
-from tests.environment import access
+from tests.environment import access, places
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.base import clock, log, rel_path_text
 from vbkb.config import locations, module_directory, settings
-from vbkb.rules import document_rule, tally_rule
+from vbkb.render import ai_jobs
+from vbkb.rules import document_rule, findings, tally_rule
 from vbkb.storage import (
     analyses,
     dossier_key,
@@ -768,6 +769,24 @@ def test_dossier_structure_without_parties_when_feature_is_off(world):
     assert "parties" not in _structure(world)
 
 
+def test_dossier_structure_names_what_the_workstation_needs_for_findings(world):
+    """File, folder in the inbox, filter text with checksum and what counts as a contradiction."""
+    world.location.config_change({"dossier": {"findings_filter": "Only sums count."}})
+    world.write()
+    assert _structure(world)["findings"] == {
+        "file": "findings.json",
+        "inbox": "findings",
+        "filter": "Only sums count.",
+        "filter_checksum": findings.filter_checksum("Only sums count."),
+        "definition": ai_jobs.FINDING_DEFINITION,
+    }
+
+
+def test_dossier_structure_without_filter_text_has_no_filter(world):
+    world.write()
+    assert list(_structure(world)["findings"]) == ["file", "inbox", "definition"]
+
+
 def test_dossier_structure_written_only_on_change(world):
     """Same content leaves the file time; a changed one is rewritten."""
     world.location.config_change(STRUCTURE_CONFIG)
@@ -836,6 +855,127 @@ def test_dossier_structure_with_malformed_shape_is_a_unit_error(world):
     world.location.config_change({"dossier": {"page": []}})
     with pytest.raises(domain.UnitError):
         web_output.dossier_structure(world.round)
+
+
+# --- Changed filter text ----------------------------------------------------------------------
+
+FILTER = "Only sums count."
+
+
+def _hidden(world: World, name: str, *, show: bool = False) -> Path:
+    """A read and filled dossier with one contradiction judged by `FILTER`."""
+    world.case("Projekt", name)
+    assignment = world.ingest("Projekt", name)
+    found = findings.Finding(
+        id="a3f9c1",
+        kind=findings.UNCLEAR,
+        subject="Liefertag",
+        places=(findings.Place(checksum="", rel_path="Brief.txt", date="", value="Woche 5"),),
+        what="",
+        found_by="key_facts",
+        found_on="2030-06-01",
+        filter=findings.Judgement(show=show, reason="", checksum=findings.filter_checksum(FILTER)),
+    )
+    parts = {"about_what": {"summary": name}, dossier_parts.FINDINGS: findings.dump([found])}
+    dossier_publish.change(
+        assignment.dossier,
+        lambda _: dossier_parts.Change(state={"base": []}, parts=parts),
+        dossier_id=assignment.dossier_id,
+        values=dossier_publish.values(world.round),
+    )
+    return assignment.dossier
+
+
+def _shows(dossier: Path) -> bool:
+    return "Woche 5" in (dossier / dossier_sheets.PAGE).read_text(encoding="utf-8")
+
+
+def _filter(world: World, text: str) -> None:
+    world.location.config_change({"dossier": {"findings_filter": text}})
+
+
+@pytest.fixture
+def filtered(world):
+    """The dossier structure stands with the filter text by which the dossiers are judged."""
+    _filter(world, FILTER)
+    web_output.dossier_structure_write(world.round)
+    return world
+
+
+@pytest.mark.parametrize("text", ["", "Only dates count."])
+def test_changed_filter_text_shows_what_was_hidden(filtered, text):
+    dossier = _hidden(filtered, "6436 Torfeldaue")
+    assert not _shows(dossier)
+    _filter(filtered, text)
+    assert web_output.dossier_structure_write(filtered.round) is True
+    assert _shows(dossier)
+    assert "Woche 5" in (dossier / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
+
+
+def test_only_dossiers_with_a_hidden_one_are_rebuilt(filtered, monkeypatch):
+    hidden = _hidden(filtered, "6436 Torfeldaue")
+    _hidden(filtered, "6437 Ostau", show=True)
+    filtered.case("Projekt", "6438 Westau")
+    filtered.ingest("Projekt", "6438 Westau")
+    built = places.with_write(monkeypatch, "vbkb.tasks.dossier_publish.maintain")
+    _filter(filtered, "")
+    web_output.dossier_structure_write(filtered.round)
+    assert [call.args[0] for call in built.calls] == [hidden]
+
+
+def test_unchanged_filter_text_reads_no_dossier(filtered, monkeypatch):
+    places.trap(monkeypatch, "vbkb.storage.dossier_key.read_all")
+    assert web_output.dossier_structure_write(filtered.round) is False
+    filtered.location.config_change(STRUCTURE_CONFIG)
+    assert web_output.dossier_structure_write(filtered.round) is True
+
+
+@pytest.mark.parametrize("content", [None, "{broken"])
+def test_without_a_usable_dossier_structure_the_text_counts_as_changed(world, content):
+    _filter(world, FILTER)
+    dossier = _hidden(world, "6436 Torfeldaue")
+    if content is not None:
+        (world.location.memory / web_folder.DOSSIER_STRUCTURE).write_text(content, "utf-8")
+    _filter(world, "")
+    web_output.dossier_structure_write(world.round)
+    assert _shows(dossier)
+
+
+def test_a_broken_dossier_does_not_hold_up_the_others(filtered, monkeypatch, caplog):
+    """It is reported, not repeated: otherwise every run would read all dossiers."""
+    dossiers = [_hidden(filtered, name) for name in ("6436 Torfeldaue", "6437 Ostau")]
+    _filter(filtered, "")
+    log.forget_by_products()
+    with monkeypatch.context() as patch:
+        broken = OSError("share gone")
+        built = places.feed(patch, "vbkb.tasks.dossier_publish.maintain", error=broken)
+        assert web_output.dossier_structure_write(filtered.round) is True
+    failed = built.calls[0].args[0]
+    assert [_shows(dossier) for dossier in dossiers] == [d != failed for d in dossiers]
+    assert [what for what, _ in log.failure_by_products()] == [f"Webseite von {failed.name}"]
+    assert f"web page of {failed.name} skipped" in caplog.text
+    log.forget_by_products()
+    assert "filter" not in _structure(filtered)["findings"]
+
+
+def test_aborted_rebuild_is_repeated_by_the_next_run(filtered, monkeypatch):
+    dossier = _hidden(filtered, "6436 Torfeldaue")
+    _filter(filtered, "")
+    with monkeypatch.context() as patch:
+        places.feed(patch, "vbkb.tasks.dossier_publish.maintain")
+        with pytest.raises(places.ProcessDies):
+            web_output.dossier_structure_write(filtered.round)
+    assert _structure(filtered)["findings"]["filter"] == FILTER
+    web_output.dossier_structure_write(filtered.round)
+    assert _shows(dossier)
+
+
+def test_with_a_malformed_shape_the_change_waits(filtered, monkeypatch):
+    places.trap(monkeypatch, "vbkb.storage.dossier_key.read_all")
+    filtered.location.config_change({"dossier": {"page": [], "findings_filter": ""}})
+    with pytest.raises(domain.UnitError):
+        web_output.dossier_structure_write(filtered.round)
+    assert _structure(filtered)["findings"]["filter"] == FILTER
 
 
 # --- Customization ----------------------------------------------------------------------------

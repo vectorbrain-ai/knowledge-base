@@ -126,14 +126,14 @@ What the agents share (lock times, requests, results, reasons to close) lies in 
 | Level | What | Category | Open |
 |---|---|---|---|
 | 1 | dossier requests; documents of cases that were read for a deep scan request at most `FRESH` = 3 days ago | `request` | always |
-| 2 | running: documents, key facts, update, parties; of a resting case only what is raised | `maintenance` | quiet window |
+| 2 | running: documents, key facts, update, parties, filter; of a resting case only what is raised | `maintenance` | quiet window |
 | 3 | running: refill | `maintenance` | quiet window |
 | 4 | running: initial fill | `maintenance` | quiet window |
 | 5 | resting, already prepared (had its initial fill): all steps | `legacy` | quiet window or hours for archived cases |
 | 6 | resting, never prepared: initial fill | `legacy` | same, only with `ai.legacy_prepare` |
 | 7 | resting, never prepared: documents, key facts | `legacy` | same, only with `ai.legacy_prepare` |
 
-Raised to level 2 are documents and key facts as long as a note is not yet read or not yet incorporated into the key facts, and the update as long as a correction is open. Within a level: documents, key facts, update, initial fill, refill, parties; most recently changed case first. Details of due rules: `tasks/task_list.py` docstring.
+Raised to level 2 are documents and key facts as long as a note is not yet read or not yet incorporated into the key facts, and the update as long as a correction is open. Within a level: documents, key facts, update, initial fill, refill, parties, filter; most recently changed case first. Details of due rules: `tasks/task_list.py` docstring.
 
 ### Refill orders (`vbkb/tasks/dossier_refill.py`)
 
@@ -159,6 +159,7 @@ An entry of `dossier.refill` (`part` = file name of a snippet or `header`, `mark
 | `documents` | `tasks/document_ai.py` `execute` → `edit`, then `document_errors.align` | several sessions (one per bundle); `halt` ends the round, unless only the time was over, the round is closing or the agent was refused beside others |
 | `key_facts` | `tasks/key_facts.py` `execute` | one session, no tools |
 | `parties` | `tasks/parties_ai.py` `execute` | one session, no tools |
+| `findings` | `tasks/findings_filter.py` `execute` | one session, no tools |
 | `initial_fill` / `update` / `refill` | `tasks/dossier_session.py` `execute` | one session; AI only reads, the program builds the parts |
 
 All answers come in lines, see "Answers in lines".
@@ -252,9 +253,10 @@ Pure renderer: everything passed in, nothing read or written, nothing provider-s
 | Job function | Used by | Answer shape |
 |---|---|---|
 | `initial_fill`, `update`, `refill` | `dossier_session._prepare` | a block `=== <part>` per AI part and `=== header`, then `=== end`; the update only the blocks that change |
-| `key_facts` | `key_facts.execute` | a block `=== <part>` per part and `=== uncertain`, then `=== end` |
+| `key_facts` | `key_facts.execute` | a block `=== <part>` per part and, if there is something to report, `=== findings`, then `=== end` |
 | `document_job` | `document_ai._questions` | a block `=== <entry number>` per document, then `=== end` |
-| `parties` | `parties_ai.execute` | a block `=== party` per party and `=== contradictions`, then `=== end` |
+| `parties` | `parties_ai.execute` | a block `=== party` per party and, if there is something to report, `=== findings` (without `resolved` and `touched`), then `=== end` |
+| `findings_filter` | `findings_filter.execute` | a block `=== <entry number>` per finding with `show: yes or no \| reason`, then `=== end` |
 | `calibration` | `calibration.execute` | a block `=== terms` with `<list>: <term>` per term, then `=== end` |
 
 `ai_jobs.version(FactsValue)` = first 12 hex chars of SHA-256 over the rendered facts part (documents + notes) and a fixed text; the answer shape does not count. Stored facts with another version are re-asked; changing lists, hints, reference or the fixed wording therefore re-reads all documents' facts.
@@ -290,11 +292,15 @@ Adoption via `dossier_publish` under the dossier lock, then the web page.
 
 ### Key facts (`vbkb/tasks/key_facts.py`)
 
-Builds the facts list from all documents' and notes' cached facts (`task_list.facts_list_of`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_uncertain` ≤ `UNCERTAIN_AT_MOST` = 5, `facts_from_notes`, `facts_not_adopt`, correction read position; the written parts go off the note `rewrite`), then web page. `only_advance` items advance the correction read position without AI.
+Builds the facts list from all documents' and notes' cached facts (`task_list.facts_list_of`), asks one session, reads the answer with `answer_check` (a part missing or without anything readable, or no closing line → `UnitError`, nothing adopted; a head without lines is an empty part), adopts via `dossier_publish.change` under the dossier lock (state keys incl. fingerprint, `facts_missing`, `facts_from_notes`, `facts_not_adopt`, correction read position; the written parts go off the note `rewrite`), then web page. The findings of the answer (`findings.accept`; a line without a document number of the job or without a value is only counted) go into `_Parts/findings.json` in the same change, inserted into the list read under the lock. A line `resolved` resolves a known entry only if its document is newer than every place and all dates are known; otherwise, and for a line `touched`, the entry stays open and names the document (`touched`, on the page "see also"). A document that is itself a place of the entry drops out. `only_advance` items advance the correction read position without AI.
 
 ### Parties (`vbkb/tasks/parties_ai.py`)
 
-Requires `features.parties.enabled` and an occurrence search in the manifest. Occurrences (postal codes with place, mail addresses, mail headers) are found at ingest time by `tasks/parties_occurrences.py` `find` (called from `tasks/case_read.py`; see [ingest.md](ingest.md)). Without occurrences: empty list created, no AI. Otherwise one session with template (`features.parties.template`), fields (`features.parties.fields`), known parties. An unreadable line or unknown role drops out alone; no closing line, nothing readable of the parties although something was there, several parties in one block, or unreadable contradictions → `UnitError`, nothing written, base stays. Only `=== end` = nothing new. New entries/contradictions appended, `_Parties.md` generated, base `parties_base` set, web page. A broken list is never overwritten. Parties never trigger circuit breaker 2 and never write "Nicht möglich".
+Requires `features.parties.enabled` and an occurrence search in the manifest. Occurrences (postal codes with place, mail addresses, mail headers) are found at ingest time by `tasks/parties_occurrences.py` `find` (called from `tasks/case_read.py`; see [ingest.md](ingest.md)). Without occurrences: empty list created, no AI. Otherwise one session with template (`features.parties.template`), fields (`features.parties.fields`), known parties, known findings. An unreadable line or unknown role drops out alone; no closing line, nothing readable of the parties although something was there, several parties in one block, or unreadable findings → `UnitError`, nothing written, base stays. Only `=== end` = nothing new. New entries appended, the findings (their document numbers are those of the occurrences in the job, `occurrence_sort`) inserted into `_Parts/findings.json` in the same change, `_Parties.md` generated if there are parties, base `parties_base` set, web page. A broken list is never overwritten. Parties never trigger circuit breaker 2 and never write "Nicht möglich".
+
+### Filter of the contradictions (`vbkb/tasks/findings_filter.py`)
+
+Due in a filled dossier as long as an open finding of `_Parts/findings.json` has no judgement by the filter text of today (`findings.to_judge`, `dossier.findings_filter`; empty = never); settled, reopened and resolved ones are not judged. A judgement by another text hides nothing (`findings.judged_by`); after a change of the text the next run rebuilds the pages ([rendering.md](rendering.md)), so everything open is shown until it is judged again, also if the step is given up. The state (`inputs`) is the filter text and the ids. The job holds only the filter text and the numbered findings. A finding without a readable line gets the judgement "show" with an empty reason, otherwise the step would come again in every round; no closing line or nothing readable → `UnitError`, nothing written. A request does not wait for it; it never triggers circuit breaker 2 and never writes "Nicht möglich".
 
 ### Calibration (`vbkb/tasks/calibration.py`)
 
@@ -389,6 +395,7 @@ Reads config, ledger, inbox and all dossiers; prints: connector name, open AI fa
 | `vbkb/tasks/document_ai.py` | keywords + facts per document, bundles, date validation, total look-up |
 | `vbkb/tasks/key_facts.py` | key-facts session and adoption |
 | `vbkb/tasks/parties_ai.py`, `vbkb/tasks/parties_occurrences.py` | parties session; occurrence search at ingest |
+| `vbkb/tasks/findings_filter.py` | filter of the contradictions by the text of the company |
 | `vbkb/tasks/dossier_session.py` | initial fill / update / refill with working copy |
 | `vbkb/tasks/calibration.py` | calibration job and proposal check |
 | `vbkb/render/ai_jobs.py` | all job texts, facts version, bundling |

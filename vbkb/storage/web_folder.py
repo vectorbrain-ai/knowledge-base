@@ -6,10 +6,10 @@ The web folder holds the pages (`index.html`, the lists, `General.html`, `Activi
 reconcile, the start page file `_reconcile.js` together with the reports
 `Reconcile\\Reconcile_<YYYY-MM-DD>.md`; at the top of the memory `_Dossier_Structure.json`,
 `_Customization.md` and `_Folder_Directory.txt`. Here only location, form and writing are
-defined, for `_state.js` and `_reconcile.js` also reading — other modules compute the content and
-pass it in. Writing is atomic and always whole; what stays unchanged is not rewritten (except
-`_state.js`, whose time changes, and the files of the reconcile, which are created anew every
-night).
+defined, for `_state.js`, `_reconcile.js` and `_Dossier_Structure.json` also reading — other
+modules compute the content and pass it in. Writing is atomic and always whole; what stays
+unchanged is not rewritten (except `_state.js`, whose time changes, and the files of the reconcile,
+which are created anew every night).
 
 This module never creates the folder of the memory: if it is missing, it is a
 `FileNotFoundError` (otherwise the next start check would take a removed memory for
@@ -186,6 +186,15 @@ def dossier_structure_write(memory: Path, content: Mapping[str, Any]) -> bool:
     """Writes `_Dossier_Structure.json` only if the content changed; `True` if written."""
     text = json.dumps(dict(content), ensure_ascii=False, indent=2) + "\n"
     return _write(Path(memory) / DOSSIER_STRUCTURE, _encoding(text))
+
+
+def dossier_structure_read(memory: Path) -> dict[str, Any] | None:
+    """The content of `_Dossier_Structure.json`; `None` if it is missing or unusable."""
+    try:
+        content = files.read_json(Path(memory) / DOSSIER_STRUCTURE)
+    except files.Unreadable:
+        return None
+    return content if isinstance(content, dict) else None
 
 
 def customization_write(memory: Path, text: str) -> bool:

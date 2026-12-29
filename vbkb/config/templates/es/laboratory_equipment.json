@@ -15,6 +15,7 @@
    "Validez",
    "Forma de pago"
   ],
+  "dossier.findings_filter": "Lo importante: modelos y cantidades de los equipos, medidas y conexiones, importe del pedido, modificaciones, facturas, pagos, plazos de entrega y montaje, pruebas, certificados y garantía. Los importes cuentan a partir de una diferencia de 100 euros. No mostrar redondeos, el mismo total con y sin IVA ni distintas formas de escribir el mismo nombre o la misma dirección. Otro número de calle u otro código postal es otra dirección y se muestra. Las diferencias entre un presupuesto y el pedido firmado después se resuelven solas, porque vale el pedido. Si una confirmación de pedido, un albarán, un acta o una factura no coincide con el pedido, mostrarlo siempre, salvo que solo se trate de un importe por debajo de ese límite.",
   "dossier.page": [
    {
     "title": "Editado por el equipo de escaneo",
@@ -259,7 +260,7 @@
      },
      {
       "part": "fechas_acordadas",
-      "instruction": "Cuándo debe entregar y montar nuestra empresa según lo acordado con el cliente: pedido, confirmación de pedido o un acuerdo posterior. No las fechas que nos han prometido proveedores o subcontratas. Si nuestra confirmación de pedido da otras fechas que el pedido y el cliente no se ha opuesto, valen las de la confirmación; la diferencia va además con las contradicciones. Sin pedido, los campos quedan vacíos.",
+      "instruction": "Cuándo debe entregar y montar nuestra empresa según lo acordado con el cliente: pedido, confirmación de pedido o un acuerdo posterior. No las fechas que nos han prometido proveedores o subcontratas. Si nuestra confirmación de pedido da otras fechas que el pedido y el cliente no se ha opuesto, valen las de la confirmación; la diferencia va además con los hallazgos («findings»). Sin pedido, los campos quedan vacíos.",
       "fields": [
        {
         "name": "entrega_acordada",
@@ -320,7 +321,7 @@
           "type": "value",
           "value_list": "estados_modificacion",
           "caption": "Estado",
-          "instruction": "«Solicitada» mientras no tenga precio. «Presupuestada» si tiene precio y falta la respuesta del cliente. «Aprobada» solo si un documento muestra que el cliente la aceptó, por ejemplo una orden de modificación firmada; se mantiene aunque el cliente pregunte después por ella o por su factura, y esa consulta va con las discrepancias. «Rechazada» si el cliente la descartó. «En disputa» si ningún documento muestra que la aceptó y las partes no coinciden en si se encargó o en su precio, y también si el cliente la encargó, pero el precio nunca se acordó y se discute. «Retirada» si quien la propuso renunció a ella. Si no encaja ningún término, «Otro»."
+          "instruction": "«Solicitada» mientras no tenga precio. «Presupuestada» si tiene precio y falta la respuesta del cliente. «Aprobada» solo si un documento muestra que el cliente la aceptó, por ejemplo una orden de modificación firmada; se mantiene aunque el cliente pregunte después por ella o por su factura, y esa consulta va con las consultas y disputas. «Rechazada» si el cliente la descartó. «En disputa» si ningún documento muestra que la aceptó y las partes no coinciden en si se encargó o en su precio, y también si el cliente la encargó, pero el precio nunca se acordó y se discute. «Retirada» si quien la propuso renunció a ella. Si no encaja ningún término, «Otro»."
          },
          {
           "name": "fecha",
@@ -515,7 +516,7 @@
     ]
    },
    {
-    "title": "H. Retrasos, repasos y discrepancias",
+    "title": "H. Retrasos, repasos y disputas",
     "source": "ai",
     "snippet": [
      {
@@ -594,19 +595,19 @@
      },
      {
       "part": "discrepancias",
-      "instruction": "Puntos en los que las partes o los documentos no coinciden. Nombrar la contradicción con las dos versiones y sus documentos; no suavizarla ni decidir quién tiene razón.",
+      "instruction": "Consultas entre las partes y puntos en los que no coinciden. Nombrar las dos posturas y los documentos en los que constan; no suavizar nada ni decidir quién tiene razón.",
       "fields": [
        {
         "name": "discrepancias",
         "type": "entries",
-        "caption": "Consultas, disputas y contradicciones",
-        "instruction": "Por ejemplo una consulta sobre una factura, un pago retenido, una factura rectificativa, o un presupuesto, un pedido y una factura con distinto importe, revisión, fechas, referencia o dirección. Una entrada por punto con su último estado, no una por carta o correo.",
+        "caption": "Consultas y disputas",
+        "instruction": "Por ejemplo una consulta sobre una factura, un pago retenido, una factura rectificativa, o un precio, una fecha o un alcance que las partes ven de forma distinta. Una entrada por punto con su último estado, no una por carta o correo.",
         "subfields": [
          {
           "name": "que",
           "type": "text",
           "caption": "Qué",
-          "instruction": "Quién dice qué, o qué documento dice qué, en una o dos frases, por ejemplo «El pedido indica 18.200,00 €; nuestra confirmación, 18.900,00 €». No calcular la diferencia."
+          "instruction": "Quién dice qué, en una o dos frases, por ejemplo «El cliente quiere pagar 18.200,00 €; nosotros pedimos 18.900,00 €». No calcular la diferencia."
          },
          {
           "name": "fecha",

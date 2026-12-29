@@ -81,6 +81,7 @@ class AiStep(enum.StrEnum):
     KEY_FACTS = "key_facts"
     DOCUMENTS = "documents"
     PARTIES = "parties"
+    FINDINGS = "findings"
     CALIBRATION = "calibration"
 
 
@@ -358,13 +359,15 @@ class AddonSettings:
 class AdminField:
     """A setting on a page of the admin interface: its `key` in the config. `advanced`: only
     with the advanced view; `read_only`: shown, never changed there; `suggestions`: usual words
-    for a free text, any other text stays allowed. Type, limits and default are not repeated here,
-    they come from the registry."""
+    for a free text, any other text stays allowed; `long`: a free text of several sentences, with
+    a field of several lines. Type, limits and default are not repeated here, they come from the
+    registry."""
 
     key: str
     advanced: bool = False
     read_only: bool = False
     suggestions: tuple[str, ...] = ()
+    long: bool = False
 
 
 @_fixed

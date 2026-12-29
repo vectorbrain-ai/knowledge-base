@@ -13,7 +13,7 @@ the connector can tell a login from other reasons (interface).
 (error or timeout) at a dossier step (`DOSSIER_STEPS`). Several sessions may run at the same
 time, so "in a row" goes by the end of the attempts; open ones do not count. The sequence begins
 after the last `ok` of a dossier step and after the last circuit breaker (an attempt still
-running then belongs to the next sequence); documents, parties and calibration do not count
+running then belongs to the next sequence); documents, parties, filter and calibration do not count
 and do not reset, environment likewise. A request does not trigger it: an attempt belongs to a
 request if the last `once_more` line of its dossier before it names a request and no dossier
 session of the dossier has succeeded since. The failures of the sequence afterwards do not

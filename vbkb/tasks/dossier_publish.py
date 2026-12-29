@@ -30,10 +30,10 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import files, log
+from vbkb.base import clock, files, log
 from vbkb.config import locations, page_shape, settings
-from vbkb.render import case_page, document_index, web_pages
-from vbkb.rules import document_rule, name_rule
+from vbkb.render import case_page, document_index, web_pages, wording
+from vbkb.rules import document_rule, findings, name_rule
 from vbkb.storage import (
     ai_cache,
     dossier_key,
@@ -63,13 +63,15 @@ _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 @_fixed
 class Values:
     """What the page needs from the round: page shape, name of the first header field and the
-    names of further sheets of the dossier (`_<…>.md`) that are referred to if they exist.
+    names of further sheets of the dossier (`_<…>.md`) that are referred to if they exist. For the
+    contradictions the checksum of the filter text of today (empty: none).
     For the web page also the locations (without them none is created), the name of the web folder
     and the header fields of the list columns (`dossier.list_columns`), which also stand in its
     header row."""
 
     shape: page_shape.PageShape
     field_type: str
+    findings_filter: str
     lists: tuple[str, ...] = ()
     memory: Path | None = None
     work_dir: Path | None = None
@@ -86,12 +88,22 @@ def values(round_: settings.Settings, *, lists: Iterable[str] | None = None) -> 
     return Values(
         shape=page_shape.shape(round_),
         field_type=round_.value("dossier.field_type"),
+        findings_filter=findings.filter_checksum(round_.value("dossier.findings_filter")),
         lists=tuple(lists),
         memory=round_.start.memory,
         work_dir=round_.start.work_dir,
         web_folder=round_.value("dossier.web_folder"),
         log_folder=round_.start.log_folder,
         header_fields=tuple(column["field"] for column in round_.value("dossier.list_columns")),
+    )
+
+
+def notes_blocks() -> human_task.Blocks:
+    """The block names of `_Notes.md` in the set language; only these are recognised."""
+    return human_task.Blocks(
+        open=wording.text("human_task.block_open"),
+        adopt=wording.text("human_task.block_adopt"),
+        end=wording.text("human_task.block_end"),
     )
 
 
@@ -105,9 +117,10 @@ def change(
 ) -> dossier_parts.Parts:
     """Changes the parts of the dossier and then builds the page, all in one go.
 
-    `calculate` gets the parts under the lock (state, header, the snippets of the page and those
-    from `names`) and returns the change (`None`: nothing, not even a new page). If the dossier
-    carries the key of another dossier ID: `terms.UnitError`. Result: the parts afterwards.
+    `calculate` gets the parts under the lock (state, header, contradictions, the snippets of
+    the page and those from `names`) and returns the change (`None`: nothing, not even a new page).
+    If the dossier carries the key of another dossier ID: `terms.UnitError`. Result: the parts
+    afterwards.
     """
 
     def under_lock(parts: dossier_parts.Parts) -> dossier_parts.Change | None:
@@ -120,6 +133,59 @@ def change(
         names=[*_page_parts(values.shape), *names],
         afterwards=lambda parts: _page_write(dossier, parts, values),
     )
+
+
+def findings_known(
+    today: dossier_parts.Parts, notes: Sequence[human_task.Entry]
+) -> tuple[findings.Known, ...]:
+    """The entries of the list for a job, settled or not by the notes."""
+    items = findings.load(today.parts[dossier_parts.FINDINGS])
+    return findings.known(items, findings.marks(notes, items))
+
+
+def finding_place(
+    rel_path: str, entry: domain.ManifestEntry | None, value: str = ""
+) -> findings.Place:
+    """The place with what the manifest says about its document (`None`: not in it)."""
+    return findings.Place(
+        checksum=entry.checksum if entry else "",
+        rel_path=rel_path,
+        date=(entry.date_mail or entry.date).date().isoformat() if entry else "",
+        value=value,
+    )
+
+
+def findings_accept(
+    reported: Mapping[str, Any],
+    documents: Mapping[int, findings.Place],
+    *,
+    known: Sequence[findings.Known] = (),
+    found_by: str,
+    what: str,
+) -> findings.Accepted:
+    """The contradictions reported today; what drops out is only counted in the log under `what`."""
+    found = findings.accept(
+        reported,
+        documents,
+        known=known,
+        found_by=found_by,
+        day=clock.now().date().isoformat(),
+    )
+    if found.dropped:
+        _log.warning("[AI] %s: %d finding(s) without evidence discarded.", what, found.dropped)
+    return found
+
+
+def findings_part(
+    today: dossier_parts.Parts, found: findings.Accepted
+) -> dict[str, dict[str, Any]]:
+    """For `calculate` of `change`: the list of contradictions as it lies on disk with what an
+    answer brings; empty if nothing changes. What the answer both resolves and reports again stays
+    open."""
+    before = findings.load(today.parts[dossier_parts.FINDINGS])
+    after = findings.touch(findings.resolve(before, found.resolved), found.touched)
+    after = findings.insert(after, found.new)
+    return {} if after == before else {dossier_parts.FINDINGS: findings.dump(after)}
 
 
 def maintain(dossier: Path, *, dossier_id: str, values: Values) -> None:
@@ -265,18 +331,9 @@ def _web_page_write(
         web_folder=values.web_folder,
         back_refs=back_refs,
         header_fields=values.header_fields,
-        parties_title=_parties_title(values.shape),
         errors=None if foreign else dossier_parts.errors_read(dossier),
     )
     return dossier_sheets.write(dossier, dossier_sheets.WEB_PAGE, text)
-
-
-def _parties_title(shape: page_shape.PageShape) -> str | None:
-    """The title of the section of the page shape whose part is `parties`; otherwise `None`."""
-    for section in shape.sections:
-        if any(snippet.part == "parties" for snippet in section.snippet):
-            return section.title
-    return None
 
 
 def _keywords(values: Values, files_: Iterable[domain.ManifestEntry]) -> dict[str, tuple[str, ...]]:
@@ -294,12 +351,13 @@ def _keywords(values: Values, files_: Iterable[domain.ManifestEntry]) -> dict[st
 
 
 def _page_parts(shape: page_shape.PageShape) -> list[str]:
-    """The JSON parts the page consists of; with a faulty shape only the header (the names in it
-    are then perhaps not valid part names)."""
+    """The JSON parts the page consists of; with a faulty shape without its snippets (the names
+    in it are then perhaps not valid part names)."""
+    fixed = [dossier_parts.HEADER, dossier_parts.FINDINGS]
     if not shape.valid:
-        return [dossier_parts.HEADER]
+        return fixed
     return [
-        dossier_parts.HEADER,
+        *fixed,
         *(part.part for source in page_shape.WITH_SNIPPETS for part in shape.snippet(source)),
     ]
 
@@ -314,6 +372,7 @@ def _page_write(dossier: Path, parts: dossier_parts.Parts, values: Values) -> No
             "; ".join(values.shape.error),
         )
         return
+    listed = findings.load(parts.parts.get(dossier_parts.FINDINGS))
     text = case_page.page(
         shape=values.shape,
         state=parts.state,
@@ -326,6 +385,11 @@ def _page_write(dossier: Path, parts: dossier_parts.Parts, values: Values) -> No
         },
         refs=_existing_one_sheets(dossier, values.lists),
         field_type=values.field_type,
+        findings=findings.view(
+            listed,
+            findings.marks(human_task.note_read(dossier, notes_blocks()), listed),
+            values.findings_filter,
+        ),
         filed_under=_filed_under(dossier),
     )
     dossier_sheets.write(dossier, dossier_sheets.PAGE, text)

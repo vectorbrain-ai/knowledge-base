@@ -56,7 +56,10 @@ def test_every_command_is_called_directly_and_exists():
     assert "start.cmd" not in _text()
 
 
-@pytest.mark.parametrize("skill", ["vbkb-navigation", "vbkb-deep-scan", "vbkb-docs", "vbkb-mail"])
+@pytest.mark.parametrize(
+    "skill",
+    ["vbkb-navigation", "vbkb-deep-scan", "vbkb-docs", "vbkb-findings", "vbkb-mail"],
+)
 def test_shared_block_is_the_template(skill):
     template = _text(SKILLS / "vbkb-setup" / "assets" / "read-config.md")
     assert BLOCK.findall(_text(SKILLS / skill / "SKILL.md")) == BLOCK.findall(template)

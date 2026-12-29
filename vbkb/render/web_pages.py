@@ -1305,11 +1305,6 @@ a{color:var(--acc);text-decoration:none} a:hover{text-decoration:underline}
 .hub th,.hub td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
 .hub th{background:#eef1f5} .hub code{background:#eef1f5;padding:1px 4px;border-radius:4px;font-size:12px}
 .hub blockquote{border-left:3px solid var(--acc);margin:10px 0;padding:2px 14px;background:#eaf1ff;border-radius:0 8px 8px 0}
-.warn-link{margin:0 0 12px}
-.warn-link button{width:100%;text-align:left;cursor:pointer;font:inherit;font-weight:600;
- padding:9px 14px;border:1px solid #e0a75f;border-left:4px solid #c15400;border-radius:8px;
- background:#fff6e8;color:#7a4a00}
-.warn-link button:hover{background:#ffeed3}
 .hint{margin:0 0 12px;padding:9px 14px;border:1px solid var(--line);border-left:4px solid var(--acc);
  border-radius:8px;background:#eaf1ff;font-size:14px;font-weight:600}
 h2.sec{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);border-bottom:1px solid var(--line);padding-bottom:6px;margin:6px 0 10px}
@@ -1326,8 +1321,6 @@ h2.sec{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--
 footer{color:var(--mut);font-size:12px;margin-top:28px;text-align:center}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1319;--fg:#e6e9ef;--mut:#8a93a3;--card:#171c24;--line:#2a313c;--acc:#5b9bff}
  .hub th,.hub code{background:#1e242e} .hub blockquote{background:#14274d}
- .warn-link button{background:#2e2312;border-color:#7a5320;border-left-color:#e0a75f;color:#e0a75f}
- .warn-link button:hover{background:#3a2c16}
  .hint{background:#14274d}
  .doc .app.b-excel{color:#5fd48b;border-color:#2f6f4a} .doc .app.b-word{color:#8fb4ff;border-color:#3a5a9f}
  .doc .app.b-pdf{color:#ff8a7a;border-color:#8f3a30} .doc .app.b-ppt{color:#e0a75f;border-color:#7a5320}}
@@ -1341,11 +1334,6 @@ _DOSSIER_SCRIPT = """
    t.classList.add('active');
    document.getElementById('view-'+t.dataset.view).classList.add('active');
    window.scrollTo(0,0);});
- });
- document.querySelectorAll('[data-goto]').forEach(function(b){
-  b.addEventListener('click',function(){
-   var t=document.querySelector('.tab[data-view="'+b.dataset.goto+'"]');
-   if(t)t.click();});
  });
  var s=document.getElementById('search');
  if(s)s.addEventListener('input',function(){
@@ -1460,7 +1448,6 @@ def dossier_page(
     back_refs: Sequence[tuple[str, str]] = (),
     converter: Callable[[str], str] | None = markdown_html,
     header_fields: Collection[str] = (),
-    parties_title: str | None = None,
     errors: str | None = None,
 ) -> str:
     """`_Project.html` of a dossier or a free folder.
@@ -1476,8 +1463,6 @@ def dossier_page(
     `<web_folder>/index.html` and the `back_refs` (title, page in the web folder).
     `converter`: Markdown to HTML; without it the text stands escaped in a preformatted
     block.
-    `parties_title`: title of the section of the case page with the part `parties` (from the
-    page shape); its heading gets `data-part="parties"`, the link follows after it.
     `errors`: the line on documents the AI has given up; it stands above the files instead of the
     note on missing keywords (the case page has it in its own section).
     """
@@ -1493,22 +1478,11 @@ def dossier_page(
     convert = converter or _preformatted
     header: dict[str, str] = {}
     views: list[tuple[str, str, str]] = []  # (name, label, content)
-    ref = ""
-    parties_html = None
-    if parties is not None:
-        _, parties_text = _header_and_text(parties)
-        parties_html = convert(parties_text)
-        title = _contradiction_title(parties_text)
-        if title:
-            ref = (
-                '<div class="warn-link"><button type="button" data-goto="parties">'
-                f"{_e(title)}</button></div>"
-            )
     if case_page is not None:
         header, remainder = _header_and_text(case_page)
         index_ref = wording.text("web.index_ref")  # as `case_page` writes it
         remainder = "\n".join(z for z in remainder.split("\n") if z.strip() != index_ref)
-        view = hint_html + _project_view(_mark_parties(convert(remainder), parties_title), ref)
+        view = f'{hint_html}<div class="hub">{convert(remainder)}</div>'
         views.append(("hub", wording.text("web.dossier.reiter_project"), view))
     data: dict[str, str] = {}
     document_html = _documents(
@@ -1517,8 +1491,9 @@ def dossier_page(
     views.append(
         ("docs", wording.text("web.dossier.reiter_files", count=len(lines)), document_html)
     )
-    if parties_html is not None:
-        parties_view = f'<div class="hub">{parties_html}</div>'
+    if parties is not None:
+        _, parties_text = _header_and_text(parties)
+        parties_view = f'<div class="hub">{convert(parties_text)}</div>'
         views.append(("parties", wording.text("web.dossier.reiter_parties"), parties_view))
 
     title = " — ".join(t for t in (num, name) if t)
@@ -1569,39 +1544,6 @@ def _dossier_script(data: Mapping[str, str]) -> str:
         "location": _script_json(DATA_LOCATION),
         "data": _script_json(dict(data)),
     }
-
-
-def _contradiction_title(parties_text: str) -> str | None:
-    """The title of the box "Contradictions ..." of the parties page; `None` without the box."""
-    for line in parties_text.split("\n"):
-        if not line.lstrip().startswith(">"):
-            continue
-        box = _BOX.match(re.sub(r"^\s*> ?", "", line).strip())
-        if box and box[2].startswith(wording.text("parties.contradictions")):
-            return box[2].strip()
-    return None
-
-
-def _mark_parties(project_html: str, title: str | None) -> str:
-    """The heading of the section with the part `parties` (title from the page shape) gets
-    the marker `data-part="parties"`; without a title or hit the HTML stays."""
-    if not title:
-        return project_html
-    return project_html.replace(
-        f"<h2>{_inline(title)}</h2>", f'<h2 data-part="parties">{_inline(title)}</h2>', 1
-    )
-
-
-def _project_view(project_html: str, ref: str) -> str:
-    """The page in the box `hub`; the link to the contradictions stands after the heading
-    of the section `parties`, not above the box."""
-    if ref:
-        heading = re.search(r'<h2 data-part="parties">.*?</h2>', project_html)
-        if heading:
-            end = heading.end()
-            project_html = project_html[:end] + ref + project_html[end:]
-            ref = ""
-    return f'{ref}<div class="hub">{project_html}</div>'
 
 
 def _keyword_hint(

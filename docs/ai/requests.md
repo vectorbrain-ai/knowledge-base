@@ -9,6 +9,8 @@ A workstation (outside this package) drops a JSON file into the inbox to ask the
 | Deep scan request | `DEEP_SCAN` (`"deep_scan"`) | `<inbox>\<case>.json` | "read this case now": read the case once more, before all others |
 | Dossier request | `HUB` (`"hub"`) | `<inbox>\hub\<case>.json` | "bring the dossier up to date": re-ingest the case, then leave it pending for the AI round |
 
+Besides requests, workstations put contradictions there, see [Findings of the workstations](#findings-of-the-workstations).
+
 Every request is treated as "once more" for its case: it writes a `once_more` line into the ledger (every unit of the dossier gets two new attempts) before ingesting, and removes the dossier's `_Parts\errors.md` (given-up documents). The scan machine only reads and moves request files; it never writes them. Progress and results go back to the workstation as entries in the notice folder (the "notice board", module `vbkb/tasks/feedback.py`).
 
 Main code:
@@ -16,6 +18,7 @@ Main code:
 - `vbkb/flows/requests.py`: serving both kinds (`serve`) and the AI-side state reports of dossier requests (`dossier_running`, `dossier_wait`, `dossier_finish`).
 - `vbkb/storage/inbox.py`: list, parse, order and acknowledge request files.
 - `vbkb/tasks/feedback.py`: entries in the notice board (states, wording, validity, tick).
+- `vbkb/tasks/findings_intake.py`: enters the findings of the workstations (`run`).
 
 ## Entry points
 
@@ -171,6 +174,16 @@ How a request ends (`ai_round` `sequence_end`, `task_list.given_up`): documents 
 
 `_ai_notify` writes these entries from the AI process; the service tick renews their validity.
 
+## Findings of the workstations
+
+`<inbox>\findings\<dossier ID>_<6 hex>.json` (`inbox.FINDINGS_FOLDER`): contradictions and unclear places found at a workstation, one or many per file, written by the skill `vbkb-findings`. Format: [../memory-interface.md](../memory-interface.md#findings). It is no `RequestType`: no AI, no attempt in the ledger, no notice.
+
+- `inbox.findings` lists the `*.json` whose names start with neither `_` nor `.`, oldest first. The name must begin with the `dossier_id` of the content. `inbox.pending` counts them, so that a file arriving while cases are read ends the reading.
+- `findings_intake.run` runs in every service round after the requests: finds the dossier by its ID, takes checksum and date of the documents from the manifest, `findings.insert` through `dossier_publish.change`, builds the web page, then `inbox.findings_done`.
+- A judgement counts only with the checksum of today's filter text, otherwise it is dropped and the entry judged anew.
+- An unusable entry costs only itself. An unusable file, an unknown or an excluded dossier: log line without content, `_done`. Unknown while the key of a dossier is unreadable, dossier locked, memory gone, web page failed: the file stays for the next round.
+- Excluding a dossier removes its files, waiting and done (`inbox.findings_remove`).
+
 ## States and the report back
 
 Request lifecycle (file position + notice entry):
@@ -214,7 +227,8 @@ Notice board (`vbkb/tasks/feedback.py`, storage `vbkb/storage/notice_folder.py`)
 | ingest lock | `<work_dir>\running\ingest.lock` | `_Tasks.read` |
 | notices lock | `<work_dir>\running\notices.lock` | `notice_folder` writes |
 | requests | `<inbox>\*.json`, `<inbox>\hub\*.json` | read only |
-| receipts | `<inbox>\_done\`, `<inbox>\hub\_done\` | `inbox.acknowledge` |
+| findings | `<inbox>\findings\*.json` | read only |
+| receipts | `<inbox>\_done\`, `<inbox>\hub\_done\`, `<inbox>\findings\_done\` | `inbox.acknowledge`, `inbox.findings_done` |
 | notice entries | `<inbox>\_notices\<workplace>\anf-<type>-<case>.json` | `feedback.notify` |
 | ledger `once_more` | `id, dossier_id, time, who, request` | `ledger.once_more_enter`; read by `once_more_lines` |
 | ledger attempts | types `case` and `read` | `case_read` |
@@ -249,6 +263,7 @@ Ledger schema: [data-and-storage.md](data-and-storage.md).
 |---|---|
 | `vbkb/flows/requests.py` | serving logic, outcomes, "once more" rule, AI-side state calls |
 | `vbkb/storage/inbox.py` | file layout (`hub`, `_done`, `TIMESTAMP`), parsing, order, acknowledge, `previous_receipt` |
+| `vbkb/tasks/findings_intake.py` | what is taken over from a file with findings, what stays and what goes to `_done` |
 | `vbkb/tasks/feedback.py` | notice states, entry schema, wording selection, tick |
 | `vbkb/storage/notice_folder.py` | notice folder files and lock |
 | `vbkb/flows/run.py` | `find`, `read_again`, `lock_file`, `run_identifier`, `RUN_TYPE_CASE` |

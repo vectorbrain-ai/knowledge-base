@@ -414,6 +414,7 @@ AI_MODULES = frozenset(
         "tasks.document_ai",
         "tasks.key_facts",
         "tasks.parties_ai",
+        "tasks.findings_filter",
         "tasks.calibration",
         "flows.ai_round",
     }

@@ -707,7 +707,7 @@ class _Cycle:
 
     def afterwards(self, book: ledger.Ledger) -> None:
         """The byproducts of the cases read last; without any the overview after a clean-up,
-        otherwise only the customization."""
+        otherwise only what follows the settings."""
         if self.unpublished:
             self.publish(book)
         elif self.cleaned_up:
@@ -715,10 +715,9 @@ class _Cycle:
             with log.by_product(web, __name__, log_as=WEB_OUTPUT), web_output.LOCK:
                 web_output.overview_write(self.round, book=book)
         else:
-            # Without work the overview stays as it is, the customization follows every run.
-            what = wording.text("heartbeat.customization")
-            with log.by_product(what, __name__, log_as="customization"), web_output.LOCK:
-                web_output.customization_write(self.round)
+            # Without work the overview stays as it is.
+            with web_output.LOCK:
+                web_output.settings_write(self.round)
 
 
 def _named(folder: dossier_assignment.Folder) -> str:

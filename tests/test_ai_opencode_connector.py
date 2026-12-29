@@ -95,8 +95,9 @@ def test_settings_model_empty_program_per_system():
     by_key = {s.key: s for s in ai_opencode.CONNECTOR.settings}
     assert all(key.startswith("ai_opencode.") for key in by_key)
     assert by_key["ai_opencode.model"].default == ""
-    for kind in ("initial_fill", "update", "key_facts", "parties", "calibration", "documents"):
-        assert by_key[f"ai_opencode.{kind}.model"].default == ""
+    for step in domain.AiStep:
+        if step is not domain.AiStep.REFILL:
+            assert by_key[f"ai_opencode.{step}.model"].default == ""
     assert by_key["ai_opencode.check.model"].default == ""
     assert by_key["ai_opencode.inquiry.model"].default == ""
     assert "ai_opencode.refill.model" not in by_key and "ai_opencode.hello.model" not in by_key

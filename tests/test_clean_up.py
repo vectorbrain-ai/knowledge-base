@@ -22,7 +22,7 @@ from tests.environment import access
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb.base import clock, files, rel_path_text
-from vbkb.config import module_directory, settings
+from vbkb.config import locations, module_directory, settings
 from vbkb.flows import reconcile, run
 from vbkb.render import wording
 from vbkb.storage import (
@@ -31,6 +31,7 @@ from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
     file_store,
+    inbox,
     ledger,
     manifest,
 )
@@ -512,6 +513,36 @@ def test_case_blocked_afterwards_disappears_in_the_sweep(world):
     assert hall_id not in _stock(world)
     assert (daycare / dossier_sheets.DOCUMENT_INDEX).read_bytes() == daycare_beforehand
     assert len(_stock(world)) == 1
+
+
+def test_findings_of_an_excluded_case_go_waiting_and_done(world):
+    """Those of another dossier stay; one that arrives later goes with the next sweep."""
+    hall = _dossier_id(_hall(world))
+    world.case("1002_Kita", {"Brief.txt": "Brief\n"})
+    daycare = _dossier_id(_read(world, "Projekt", "1002_Kita"))
+    folder = locations.compose(world.round).inbox / inbox.FINDINGS_FOLDER
+    (folder / inbox.DONE).mkdir(parents=True)
+
+    def place() -> None:
+        for dossier_id in (hall, daycare):
+            (folder / f"{dossier_id}_aaaaaa.json").write_text("{}", encoding="utf-8")
+            done = folder / inbox.DONE / f"{dossier_id}_bbbbbb_20300304_102030_123456.json"
+            done.write_text("{}", encoding="utf-8")
+
+    def owners() -> list[str]:
+        return sorted(path.name[:12] for path in folder.rglob("*.json"))
+
+    place()
+    _sweep(world)
+    assert owners() == sorted([hall, hall, daycare, daycare])
+
+    world.locks({"type": "Projekt", "rel_path": "1001_Halle Nord", "identifier": ""})
+    _sweep(world)
+    assert owners() == [daycare, daycare]
+
+    place()
+    _sweep(world)
+    assert owners() == [daycare, daycare]
 
 
 def test_case_excluded_afterwards_bears_the_remark_on_the_page(world):

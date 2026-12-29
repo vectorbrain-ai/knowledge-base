@@ -684,9 +684,16 @@ TEXTS: dict[str, str] = {
     "case_page.excluded_text": (
         "La carpeta ya no se lee. Esta página, las partes y las notas se conservan."
     ),
+    "case_page.box.findings": "Contradicciones abiertas ({count})",
+    "case_page.box.findings_see_also": "véase también {document}",
+    "case_page.box.findings_further_one": (
+        "Hay 1 hallazgo más registrado. Tu IA te lo muestra si se lo pides."
+    ),
+    "case_page.box.findings_further_more": (
+        "Hay {count} hallazgos más registrados. Tu IA te los muestra si se lo pides."
+    ),
     "case_page.box.missing": "Falta",
     "case_page.box.missing_entry": "falta: {entry}",
-    "case_page.box.uncertain": "Incierto",
     "case_page.box.from_notes": "Tomado de las notas",
     "case_page.box.not_adopt": "No incorporado ({count})",
     "case_page.period_from": "desde {date}",
@@ -743,6 +750,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.web_output": "Salida web",
     "heartbeat.clean_up": "Limpieza",
     "heartbeat.quote_search": "Búsqueda de ofertas",
+    "heartbeat.findings": "Hallazgos de los puestos de trabajo",
     "heartbeat.folder_directory": "Directorio de carpetas",
     # --- Reconcile: end (output on the scan computer) -----------------------------------------
     "reconcile.notice.failed": "Conciliación fallida: {reason}",
@@ -1030,6 +1038,7 @@ TEXTS: dict[str, str] = {
     "ai.step.key_facts": "Datos clave",
     "ai.step.documents": "Palabras clave y datos",
     "ai.step.parties": "Partes",
+    "ai.step.findings": "Clasificar las contradicciones",
     "ai.step.calibration": "Calibración",
     "ai.forecast_nothing": "nada abierto",
     "ai.forecast_unknown": (
@@ -1161,7 +1170,6 @@ TEXTS: dict[str, str] = {
     "document_index.files": "{count} archivos",
     # --- AI: page `_Parties.md` ------------------------------------------------------------
     "parties.title": "Partes — {case}",
-    "parties.contradictions": "Contradicciones",
     "parties.without_role": "Sin rol",
     # --- AI: calibration (output on the scan computer) ----------------------------------------
     "calibration.without_manifest": (
@@ -2146,6 +2154,11 @@ TEXTS: dict[str, str] = {
         "Nombre del campo de cabecera que contiene el tipo de caso; las skills dependen de él, "
         "cámbialo solo junto con ellas."
     ),
+    "config.dossier.findings_filter": (
+        "Con tus propias frases: qué se resuelve solo, a partir de qué importe cuenta algo, qué "
+        "temas son importantes. Vacío significa: se muestran todas. Tras un cambio, la IA vuelve a "
+        "clasificar las contradicciones abiertas; para ello no lee documentos."
+    ),
     "config.dossier.refill": (
         "Encargos para volver a rellenar una parte en todos los expedientes terminados. El equipo "
         "de escaneo anota allí la parte una vez y después la IA la escribe de nuevo poco a poco. "
@@ -3031,6 +3044,7 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Carpeta de las páginas web",
     "admin.label.dossier.field_type": "Campo de cabecera del tipo de caso",
+    "admin.label.dossier.findings_filter": "Qué contradicciones se muestran",
     "admin.label.dossier.refill": "Volver a rellenar",
     "admin.label.dossier.refill.part": "Parte del expediente",
     "admin.label.dossier.refill.mark": "Marca",
@@ -4130,7 +4144,8 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.template.replaces": (
         "Esto sustituye todas las secciones, los campos de cabecera y las listas de valores. La"
         " lista de partes y sus listas de valores se conservan. Las palabras clave de la plantilla"
-        " se añaden a las tuyas."
+        " se añaden a las tuyas. Tu texto en «Qué contradicciones se muestran» se conserva; solo si"
+        " está vacío se pone el de la plantilla."
     ),
     "admin.ui.editor.template.dossiers": (
         "Si ya hay expedientes terminados, después de guardar la IA escribe en cada uno todos los "

@@ -7,7 +7,8 @@ another one. Its fields:
 - `title`, `text`: its name and one or two sentences about it.
 - `notes`: a list of sentences to read before it is taken over; may be missing.
 - `settings`: values for all settings in `SETTINGS` and, if wanted, those in `OPTIONAL`, written as
-  in the config; missing fields get their default. Keywords are added to those of the company.
+  in the config; missing fields get their default. Keywords are added to those of the company,
+  the filter text is taken over only where the company has none.
 
 A template with a mistake is left out with a warning in the log.
 """
@@ -21,7 +22,7 @@ from vbkb.config import load, page_shape, registry
 
 FOLDER = Path(__file__).resolve().parent / "templates"
 SETTINGS = (page_shape.PAGE, page_shape.HEADER, page_shape.VALUE_LISTS)
-OPTIONAL = ("features.facts.keywords",)
+OPTIONAL = ("features.facts.keywords", "dossier.findings_filter")
 
 _log = log.logger(__name__)
 

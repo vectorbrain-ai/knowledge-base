@@ -13,23 +13,45 @@ it to `_done\\<case>_<timestamp>.json` beside it; whatever is already gone is ac
 silently. When reading, each request carries the latest receipt of the same file from the
 `_done` beside it (`previous_receipt`); if `_done` is missing, none.
 
+Contradictions and unclear places found at a workstation (`FindingFile`) lie as
+`<inbox>\\<FINDINGS_FOLDER>\\<dossier ID>_<6 hex>.json`, one or many per file; names starting with
+`_` or `.` are provisional. The dossier ID stands in the content too and must be the same: by the
+name the files of a dossier are found again when it is excluded (`findings_remove`).
+
 `pending` only says what lies there, without opening a file: comparing two of its answers shows
-whether a request came in between.
+whether something came in between.
 """
 
 import contextlib
+import dataclasses
 import json
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from vbkb import domain
-from vbkb.base import clock, files
+from vbkb.base import clock, files, log
 
 EXTENSION = ".json"
 DOSSIER_FOLDER = "hub"
+FINDINGS_FOLDER = "findings"
 DONE = "_done"
 TIMESTAMP = "%Y%m%d_%H%M%S_%f"
+
+_log = log.logger(__name__)
+
+
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class FindingFile:
+    """A file with contradictions as they stand there (unchecked). Without `dossier_id` the file
+    is unusable."""
+
+    file: str
+    dossier_id: str | None = None
+    computer: str | None = None
+    time: datetime | None = None
+    findings: tuple[Any, ...] = ()
 
 
 def requests(inbox: Path, kind: domain.RequestType) -> list[domain.Request]:
@@ -48,13 +70,15 @@ def requests(inbox: Path, kind: domain.RequestType) -> list[domain.Request]:
 
 
 def pending(inbox: Path) -> frozenset[tuple[str, str, int]]:
-    """What lies there of both kinds: kind, file name and time of change (ns), so that the same
-    request asked again counts as another one."""
+    """What lies there, requests of both kinds and contradictions: kind, file name, time of change
+    (ns), so that the same request asked again counts as another one."""
+    lying = {str(kind): _entries(_folder(inbox, kind)) for kind in domain.RequestType}
+    lying[FINDINGS_FOLDER] = _finding_entries(inbox)
     found = set()
-    for kind in domain.RequestType:
-        for entry in _entries(_folder(inbox, kind)):
+    for kind, entries in lying.items():
+        for entry in entries:
             with contextlib.suppress(FileNotFoundError):  # taken away since the list
-                found.add((str(kind), entry.name, entry.stat().st_mtime_ns))
+                found.add((kind, entry.name, entry.stat().st_mtime_ns))
     return frozenset(found)
 
 
@@ -66,18 +90,99 @@ def next_request(inbox: Path, kind: domain.RequestType) -> domain.Request | None
 
 def acknowledge(inbox: Path, request: domain.Request) -> None:
     """Moves the request to `_done` beside it; one that has already been taken away is silent."""
-    folder = _folder(inbox, request.type)
-    case = request.file[: -len(EXTENSION)]
+    _to_done(_folder(inbox, request.type), request.file)
+
+
+# --- Contradictions of the workstations -------------------------------------------------------
+
+
+def findings(inbox: Path) -> list[FindingFile]:
+    """The files with contradictions, oldest first; those without a time before all others.
+
+    One that is not readable now (locked) stays out with a warning and costs the others nothing;
+    if the folder cannot be listed, that is an `OSError`."""
+    folder = Path(inbox) / FINDINGS_FOLDER
+    was_read = (_findings_read(folder, entry.name) for entry in _finding_entries(inbox))
+    return sorted(
+        (file for file in was_read if file is not None),
+        key=lambda file: (file.time is not None, file.time or datetime.min, file.file),
+    )
+
+
+def findings_done(inbox: Path, file: FindingFile) -> None:
+    """Moves the file to `_done` beside it; one that has already been taken away is silent."""
+    _to_done(Path(inbox) / FINDINGS_FOLDER, file.file)
+
+
+def findings_remove(inbox: Path, dossier_id: str) -> bool:
+    """Deletes the files of this dossier, waiting and done; `True` if there was one."""
+    folder = Path(inbox) / FINDINGS_FOLDER
+    removed = False
+    for place in (folder, folder / DONE):
+        for name in _file_names(place):
+            if name.startswith(f"{dossier_id}_"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(files.long(place / name))
+                    removed = True
+    return removed
+
+
+def _finding_entries(inbox: Path) -> list[os.DirEntry[str]]:
+    entries = _entries(Path(inbox) / FINDINGS_FOLDER)
+    return [entry for entry in entries if not entry.name.startswith(".")]
+
+
+def _findings_read(folder: Path, name: str) -> FindingFile | None:
+    """`None` if the file is not readable now or was taken away."""
+    try:
+        data = files.read_bytes(folder / name)
+    except OSError as error:
+        _log.warning("Findings %s not readable, they stay (%s)", name, log.error_text(error))
+        return None
+    if data is None:
+        return None
+    try:
+        value = json.loads(data.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        return FindingFile(file=name)
+    if not isinstance(value, dict) or not isinstance(value.get("findings"), list):
+        return FindingFile(file=name)
+    dossier_id = value.get("dossier_id")
+    if not _is_text(dossier_id) or not name.startswith(f"{dossier_id}_"):
+        return FindingFile(file=name)
+    return FindingFile(
+        file=name,
+        dossier_id=dossier_id,
+        computer=_text_or_none(value.get("computer")),
+        time=_time(value.get("time")),
+        findings=tuple(value["findings"]),
+    )
+
+
+# --- Files -------------------------------------------------------------------------------------
+
+
+def _to_done(folder: Path, name: str) -> None:
     target_folder = folder / DONE
     try:
         os.mkdir(files.long(target_folder))
     except FileExistsError:
         pass
-    target = target_folder / f"{case}_{clock.now().strftime(TIMESTAMP)}{EXTENSION}"
+    stem = name[: -len(EXTENSION)]
+    target = target_folder / f"{stem}_{clock.now().strftime(TIMESTAMP)}{EXTENSION}"
     try:
-        os.replace(files.long(folder / request.file), files.long(target))
+        os.replace(files.long(folder / name), files.long(target))
     except FileNotFoundError:
         pass
+
+
+def _file_names(folder: Path) -> list[str]:
+    """The names of all files in the folder; without the folder none."""
+    try:
+        with os.scandir(files.long(folder)) as entries:
+            return [entry.name for entry in entries if entry.is_file()]
+    except FileNotFoundError:
+        return []
 
 
 def _folder(inbox: Path, kind: domain.RequestType) -> Path:
@@ -106,12 +211,9 @@ def _receipts(done: Path) -> dict[str, datetime]:
     with `_` in its name is recognized correctly; other names do not count."""
     parts_in_stamp = TIMESTAMP.count("_") + 1
     newest: dict[str, datetime] = {}
-    try:
-        with os.scandir(files.long(done)) as entries:
-            names = [e.name for e in entries if e.name.endswith(EXTENSION) and e.is_file()]
-    except FileNotFoundError:
-        return {}
-    for name in names:
+    for name in _file_names(done):
+        if not name.endswith(EXTENSION):
+            continue
         parts = name[: -len(EXTENSION)].rsplit("_", parts_in_stamp)
         if len(parts) != parts_in_stamp + 1 or not parts[0]:
             continue
@@ -169,8 +271,8 @@ def _time(value: object) -> datetime | None:
         return None
     try:
         moment = datetime.fromisoformat(value.strip())
-    except ValueError:
+        if moment.tzinfo is not None:
+            moment = moment.astimezone().replace(tzinfo=None)
+    except (ValueError, OSError, OverflowError):  # the last two: outside what the system converts
         return None
-    if moment.tzinfo is not None:
-        moment = moment.astimezone().replace(tzinfo=None)
     return moment

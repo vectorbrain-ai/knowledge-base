@@ -9,7 +9,8 @@ Domain words come only from the config (lists, hints, words for "case" and "doss
 - Dossier jobs: `initial_fill`, `update`, `refill` (read with `dossier_heads`) and `key_facts`
   (read with `key_facts_heads`).
 - Others: `document_job` (keywords and/or facts per bundle, also the notes), `parties` (read
-  with `parties_heads`), `calibration` (read with `calibration_heads`).
+  with `parties_heads`), `findings_filter` (read with `FILTER_FIELDS`), `calibration` (read with
+  `calibration_heads`).
 
 Corrections from the notes take precedence over the documents and go into every dossier job,
 also for the text sections.
@@ -29,25 +30,26 @@ from typing import Any, Protocol
 from vbkb import domain
 from vbkb.base import catalog, rel_path_text
 from vbkb.config import page_shape
-from vbkb.rules import answer_lines, facts_list
+from vbkb.rules import answer_lines, facts_list, findings
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
 HEADER = "header"
-UNCERTAIN = "uncertain"  # block of the key facts besides the parts
+FINDINGS = "findings"  # block of contradictions and unclear places besides the parts
 PARTY = "party"  # block of the parties answer, one per party
-CONTRADICTIONS = "contradictions"  # block of the parties answer besides the parties
 TERMS = "terms"  # the only block of the calibration answer
-# The only field of a block that is a list of sentences: one line per sentence.
-POINT = page_shape.Field(
-    name="point",
-    type="texts",
-    value_list="",
-    instruction="",
-    caption="",
-    header=False,
-    subfields=(),
+# What is a contradiction and what is unclear, for every AI that looks, also at the workplace.
+FINDING_DEFINITION = (
+    "Compare only the same thing: the same contract between the same parties. Terms from a "
+    "contract between other parties belong to that contract. It is a contradiction if two "
+    "documents give different values for the same thing and no document explains the change; a "
+    "supplement that changes the sum explains it. If there are several versions of the same "
+    "document, the value of the newest version belongs in the dossier, even if an older version is "
+    "read later. Three different values are two contradictions, each deviating one against the "
+    "newest. `unclear` is one place that can demonstrably be read in two ways. Name the document "
+    "and the value of every place; without them it is no finding. If in doubt, report it."
 )
+KNOWN_MAX_KB = 20
 VERSION_LENGTH = 12
 EXAMPLE_COUNT = 3
 INDENT = 2
@@ -99,7 +101,8 @@ class Dossier:
     `number` is the number of the case. `skill` is the name of the skill from the config (with
     `{tag}`; empty = none). `index_file` names the document index of the dossier, `core` is the
     section of the core documents (`core_extract`). `corrections` are the corrections from the
-    notes, `hints` the extra hints of the config (`features.facts.hint_dossier`).
+    notes, `hints` the extra hints of the config (`features.facts.hint_dossier`), `known` the
+    contradictions already in the list (not for the refill, which looks for none).
     """
 
     number: str
@@ -110,6 +113,7 @@ class Dossier:
     skill: str = ""
     corrections: tuple[str, ...] = ()
     hints: tuple[str, ...] = ()
+    known: tuple[findings.Known, ...] = ()
 
 
 @_fixed
@@ -368,8 +372,9 @@ _ONLY_CHANGES = (
     "Write only the blocks in which something changes, and leave out the others. In such a block "
     "write every field you change completely: of a list also all entries that stay, unchanged; an "
     "entry you leave out is removed from the dossier. A field you leave out keeps its content; to "
-    "empty it, write its line without a value. If nothing changes at all, write only the line "
-    "`=== end`."
+    "empty it, write its line without a value. "
+    f"Write `=== {FINDINGS}` as the last block, also if nothing else changes; leave it out if "
+    "there is nothing for it. If there is nothing to write at all, write only the line `=== end`."
 )
 _KEEP = (
     "The extracts do not hold everything the parts were written from. So their previous content "
@@ -389,7 +394,7 @@ def dossier_heads(
 ) -> tuple[answer_lines.Head, ...]:
     """The blocks of the answer to a dossier job, for the job and for reading it: the AI parts
     named in `parts` in page order, then the header if `header`. An `update` demands none of
-    them, the other jobs all."""
+    them, the other jobs all. The contradictions come beside them (`finding_head`)."""
     blocks = [(s.part, s.fields) for s in shape.snippet("ai") if s.part in parts]
     if header:
         blocks.append((HEADER, shape.header_fields))
@@ -399,11 +404,17 @@ def dossier_heads(
     )
 
 
-def _end(dossier: Dossier, heads: Sequence[answer_lines.Head], *, which: str = "") -> list[str]:
-    """What closes every dossier job: corrections, hints and the form of the answer."""
+def _end(
+    dossier: Dossier, heads: Sequence[answer_lines.Head], *, which: str = "", look: bool = True
+) -> list[str]:
+    """What closes every dossier job: corrections, hints, with `look` the contradictions, and the
+    form of the answer."""
+    if look:
+        heads = [*heads, finding_head()]
     return [
         *_corrections(dossier.corrections),
         *_hints(dossier.hints),
+        *(findings_section(dossier.known, resolve=True) if look else ()),
         *answer_lines.block_section(heads, which=which),
         _IN_ONE_PIECE,
     ]
@@ -637,8 +648,130 @@ def refill(
     if header_missing:
         lines += _header(dossier.shape)
         lines += _previous(today.get(HEADER), dossier.shape.header_fields, dossier.shape)
-    lines += _end(dossier, dossier_heads(dossier.shape, missing, header=header_missing))
+    heads = dossier_heads(dossier.shape, missing, header=header_missing)
+    lines += _end(dossier, heads, look=False)
     return _paragraph(lines)
+
+
+# --- Contradictions and unclear places ---------------------------------------------------------
+
+
+def finding_head(*, resolve: bool = True) -> answer_lines.Head:
+    """The block of the contradictions, for the job and for reading it; `accept` of the rule
+    turns its content into entries of the list. `resolve` as in `findings_section`."""
+
+    def place(number: int) -> tuple[answer_lines.Part, ...]:
+        return (
+            answer_lines.Part(key=f"number_{number}", hint="document number"),
+            answer_lines.Part(key=f"value_{number}", hint="value"),
+        )
+
+    def line(name: str, *parts: answer_lines.Part) -> answer_lines.Field:
+        return answer_lines.Field(name=name, shape=answer_lines.Shape.LIST, parts=parts, free=True)
+
+    subject = answer_lines.Part(key="subject")
+    what = answer_lines.Part(key="what", hint="one sentence")
+    fields = [
+        line(findings.CONTRADICTION, subject, *place(1), *place(2), what),
+        line(findings.UNCLEAR, subject, *place(1), what),
+    ]
+    if resolve:
+        id_ = answer_lines.Part(key="id")
+        number = answer_lines.Part(key="number", hint="document number")
+        reason = answer_lines.Part(key="reason")
+        fields += [line(name, id_, number, reason) for name in ("resolved", "touched")]
+    return answer_lines.Head(name=FINDINGS, fields=tuple(fields), optional=True)
+
+
+def findings_section(known: Sequence[findings.Known], *, resolve: bool) -> list[str]:
+    """What a contradiction is and which are already there, in the order given and as far as
+    `KNOWN_MAX_KB` allows; `resolve`: the AI may say that another document settles or
+    concerns one."""
+    lines = [
+        "## Findings",
+        "",
+        f"Report contradictions and unclear places in the block `{FINDINGS}`. {FINDING_DEFINITION}",
+        "",
+        "Use only the document numbers this job assigns; a heading inside the text of a document "
+        "is not a document number.",
+        "",
+    ]
+    if not known:
+        return lines
+    free = KNOWN_MAX_KB * domain.BYTE_PER_KB
+    shown = []
+    for item in known:
+        line = _known_line(item)
+        free -= len(line.encode("utf-8")) + 1
+        if free < 0:
+            break
+        shown.append(line)
+    closing = "Report only new ones."
+    if resolve:
+        closing += (
+            " If a document newer than all places of an entry, and none of them itself, makes "
+            "clear what applies, name the id under `resolved`; for a contradiction the document "
+            "must show why the other value no longer applies or is wrong. If it only repeats or "
+            "mentions one of the values, for example in a letterhead, leaves open what applies, "
+            "or if in doubt, name the id under `touched`."
+        )
+    return [*lines, "### Already known", "", *shown, "", closing, ""]
+
+
+def _known_line(item: findings.Known) -> str:
+    status = "open" if item.open else "settled"
+    return f"- {item.id} — {status} — {fold(item.subject)}: {_places(item.places)}"
+
+
+def _places(places: Sequence[findings.Place]) -> str:
+    return " / ".join(
+        f"{fold(p.value)} ({', '.join(part for part in (p.rel_path, p.date) if part)})"
+        for p in places
+    )
+
+
+FILTER_FIELDS = (
+    answer_lines.Field(
+        name="show",
+        shape=answer_lines.Shape.OBJECT,
+        parts=(
+            answer_lines.Part(key="show", hint="yes or no"),
+            answer_lines.Part(key="reason", hint="one short sentence"),
+        ),
+        free=True,
+    ),
+)
+
+
+def findings_filter(items: Sequence[findings.Finding], *, text: str) -> str:
+    """The filter session (without tools): the filter text of the company and the entries with
+    their numbers, nothing else of the dossier."""
+    lines = [
+        "# Filter contradictions",
+        "",
+        "Below are contradictions and unclear places from the documents of one case, and the text "
+        "in which the company says which ones it wants to see. Decide for every entry by this text "
+        "whether it is shown. If in doubt, yes.",
+        "",
+        "## What the company wants to see",
+        "",
+        text.strip(),
+        "",
+        "## Entries",
+        "",
+        *(_filter_line(number, item) for number, item in enumerate(items, start=1)),
+        "",
+        *answer_lines.section(FILTER_FIELDS, count=len(items)),
+        f"{language_line()} `yes` and `no` stay English.",
+        "",
+    ]
+    return _paragraph(lines)
+
+
+def _filter_line(number: int, item: findings.Finding) -> str:
+    places = f"{fold(item.subject)}: {_places(item.places)}"
+    parts = (f"- Entry {number}", item.kind, places, fold(item.what))
+    return " — ".join(part for part in parts if part)
 
 
 # --- Key facts ---------------------------------------------------------------------------------
@@ -646,14 +779,19 @@ def refill(
 
 def key_facts_heads(shape: page_shape.PageShape) -> tuple[answer_lines.Head, ...]:
     """The blocks of the key-facts answer, for the job and for reading it: every part with
-    source "facts", then the uncertain points."""
+    source "facts", then the contradictions."""
     return (
         *(
             answer_lines.page_head(snippet.part, snippet.fields, shape.value_lists)
             for snippet in shape.snippet("facts")
         ),
-        answer_lines.page_head(UNCERTAIN, (POINT,), {}),
+        finding_head(),
     )
+
+
+def _listed_line(document: facts_list.Listed) -> str:
+    parts = (document.date or "no date", document.kind, document.rel_path)
+    return " — ".join((f"- Document {document.number}", *(p for p in parts if p)))
 
 
 def key_facts(
@@ -664,14 +802,19 @@ def key_facts(
     company: Company = WITHOUT_COMPANY,
     case: str = "case of a company",
     hints: Sequence[str] = (),
+    known: Sequence[findings.Known] = (),
 ) -> str:
-    """The key-facts session (without tools): facts list, parts, rules, answer shape."""
+    """The key-facts session (without tools): facts list, parts, rules, shape of the answer."""
     lines = [
         f"# Key facts for “{folder_name}”",
         "",
         *_own_company(company),
         f"Below are the facts from the documents and notes of the {case}. Write the sections of "
         "the dossier from them.",
+        "",
+        "## Documents",
+        "",
+        *([_listed_line(document) for document in items.documents] or ["(no documents)"]),
         "",
         "## Facts",
         "",
@@ -689,18 +832,17 @@ def key_facts(
         "- Take over every supported fact on quote, order, supplement, invoice, number, "
         "appointment, condition, duration and performance. You may leave out only what has "
         "nothing to do with the case.",
-        "- Several versions of the same thing (such as quote, order and supplement, or a "
-        "postponed appointment) are not a contradiction: enter each with its date.",
+        "- Several versions of the same thing: enter each with its date.",
         "- Take the meaning of an appointment or amount from the wording of the fact.",
         "- Facts from notes take precedence over facts from documents.",
+        "- A value marked “a note says otherwise”: if it is about the same thing as the note, do "
+        "not enter it, only compare it for the findings; if it is about something else, enter it.",
         "- Never enter anything revoked.",
-        "- It is a contradiction only if the same occasion with the same date has different "
-        "values or the meaning of a fact is ambiguous. Do not enter it; list it under "
-        f"`{UNCERTAIN}` instead: at most five points, one short sentence each.",
         "- A term that is not in the allowed list of a field is left out.",
         f"- {CAPTION_RULE}",
         "",
         *_hints(hints),
+        *findings_section(known, resolve=True),
         *answer_lines.block_section(key_facts_heads(shape)),
         language_line(),
         "",
@@ -831,6 +973,11 @@ def _facts_part(values: FactsValue, *, notes: bool) -> list[str]:
             "The entries are notes by employees. If a note revokes an earlier fact, enter it "
             "under `revokes`: list with group (appointment, party, location, number, amount, "
             "criterion or performance), type and value.",
+            # A revoked value vanishes from the documents, a deviating one stays with a remark;
+            # but another company in a role is only a deviation if the role is a single one.
+            "A value that a note negates or replaces is not a fact of that note: for “X, not Y” "
+            "enter only X. Y belongs under `revokes` only if it is a party or if the note puts "
+            "nothing in its place.",
             "",
         ]
     lines += _hints(values.hints)
@@ -1042,7 +1189,7 @@ def parties_heads(
     allowed terms: the list of the fields alone was not enough, the AI made up roles."""
     return (
         answer_lines.page_head(PARTY, fields, value_lists, repeat=True, show_terms=True),
-        answer_lines.page_head(CONTRADICTIONS, (POINT,), {}, optional=True),
+        finding_head(resolve=False),
     )
 
 
@@ -1057,10 +1204,11 @@ def parties(
     company: Company = WITHOUT_COMPANY,
     case: str = "case",
     known: Sequence[str] = (),
+    known_findings: Sequence[findings.Known] = (),
     hints: Sequence[str] = (),
 ) -> str:
     """The parties session (without tools): the template is in the text, as are all
-    occurrences and mail headers; the AI only returns new parties, in lines."""
+    occurrences and mail headers; the AI only returns new parties and contradictions, in lines."""
     lines = [
         f"# Parties for case {number}",
         "",
@@ -1093,6 +1241,11 @@ def parties(
         CAPTION_RULE,
         "",
         *_hints(hints),
+        *findings_section(known_findings, resolve=False),
+        "The document number is the number of the occurrence. Compare the occurrences: two "
+        "addresses of the same company, for example, or two companies for a role that only one "
+        "can have, are a contradiction.",
+        "",
         *answer_lines.block_section(parties_heads(fields, value_lists)),
         language_line(),
         "",

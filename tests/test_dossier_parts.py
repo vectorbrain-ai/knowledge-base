@@ -176,7 +176,6 @@ def test_full_state_with_all_fields_is_valid(tmp_path):
         change_until="2026-12-05T14:30",
         facts_fingerprint=CHECK_B,
         facts_missing=["missing: Auftraggeber"],
-        facts_uncertain=[],
         facts_from_notes=None,
         facts_not_adopt=["x"],
         rewrite=["header"],
@@ -285,6 +284,16 @@ def test_part_names_are_checked(tmp_path, name):
         dossier_parts.change(dossier, lambda _: dossier_parts.Change(parts={name: {}}))
     with pytest.raises(ValueError):
         dossier_parts.change(dossier, lambda _: None, names=[name])
+
+
+def test_findings_are_a_reserved_json_part(tmp_path):
+    dossier = _create(tmp_path)
+    name = dossier_parts.FINDINGS
+    assert name == "findings" and name in dossier_parts.RESERVED
+    content = {"findings": [{"id": "a3f9c1"}]}
+    dossier_parts.change(dossier, lambda _: dossier_parts.Change(parts={name: content}))
+    assert (dossier / "_Parts" / "findings.json").is_file()
+    assert dossier_parts.read(dossier, [name]).parts == {name: content}
 
 
 def test_locked_snippet_raises(tmp_path):
@@ -413,7 +422,7 @@ def test_part_none_deletes_the_file(tmp_path):
 
 def test_inventory_header_and_parties(tmp_path):
     dossier = _create(tmp_path)
-    items = {"parties": [{"role": ["Auftraggeber"], "company": "Muster"}], "contradictions": []}
+    items = {"parties": [{"role": ["Auftraggeber"], "company": "Muster"}]}
     parts = dossier_parts.change(
         dossier,
         lambda _: dossier_parts.Change(

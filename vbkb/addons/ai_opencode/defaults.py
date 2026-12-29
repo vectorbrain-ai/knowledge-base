@@ -26,6 +26,7 @@ REFILL = "refill"
 KEY_FACTS = "key_facts"
 DOCUMENTS = "documents"
 PARTIES = "parties"
+FINDINGS = "findings"
 CALIBRATION = "calibration"
 HELLO = "hello"
 # Task type for add-ons: judge a foreign text without tools (no dossier, no step)
@@ -39,6 +40,7 @@ OWN_SETTING = (
     UPDATE,
     KEY_FACTS,
     PARTIES,
+    FINDINGS,
     CALIBRATION,
     DOCUMENTS,
     CHECK,

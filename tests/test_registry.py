@@ -614,6 +614,11 @@ def test_facts_values_in_the_registry_with_the_defaults_of_the_features():
         assert registry.ENTRIES[f"features.facts.{name}"].type is registry.Type.ITEMS, name
 
 
+def test_filter_text_is_free_and_empty_by_default():
+    entry = registry.ENTRIES["dossier.findings_filter"]
+    assert entry.type is registry.Type.TEXT and entry.default == ""
+
+
 def test_lists_of_numbers_and_dates_have_their_own_types():
     assert registry.ENTRIES["times.rest_days"].type is registry.Type.FIGURE_LIST
     assert registry.ENTRIES["times.legacy_rest_days"].type is registry.Type.FIGURE_LIST

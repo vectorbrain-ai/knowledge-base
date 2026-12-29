@@ -1277,6 +1277,93 @@ def test_wording_survives_the_way_through_the_lines(value):
     assert _form(ENTRIES, [{"what": value}]) == [{"what": value}]
 
 
+# --- A block beside the others ---------------------------------------------------------------
+
+REMARKS = answer_lines.Head(
+    name="remarks",
+    fields=(Field(name="remark", shape=Shape.LIST, parts=(Part(key="a"), Part(key="b"))),),
+    optional=True,
+)
+OTHERS = [answer_lines.Head(name=n, fields=(Field(name=f"{n}_fact"),)) for n in ("one", "two")]
+
+
+def _beside(*lines):
+    return answer_lines.read_beside("\n".join(lines), OTHERS, REMARKS)
+
+
+def test_block_beside_is_read_apart_wherever_it_stands():
+    lines = ["=== one", "one_fact: a", "=== remarks", "remark: x | y", "=== two", "two_fact: b"]
+    blocks, beside = _beside(*lines, "=== end")
+    assert [(b.name, b.data, b.damaged) for b in blocks.blocks] == [
+        ("one", {"one_fact": "a"}, False),
+        ("two", {"two_fact": "b"}, False),
+    ]
+    assert not blocks.unreadable and not blocks.misplaced and blocks.end
+    assert beside.of("remarks") == ({"remark": [{"a": "x", "b": "y"}]},) and beside.end
+
+
+def test_without_the_block_beside_everything_is_as_usual():
+    lines = ["=== one", "one_fact: a", "loose", "=== two", "two_fact: b"]
+    blocks, beside = _beside(*lines)
+    assert blocks == answer_lines.read_blocks("\n".join(lines), OTHERS)
+    assert not beside.blocks and not beside.unreadable
+
+
+def test_block_before_a_broken_off_one_beside_is_whole():
+    blocks, beside = _beside("=== one", "one_fact: a", "=== remarks", "remark: x | y", "remark: z")
+    assert blocks.of("one") == ({"one_fact": "a"},) and blocks.missing == ("two",)
+    assert (blocks.cut_off, blocks.end, blocks.unreadable) == ("remarks", False, 0)
+    assert beside.of("remarks") == ({"remark": [{"a": "x", "b": "y"}]},) and beside.unreadable == 1
+
+
+@pytest.mark.parametrize(
+    "line", ["two_fact: b", "### two_fact: b", "=== twoo", "=== two: b", "=== three"]
+)
+def test_block_beside_swallows_nothing_of_the_others(line):
+    blocks, _ = _beside("=== one", "one_fact: a", "=== remarks", line, "two_fact: b", "=== end")
+    assert blocks.misplaced and blocks.missing == ("two",)
+
+
+def test_line_of_the_block_beside_opens_it_without_its_head():
+    blocks, beside = _beside("=== one", "one_fact: a", "remark: x | y", "loose", "remark: z")
+    [block] = blocks.blocks
+    assert (block.data, block.damaged, blocks.cut_off) == ({"one_fact": "a"}, False, "remarks")
+    assert beside.of("remarks") == ({"remark": [{"a": "x", "b": "y"}]},) and beside.unreadable == 2
+
+
+def test_open_block_goes_on_behind_a_line_of_the_block_beside():
+    lines = ["remark: x | y", "remark: v | w", "one_fact: a", "=== two", "two_fact: b", "=== end"]
+    blocks, beside = _beside("=== one", *lines)
+    assert [(b.data, b.damaged) for b in blocks.blocks] == [
+        ({"one_fact": "a"}, False),
+        ({"two_fact": "b"}, False),
+    ]
+    assert not blocks.misplaced and blocks.end
+    assert beside.of("remarks") == ({"remark": [{"a": "x", "b": "y"}, {"a": "v", "b": "w"}]},)
+
+
+def test_loose_line_behind_a_line_of_the_block_beside_may_belong_to_the_open_block():
+    blocks, _ = _beside("=== one", "remark: x | y", "loose", "one_fact: a", "=== end")
+    assert blocks.misplaced
+
+
+def test_line_of_the_block_beside_behind_the_closing_line_opens_nothing():
+    blocks, beside = _beside("=== end", "remark: x | y")
+    assert blocks.end and not beside.blocks
+
+
+def test_unusable_head_with_a_fact_of_the_others_does_not_open_the_block_beside():
+    blocks, beside = _beside("=== one", "=== two_fact: b", "remark: x | y", "=== end")
+    assert blocks.misplaced
+    assert beside.of("remarks") == ({"remark": [{"a": "x", "b": "y"}]},)
+
+
+def test_paragraph_with_the_name_of_the_block_beside_still_damages_a_block():
+    blocks, _ = _beside("=== one", "one_fact: a", "Remarks: a second paragraph", "=== end")
+    [block] = blocks.blocks
+    assert block.damaged
+
+
 # --- A block of free text --------------------------------------------------------------------
 
 FILES = answer_lines.Head(

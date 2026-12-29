@@ -191,7 +191,9 @@ unreadable files together: one message, one question. Only on yes request a deep
 back: administrator.
 
 **Working on one known case, work with its full texts.** The case page is for finding the case and for
-an overview; what counts in detail stands in the documents ("Find a document").
+an overview; what counts in detail stands in the documents ("Find a document"). Which of their
+values contradict each other, and what was decided about it, the skill `vbkb-findings` tells you: load it
+before you work with the documents of a case.
 
 **No written dossier.** `_Project.md` then has the line "Not prepared yet …" ("Noch nicht aufbereitet
 …", "Aún sin preparar …") and no sections. That is no fault, and with an old case it can stay that

@@ -704,9 +704,16 @@ TEXTS: dict[str, str] = {
         "Der Ordner wird nicht mehr eingelesen. "
         "Diese Seite, die Teile und die Notizen bleiben erhalten."
     ),
+    "case_page.box.findings": "Offene Widersprüche ({count})",
+    "case_page.box.findings_see_also": "siehe auch {document}",
+    "case_page.box.findings_further_one": (
+        "1 weiterer Befund ist festgehalten. Ihre KI zeigt ihn auf Nachfrage."
+    ),
+    "case_page.box.findings_further_more": (
+        "{count} weitere Befunde sind festgehalten. Ihre KI zeigt sie auf Nachfrage."
+    ),
     "case_page.box.missing": "Fehlt",
     "case_page.box.missing_entry": "fehlt: {entry}",
-    "case_page.box.uncertain": "Unsicher",
     "case_page.box.from_notes": "Aus den Notizen übernommen",
     "case_page.box.not_adopt": "Nicht übernommen ({count})",
     "case_page.period_from": "ab {date}",
@@ -763,6 +770,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.web_output": "Webausgabe",
     "heartbeat.clean_up": "Aufräumen",
     "heartbeat.quote_search": "Angebotssuche",
+    "heartbeat.findings": "Befunde vom Arbeitsplatz",
     "heartbeat.folder_directory": "Ordnerverzeichnis",
     # --- Abgleich: Ende (Ausgabe am Scan-Rechner) ---------------------------------------------
     "reconcile.notice.failed": "Abgleich gescheitert: {reason}",
@@ -1054,6 +1062,7 @@ TEXTS: dict[str, str] = {
     "ai.step.key_facts": "Grundangaben",
     "ai.step.documents": "Stichwörter und Angaben",
     "ai.step.parties": "Beteiligte",
+    "ai.step.findings": "Widersprüche einordnen",
     "ai.step.calibration": "Kalibrierung",
     "ai.forecast_nothing": "nichts offen",
     "ai.forecast_unknown": (
@@ -1184,7 +1193,6 @@ TEXTS: dict[str, str] = {
     "document_index.files": "{count} Dateien",
     # --- KI: Seite `_Parties.md` ----------------------------------------------------------
     "parties.title": "Beteiligte — {case}",
-    "parties.contradictions": "Widersprüche",
     "parties.without_role": "Ohne Rolle",
     # --- KI: Kalibrierung (Ausgabe am Scan-Rechner) ------------------------------------------
     "calibration.without_manifest": "Zu diesem Vorgang gibt es keine Karte — erst einlesen. Die KI "
@@ -2110,6 +2118,11 @@ TEXTS: dict[str, str] = {
     "config.dossier.field_type": (
         "Name des Kopffelds mit der Vorgangsart; hängt an den Skills, nur gemeinsam ändern."
     ),
+    "config.dossier.findings_filter": (
+        "In eigenen Sätzen: was sich von selbst erledigt, ab welchem Betrag etwas zählt, welche "
+        "Themen wichtig sind. Leer heißt: alle werden angezeigt. Nach einer Änderung ordnet die KI "
+        "die offenen Widersprüche neu ein, Dokumente liest sie dafür nicht."
+    ),
     "config.dossier.refill": (
         "Aufträge, einen Teil in allen fertigen Akten neu zu befüllen. Der Scan-Rechner merkt den "
         "Teil dort einmal vor, danach schreibt die KI ihn nach und nach neu. Bis dahin bleibt der "
@@ -2966,6 +2979,7 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Ordner der Webseiten",
     "admin.label.dossier.field_type": "Kopffeld der Vorgangsart",
+    "admin.label.dossier.findings_filter": "Welche Widersprüche angezeigt werden",
     "admin.label.dossier.refill": "Neu befüllen",
     "admin.label.dossier.refill.part": "Teil der Akte",
     "admin.label.dossier.refill.mark": "Kennzeichen",
@@ -4062,7 +4076,9 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.template.ask": "Aufbau „{{name}}“ übernehmen?",
     "admin.ui.editor.template.replaces": (
         "Das ersetzt alle Abschnitte, Kopffelder und Wertelisten. Die Beteiligtenliste und ihre"
-        " Wertelisten bleiben. Schlüsselwörter der Vorlage kommen zu Ihren hinzu."
+        " Wertelisten bleiben. Schlüsselwörter der Vorlage kommen zu Ihren hinzu. Ihr Text unter"
+        " „Welche Widersprüche angezeigt werden“ bleibt; nur wenn dort nichts steht, kommt der Text"
+        " der Vorlage hinein."
     ),
     "admin.ui.editor.template.dossiers": (
         "Gibt es schon fertige Akten, schreibt die KI nach dem Speichern in jeder davon alle neuen "

@@ -25,7 +25,7 @@ from vbkb.render.wording import de as wording_de
 from vbkb.render.wording import en as wording_en
 from vbkb.render.wording import en_gb as wording_en_gb
 from vbkb.render.wording import es as wording_es
-from vbkb.rules import change, document_rule, word_places
+from vbkb.rules import change, document_rule, findings, word_places
 from vbkb.storage import (
     ai_cache,
     ai_ledger,
@@ -36,7 +36,7 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import document_ai, dossier_assignment, task_list
+from vbkb.tasks import document_ai, dossier_assignment, dossier_publish, task_list
 
 TYPE = "Projekt"
 CHANGE = datetime(2026, 11, 20, 9, 0)
@@ -1540,7 +1540,7 @@ def test_documents_read_the_notes_of_the_dossier(world):
     world.dossier()
     world.file("D/a.txt", "Lieferung am 10.12.2026")
     world.notes(NOTES)
-    [note] = human_task.note_read(world.folder(), task_list.notes_blocks())
+    [note] = human_task.note_read(world.folder(), dossier_publish.notes_blocks())
     revoke = {"revokes": [{"group": "appointment", "type": "Lieferung", "value": "2026-12-10"}]}
     world.run(regular(), regular(facts=revoke))
     note_job = world.jobs[1]
@@ -1552,6 +1552,49 @@ def test_documents_read_the_notes_of_the_dossier(world):
     assert len(world.jobs) == 2
 
 
+def test_only_lines_that_are_facts_are_read_and_without_their_mark(world):
+    world.dossier(keywords_read=True)
+    lines = (
+        "- 2026-12-03 10:00 Müller: [b00000?] wieder offen",
+        "- 2026-12-02 10:00 Müller: [c00000-] ist egal",
+        "- 2026-12-01 11:00 Müller: [a3f9c1] Lieferung am 10.12.2026",
+        "- 2026-12-01 10:00 Müller: [b00000] Abnahme am 11.12.2026",
+        "- 2026-12-01 09:00 Müller: [d00000]",
+    )
+    world.notes("# Notizen\n\n## Änderungen an der Akte\n\n" + "\n".join(lines) + "\n")
+    notes = human_task.note_read(world.folder(), dossier_publish.notes_blocks())
+    world.run()
+    [job] = world.jobs
+    assert "Lieferung am 10.12.2026" in job and "[a3f9c1" not in job
+    assert not any(text in job for text in ("wieder offen", "ist egal", "Abnahme am"))
+    assert set(world.facts()) == {notes[2].checksum}
+    items = task_list.build(world.round, world.book, now=NIGHT, switch=_switch(VALUES))
+    assert domain.AiStep.DOCUMENTS not in [p.step for p in items.item]
+
+
+def test_a_line_superseded_under_another_id_of_the_finding_is_not_read(world):
+    world.dossier(keywords_read=True)
+    found = findings.Finding(
+        id="a3f9c1",
+        also=("b00000",),
+        kind=findings.UNCLEAR,
+        subject="Delivery",
+        places=(findings.Place(checksum="", rel_path="a.txt", date="", value="soon"),),
+        what="",
+        found_by="workplace",
+        found_on="2026-11-23",
+    )
+    parts = {dossier_parts.FINDINGS: findings.dump([found])}
+    dossier_parts.change(world.folder(), lambda _: dossier_parts.Change(parts=parts))
+    world.notes(
+        "# Notizen\n\n## Änderungen an der Akte\n\n"
+        "- 2026-12-03 10:00 Müller: [a3f9c1?] wieder offen\n"
+        "- 2026-12-01 10:00 Müller: [b00000] Abnahme am 11.12.2026\n"
+    )
+    world.run()
+    assert world.jobs == []
+
+
 def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
     """Only the documents and notes of the own case are loaded: before the bundles, for the
     look-up (documents only) and after the bundles; the stored ones are still found."""
@@ -1561,7 +1604,7 @@ def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
     world.run(number=4712)
     own = world.file("D/a.txt", "own")
     world.notes(NOTES)
-    [note] = human_task.note_read(world.folder(), task_list.notes_blocks())
+    [note] = human_task.note_read(world.folder(), dossier_publish.notes_blocks())
     assert foreign in world.facts() and foreign in world.keywords()
 
     loaded: dict[str, list[set[str]]] = {"facts_load": [], "keywords_load": []}
@@ -1591,7 +1634,7 @@ def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
 def test_note_of_another_version_is_read_again(world):
     world.dossier(keywords_read=True)
     world.notes(NOTES)
-    [note] = human_task.note_read(world.folder(), task_list.notes_blocks())
+    [note] = human_task.note_read(world.folder(), dossier_publish.notes_blocks())
     world.run()
     assert len(world.jobs) == 1
     different = document_ai.Values(

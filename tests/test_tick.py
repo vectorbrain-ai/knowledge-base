@@ -601,6 +601,15 @@ def test_next_tick_restores_overview_written_without_ai_part(environment, fake_c
     assert f'href="{AI_PAGE}"' in (environment.web / "index.html").read_text(encoding="utf-8")
 
 
+def test_tick_leaves_the_files_of_the_settings_to_the_run(environment):
+    """A changed filter text rebuilds pages with the dossier structure; that would hold up the
+    heartbeat."""
+    tick.Tick(load=_load()).heartbeat(environment.round, immediately=True)
+    assert (environment.web / "index.html").is_file()
+    assert not (environment.web.parent / web_folder.DOSSIER_STRUCTURE).exists()
+    assert not (environment.web.parent / web_folder.CUSTOMIZATION).exists()
+
+
 def test_page_waits_for_the_next_tick_while_the_run_writes(environment, fake_clock):
     """While the run writes its web output, the tick leaves the page alone but writes the
     heartbeat at once; the next tick brings the page."""

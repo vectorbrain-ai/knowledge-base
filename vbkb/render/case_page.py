@@ -16,12 +16,12 @@ from typing import Any
 
 from vbkb.config import page_shape
 from vbkb.render import wording
+from vbkb.rules import findings as findings_rule
 
 # Boxes of the key facts: field of the state, type of the box, key of the header line (`{count}` =
 # count), key of the line per entry (`None`: list).
 _BOX = (
     ("facts_missing", "[!warning]", "case_page.box.missing", "case_page.box.missing_entry"),
-    ("facts_uncertain", "[!question]", "case_page.box.uncertain", None),
     ("facts_from_notes", "[!info]", "case_page.box.from_notes", None),
     ("facts_not_adopt", "[!note]-", "case_page.box.not_adopt", None),
 )
@@ -58,6 +58,7 @@ def page(
     texts: Mapping[str, str | None],
     refs: Sequence[str],
     field_type: str,
+    findings: findings_rule.View,
     filed_under: str = "",
 ) -> str:
     """The text of `_Project.md`.
@@ -65,6 +66,7 @@ def page(
     `parts`: snippets by part name; `texts`: text blocks `inventory`, `edit`, `further`
     (`None` = no file); `refs`: sheets of the dossier that exist, in their order (without
     extension); the `refs` of the state are added. `field_type`: name of the first header field.
+    The contradictions come already sorted into shown and only counted (`View`).
     `filed_under`: the folders above the case, as text; empty: no line.
     """
     if not shape.valid:
@@ -82,7 +84,7 @@ def page(
     if not any(page_shape.has_content(value) for value in snippet.values()):
         blocks.append(skeleton())
     else:
-        blocks += _box(state)
+        blocks += _box(state, findings)
         targets = _ref_target(refs, state.get("refs") or ())
         for section in shape.sections:
             block = _section(section, snippet, texts, targets)
@@ -157,12 +159,13 @@ def _json_or_null(text: str | None) -> str:
 # --- Boxes ----------------------------------------------------------------------------------
 
 
-def _box(state: Mapping[str, Any]) -> list[str]:
+def _box(state: Mapping[str, Any], findings: findings_rule.View) -> list[str]:
     blocks: list[str] = []
     if state.get("excluded"):
         title = wording.text("case_page.excluded", date=date(state["excluded"]))
         blocks.append(f"> [!warning] {title}\n> {wording.text('case_page.excluded_text')}")
     blocks += [remark.strip("\n") for remark in state.get("remarks") or () if remark.strip()]
+    blocks += _finding_box(findings)
     for name, kind, head_key, line_key in _BOX:
         entries = [
             _WHITESPACE.sub(" ", e).strip() for e in state.get(name) or () if e and e.strip()
@@ -175,6 +178,40 @@ def _box(state: Mapping[str, Any]) -> list[str]:
                 lines += [f"> {wording.text(line_key, entry=entry)}" for entry in entries]
             blocks.append("\n".join(lines))
     return blocks
+
+
+def _finding_box(findings: findings_rule.View) -> list[str]:
+    """The box of the open contradictions, as a list with it or empty. One paragraph per entry: the
+    web page runs the lines of a paragraph together, the title included."""
+    paragraphs = [_finding(item) for item in findings.shown]
+    if findings.further:
+        key = "further_one" if findings.further == 1 else "further_more"
+        paragraphs.append(wording.text(f"case_page.box.findings_{key}", count=findings.further))
+    if not findings.shown:
+        return [f"> [!info] {paragraph}" for paragraph in paragraphs]
+    title = wording.text("case_page.box.findings", count=len(findings.shown))
+    return ["\n>\n> ".join([f"> [!warning] {title}", *paragraphs])]
+
+
+def _finding(item: findings_rule.Finding) -> str:
+    parts = [_place(place) for place in item.places]
+    if item.kind == findings_rule.UNCLEAR and item.what.strip():
+        parts.append(_literal(item.what.strip()))
+    if item.touched:
+        document = _literal(_file_name(item.touched.rel_path))
+        parts.append(wording.text("case_page.box.findings_see_also", document=document))
+    subject = _literal(item.subject.strip())
+    return (f"**{subject}:** " if subject else "") + " – ".join(parts)
+
+
+def _file_name(rel_path: str) -> str:
+    return rel_path.rpartition("/")[2]
+
+
+def _place(place: findings_rule.Place) -> str:
+    source = [_file_name(place.rel_path), date(place.date)]
+    named = ", ".join(_literal(text) for text in source if text)
+    return f"{_literal(place.value.strip())} ({named})"
 
 
 # --- Sections -------------------------------------------------------------------------------

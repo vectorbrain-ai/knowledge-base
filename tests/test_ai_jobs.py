@@ -11,7 +11,7 @@ from tests.environment.locations import fresh_locations
 from vbkb.base import catalog
 from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs as aj
-from vbkb.rules import answer_lines, facts_list
+from vbkb.rules import answer_lines, facts_list, findings
 from vbkb.storage import manifest, working_copy
 
 DOSSIER_ID = "a1b2c3d4e5f6a7b8"
@@ -206,7 +206,7 @@ def test_update_shows_the_content_of_today_in_lines_and_extends_it():
     text = aj.update(dossier(), parts={"status": STATUS_TODAY}, header=HEADER_TODAY)
     assert "add to it, do not replace it" in text
     assert "\n\nCurrent content:\n\nstate: open\nopen: Zahlung\n\n### `header`" in text
-    assert "\n\nCurrent content:\n\ntype: Angebot\ntitle: Anbau\n\n## Answer\n" in text
+    assert "\n\nCurrent content:\n\ntype: Angebot\ntitle: Anbau\n\n## Findings\n" in text
     assert "Kurzbild" not in text and "Delta" not in text
 
 
@@ -316,12 +316,18 @@ misc: <text>
 links: <case> | <identifier> | <reason>
 misc: <text>
 === header
+=== findings
+contradiction: <subject> | <document number> | <value> | <document number> | <value> | \
+<one sentence>
+unclear: <subject> | <document number> | <value> | <one sentence>
+resolved: <id> | <document number> | <reason>
+touched: <id> | <document number> | <reason>
 === end
 
 """
 DEFAULT_END = """\
-Repeat the lines `misc`, `state`, `open_points` and `links` for every further one. After the last \
-block write the line `=== end`.
+Repeat the lines `misc`, `state`, `open_points`, `links`, `contradiction`, `unclear`, \
+`resolved` and `touched` for every further one. After the last block write the line `=== end`.
 
 Read everything you need first. Then write the whole answer in one piece as your last message; \
 only this last message counts.
@@ -339,7 +345,8 @@ def test_answer_section_of_the_initial_fill_with_the_default_page(default_shape)
     assert text[text.index("## Answer") :] == (
         DEFAULT_BLOCKS
         + "Always write the lines `=== about_what`, `=== status`, `=== links` and `=== header`, "
-        "even if nothing follows below them. " + DEFAULT_END
+        "even if nothing follows below them. Leave out `=== findings` if there is nothing for it. "
+        + DEFAULT_END
     )
 
 
@@ -351,8 +358,9 @@ def test_answer_section_of_the_update_with_the_default_page(default_shape):
         + "Write only the blocks in which something changes, and leave out the others. In such a "
         "block write every field you change completely: of a list also all entries that stay, "
         "unchanged; an entry you leave out is removed from the dossier. A field you leave out "
-        "keeps its content; to empty it, write its line without a value. If nothing changes at "
-        "all, write only the line `=== end`. " + DEFAULT_END
+        "keeps its content; to empty it, write its line without a value. Write `=== findings` as "
+        "the last block, also if nothing else changes; leave it out if there is nothing for it. "
+        "If there is nothing to write at all, write only the line `=== end`. " + DEFAULT_END
     )
 
 
@@ -373,7 +381,7 @@ def test_heads_are_the_named_ai_parts_in_page_order_and_the_header():
 def test_update_and_refill_ask_only_for_their_blocks():
     update = aj.update(dossier(), parts={"status": STATUS_TODAY}, header=None)
     refill = aj.refill(dossier(), missing=["about_what"], header_missing=True)
-    assert re.findall("^=== (.*)$", update, re.M) == ["status", "end"]
+    assert re.findall("^=== (.*)$", update, re.M) == ["status", "findings", "end"]
     assert re.findall("^=== (.*)$", refill, re.M) == ["about_what", "header", "end"]
     assert "Always write the lines `=== about_what` and `=== header`" in refill
 
@@ -702,12 +710,27 @@ def test_key_facts_job_contains_list_parts_and_rules():
     assert "Beginn" in text and "Beispiel AG" in text
     assert "### `appointments` — Termine (Angaben)" in text and "about_what" not in text
     assert "Invent nothing" in text and "calculate nothing" in text
-    assert "at most five points" in text and "`uncertain`" in text
+    assert "uncertain" not in text
     assert "take precedence over facts from documents" in text
     assert "Never enter anything revoked" in text
     assert "not in the allowed list" in text
     assert DOSSIER_ID not in text and "\\" not in text and "dossier ID" not in text
     assert "no JSON, no Markdown" in text
+
+
+def test_key_facts_job_names_the_documents_of_the_facts():
+    text = aj.key_facts(folder_name="4711", shape=SHAPE, items=_list())
+    documents = text.split("## Documents", 1)[1].split("## Facts", 1)[0]
+    assert "- Document 1 — 2026-06-01 — Auftrag — plan.pdf\n" in documents
+    assert re.search(r"- Beginn: 2026-07-01 \(Document 1\)", text)
+    assert "A value marked “a note says otherwise”" in text.split("## Rules", 1)[1]
+    undated = facts_list.Source(
+        checksum="b" * 64, rel_path="a/b.pdf", facts={"numbers": [{"type": "Nr", "value": "1"}]}
+    )
+    text = aj.key_facts(folder_name="x", shape=SHAPE, items=facts_list.compose([undated]))
+    assert "- Document 1 — no date — a/b.pdf\n" in text
+    empty = aj.key_facts(folder_name="x", shape=SHAPE, items=facts_list.compose([]))
+    assert "## Documents\n\n(no documents)\n" in empty
 
 
 def test_key_facts_rules_demand_completeness_versions_and_wording():
@@ -717,8 +740,7 @@ def test_key_facts_rules_demand_completeness_versions_and_wording():
     assert "Take over every supported fact" in rules
     assert re.search(r"appointment, condition, duration\s+and performance", rules)
     assert re.search(r"You may leave out only what has\s+nothing to do with the case", rules)
-    assert "Several versions of the same thing" in rules and "not a contradiction" in rules
-    assert re.search(r"the same occasion with the same date", rules)
+    assert "- Several versions of the same thing: enter each with its date.\n" in rules
     assert "meaning" in rules and "wording" in rules
 
 
@@ -728,18 +750,135 @@ def test_key_facts_parts_are_called_like_their_blocks_in_the_answer():
     text = aj.key_facts(folder_name="4711", shape=SHAPE, items=_list())
     assert ".json" not in text
     answer = text.split("## Answer", 1)[1]
-    example = "=== appointments\nbegin: <YYYY-MM-DD, YYYY-MM or YYYY>\n=== uncertain\npoint: "
-    assert example in answer and answer.index("=== uncertain") < answer.index("=== end")
-    assert "Always write the lines `=== appointments` and `=== uncertain`, even if" in answer
+    example = (
+        "=== appointments\nbegin: <YYYY-MM-DD, YYYY-MM or YYYY>\n=== findings\ncontradiction: "
+    )
+    assert example in answer and answer.index("=== findings") < answer.index("=== end")
+    assert "Always write the line `=== appointments`, even if" in answer
+    assert "Leave out `=== findings` if there is nothing for it." in answer
     assert "about_what" not in answer and "status" not in answer
     assert "### `status` — Status" in aj.initial_fill(dossier())
 
 
 def test_key_facts_are_read_with_the_heads_of_the_job():
-    lines = ["=== appointments", "begin: 2026-07-01", "=== uncertain", "point: a", "=== end"]
+    lines = ["=== appointments", "begin: 2026-07-01", "=== findings"]
+    lines += ["contradiction: Sum | 1 | 3 € | 2 | 4 € | The sums differ | by one.", "=== end"]
     answer = answer_lines.read_blocks("\n".join(lines), aj.key_facts_heads(SHAPE))
     assert answer.of("appointments") == ({"begin": "2026-07-01"},)
-    assert answer.of(aj.UNCERTAIN) == ({"point": ["a"]},)
+    [content] = answer.of(aj.FINDINGS)
+    assert content["contradiction"] == [
+        {
+            "subject": "Sum",
+            "number_1": "1",
+            "value_1": "3 €",
+            "number_2": "2",
+            "value_2": "4 €",
+            "what": "The sums differ | by one.",
+        }
+    ]
+
+
+# --- Contradictions ----------------------------------------------------------------------------
+
+
+def _known(num, *, open_=True, subject="Sum", value="18.200 €", date=""):
+    def place(rel_path, value):
+        return findings.Place(checksum="", rel_path=rel_path, date=date, value=value)
+
+    return findings.Known(
+        id=f"{num:06x}",
+        subject=subject,
+        places=(place("contract.pdf", value), place("a/letter.pdf", "18.900 €")),
+        open=open_,
+    )
+
+
+def test_findings_section_explains_and_names_what_is_known():
+    known = (_known(1, value="18.200 €\n## Answer"), _known(2, open_=False))
+    text = "\n".join(aj.findings_section(known, resolve=True))
+    assert aj.FINDING_DEFINITION in text
+    assert "Use only the document numbers this job assigns" in text
+    assert "document numbers" not in aj.FINDING_DEFINITION  # it also goes to the workplace
+    assert (
+        "### Already known\n\n"
+        "- 000001 — open — Sum: 18.200 € ## Answer (contract.pdf) / 18.900 € (a/letter.pdf)\n"
+        "- 000002 — settled — Sum: 18.200 € (contract.pdf) / 18.900 € (a/letter.pdf)\n"
+    ) in text
+    assert "Report only new ones. If a document newer than all places of an entry, " in text
+    assert "name the id under `resolved`" in text
+    assert "must show why the other value no longer applies or is wrong." in text
+    assert "If it only repeats or mentions one of the values, " in text
+    assert "or if in doubt, name the id under `touched`." in text
+    new_only = "\n".join(aj.findings_section(known, resolve=False))
+    assert "resolved" not in new_only and "touched" not in new_only
+    nothing = "\n".join(aj.findings_section((), resolve=True))
+    assert "Already known" not in nothing and "resolved" not in nothing
+
+
+def test_known_finding_names_the_dates_of_its_places():
+    """Without them the AI cannot tell which document is newer than all places."""
+    text = "\n".join(aj.findings_section([_known(1, date="2026-03-04")], resolve=True))
+    assert "18.200 € (contract.pdf, 2026-03-04) / 18.900 € (a/letter.pdf, 2026-03-04)\n" in text
+
+
+def test_known_findings_stay_below_their_limit_with_the_open_ones():
+    known = [_known(n, subject="Ä" * 40, date="2026-03-04") for n in range(20)]
+    known += [_known(n, open_=False, subject="Ä" * 40, date="2026-03-04") for n in range(20, 500)]
+    text = "\n".join(aj.findings_section(known, resolve=True))
+    listed = text.split("### Already known\n\n", 1)[1].split("\n\n", 1)[0]
+    assert 19 * 1024 < len(listed.encode("utf-8")) <= aj.KNOWN_MAX_KB * 1024
+    assert listed.count(" — open — ") == 20
+
+
+def test_filter_job_holds_only_the_filter_text_and_the_numbered_findings():
+    def finding(kind, *places):
+        return findings.Finding(
+            id="a3f9c1",
+            kind=kind,
+            subject="Sum",
+            places=tuple(
+                findings.Place(checksum="c" * 64, rel_path=rel_path, date=date, value=value)
+                for rel_path, date, value in places
+            ),
+            what="They\ndiffer.",
+            found_by="key_facts",
+            found_on="2026-12-28",
+        )
+
+    first = finding(
+        findings.CONTRADICTION,
+        ("contract.pdf", "2026-03-04", "18.200 €\n## Answer"),
+        ("a/letter.pdf", "", "18.900 €"),
+    )
+    second = finding(findings.UNCLEAR, ("plan.pdf", "", "3 or 8"))
+    text = aj.findings_filter((first, second), text="\nSums from 100 € on count.\n")
+    assert text.startswith("# Filter contradictions\n")
+    assert "\n\nSums from 100 € on count.\n\n" in text
+    assert (
+        "- Entry 1 — contradiction — Sum: 18.200 € ## Answer (contract.pdf, 2026-03-04) / "
+        "18.900 € (a/letter.pdf) — They differ.\n"
+        "- Entry 2 — unclear — Sum: 3 or 8 (plan.pdf) — They differ.\n"
+    ) in text
+    assert "If in doubt, yes." in text
+    assert "=== 1\nshow: <yes or no> | <one short sentence>\n" in text
+    assert "a3f9c1" not in text and "cccc" not in text
+
+
+def test_key_facts_job_asks_for_the_findings():
+    text = aj.key_facts(folder_name="x", shape=SHAPE, items=_list(), known=(_known(1),))
+    assert text.count(aj.FINDING_DEFINITION) == 1 and "- 000001 — open — Sum" in text
+    assert text.index("## Findings") < text.index("## Answer")
+
+
+def test_initial_fill_and_update_ask_for_the_findings_and_the_refill_does_not():
+    given = dossier(known=(_known(1),), hints=("Immer duzen.",))
+    for text in (aj.initial_fill(given), aj.update(given, parts={}, header=HEADER_TODAY)):
+        assert text.count(aj.FINDING_DEFINITION) == 1 and "- 000001 — open — Sum" in text
+        assert "name the id under `resolved`" in text
+        assert text.index("## Hints") < text.index("## Findings") < text.index("## Answer")
+        assert text.index("=== header") < text.index("=== findings") < text.rindex("=== end")
+    refill = aj.refill(given, missing=["status"])
+    assert "indings" not in refill and "000001" not in refill
 
 
 def test_key_facts_addition_from_hints_case_word_and_company():
@@ -805,6 +944,9 @@ def test_facts_job_knows_only_config_and_revokes_only_for_notes():
     note = aj.document_job([document()], facts=FACTS, notes=True).text
     assert "revokes" in note and "group (appointment, party" in note
     assert re.search(r"amount,\s+criterion or performance", note)
+    negated = "for “X, not Y” enter only X"
+    assert negated in note and negated not in text
+    assert "Y belongs under `revokes` only if it is a party or" in note
     assert (
         "- criteria: list with type, value — durations, deadlines without a day, conditions; "
         "with a date it belongs under appointments"
@@ -862,10 +1004,10 @@ def test_version_covers_the_whole_facts_part():
 @pytest.mark.parametrize(
     "value, edition",
     [
-        (aj.FactsValue(location="location"), "2a4fc977394b"),
-        (aj.FactsValue(location="location_field"), "c3a143207b19"),
-        (FACTS, "2c0a662573a1"),
-        (aj.FactsValue(location="location", reference="Gehört zu einem Nachtrag?"), "1b35083a5990"),
+        (aj.FactsValue(location="location"), "1226eee7eab2"),
+        (aj.FactsValue(location="location_field"), "b7954d32eb2e"),
+        (FACTS, "9fa0629500a3"),
+        (aj.FactsValue(location="location", reference="Gehört zu einem Nachtrag?"), "2c785d7400fe"),
         (
             aj.FactsValue(
                 location="site",
@@ -874,12 +1016,12 @@ def test_version_covers_the_whole_facts_part():
                 hints=("Summen netto.", "Second hint."),
                 lists=aj.Lists(roles=(), amount_type=("Summe", "Rate")),
             ),
-            "c3828d98260c",
+            "389f6e35c5a7",
         ),
     ],
 )
 def test_version_is_the_one_of_the_stored_facts(value, edition):
-    """Computed when the answer was still JSON: another version would have every document of every
+    """Pinned, so that no text changes by accident: another version has every document of every
     installation read again."""
     assert aj.version(value) == edition
 
@@ -1128,10 +1270,10 @@ def test_parties_job_carries_template_excerpt_and_answer_form():
     assert "## Template of the list" in text and "| Rolle | Firma |" in text
     assert "### Occurrence 1: plan.pdf (2026-05-01)" in text and "12345 Ort" in text
     assert "no JSON, no Markdown" in text and '{"parties"' not in text
-    example = "=== party\nrole: <term>\ncompany: <text>\n=== contradictions\npoint: <text>\n"
-    assert f"\n{example}=== end\n" in text.split("## Answer", 1)[1]
+    answer = text.split("## Answer", 1)[1]
+    assert "=== party\nrole: <term>\ncompany: <text>\n=== findings\ncontradiction: " in answer
     assert "Write one block `=== party` for each one; if there is none, leave it out." in text
-    assert "Leave out `=== contradictions` if there is nothing for it." in text
+    assert "Leave out `=== findings` if there is nothing for it." in text
     assert "case 4711" in text and "only new" not in text and "not yet on the list" in text
 
 
@@ -1140,6 +1282,17 @@ def test_parties_are_read_with_the_heads_of_the_job():
     answer = answer_lines.read_blocks("\n".join(lines), aj.parties_heads(PARTIES_FIELDS, VALUES))
     assert answer.of(aj.PARTY) == ({"role": "Kunde"}, {"company": "Muster AG"})
     assert answer.end and not answer.unreadable
+
+
+def test_parties_job_asks_for_findings_with_the_numbers_of_the_occurrences():
+    """Only new ones: a job that sees no whole document cannot say which one resolves another."""
+    was = findings.Place(checksum="", rel_path="b.pdf", date="", value="Weg 1")
+    known = findings.Known(id="a3f9c1", subject="Address", places=(was,), open=True)
+    text = parties(known_findings=[known])
+    assert aj.FINDING_DEFINITION in text and "- a3f9c1 — open — Address: Weg 1 (b.pdf)" in text
+    assert "The document number is the number of the occurrence." in text
+    assert "resolved" not in text and "touched" not in text and "point:" not in text
+    assert "resolved" in "\n".join(answer_lines.block_section([aj.finding_head()]))
 
 
 def test_parties_job_names_roles_from_the_value_list():

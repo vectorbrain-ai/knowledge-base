@@ -168,6 +168,7 @@ Defined in `vbkb/addons/ai_claude/defaults.py`.
 | `key_facts` | `vbkb/tasks/key_facts.py` | `sonnet` / `medium` | none |
 | `documents` | `vbkb/tasks/document_ai.py` | `claude-haiku-5-5` / `low` | none |
 | `parties` | `vbkb/tasks/parties_ai.py` | `sonnet` / `medium` | none |
+| `findings` | `vbkb/tasks/findings_filter.py` | `sonnet` / `low` | none |
 | `calibration` | `vbkb/tasks/calibration.py` | `sonnet` / `medium` | none |
 | `hello` | `vbkb/tasks/circuit_breakers.py` (`HELLO`, text `"Hallo"`) | setting of `initial_fill` | none |
 | `check` | add-ons: judge a foreign text | `opus` / `medium` | none |

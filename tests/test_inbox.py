@@ -359,3 +359,113 @@ def test_reading_changes_nothing(tmp_path):
     afterwards = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
     assert beforehand == afterwards
     assert os.path.isfile(tmp_path / "4711.json")
+
+
+# --- Contradictions of the workstations -------------------------------------------------------
+
+DOSSIER_ID = "0123456789ab"
+OTHER_ID = "ba9876543210"
+
+
+def _place_findings(box: Path, name: str = "aaaaaa", *, id_: str = DOSSIER_ID) -> Path:
+    content = {"dossier_id": id_, "computer": "PC-07", "time": "2030-03-04T07:58:00"}
+    target = box / "findings" / f"{id_}_{name}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({**content, "findings": [{"id": "a3f9c1"}]}), encoding="utf-8")
+    return target
+
+
+def test_findings_with_dossier_machine_and_time(tmp_path):
+    _place_findings(tmp_path)
+    assert inbox.findings(tmp_path) == [
+        inbox.FindingFile(
+            file=f"{DOSSIER_ID}_aaaaaa.json",
+            dossier_id=DOSSIER_ID,
+            computer="PC-07",
+            time=datetime(2030, 3, 4, 7, 58),
+            findings=({"id": "a3f9c1"},),
+        )
+    ]
+    assert inbox.findings(tmp_path / "missing") == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"",
+        b"[]",
+        b"\xff\xfe\x00",
+        b"[" * 100_000,
+        b'{"findings": []}',
+        json.dumps({"dossier_id": DOSSIER_ID, "findings": {}}).encode(),
+        json.dumps({"dossier_id": OTHER_ID, "findings": []}).encode(),
+        json.dumps({"dossier_id": "", "findings": []}).encode(),
+    ],
+)
+def test_unusable_findings_carry_no_dossier(tmp_path, content):
+    """Also a file whose name belongs to another dossier: the name decides what goes with a
+    dossier."""
+    _place_findings(tmp_path).write_bytes(content)
+    (file,) = inbox.findings(tmp_path)
+    assert file.dossier_id is None and file.findings == ()
+
+
+@pytest.mark.parametrize("time", ["0001-01-01T00:00:00Z", "9999-12-31T23:59:59-12:00"])
+def test_a_time_without_local_time_does_not_hold_up_the_others(tmp_path, time):
+    """Whether the first one can be converted depends on the system and its zone."""
+    bad = _place_findings(tmp_path)
+    content = json.loads(bad.read_text(encoding="utf-8"))
+    bad.write_text(json.dumps({**content, "time": time}), encoding="utf-8")
+    good = _place_findings(tmp_path, "bbbbbb")
+    first, second = inbox.findings(tmp_path)
+    assert (first.file, first.findings) == (bad.name, ({"id": "a3f9c1"},))
+    assert first.time is None or first.time.year == 1
+    assert (second.file, second.time) == (good.name, datetime(2030, 3, 4, 7, 58))
+
+
+def test_provisional_names_are_no_findings(tmp_path):
+    for name in ("_x.json", ".x.json", "x.json.tmp"):
+        _place_findings(tmp_path).rename(tmp_path / "findings" / name)
+    assert inbox.findings(tmp_path) == []
+    assert inbox.pending(tmp_path) == frozenset()
+
+
+def test_locked_findings_cost_only_themselves(tmp_path, caplog):
+    first = _place_findings(tmp_path)
+    second = _place_findings(tmp_path, "bbbbbb")
+    with access.locked(first):
+        assert [f.file for f in inbox.findings(tmp_path)] == [second.name]
+    assert first.name in caplog.text
+
+
+def test_pending_names_findings_too(tmp_path):
+    file = _place_findings(tmp_path)
+    assert inbox.pending(tmp_path) == {("findings", file.name, file.stat().st_mtime_ns)}
+    assert inbox.requests(tmp_path, DEEP_SCAN) == [] and inbox.requests(tmp_path, HUB) == []
+
+
+def test_findings_move_to_done_beside_them(tmp_path, monkeypatch):
+    fake_clock.FakeClock(NOW).insert(monkeypatch, clock)
+    _place_findings(tmp_path)
+    (file,) = inbox.findings(tmp_path)
+    inbox.findings_done(tmp_path, file)
+    inbox.findings_done(tmp_path, file)  # already taken away: silent
+    assert inbox.findings(tmp_path) == []
+    assert _names(tmp_path / "findings" / "_done") == [
+        f"{DOSSIER_ID}_aaaaaa_20300304_102030_123456.json"
+    ]
+
+
+def test_findings_of_a_dossier_go_waiting_and_done(tmp_path):
+    for id_ in (DOSSIER_ID, OTHER_ID):
+        _place_findings(tmp_path, id_=id_)
+    for file in inbox.findings(tmp_path):
+        inbox.findings_done(tmp_path, file)
+    for id_ in (DOSSIER_ID, OTHER_ID):
+        _place_findings(tmp_path, "bbbbbb", id_=id_)
+
+    assert inbox.findings_remove(tmp_path, DOSSIER_ID) is True
+    assert _names(tmp_path / "findings") == ["_done", f"{OTHER_ID}_bbbbbb.json"]
+    assert [name[:12] for name in _names(tmp_path / "findings" / "_done")] == [OTHER_ID]
+    assert inbox.findings_remove(tmp_path, DOSSIER_ID) is False
+    assert inbox.findings_remove(tmp_path / "missing", DOSSIER_ID) is False

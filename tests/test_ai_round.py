@@ -31,7 +31,7 @@ from vbkb.flows import ai_round, requests
 from vbkb.flows import run as run_module
 from vbkb.render import ai_jobs
 from vbkb.render.wording import de as wording_de
-from vbkb.rules import facts_list, fault_state, word_places
+from vbkb.rules import facts_list, fault_state, findings, word_places
 from vbkb.storage import (
     ai_cache,
     ai_ledger,
@@ -1787,6 +1787,41 @@ def test_parties_run_in_the_run(tmp_path, monkeypatch):
     assert world.title(3301) == "Akte 3301 ist aufbereitet"
 
 
+def test_filter_runs_in_the_round_and_not_for_a_request(tmp_path, monkeypatch):
+    """The request ends without it; at night the open contradiction is judged."""
+    world = _world(tmp_path, monkeypatch, dossier={"findings_filter": "Sums count."})
+    world.case(3301)
+    places_ = tuple(
+        findings.Place(checksum="", rel_path="Vertrag 3301.txt", date="", value=value)
+        for value in ("1 €", "2 €")
+    )
+    found = findings.Finding(
+        kind=findings.CONTRADICTION,
+        subject="Summe",
+        places=places_,
+        what="",
+        found_by="key_facts",
+        found_on="2026-11-23",
+    )
+    listed = {dossier_parts.FINDINGS: findings.dump(findings.insert((), [found]))}
+    dossier_parts.change(world.dossier(3301), lambda _: dossier_parts.Change(parts=listed))
+    world.ai.behavior = lambda job: (
+        domain.AiAnswer(text="=== 1\nshow: no | small\n=== end")
+        if job.task_type == "findings"
+        else None
+    )
+    world.request(3301)
+    dossier_id = world.dossier_id(3301)
+    assert _short(world.round(DAY)) == [(dossier_id, STEP.INITIAL_FILL, RESULT.OK)]
+    assert world.title(3301) == "Akte 3301 ist aufbereitet"
+
+    assert _short(world.round(NIGHT)) == [(dossier_id, STEP.FINDINGS, RESULT.OK)]
+    parts = dossier_parts.read(world.dossier(3301), [dossier_parts.FINDINGS]).parts
+    [judged] = findings.load(parts[dossier_parts.FINDINGS])
+    assert (judged.filter.show, judged.filter.reason) == (False, "small")
+    assert world.round(NIGHT).edit == ()
+
+
 # --- Errors in the round -----------------------------------------------------------------------
 
 
@@ -2709,7 +2744,7 @@ def _raise_os_error(*_arguments, **_more):
 
 # --- Key facts, update, refill given up: `_Parts/edit.md` ----------------------------------------
 
-KEY_FACTS_ANSWER = "=== reason\nappointments: Abnahme\n=== uncertain\n=== end"
+KEY_FACTS_ANSWER = "=== reason\nappointments: Abnahme\n=== end"
 CRASHED = "die KI-Sitzung ist abgestürzt"
 
 

@@ -67,6 +67,7 @@ _TASKS = (
     defaults.UPDATE,
     defaults.KEY_FACTS,
     defaults.PARTIES,
+    defaults.FINDINGS,
     defaults.DOCUMENTS,
     defaults.CALIBRATION,
     defaults.CHECK,

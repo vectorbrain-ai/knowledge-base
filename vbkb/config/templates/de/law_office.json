@@ -14,6 +14,7 @@
    "Streitwert",
    "Zustellung"
   ],
+  "dossier.findings_filter": "Fristen, Termine, Zustellungen, Vollmachten und Aktenzeichen immer anzeigen, auch wenn der Unterschied klein ist. Wichtig sind außerdem Streitwert, Forderungen und Kosten ab einem Unterschied von 50 Euro sowie Widersprüche in den Angaben des eigenen Mandanten. Dass die Gegenseite etwas anderes behauptet als wir, gehört zum Streit: nur anzeigen, wenn ein Dokument eine der beiden Behauptungen widerlegt. Nicht anzeigen: verschiedene Schreibweisen desselben Namens oder derselben Adresse und Abweichungen zwischen einem Entwurf und dem später versandten Schreiben. Eine andere Hausnummer oder Postleitzahl ist eine andere Adresse und wird angezeigt.",
   "dossier.page": [
    {
     "title": "Bearbeitung durch den Scan-Rechner",
@@ -195,7 +196,7 @@
     "snippet": [
      {
       "part": "fristen",
-      "instruction": "Fristen und Termine der Sache, der nächste zuerst. Nur was in einem Dokument steht, nie selbst berechnen. Keine Frist weglassen, auch wenn unklar ist, wen sie betrifft oder welche Art passt; dann die Unklarheit nennen oder die Art leer lassen. Eine unklare Frist steht immer hier in der Liste, nicht nur unter „uncertain“.",
+      "instruction": "Fristen und Termine der Sache, der nächste zuerst. Nur was in einem Dokument steht, nie selbst berechnen. Keine Frist weglassen, auch wenn unklar ist, wen sie betrifft oder welche Art passt; dann die Unklarheit nennen oder die Art leer lassen. Eine unklare Frist steht immer hier in der Liste, nicht nur bei den Befunden („findings“).",
       "fields": [
        {
         "name": "fristen",

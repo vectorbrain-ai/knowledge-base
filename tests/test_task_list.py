@@ -22,7 +22,15 @@ from vbkb.base import catalog, checksum, clock
 from vbkb.config import locations, registry, settings
 from vbkb.flows import ai_round
 from vbkb.render import ai_jobs
-from vbkb.rules import change, document_rule, facts_list, tally_rule, time_rule, word_places
+from vbkb.rules import (
+    change,
+    document_rule,
+    facts_list,
+    findings,
+    tally_rule,
+    time_rule,
+    word_places,
+)
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -32,7 +40,7 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import document_ai, dossier_assignment, task_list
+from vbkb.tasks import document_ai, dossier_assignment, dossier_publish, task_list
 
 DAY = datetime(2026, 11, 23, 10, 0)  # Monday, working hours
 NIGHT = datetime(2026, 11, 23, 23, 0)
@@ -239,7 +247,7 @@ class World:
     def notes(self, number: int, *lines: str) -> tuple[human_task.Entry, ...]:
         text = "# Notizen\n\n## Änderungen an der Akte\n" + "".join(f"{z}\n" for z in lines)
         (self.folder(number) / human_task.NOTES).write_text(text, encoding="utf-8")
-        return human_task.note_read(self.folder(number), task_list.notes_blocks())
+        return human_task.note_read(self.folder(number), dossier_publish.notes_blocks())
 
     # --- AI store and ledger ---
 
@@ -1767,6 +1775,61 @@ def test_correction_on_a_resting_case_updates_at_level_2(world: World):
     assert (item.level, item.category) == (LEVEL.MAINTENANCE, CATEGORY.MAINTENANCE)
 
 
+# --- Settled in the notes ----------------------------------------------------------------------
+
+ACCEPTANCE = {"appointments": [{"type": "Abnahme", "from": "2026-12-01"}]}
+APPLIES = "- 2026-11-20 10:00 Anna: [a3f9c1] Abnahme am 2026-12-01."
+
+
+def _worked_in(world: World, fake_clock: FakeClock, *lines: str) -> str:
+    """A dossier whose key facts and text sections know these lines."""
+    dossier = world.dossier(3301, filled=True, parts={"reason": {}})
+    world.facts(world.total(3301, "Vertrag.txt"))
+    for entry in world.notes(3301, *lines):
+        world.facts(entry.checksum, ACCEPTANCE)
+    fake_clock.places(datetime(2026, 11, 20, 11, 0))
+    world.ai(dossier, STEP.UPDATE, "e", OK)
+    world.state(3301, facts_fingerprint=_fingerprint(world, 3301))
+    if lines:
+        world.state(3301, change_until="2026-11-20T10:00")
+    assert world.items(NIGHT, FACTS).item == ()
+    return dossier
+
+
+@pytest.mark.parametrize("text", ["[a3f9c1-] ist egal", "[a3f9c1-]"])
+def test_settled_as_none_only_advances(world: World, fake_clock: FakeClock, text: str):
+    """The page is built without AI, nothing is read and no text section is written."""
+    dossier = _worked_in(world, fake_clock)
+    (note,) = world.notes(3301, f"- 2026-11-20 12:00 Anna: {text}")
+    (item,) = world.items(NIGHT, FACTS).item
+    assert (item.step, item.only_advance) == (STEP.KEY_FACTS, True)
+    assert item.corrections == (note.checksum,)
+
+    world.state(3301, change_until="2026-11-20T12:00")
+    assert world.items(NIGHT, FACTS).item == ()
+    assert _steps(world.items(NIGHT, WITHOUT), dossier) == []
+
+
+@pytest.mark.parametrize("id_", ["a3f9c1", "b00000"])
+def test_reopened_makes_key_facts_and_update_due(world: World, fake_clock: FakeClock, id_: str):
+    """Also under another id of the entry, and without a filter text."""
+    dossier = _worked_in(world, fake_clock, APPLIES)
+    world.parts(3301, _found(_finding(also=("b00000",))))
+    again, _ = world.notes(3301, f"- 2026-11-20 12:00 Anna: [{id_}?] doch nicht sicher", APPLIES)
+    items = world.items(NIGHT, FACTS)
+    assert set(_steps(items, dossier)) == {STEP.KEY_FACTS, STEP.UPDATE}
+    assert not _item(items, dossier, STEP.KEY_FACTS).only_advance
+    assert _item(items, dossier, STEP.UPDATE).corrections == (again.checksum,)
+
+
+def test_value_that_applies_is_read_and_worked_in(world: World, fake_clock: FakeClock):
+    dossier = _worked_in(world, fake_clock)
+    (note,) = world.notes(3301, "- 2026-11-20 12:00 Anna: [a3f9c1] Abnahme am 2026-12-01.")
+    items = world.items(NIGHT, FACTS)
+    assert _item(items, dossier, STEP.DOCUMENTS).documents == (note.checksum,)
+    assert _item(items, dossier, STEP.UPDATE).corrections == (note.checksum,)
+
+
 # --- Parties -----------------------------------------------------------------------------------
 
 
@@ -1834,10 +1897,109 @@ def test_captions_in_the_jobs_make_nothing_due(tmp_path: Path, fake_clock: FakeC
     world.facts(
         world.total(3301, "Vertrag.txt"),
         {"document_type": "Vertrag", "numbers": [{"type": "Auftragsnummer", "value": "A-1"}]},
-        job="cc0e46297b59",
+        job="11e66f986389",
     )
     assert world.items(NIGHT, dataclasses.replace(WITH_EDITION, parties=True)).item == ()
     ledger.close(world.book)
+
+
+# --- Filter of the contradictions ----------------------------------------------------------------
+
+FILTER = "Sums from 100 € on count."
+
+
+def _finding(id_: str = "a3f9c1", *, text: str | None = None, **more: Any) -> findings.Finding:
+    """An open contradiction; `text`: the filter text it was judged under."""
+    judged = None
+    if text is not None:
+        checksum_ = findings.filter_checksum(text)
+        judged = findings.Judgement(show=False, reason="small", checksum=checksum_)
+    return findings.Finding(
+        id=id_,
+        kind=findings.CONTRADICTION,
+        subject="Summe",
+        places=tuple(
+            findings.Place(checksum="", rel_path="Vertrag.txt", date="", value=value)
+            for value in ("18.200 €", "18.900 €")
+        ),
+        what="Zwei Summen.",
+        found_by="key_facts",
+        found_on="2026-11-20",
+        filter=judged,
+        **more,
+    )
+
+
+def _found(*items: findings.Finding) -> dict[str, Any]:
+    return {dossier_parts.FINDINGS: findings.dump(items)}
+
+
+@pytest.fixture
+def filtering(tmp_path: Path, fake_clock: FakeClock):
+    built = World(tmp_path, fake_clock, {"dossier": {"findings_filter": FILTER}})
+    yield built
+    ledger.close(built.book)
+
+
+def test_without_filter_text_nothing_is_to_filter(world: World):
+    world.dossier(3301, filled=True, parts=_found(_finding(), _finding("b00000", text="old")))
+    assert world.items().item == ()
+
+
+def test_filter_text_makes_exactly_the_dossiers_with_open_findings_due(filtering: World):
+    """Judged under another text: due again, also of a resting case, and no other step with it.
+    Not due: judged under this text, resolved, settled, reopened, not yet filled."""
+    open_ = filtering.dossier(3301, filled=True, parts=_found(_finding(text="old")))
+    resting = filtering.dossier(3302, filled=True, change=RESTING, parts=_found(_finding()))
+    filtering.dossier(3303, filled=True, parts=_found(_finding(text=FILTER)))
+    resolved = findings.Resolved(rel_path="Vertrag.txt", reason="names it", on="2026-11-20")
+    filtering.dossier(3304, filled=True, parts=_found(_finding(resolved=resolved)))
+    for number, sign in ((3305, "-"), (3306, "?")):
+        dossier = filtering.dossier(number, filled=True, parts=_found(_finding()))
+        filtering.notes(number, f"- 2026-11-20 10:00 Anna: [a3f9c1{sign}] Text.")
+        _text_session_afterwards(filtering, dossier)
+    empty = filtering.dossier(3307, parts=_found(_finding()))
+    filtering.dossier(3308, filled=True)
+    assert _short(filtering.items()) == [
+        (open_, STEP.FINDINGS, 2),
+        (empty, STEP.INITIAL_FILL, 4),
+        (resting, STEP.FINDINGS, 5),
+    ]
+
+
+def test_filter_comes_last_and_its_state_is_text_and_findings(filtering: World):
+    filtering.occurrences[_id(3301)] = _occurrences("Muster GmbH, 12345 Ort")
+    dossier = filtering.dossier(3301, filled=True, base=[], parts=_found(_finding()))
+    listed = filtering.items(NIGHT, task_list.Switch(parties=True))
+    assert _steps(listed, dossier) == [STEP.UPDATE, STEP.PARTIES, STEP.FINDINGS]
+    before = _item(listed, dossier, STEP.FINDINGS).inputs
+    filtering.parts(3301, _found(_finding(), _finding("b00000", text="old")))
+    assert _item(filtering.items(), dossier, STEP.FINDINGS).inputs != before
+
+
+def test_filter_given_up_leaves_no_trace(filtering: World):
+    """Failed twice: not due any more, no line "Nicht möglich"; a new entry tries again."""
+    dossier = filtering.dossier(3301, filled=True, parts=_found(_finding()))
+    _failed_twice(
+        filtering, dossier, STEP.FINDINGS, _item(filtering.items(), dossier, STEP.FINDINGS).inputs
+    )
+    listed = filtering.items()
+    assert (listed.item, listed.not_possible, listed.errors) == ((), (), ())
+    lines = task_list.not_possible_lines(filtering.round, filtering.book, dossier, switch=WITHOUT)
+    assert lines == ()
+    filtering.parts(3301, _found(_finding(), _finding("b00000")))
+    assert _steps(filtering.items(), dossier) == [STEP.FINDINGS]
+
+
+@pytest.mark.parametrize("given_up", [False, True])
+def test_request_does_not_wait_for_the_filter(filtering: World, given_up):
+    dossier = filtering.dossier(3301, filled=True, parts=_found(_finding()))
+    if given_up:
+        inputs = _item(filtering.items(), dossier, STEP.FINDINGS).inputs
+        _failed_twice(filtering, dossier, STEP.FINDINGS, inputs)
+    filtering.request("3301.json", dossier_id=dossier)
+    (item,) = filtering.items(DAY).item
+    assert (item.end, item.failure) == (END.PREPARE, None)
 
 
 # --- Before the session ------------------------------------------------------------------------
@@ -2065,7 +2227,7 @@ def test_request_unreadable_dossier_is_not_possible(world: World, monkeypatch: p
 def _fingerprint(world: World, number: int) -> str:
     """The fingerprint, as the key facts write it into the state after a session."""
     save = ai_cache.facts_load(world.book)
-    entries = human_task.note_read(world.folder(number), task_list.notes_blocks())
+    entries = human_task.note_read(world.folder(number), dossier_publish.notes_blocks())
     headers = {e.checksum: e for e in entries}
     sources = [
         facts_list.Source(checksum=total, rel_path=rel_path, facts=save[total].facts)

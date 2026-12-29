@@ -6,7 +6,7 @@ import pytest
 
 from tests.environment import access
 from vbkb.storage import dossier_parts, human_task
-from vbkb.tasks import task_list
+from vbkb.tasks import dossier_publish
 
 GERMAN = human_task.Blocks(
     open="Änderungen an der Akte",
@@ -283,7 +283,7 @@ def test_german_blocks_under_english_names_give_no_changes(tmp_path):
 
 
 def test_wording_gives_the_german_blocks():
-    assert task_list.notes_blocks() == GERMAN
+    assert dossier_publish.notes_blocks() == GERMAN
 
 
 # --- Create templates exclusively --------------------------------------------------------------

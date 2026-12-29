@@ -50,7 +50,8 @@ There are no fault files. Faults show up in `_pulse.json` (`faults`, `failed`), 
 
 ## Inbox
 
-`_Requests/` takes requests from the workstations. One request is one JSON file:
+`_Requests/` takes requests and [findings](#findings) from the workstations. One request is one JSON
+file:
 
 | File | Request |
 |---|---|
@@ -82,6 +83,45 @@ named like the file. Write the file atomically, under a temporary name followed 
 the result is there, the scan machine moves the request to `_done/<case>_<YYYYmmdd_HHMMSS_ffffff>.json`
 in the same folder. There is no answer file. The answer is the changed case folder plus a
 notice-board entry.
+
+### Findings
+
+A workstation hands in contradictions and unclear places of a case as
+`_Requests/findings/<dossier_id>_<6 hex digits>.json`, one or many per file:
+
+```json
+{
+  "dossier_id": "0123456789ab",
+  "computer": "WS-01",
+  "time": "2026-12-17T09:30:00",
+  "findings": [
+    {
+      "id": "a3f9c1",
+      "kind": "contradiction",
+      "subject": "Delivery date",
+      "places": [
+        {"rel_path": "Order/Order.pdf", "value": "2026-03-14"},
+        {"rel_path": "Mail/Confirmation.msg", "value": "2026-03-21"}
+      ],
+      "what": "The confirmation names a later delivery date than the order.",
+      "filter": {"show": true, "reason": "Dates always count.", "checksum": "…"}
+    }
+  ]
+}
+```
+
+- `dossier_id` stands in `_Parts/key.json` of the case. The file name must begin with it.
+- `id` is six random characters of `0-9a-f`, at least one of them a letter: digits alone could be a
+  case number. With it the finding can be settled in `_Notes.md` at once.
+- `kind` is `contradiction` with two places or `unclear` with one. Each place needs `rel_path`, the
+  path of the document in the case, and `value` as text.
+- `filter` is optional: the judgement by the filter text of the company. It counts only with the
+  current `filter_checksum` from [`_Dossier_Structure.json`](#dossier-structure).
+
+Write the file atomically; names starting with `_` or `.` are ignored. The scan machine enters the
+findings into `_Parts/findings.json` in its next round and moves the file to `findings/_done/`. A
+finding that is already there is not entered twice; its new `id` then stands in `also`. An unusable
+finding is left out, and an unusable file goes to `_done/` as well; only the log says so.
 
 ## Pulse
 
@@ -194,6 +234,15 @@ Customer called, wants the delivery moved to March.
 - When the scan machine has taken changes over, the heading reads
   `## Changes to the dossier — taken over`. Moving a line between the two blocks does not make it
   new.
+- **Settling a finding:** the text of a change may begin with the `id` of an entry of
+  `_Parts/findings.json` in brackets, or with one of its `also`. The latest line of all these ids
+  counts, the earlier ones no longer do:
+
+  | Text | Meaning |
+  |---|---|
+  | `[a3f9c1] <text>` | settled: what the text says applies, like any correction |
+  | `[a3f9c1-] <text>` | settled: it is none or does not matter; the text is not taken as a fact |
+  | `[a3f9c1?] <text>` | open again; the text names both values |
 
 The three block names come from the language file (`human_task.block_open`, `block_adopt`,
 `block_end`), and only those of the configured `language` are recognised. A tool that writes
@@ -213,6 +262,7 @@ The file is read as UTF-8 or UTF-16, with or without BOM.
 | `header.json` | header fields of the page, filled from the AI's answer or by an AI at the workstation |
 | `<part>.json` | one building block of the page per part named in `dossier.page`, filled from the AI's answer or by an AI at the workstation |
 | `parties_list.json` | only with the parties feature |
+| `findings.json` | contradictions and unclear places, see below. Only the scan machine writes it; hand in new ones through the [inbox](#findings) |
 | `inventory.md`, `edit.md` | text blocks of the scan machine |
 | `errors.md` | one line of the scan machine in the language of the installation: how many documents or notes are not evaluated because the AI evaluation of the case failed twice, when, why and what to do. **Only there while that is so**; it goes when the documents succeed, change, are gone or someone requests anew |
 | `further.md` | free text by **people**, shown on the page |
@@ -223,6 +273,22 @@ and either all files change or none do. After an order in `dossier.refill` the A
 scan machine writes the named part anew once in all finished dossiers, whoever filled it. Until then
 the part stays as it is.
 
+`findings.json` is `{"findings": […]}`. Each entry has:
+
+| Key | Content |
+|---|---|
+| `id`, `also` | its id, and further ids under which others reported the same |
+| `kind`, `subject`, `what` | `contradiction` or `unclear`, what it is about, one sentence |
+| `places` | `[{checksum, rel_path, date, value}]`: two for a contradiction, one for `unclear`. `checksum` and `date` of the document may be empty |
+| `found_by`, `found_on` | who found it, and the day |
+| `resolved` | `null` or `{rel_path, reason, on}`: the document, newer than all places, that makes clear what applies |
+| `touched` | `null` or `{rel_path, reason, on}`: a further document that concerns the entry, but it is not certain that it makes clear what applies. The entry stays open |
+| `filter` | `null` or `{show, reason, checksum}`: the judgement by the filter text with this checksum |
+
+Whether an entry is open is not stored. The first that applies: a line in `_Notes.md` with one of its
+ids (settled, or open again), `resolved` (resolved), `show: false` with the current
+`filter_checksum` (filtered), otherwise open. A judgement by an earlier filter text does not count.
+
 ## Dossier structure
 
 `_Dossier_Structure.json` describes the `_Parts/` files for an AI, so it knows what to fill in:
@@ -232,6 +298,9 @@ the part stays as it is.
 - `parties`: only with the parties feature
 - `value_lists`: `{name: [values]}`
 - `hint`: a short note for the AI
+- `findings`: `{file, inbox, filter, filter_checksum, definition}`: the file in `_Parts/`, the folder
+  in the inbox, the filter text of the company with the checksum a judgement must carry (both missing
+  without a filter text), and what counts as a finding
 
 Each field is `{name, type, caption, value_list, subfields}`, where `caption` and `section`
 follow the config or the language. The file is written after runs that changed something.

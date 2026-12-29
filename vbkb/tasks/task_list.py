@@ -28,7 +28,8 @@ legacy window (`time_rule.legacy_rest`). The list only opens; whether the legacy
 is decided by the connector.
 
 Within a level first come all documents, then all key facts, updates,
-initial fills, refills, parties; within these the most recently changed case first.
+initial fills, refills, parties, the filter of the contradictions; within these the most recently
+changed case first.
 
 **Dossier request**: it waits until a read of the case has succeeded after its
 `once_more` line; cases that do not exist or are not unambiguous are acknowledged by the
@@ -36,13 +37,19 @@ service, they have no `once_more` line and are skipped. Then it is a sequence of
 what is due on the dossier (documents, key facts, initial fill or update,
 refill); only the last item carries `last`. An abandoned step is skipped and does not hold up
 the rest. Nothing left to do: a single item `End.PREPARE`, or `End.NOT_POSSIBLE` with the failure
-if a step other than documents and parties is abandoned (given-up documents are named by
+if a step other than those of `_WITHOUT_END` is abandoned (given-up documents are named by
 `errors.md` in the dossier); a case without documents: `End.EMPTY`.
 
-**Corrections** from the open block of the notes (`notes_blocks`) make the key facts due as soon
-as they are read and younger than the read position in the state (`change_until`), and the text
-sections as long as no initial fill or update has succeeded that began after them —
-the dossier session then rewrites all AI parts with the correction (`parts`).
+**Corrections** from the open block of the notes (`dossier_publish.notes_blocks`) make the
+key facts due as soon as they are read and younger than the read position in the state
+(`change_until`), and the text sections as long as no initial fill or update has succeeded that
+began after them —
+the dossier session then rewrites all AI parts with the correction (`parts`). A line that settles
+or reopens a contradiction may be no fact or no correction (`Marks`); one that is no fact is never
+asked and counts as read, so that the page is built again without AI (`only_advance`).
+
+**Filter of the contradictions**: due in a filled dossier as long as an open one has no judgement by
+the filter text of today (`to_judge`). A request leaves it out like the parties.
 
 A step that has failed twice at its state (`inputs`) does not come any more until the state
 changes or "nochmal" is said (the state of missing parts includes the marks of their refill orders,
@@ -77,8 +84,8 @@ from typing import Any
 from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import locations, page_shape, settings
-from vbkb.render import ai_jobs, side_sheets, wording
-from vbkb.rules import document_rule, facts_list, tally_rule, time_rule, word_places
+from vbkb.render import ai_jobs, side_sheets
+from vbkb.rules import document_rule, facts_list, findings, tally_rule, time_rule, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -87,7 +94,7 @@ from vbkb.storage import (
     ledger,
     manifest,
 )
-from vbkb.tasks import circuit_breakers, dossier_assignment, dossier_refill
+from vbkb.tasks import circuit_breakers, dossier_assignment, dossier_publish, dossier_refill
 
 # How long a case read for a deep scan request has its documents on level 1.
 FRESH = timedelta(days=3)
@@ -101,10 +108,13 @@ _RANK = {
     domain.AiStep.INITIAL_FILL: 3,
     domain.AiStep.REFILL: 4,
     domain.AiStep.PARTIES: 5,
+    domain.AiStep.FINDINGS: 6,
 }
 _TEXT_SESSION = frozenset({domain.AiStep.INITIAL_FILL, domain.AiStep.UPDATE})
+# A request does not wait for these steps.
+_NOT_IN_REQUEST = frozenset({domain.AiStep.PARTIES, domain.AiStep.FINDINGS})
 # Given up, these steps do not make a request end as "not possible".
-_WITHOUT_END = frozenset({domain.AiStep.DOCUMENTS, domain.AiStep.PARTIES})
+_WITHOUT_END = _NOT_IN_REQUEST | {domain.AiStep.DOCUMENTS}
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -471,7 +481,7 @@ def given_up(
     switch: Switch,
     run: str | None = None,
 ) -> tally_rule.Failure | None:
-    """The last failure of a given-up step (any but documents and parties) of the dossier of
+    """The last failure of a given-up step (any but `_WITHOUT_END`) of the dossier of
     `item`; `None` if there is no such step — asked after the last item of a request succeeded:
     with a step given up before or in the same run it must not end as "prepared". Dossier not
     readable or environment: `None`, as before."""
@@ -520,7 +530,7 @@ def not_possible_lines(
     switch: Switch,
     run: str | None = None,
 ) -> tuple[str, ...]:
-    """The lines that fit the dossier, one per given-up step (any but documents and parties) in the
+    """The lines that fit the dossier, one per given-up step (any but `_WITHOUT_END`) in the
     order of the steps; only one of them stands in it. Dossier not readable or gone:
     `domain.Environment`, it cannot be said."""
     context = _Context.load(round_, book, switch=switch, run=run)
@@ -628,7 +638,7 @@ def _sequence(dossier: "_Dossier", context: "_Context", request: domain.Request)
         return end(End.EMPTY)
     sequence: list[Item] = []
     for step in _due(dossier, context):
-        if step.step is domain.AiStep.PARTIES:
+        if step.step in _NOT_IN_REQUEST:
             continue
         behind_documents = step.step is domain.AiStep.KEY_FACTS and bool(sequence)
         if context.tally(dossier.dossier_id, step).abandon and not behind_documents:
@@ -671,7 +681,8 @@ class _Dossier:
     case; `occurrences`: imprint of the occurrences of the manifest (without search `None`);
     `correction_since`: start of the last succeeded initial fill or update according to the
     ledger; `look_up`: checksums of the documents whose total is still to be looked up; `errors`:
-    whether `errors.md` lies in the dossier; `edit`: the text of `edit.md`.
+    whether `errors.md` lies in the dossier; `edit`: the text of `edit.md`; `listed`: the
+    contradictions and unclear places.
     """
 
     dossier_id: str
@@ -684,6 +695,7 @@ class _Dossier:
     cores: tuple[str, ...]
     count: int
     notes: tuple[human_task.Entry, ...]
+    listed: tuple[findings.Finding, ...]
     occurrences: str | None
     correction_since: datetime | None
     look_up: tuple[str, ...]
@@ -743,7 +755,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
         return steps
 
     # Documents: keywords and facts, plus the notes (only facts).
-    notes = human_task.as_documents(dossier.notes)
+    notes = human_task.as_documents(findings.facts_of(dossier.notes, dossier.listed))
     questions = {
         d.checksum: context.open_questions(d.checksum, core=d.checksum in dossier.cores)
         for d in dossier.documents
@@ -762,7 +774,7 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
     was_read = _read_result_corrections(dossier, context)
     if switch.facts and shape.snippet("facts"):
         fingerprint = facts_list_of(
-            dossier.documents, dossier.notes, context.facts, switch.rules
+            dossier.documents, dossier.notes, dossier.listed, context.facts, switch.rules
         ).fingerprint
         missing = _missing(dossier, shape, "facts")
         change = fingerprint != state.get("facts_fingerprint")
@@ -842,6 +854,14 @@ def _due(dossier: _Dossier, context: "_Context", *, provisional: bool = True) ->
             items = dossier.parts.get(dossier_parts.PARTIES)
             if imprint != state.get("parties_base") or items is None:
                 steps.append(_Step(step=domain.AiStep.PARTIES, inputs=_total([imprint])))
+        judge = findings.to_judge(
+            dossier.listed,
+            findings.marks(dossier.notes, dossier.listed),
+            context.filter,
+        )
+        if judge:
+            inputs = _total([context.filter, *(item.id for item in judge)])
+            steps.append(_Step(step=domain.AiStep.FINDINGS, inputs=inputs))
     return steps
 
 
@@ -895,16 +915,18 @@ def _has_amount(amounts: Any) -> bool:
 
 
 def _read_result_corrections(dossier: _Dossier, context: "_Context") -> tuple[str, ...]:
-    """Corrections whose facts are read and that are younger than the read position in the state."""
+    """Corrections whose facts are read, or that are no facts, and that are younger than the read
+    position in the state."""
     if not context.switch.facts:
         return ()
     until = dossier.state.get("change_until")
     limit = datetime.fromisoformat(until) if isinstance(until, str) else None
+    marks = findings.marks(dossier.notes, dossier.listed)
     return tuple(
         e.checksum
         for e in dossier.notes
         if e.type == human_task.CHANGE
-        and e.checksum in context.facts
+        and (e.checksum in context.facts or not marks.as_fact(e))
         and e.time is not None
         and (limit is None or e.time > limit)
     )
@@ -915,11 +937,13 @@ def _open_ones_corrections(dossier: _Dossier) -> tuple[str, ...]:
     younger than the start of the last succeeded one (to the minute)."""
     since = dossier.correction_since
     limit = since.replace(second=0, microsecond=0) if since is not None else None
+    marks = findings.marks(dossier.notes, dossier.listed)
     return tuple(
         dict.fromkeys(
             e.checksum
             for e in dossier.notes
             if e.type == human_task.CHANGE
+            and marks.as_correction(e)
             and e.time is not None
             and (limit is None or e.time >= limit)
         )
@@ -929,6 +953,7 @@ def _open_ones_corrections(dossier: _Dossier) -> tuple[str, ...]:
 def facts_list_of(
     documents: Iterable[domain.ManifestEntry],
     notes: Sequence[human_task.Entry],
+    listed: Iterable[findings.Finding],
     facts: Mapping[str, ai_cache.Facts],
     rules: facts_list.Rules,
 ) -> facts_list.FactsList:
@@ -944,7 +969,7 @@ def facts_list_of(
         for document in documents
         if document.checksum in facts
     ]
-    for note in human_task.as_documents(notes):
+    for note in human_task.as_documents(findings.facts_of(notes, listed)):
         if note.checksum not in facts:
             continue
         entry = headers[note.checksum]
@@ -1043,15 +1068,6 @@ def _total(parts: Iterable[str]) -> str:
 # --- Read --------------------------------------------------------------------------------------
 
 
-def notes_blocks() -> human_task.Blocks:
-    """The block names of `_Notes.md` in the set language; only these are recognised."""
-    return human_task.Blocks(
-        open=wording.text("human_task.block_open"),
-        adopt=wording.text("human_task.block_adopt"),
-        end=wording.text("human_task.block_end"),
-    )
-
-
 def _dossier_read(
     round_: settings.Settings,
     context: "_Context",
@@ -1073,7 +1089,7 @@ def _dossier_read(
     try:
         was_read = dossier_parts.read(folder, context.names)
         case = manifest.read(round_.start.work_dir, dossier_id)
-        notes = human_task.note_read(folder, notes_blocks())
+        notes = human_task.note_read(folder, dossier_publish.notes_blocks())
         if was_read.state is None or case is None:
             what = "Dossier state" if was_read.state is None else "Manifest"
             _log.warning("[AI] %s: %s missing or invalid — skipped.", folder.name, what)
@@ -1094,6 +1110,7 @@ def _dossier_read(
         cores=tuple(core.checksum for core in cores),
         count=document_rule.count_documents(case.files),
         notes=notes,
+        listed=findings.load(was_read.parts[dossier_parts.FINDINGS]),
         occurrences=manifest.occurrence_imprint(case),
         correction_since=context.book.text_session_since(dossier_id),
         look_up=tuple(line.checksum for line in look_up),
@@ -1107,7 +1124,8 @@ def _dossier_read(
 
 @dataclasses.dataclass
 class _Context:
-    """What is the same for all dossiers of a list and is read once."""
+    """What is the same for all dossiers of a list and is read once. `filter`: the checksum of the
+    filter text, empty without one."""
 
     switch: Switch
     shape: page_shape.PageShape
@@ -1118,6 +1136,7 @@ class _Context:
     edition: str | None
     book: "_Ledger"
     refill: tuple[dossier_refill.Order, ...]
+    filter: str
 
     @classmethod
     def load(
@@ -1130,7 +1149,7 @@ class _Context:
     ) -> "_Context":
         shape = page_shape.shape(round_)
         names = [s.part for s in shape.snippet("ai")] + [s.part for s in shape.snippet("facts")]
-        names.append(dossier_parts.HEADER)
+        names += [dossier_parts.HEADER, dossier_parts.FINDINGS]
         if switch.parties:
             names.append(dossier_parts.PARTIES)
         return cls(
@@ -1147,6 +1166,7 @@ class _Context:
             ),
             book=_Ledger.load(book, run),
             refill=dossier_refill.orders(round_),
+            filter=findings.filter_checksum(round_.value("dossier.findings_filter")),
         )
 
     def parts_inputs(self, missing: Iterable[str]) -> list[str]:
@@ -1224,8 +1244,8 @@ class _Ledger:
 
     @functools.cached_property
     def steps_failed(self) -> frozenset[str]:
-        """The same for the steps that make a dossier "not possible" (any but documents and
-        parties), counted together."""
+        """The same for the steps that make a dossier "not possible" (any but
+        `_WITHOUT_END`), counted together."""
         return self._failed(frozenset(domain.AiStep) - _WITHOUT_END)
 
     def _failed(self, steps: frozenset[domain.AiStep]) -> frozenset[str]:

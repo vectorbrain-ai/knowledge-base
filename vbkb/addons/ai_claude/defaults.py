@@ -34,6 +34,7 @@ REFILL = "refill"
 KEY_FACTS = "key_facts"
 DOCUMENTS = "documents"
 PARTIES = "parties"
+FINDINGS = "findings"
 CALIBRATION = "calibration"
 HELLO = "hello"
 # Task type for add-ons: judge a foreign text without tools (no dossier, no step)
@@ -51,12 +52,14 @@ LOW = "low"
 # Task type with its own model → (model, effort) as default: per task type the cheapest setting
 # that gave a correct result on three test cases (`tools/model_choice`); a company overrides it in
 # its customisation. The parties were measured again with answers in lines (two cases, three runs
-# each): the small model left out roles, the medium one did not.
+# each): the small model left out roles, the medium one did not. The filter of the contradictions
+# has not been measured.
 _DEFAULTS: dict[str, tuple[str, str]] = {
     INITIAL_FILL: (MEDIUM_MODEL, LOW),
     UPDATE: (LARGE, UP),
     KEY_FACTS: (MEDIUM_MODEL, MEDIUM_EFFORT),
     PARTIES: (MEDIUM_MODEL, MEDIUM_EFFORT),
+    FINDINGS: (MEDIUM_MODEL, LOW),
     CALIBRATION: (MEDIUM_MODEL, MEDIUM_EFFORT),
     DOCUMENTS: (SMALL, LOW),
     CHECK: (LARGE, MEDIUM_EFFORT),

@@ -21,7 +21,7 @@ from vbkb import domain
 from vbkb.base import checksum, clock
 from vbkb.config import page_shape, settings
 from vbkb.render import case_page
-from vbkb.rules import change, document_rule
+from vbkb.rules import change, document_rule, findings
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -926,6 +926,49 @@ def test_correction_rewrites_all_text_sections(world):
     assert STEP.UPDATE not in world.steps()
 
 
+def test_only_lines_that_correct_go_into_the_task_and_without_their_mark(world):
+    world.dossier(filled=True)
+    lines = (
+        "- 2026-11-23 13:00 Muster: [b00000?] Der Termin ist wieder offen.",
+        "- 2026-11-23 12:00 Muster: [c00000-] Die Schreibweise ist egal.",
+        "- 2026-11-23 11:00 Muster: [a3f9c1] Es gelten 18.200 €.",
+        "- 2026-11-23 10:00 Muster: [b00000] Es gilt der 10. Dezember.",
+    )
+    (world.folder / human_task.NOTES).write_text(
+        "# Notizen\n\n## Änderungen an der Akte\n" + "\n".join(lines) + "\n", encoding="utf-8"
+    )
+    end = world.session(world.item(STEP.UPDATE), _writes(short_image={"description": "Neu."}))
+    assert end.result is RESULT.OK
+    text = world.jobs[0].text
+    assert "- Der Termin ist wieder offen.\n- Es gelten 18.200 €.\n" in text
+    assert not any(gone in text for gone in ("[a3f9c1", "[b00000", "egal", "10. Dezember"))
+    assert STEP.UPDATE not in world.steps()
+
+
+def test_reopened_under_another_id_takes_the_older_line_out_of_the_task(world):
+    world.dossier(filled=True)
+    found = findings.Finding(
+        id="a3f9c1",
+        also=("b00000",),
+        kind=findings.UNCLEAR,
+        subject="Delivery",
+        places=(findings.Place(checksum="", rel_path=CONTRACT, date="", value="soon"),),
+        what="",
+        found_by="key_facts",
+        found_on="2026-11-20",
+    )
+    world.parts(**{dossier_parts.FINDINGS: findings.dump([found])})
+    (world.folder / human_task.NOTES).write_text(
+        "# Notizen\n\n## Änderungen an der Akte\n"
+        "- 2026-11-23 13:00 Muster: [a3f9c1?] Der Termin ist wieder offen.\n"
+        "- 2026-11-23 10:00 Muster: [b00000] Es gilt der 10. Dezember.\n",
+        encoding="utf-8",
+    )
+    world.session(world.item(STEP.UPDATE), _writes(short_image={"description": "Neu."}))
+    text = world.jobs[0].text
+    assert "- Der Termin ist wieder offen.\n" in text and "10. Dezember" not in text
+
+
 def test_dossier_hints_from_config_land_in_the_task(tmp_path, fake_clock):
     """`features.facts.dossier_hints` lands in the dossier task."""
     hint = "Fristen immer mit Wochentag nennen."
@@ -937,6 +980,175 @@ def test_dossier_hints_from_config_land_in_the_task(tmp_path, fake_clock):
         assert hint in job.text
     finally:
         ledger.close(world.book)
+
+
+# --- Contradictions ----------------------------------------------------------------------------
+
+_SUM = "contradiction: Sum | 1 | 18.200 € | 2 | 18.900 € | The sums differ."
+
+
+def _findings(world: World) -> tuple[findings.Finding, ...]:
+    parts = dossier_parts.read(world.folder, [dossier_parts.FINDINGS]).parts
+    return findings.load(parts[dossier_parts.FINDINGS])
+
+
+def test_update_can_name_an_incorporated_document(world):
+    """Document 1 stands in the job only under "Further core documents"."""
+    _filled_with_new_core(world)
+    end = world.session(world.item(STEP.UPDATE), _text(*_NEW_SITUATION, "=== findings", _SUM, END))
+    assert end.result is RESULT.OK
+    assert world.was_read_parts().parts["situation"]["state"] == "new"
+    [found] = _findings(world)
+    assert found.places == (
+        findings.Place(
+            checksum=world.total(CONTRACT),
+            rel_path=CONTRACT,
+            date=CHANGE.date().isoformat(),
+            value="18.200 €",
+        ),
+        findings.Place(
+            checksum=world.total(JOB),
+            rel_path=JOB,
+            date=NEW.date().isoformat(),
+            value="18.900 €",
+        ),
+    )
+    assert (found.found_by, found.found_on) == ("update", NIGHT.date().isoformat())
+
+
+def test_initial_fill_enters_findings(world):
+    world.dossier()
+    line = "unclear: Delivery | 1 | soon | Day or week."
+    end = world.session(
+        world.item(STEP.INITIAL_FILL), _text(*_blocks(**ALL), "=== findings", line, END)
+    )
+    assert end.result is RESULT.OK
+    [found] = _findings(world)
+    assert (found.kind, found.subject, found.found_by) == ("unclear", "Delivery", "initial_fill")
+    assert world.was_read_parts().parts == ALL
+
+
+_BROKEN_FINDINGS = {
+    "nothing readable": (["=== findings", "Vertrag und Auftrag", "| 3 |", END], 0),
+    "unknown number": (["=== findings", _SUM.replace("| 2 |", "| 7 |"), END], 0),
+    "head missing": ([_SUM, END], 1),
+    "head missing and broke off": ([_SUM, "unclear: Delivery | 1 | so"], 1),
+    "mistyped head without content": (["=== finding", "ein Satz", END], 0),
+    "mistyped head": (["=== finding", _SUM, END], 1),
+    "other name": (["=== contradictions", _SUM, END], 1),
+    "bold name": (["**Findings:**", _SUM, END], 1),
+    "heading inside": (["=== findings", "### Money", _SUM, END], 1),
+    "head twice": (["=== findings", _SUM, "=== findings", "ein Satz", END], 1),
+    "fact on the line of the head": ([f"=== findings: {_SUM}", END], 1),
+    "broke off in the second line": (["=== findings", _SUM, "unclear: Delivery | 1 | so"], 1),
+    "broke off in the only line": (["=== findings", "contradiction: Sum | 1 | 18.2"], 0),
+    "broke off behind the head": (["=== findings"], 0),
+}
+
+
+@pytest.mark.parametrize(("lines", "count"), _BROKEN_FINDINGS.values(), ids=_BROKEN_FINDINGS)
+def test_unreadable_findings_do_not_hold_up_the_update(world, caplog, lines, count):
+    _filled_with_new_core(world)
+    with caplog.at_level(logging.INFO):
+        end = world.session(world.item(STEP.UPDATE), _text(*_NEW_SITUATION, *lines))
+    assert end.result is RESULT.OK
+    was_read = world.was_read_parts()
+    assert was_read.parts == {**ALL, "situation": {**SITUATION, "state": "new"}}
+    assert was_read.state["base"] == sorted(world.cores())
+    assert len(_findings(world)) == count
+    assert "18.2" not in caplog.text and "ein Satz" not in caplog.text
+
+
+def test_unreadable_findings_are_one_line_in_the_log(world, caplog):
+    _filled_with_new_core(world)
+    lines = ["=== findings", "ein Satz", _SUM.replace("| 2 |", "| 7 |"), _SUM, END]
+    world.session(world.item(STEP.UPDATE), _text(*lines))
+    [message] = [r.getMessage() for r in caplog.records if "discarded" in r.getMessage()]
+    assert "2 line(s)" in message
+
+
+_LOST_BESIDE_FINDINGS = {
+    "head of a part behind it forgotten": ["=== findings", _SUM, "location: Süd", END],
+    "head of a part behind it mistyped": ["=== findings", _SUM, "=== key_figurs", "x", END],
+    "fact on an unusable head before it": ["=== location: Süd", _SUM, END],
+    "broke off in a part behind it": ["=== findings", _SUM, "=== header", "condition: open"],
+}
+
+
+@pytest.mark.parametrize("lines", _LOST_BESIDE_FINDINGS.values(), ids=_LOST_BESIDE_FINDINGS)
+def test_facts_lost_beside_the_findings_still_fail_the_update(world, lines):
+    _filled_with_new_core(world)
+    beforehand = world.content()
+    end = world.session(world.item(STEP.UPDATE), _text(*_NEW_SITUATION, *lines))
+    assert end.result is RESULT.ERROR
+    assert world.content() == beforehand
+
+
+def test_update_that_broke_off_in_findings_without_a_part_before_fails(world):
+    """Whether parts were still to come cannot be told."""
+    _filled_with_new_core(world)
+    end = world.session(world.item(STEP.UPDATE), _text("=== findings", _SUM))
+    assert end.result is RESULT.ERROR and "no closing line" in end.reason
+    assert not _findings(world)
+
+
+def test_initial_fill_that_broke_off_in_the_findings_is_whole(world):
+    world.dossier()
+    lines = [*_blocks(**ALL), "=== findings", "unclear: Delivery | 1 | so"]
+    assert world.session(world.item(STEP.INITIAL_FILL), _text(*lines)).result is RESULT.OK
+    assert world.was_read_parts().parts == ALL
+
+
+def test_finding_entered_during_the_session_survives(world):
+    _filled_with_new_core(world)
+    other = findings.Finding(
+        id="a3f9c1",
+        kind=findings.UNCLEAR,
+        subject="Other",
+        places=(findings.Place(checksum="", rel_path="z.txt", date="", value="soon"),),
+        what="",
+        found_by="workplace",
+        found_on="2026-11-23",
+    )
+
+    def writer(_dossier: Path) -> str:
+        world.parts(**{dossier_parts.FINDINGS: findings.dump([other])})
+        return "\n".join(["=== findings", _SUM, END])
+
+    end = world.session(world.item(STEP.UPDATE), writer)
+    assert end.result is RESULT.OK
+    assert [f.subject for f in _findings(world)] == ["Other", "Sum"]
+    shape = page_shape.shape(world.round)
+    assert "findings.json" not in dossier_session.protected_names(shape)
+
+
+@pytest.mark.parametrize(
+    ("date", "field"), [("2026-01-02", "resolved"), ("", "touched")], ids=["newer", "no date"]
+)
+def test_known_finding_stands_in_the_job_and_can_be_resolved(world, date, field):
+    _filled_with_new_core(world)
+    found = findings.Finding(
+        id="a3f9c1",
+        kind=findings.UNCLEAR,
+        subject="Delivery",
+        places=(findings.Place(checksum="", rel_path=CONTRACT, date=date, value="soon"),),
+        what="",
+        found_by="key_facts",
+        found_on="2026-11-20",
+    )
+    world.parts(**{dossier_parts.FINDINGS: findings.dump([found])})
+    lines = ["=== findings", "resolved: a3f9c1 | 2 | Names the day.", END]
+    world.session(world.item(STEP.UPDATE), _text(*lines))
+    where = f"{CONTRACT}, {date}" if date else CONTRACT
+    assert f"- a3f9c1 — open — Delivery: soon ({where})" in world.jobs[0].text
+    how = findings.Resolved(rel_path=JOB, reason="Names the day.", on="2026-11-23")
+    assert _findings(world) == (dataclasses.replace(found, **{field: how}),)
+
+
+def test_refill_asks_for_no_findings(world):
+    _filled_with_new_core(world, situation=None)
+    world.session(world.item(STEP.REFILL), _writes(situation=SITUATION))
+    assert "findings" not in world.jobs[0].text
 
 
 # --- Refill ------------------------------------------------------------------------------------

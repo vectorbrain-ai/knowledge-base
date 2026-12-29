@@ -15,10 +15,11 @@ task scheduler: it is started and ends.
    (`alert`), also after a failed check as long as the config is readable; it loads the AI
    connector for its check via `load`.
 2. The daemons of the add-ons, if their tick is due — also after a failed check.
-3. Requests: deep scan requests, then dossier requests.
+3. Requests: deep scan requests, then dossier requests. Then what the workstations found is
+   entered into the dossiers (`findings_intake`).
 4. Reading: the sweep if it is due according to the system log, otherwise the poll. It ends
-   early (`run.Outcome.INTERRUPTED`) as soon as a request lies there that did not before step 3;
-   one that stays pending does not end it again.
+   early (`run.Outcome.INTERRUPTED`) as soon as a request or such a file lies there that did not
+   before step 3; what stays pending does not end it again.
 5. The suspicion of encryption (`suspicion.last`, `suspicion.share_percent`).
 6. The heartbeat, at the end of every round, also after a failed check or round; with the
    way to the AI connector (`load`, from the caller) including `ai_condition` and the page
@@ -67,7 +68,7 @@ from vbkb.flows import ai_round, requests, run, tick
 from vbkb.render import wording
 from vbkb.rules import time_rule
 from vbkb.storage import inbox, ledger
-from vbkb.tasks import alert, faults, feedback, start_check
+from vbkb.tasks import alert, faults, feedback, findings_intake, start_check
 
 SERVICE_LOCK = "service.lock"
 LOG = "_service.log"
@@ -330,6 +331,7 @@ class _Round:
             # Before serving: what arrives while a request is served must end the reading after it
             before = self.pending()
             self.requests()
+            self.findings()
             self.read(book, stop=lambda: bool(self.pending() - before))
         faults.suspicion_check(
             book,
@@ -378,6 +380,13 @@ class _Round:
                 requests.serve(self.round, kind)
             except (Exception, domain.RunImpossible) as error:
                 _log.error("Requests (%s) skipped: %s", kind, _error_type(error))
+
+    def findings(self) -> None:
+        """What the workstations found; an error costs only this step."""
+        try:
+            findings_intake.run(self.round)
+        except (Exception, domain.RunImpossible) as error:
+            _log.error("Findings skipped: %s", _error_type(error))
 
     def read(self, book: ledger.Ledger, stop: Callable[[], bool]) -> None:
         """The sweep if it is due; otherwise the poll. `stop`: whether a new request waits."""

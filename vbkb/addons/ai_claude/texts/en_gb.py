@@ -70,6 +70,13 @@ TEXTS: dict[str, str] = {
     "config.ai_claude.parties.effort": (
         "Effort (for example low, medium or high) for the parties of a case from the occurrences."
     ),
+    "config.ai_claude.findings.model": (
+        "Model for sorting the open contradictions by the filter text of the company."
+    ),
+    "config.ai_claude.findings.effort": (
+        "Effort (for example low, medium or high) for sorting the open contradictions by the "
+        "filter text of the company."
+    ),
     "config.ai_claude.calibration.model": (
         "Model for the calibration, that is the proposals for the word lists."
     ),
@@ -126,6 +133,7 @@ TEXTS: dict[str, str] = {
     "admin.row.ai_claude.models.update": "Update a dossier",
     "admin.row.ai_claude.models.key_facts": "Key facts",
     "admin.row.ai_claude.models.parties": "Parties",
+    "admin.row.ai_claude.models.findings": "Sort contradictions",
     "admin.row.ai_claude.models.documents": "Keywords and facts per document",
     "admin.row.ai_claude.models.calibration": "Calibration",
     "admin.row.ai_claude.models.check": "Check a third-party text",

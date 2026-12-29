@@ -301,6 +301,61 @@ def test_template_adds_its_keywords_to_the_own_ones(own, brought, joined):
     assert "set([KEYWORDS], joinWords(valueOf(KEYWORDS), chosen.settings[KEYWORDS] || []));" in body
 
 
+@pytest.mark.parametrize(
+    ("own", "brought", "taken"),
+    [
+        ("", "New.", "New."),
+        (" \n", "New.", "New."),
+        ("Own.", "New.", "Own."),
+        ("Own.", None, "Own."),
+    ],
+)
+def test_template_fills_only_an_empty_filter_text(own, brought, taken):
+    if not shutil.which("node"):
+        pytest.skip("needs Node.js")
+    script = _file("editor.js")
+    names = "PAGE HEADER LISTS KEYWORDS FILTER PARTIES".split()
+    constants = "\n".join(re.search(rf"^  const {n} = .*;$", script, re.M)[0] for n in names)
+    function = re.search(r"^  function takeWhole\(.*?^  }", script, re.M | re.S)[0]
+    code = f"""
+{constants}
+const values = {{ [FILTER]: {json.dumps(own)} }};
+const chosen = {{ title: "T", settings: {{ [PAGE]: [], [HEADER]: [], [LISTS]: [] }} }};
+const brought = {json.dumps(brought)};
+if (brought !== null) chosen.settings[FILTER] = brought;
+const valueOf = (key) => values[key] ?? [];
+const listsIn = () => new Set();
+const joinLists = () => ({{ all: [], names: new Map() }});
+const joinWords = (words) => words;
+const copy = (value) => value;
+const fieldsWithLists = (fields) => fields;
+const t = () => "";
+const focusRow = () => {{}};
+const step = (change) => change({{ set: ([key], value) => (values[key] = value) }});
+{function}
+takeWhole(chosen);
+console.log(JSON.stringify(values[FILTER]));"""
+    done = subprocess.run(["node", "-"], input=code.encode(), capture_output=True, timeout=60)
+    assert done.returncode == 0, done.stderr.decode()
+    assert json.loads(done.stdout) == taken
+
+
+def test_question_before_a_template_names_the_filter_text():
+    """The sentence names the field by its label; the preview shows the text itself."""
+    (body,) = re.findall(r"^  function drawTemplates\(.*?^  }", _file("editor.js"), re.M | re.S)
+    assert "settings[FILTER]" in body
+    for language, texts in wording.CORE.per_language.items():
+        label = texts["admin.label.dossier.findings_filter"]
+        assert label in texts["admin.ui.editor.template.replaces"], language
+
+
+def test_a_field_marked_as_long_gets_a_long_text_field():
+    """In the rows of the pages and in those of the editor."""
+    (row,) = re.findall(r"^function fieldParts\(.*?^}", _file("app.js"), re.M | re.S)
+    (own,) = re.findall(r"^  function settingRow\(.*?^  }", _file("editor.js"), re.M | re.S)
+    assert "long: field.long," in row and "long: field.long," in own
+
+
 def test_moving_into_the_parties_promises_no_filling():
     (body,) = re.findall(r"^  function move\(.*?^  }", _file("editor.js"), re.M | re.S)
     assert body.index("if (target[0] === PARTIES) return") < body.index("said.moved_field")

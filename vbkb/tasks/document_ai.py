@@ -48,7 +48,7 @@ from vbkb import domain
 from vbkb.base import checksum, log
 from vbkb.config import registry, settings
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines, document_rule, facts_list, word_places
+from vbkb.rules import answer_lines, document_rule, facts_list, findings, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -738,9 +738,11 @@ def edit(
     )
     if folder is None:
         return Result(error=WITHOUT_DOSSIER)
-    if dossier_parts.state_read(folder) is None:
+    today = dossier_parts.read(folder, [dossier_parts.FINDINGS])
+    if today.state is None:
         return Result(error=WITHOUT_STATE)
-    notes = human_task.note_read(folder, task_list.notes_blocks()) if facts else ()
+    listed = findings.load(today.parts[dossier_parts.FINDINGS])
+    notes = human_task.note_read(folder, dossier_publish.notes_blocks()) if facts else ()
     # Only the own case: the store of the whole company is large
     own = {line.checksum for line in case.files} | {note.checksum for note in notes}
     cache_keywords = ai_cache.keywords_load(book, own)
@@ -752,6 +754,7 @@ def edit(
         work_dir,
         case,
         notes,
+        listed,
         cache_keywords=cache_keywords,
         cache_facts=cache_facts,
         facts=facts,
@@ -826,6 +829,7 @@ def _open_ones(
     work_dir: Path,
     case: manifest.Manifest,
     notes: Sequence[human_task.Entry],
+    listed: Iterable[findings.Finding],
     *,
     cache_keywords: Mapping[str, ai_cache.Keywords],
     cache_facts: Mapping[str, ai_cache.Facts],
@@ -879,7 +883,7 @@ def _open_ones(
             )
         )
     if facts:
-        for note in human_task.as_documents(notes):
+        for note in human_task.as_documents(findings.facts_of(notes, listed)):
             _, need_facts = open_questions(note.checksum, core=False)
             if not need_facts:
                 already += 1
@@ -896,7 +900,7 @@ def _open_ones(
                     text=None,
                     note=True,
                     keyword=False,
-                    excerpt=extract(note.text, values, core=False),
+                    excerpt=extract(findings.without_mark(note.text), values, core=False),
                     earlier=cache_facts.get(note.checksum),
                 )
             )

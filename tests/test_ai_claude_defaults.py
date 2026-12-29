@@ -53,6 +53,7 @@ def test_task_types_are_the_core_steps_and_the_hello():
         ("refill", Choice("sonnet", "low")),
         ("key_facts", Choice("sonnet", "medium")),
         ("parties", Choice("sonnet", "medium")),
+        ("findings", Choice("sonnet", "low")),
         ("calibration", Choice("sonnet", "medium")),
         ("documents", Choice("claude-haiku-5-5", "low")),
         ("hello", Choice("sonnet", "low")),

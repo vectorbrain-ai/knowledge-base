@@ -252,6 +252,18 @@ def test_broken_dossier_structure_is_replaced(memory):
     assert json.loads((memory / "_Dossier_Structure.json").read_bytes()) == STRUCTURE
 
 
+def test_dossier_structure_is_read_as_written(memory):
+    assert web_folder.dossier_structure_read(memory) is None
+    web_folder.dossier_structure_write(memory, STRUCTURE)
+    assert web_folder.dossier_structure_read(memory) == STRUCTURE
+
+
+@pytest.mark.parametrize("content", [b"{kein json", b"\xff", b"[]", b"null"])
+def test_unusable_dossier_structure_reads_as_none(memory, content):
+    (memory / "_Dossier_Structure.json").write_bytes(content)
+    assert web_folder.dossier_structure_read(memory) is None
+
+
 def test_dossier_structure_keeps_umlauts_verbatim(memory):
     web_folder.dossier_structure_write(memory, {"hint": "Größe"})
     assert "Größe" in (memory / "_Dossier_Structure.json").read_bytes().decode("utf-8")

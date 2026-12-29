@@ -1,6 +1,7 @@
 """Tests of `case_page`: `_Project.md` from state, header, snippets and text blocks, according to
 the page shape of the config."""
 
+import dataclasses
 import html
 import re
 
@@ -9,11 +10,13 @@ import pytest
 from tests.environment import locations as test_locations
 from vbkb.config import page_shape, settings
 from vbkb.render import case_page, web_pages, wording
+from vbkb.rules import findings
 
 INSTRUCTION = "Schreib auf, was dazu bekannt ist."
 REFS = ("_Notes", "_Document_Index", "_Parties")
 MARK = "%% Noch nicht aufbereitet — die KI hat diese Akte noch nicht gefüllt. %%"
 GERMAN_PAGE = test_locations.GERMAN_PAGE
+NOTHING = findings.View(shown=(), further=0)
 
 
 def _s(part, fields, **further):
@@ -61,7 +64,15 @@ def _state(**fields):
 
 
 def _page(
-    shape, state=None, header=None, parts=None, texts=None, refs=REFS, field_type="type", **further
+    shape,
+    state=None,
+    header=None,
+    parts=None,
+    texts=None,
+    refs=REFS,
+    field_type="type",
+    findings=NOTHING,
+    **further,
 ):
     return case_page.page(
         shape=shape,
@@ -71,6 +82,7 @@ def _page(
         texts=texts or {},
         refs=refs,
         field_type=field_type,
+        findings=findings,
         **further,
     )
 
@@ -824,8 +836,7 @@ def test_a26_boxes_from_the_state(tmp_path):
     state = _state(
         remarks=["> [!info] Vermerk"],
         facts_missing=["Rechnung", "Termin"],
-        facts_uncertain=["Baubeginn\nwohl März"],
-        facts_from_notes=["Auftraggeber laut Notiz"],
+        facts_from_notes=["Auftraggeber\nlaut Notiz"],
         facts_not_adopt=["Beteiligter X", "Termin Y", "Betrag Z"],
     )
     text = _page(shape, state=state, parts={"about_what": {"description": "N."}})
@@ -833,13 +844,12 @@ def test_a26_boxes_from_the_state(tmp_path):
     assert trunk == (
         "> [!info] Vermerk\n\n"
         "> [!warning] Fehlt\n> fehlt: Rechnung\n> fehlt: Termin\n\n"
-        "> [!question] Unsicher\n> - Baubeginn wohl März\n\n"
         "> [!info] Aus den Notizen übernommen\n> - Auftraggeber laut Notiz\n\n"
         "> [!note]- Nicht übernommen (3)\n> - Beteiligter X\n> - Termin Y\n> - Betrag Z\n"
     )
-    empty = _state(facts_missing=[], facts_uncertain=None, facts_not_adopt=[])
+    empty = _state(facts_missing=[], facts_from_notes=None, facts_not_adopt=[])
     without = _page(shape, state=empty, parts={"about_what": {"description": "N."}})
-    assert "[!warning]" not in without and "[!question]" not in without and "[!note]" not in without
+    assert "[!warning]" not in without and "[!note]" not in without
 
 
 def test_key_facts_a11_a13_boxes(tmp_path):
@@ -855,6 +865,98 @@ def test_skeleton_without_boxes(tmp_path):
     state = _state(remarks=["> [!info] Vermerk"], facts_missing=["Rechnung"])
     text = _page(shape, state=state)
     assert text.endswith("> [!info] Status: **Projekt**\n\n" + MARK + "\n")
+
+
+def _place(rel_path, value, date="2026-03-04"):
+    return findings.Place(checksum="c", rel_path=rel_path, date=date, value=value)
+
+
+def _finding(*places, subject="Auftragssumme", what="Ein Satz."):
+    kind = findings.CONTRADICTION if len(places) == 2 else findings.UNCLEAR
+    return findings.Finding(
+        id="a3f9c1",
+        kind=kind,
+        subject=subject,
+        places=places,
+        what=what,
+        found_by="key_facts",
+        found_on="2026-12-28",
+    )
+
+
+FILLED = {"about_what": {"description": "N."}}
+SUMS = _finding(
+    _place("Kaufmännisch/Auftrag.pdf", "18.200 €"),
+    _place("Bestätigung.pdf", "18.900 €", "2026-03-09"),
+)
+
+
+def _finding_box(shape, *shown, further=0, parts=FILLED):
+    """What stands between the status and the first section."""
+    view = findings.View(shown=shown, further=further)
+    text = _page(shape, parts=parts, findings=view)
+    return text.split("> [!info] Status: **Projekt**\n\n", 1)[1].split("## ", 1)[0].rstrip("\n")
+
+
+def test_open_findings_with_both_values_and_documents(tmp_path):
+    unclear = _finding(
+        _place("Plan.pdf", "12 Wochen", ""), subject="Lieferzeit", what="Ab wann, ist offen."
+    )
+    assert _finding_box(_shape(tmp_path), SUMS, unclear, further=9) == (
+        "> [!warning] Offene Widersprüche (2)\n>\n"
+        "> **Auftragssumme:** 18.200 € (Auftrag.pdf, 04.03.2026) – "
+        "18.900 € (Bestätigung.pdf, 09.03.2026)\n>\n"
+        "> **Lieferzeit:** 12 Wochen (Plan.pdf) – Ab wann, ist offen.\n>\n"
+        "> 9 weitere Befunde sind festgehalten. Ihre KI zeigt sie auf Nachfrage."
+    )
+
+
+def test_open_finding_names_the_document_that_touches_it(tmp_path):
+    touched = findings.Resolved(rel_path="Mail/a|b.msg", reason="Asks for it.", on="2026-12-28")
+    unclear = _finding(_place("Plan.pdf", "12 Wochen", ""), what="Ab wann, ist offen.")
+    items = [dataclasses.replace(item, touched=touched) for item in (SUMS, unclear)]
+    box = _finding_box(_shape(tmp_path), *items).splitlines()
+    assert box[2].endswith("18.900 € (Bestätigung.pdf, 09.03.2026) – siehe auch a&#124;b.msg")
+    assert box[4].endswith("12 Wochen (Plan.pdf) – Ab wann, ist offen. – siehe auch a&#124;b.msg")
+
+
+def test_findings_that_are_not_shown_are_only_counted(tmp_path):
+    shape = _shape(tmp_path)
+    one = "> [!info] 1 weiterer Befund ist festgehalten. Ihre KI zeigt ihn auf Nachfrage."
+    assert _finding_box(shape, further=1) == one
+    assert _finding_box(shape, further=2).startswith("> [!info] 2 weitere Befunde sind ")
+    assert "weiter" not in _finding_box(shape, SUMS)
+    assert _finding_box(shape) == ""
+
+
+def test_unfilled_dossier_shows_no_findings(tmp_path):
+    assert _finding_box(_shape(tmp_path), SUMS, further=3, parts={}) == MARK
+
+
+def test_findings_cannot_break_the_page(tmp_path):
+    value = "18 | [[Seite]]\n# <b>*x*</b>"
+    places = (_place("a|b [[c]].pdf", value, "[[2026]]"), _place("d.pdf", "`19`"))
+    box = _finding_box(_shape(tmp_path), _finding(*places, subject="**Summe**\n> [!info] x"))
+    lines = box.splitlines()
+    assert len(lines) == 3
+    assert not re.search(r"[|\[<`#]", re.sub(r"&#\d+;", "", lines[2]))
+    shown = html.unescape(web_pages.markdown_html(box))
+    assert "<strong>**Summe** > [!info] x:</strong> 18 | [[Seite]] # <b>*x*</b> (a|b" in shown
+
+
+@pytest.mark.parametrize("language", ["en", "en_gb", "es"])
+def test_finding_box_in_the_other_languages(tmp_path, language):
+    shape = _shape(tmp_path)
+    wording.use(language)
+    for further in (1, 7):
+        touched = findings.Resolved(rel_path="Mail/x.msg", reason="Asks.", on="2026-12-28")
+        item = dataclasses.replace(SUMS, touched=touched)
+        view = findings.View(shown=(item,), further=further)
+        text = _page(shape, parts=FILLED, findings=view)
+        assert wording.text("case_page.box.findings_see_also", document="x.msg") in text
+        title = wording.text("case_page.box.findings", count=1)
+        assert f"> [!warning] {title}\n>\n> **Auftragssumme:** 18.200 €" in text
+        assert re.search(rf"^> .*\b{further}\b", text.split("**Auftragssumme:**")[1], re.M)
 
 
 # --- Limits -------------------------------------------------------------------------------------
@@ -910,7 +1012,6 @@ def test_boxes_and_excluded_en(tmp_path):
     state = _state(
         excluded="2026-12-07",
         facts_missing=["Invoice"],
-        facts_uncertain=["Start"],
         facts_from_notes=["Client"],
         facts_not_adopt=["a", "b"],
     )
@@ -920,7 +1021,6 @@ def test_boxes_and_excluded_en(tmp_path):
     assert f"> [!warning] Case excluded ({date})\n> The folder is no longer read. " in text
     assert "This page, the parts and the notes are kept." in text
     assert "> [!warning] Missing\n> missing: Invoice" in text
-    assert "> [!question] Uncertain\n> - Start" in text
     assert "> [!info] Taken from the notes\n> - Client" in text
     assert "> [!note]- Not taken over (2)\n> - a\n> - b" in text
 

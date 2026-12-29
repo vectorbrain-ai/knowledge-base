@@ -92,6 +92,10 @@ TEXTS: dict[str, str] = {
         "Modell für die Beteiligten eines Vorgangs aus den Fundstellen. Leer = das Modell für "
         "alle Aufgaben."
     ),
+    "config.ai_opencode.findings.model": (
+        "Modell für das Einordnen der offenen Widersprüche nach dem Filtertext der Firma. Leer = "
+        "das Modell für alle Aufgaben."
+    ),
     "config.ai_opencode.calibration.model": (
         "Modell für die Kalibrierung, also die Vorschläge für die Wortlisten. Leer = das Modell "
         "für alle Aufgaben."
@@ -129,6 +133,7 @@ TEXTS: dict[str, str] = {
     "admin.row.ai_opencode.tasks.update": "Akte fortschreiben",
     "admin.row.ai_opencode.tasks.key_facts": "Grundangaben",
     "admin.row.ai_opencode.tasks.parties": "Beteiligte",
+    "admin.row.ai_opencode.tasks.findings": "Widersprüche einordnen",
     "admin.row.ai_opencode.tasks.documents": "Stichwörter und Angaben je Dokument",
     "admin.row.ai_opencode.tasks.calibration": "Kalibrierung",
     "admin.row.ai_opencode.tasks.check": "Fremden Text prüfen",

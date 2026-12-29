@@ -36,6 +36,7 @@ const editor = (() => {
   const MONTHS = "features.facts.months";
   const DATE_FORMS = "features.facts.date_patterns";
   const KEYWORDS = "features.facts.keywords";
+  const FILTER = "dossier.findings_filter";
 
   const TYPE_TEXTS = {
     text: "admin.ui.editor.type.text",
@@ -1114,6 +1115,7 @@ const editor = (() => {
       hint: shape.explanation,
       value: valueOf(key),
       suggestions: field.suggestions || [],
+      long: field.long,
       set: (value, typing = null) => {
         rejected.hidden = true;
         forgetRejection(id);
@@ -2021,6 +2023,7 @@ const editor = (() => {
         set([HEADER], fieldsWithLists(copy(chosen.settings[HEADER]), names));
         set([LISTS], all);
         set([KEYWORDS], joinWords(valueOf(KEYWORDS), chosen.settings[KEYWORDS] || []));
+        if (!valueOf(FILTER).trim()) set([FILTER], chosen.settings[FILTER] || "");
       },
       { text: t("admin.ui.editor.said.template", { name: chosen.title }), select: "page" },
     );
@@ -2103,6 +2106,7 @@ const editor = (() => {
         class: "button main",
       }),
       settings[KEYWORDS] ? [h("h4", {}, label(KEYWORDS)), h("p", {}, settings[KEYWORDS].join(", "))] : null,
+      settings[FILTER] ? [h("h4", {}, label(FILTER)), h("p", {}, settings[FILTER])] : null,
       settings[HEADER].length ? [h("h4", {}, label(HEADER)), h("ul", {}, settings[HEADER].map(fieldLine))] : null,
       sections,
     ];

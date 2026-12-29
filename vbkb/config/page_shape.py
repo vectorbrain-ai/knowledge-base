@@ -43,7 +43,7 @@ PROGRAM_FIELDS = (
     "tags",
     "base",
 )
-# `end` and `uncertain` are heads of the AI answer in lines (`rules.answer_lines`).
+# The last two are heads of the AI answer in lines (`rules.answer_lines`).
 RESERVED = (
     "state",
     "header",
@@ -53,7 +53,7 @@ RESERVED = (
     "key",
     "parties_list",
     "end",
-    "uncertain",
+    "findings",
 )
 WITH_SNIPPETS = ("ai", "facts")
 LIST_TYPE = ("texts", "values", "entries")

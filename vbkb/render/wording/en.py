@@ -678,9 +678,16 @@ TEXTS: dict[str, str] = {
     "case_page.excluded_text": (
         "The folder is no longer read. This page, the parts and the notes are kept."
     ),
+    "case_page.box.findings": "Open contradictions ({count})",
+    "case_page.box.findings_see_also": "see also {document}",
+    "case_page.box.findings_further_one": (
+        "1 more finding is on record. Your AI shows it on request."
+    ),
+    "case_page.box.findings_further_more": (
+        "{count} more findings are on record. Your AI shows them on request."
+    ),
     "case_page.box.missing": "Missing",
     "case_page.box.missing_entry": "missing: {entry}",
-    "case_page.box.uncertain": "Uncertain",
     "case_page.box.from_notes": "Taken from the notes",
     "case_page.box.not_adopt": "Not taken over ({count})",
     "case_page.period_from": "from {date}",
@@ -736,6 +743,7 @@ TEXTS: dict[str, str] = {
     "heartbeat.web_output": "Web output",
     "heartbeat.clean_up": "Clean-up",
     "heartbeat.quote_search": "Quote search",
+    "heartbeat.findings": "Findings from the workstations",
     "heartbeat.folder_directory": "Folder directory",
     # --- Reconcile: end (output on the scan computer) -----------------------------------------
     "reconcile.notice.failed": "Reconcile failed: {reason}",
@@ -1014,6 +1022,7 @@ TEXTS: dict[str, str] = {
     "ai.step.key_facts": "Key facts",
     "ai.step.documents": "Keywords and facts",
     "ai.step.parties": "Parties",
+    "ai.step.findings": "Sort contradictions",
     "ai.step.calibration": "Calibration",
     "ai.forecast_nothing": "nothing open",
     "ai.forecast_unknown": ("done in about: cannot be estimated (no initial fill in {days} days)"),
@@ -1142,7 +1151,6 @@ TEXTS: dict[str, str] = {
     "document_index.files": "{count} files",
     # --- AI: page `_Parties.md` ------------------------------------------------------------
     "parties.title": "Parties — {case}",
-    "parties.contradictions": "Contradictions",
     "parties.without_role": "Without role",
     # --- AI: calibration (output on the scan computer) ----------------------------------------
     "calibration.without_manifest": (
@@ -2041,6 +2049,11 @@ TEXTS: dict[str, str] = {
         "Name of the header field holding the case type; the skills depend on it, change only "
         "together."
     ),
+    "config.dossier.findings_filter": (
+        "In your own sentences: what settles itself, from what amount on something counts, which "
+        "topics matter. Empty means: all are shown. After a change the AI sorts the open "
+        "contradictions again; it reads no documents for that."
+    ),
     "config.dossier.refill": (
         "Orders to fill one part anew in all finished dossiers. The scan computer notes the part "
         "there once, then the AI writes it again bit by bit. Until then the text so far stays. "
@@ -2886,6 +2899,7 @@ TEXTS: dict[str, str] = {
     ),
     "admin.label.dossier.web_folder": "Folder of the web pages",
     "admin.label.dossier.field_type": "Header field of the case type",
+    "admin.label.dossier.findings_filter": "Which contradictions are shown",
     "admin.label.dossier.refill": "Fill anew",
     "admin.label.dossier.refill.part": "Part of the dossier",
     "admin.label.dossier.refill.mark": "Mark",
@@ -3931,7 +3945,8 @@ TEXTS: dict[str, str] = {
     "admin.ui.editor.template.ask": "Take over structure “{{name}}”?",
     "admin.ui.editor.template.replaces": (
         "This replaces all sections, header fields and value lists. The list of parties and its"
-        " value lists stay. Keywords of the template are added to yours."
+        " value lists stay. Keywords of the template are added to yours. Your text under “Which"
+        " contradictions are shown” stays; only if it is empty is that of the template put in."
     ),
     "admin.ui.editor.template.dossiers": (
         "If there are finished dossiers already, after saving the AI writes all new snippets and "

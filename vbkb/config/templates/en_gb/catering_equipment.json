@@ -14,6 +14,7 @@
    "Retention",
    "Payment terms"
   ],
+  "dossier.findings_filter": "What matters: equipment models and quantities, connections and dimensions, the order total, variations, invoices, payments, retention, delivery and installation dates, and warranty. Amounts count from a difference of £100. Do not show rounding, the same total with and without VAT, or different spellings of the same name or address. A different house number or postcode is a different address and is shown. Differences between a quotation and a later signed order settle themselves, because the order applies. If an order confirmation, a delivery note or an invoice differs from the order, always show it, unless it is only about an amount below that limit.",
   "dossier.page": [
    {
     "title": "Edited by the scan computer",
@@ -258,7 +259,7 @@
      },
      {
       "part": "agreed_dates",
-      "instruction": "When our company is to deliver and install according to its agreement with the client: order, order acknowledgement or a later agreement. Not the dates suppliers or subcontractors have promised us. If our order acknowledgement gives other dates than the client's order and the client has not objected, the dates in the acknowledgement apply; the difference also goes with the queries, disputes and discrepancies. Without an order, the fields stay empty.",
+      "instruction": "When our company is to deliver and install according to its agreement with the client: order, order acknowledgement or a later agreement. Not the dates suppliers or subcontractors have promised us. If our order acknowledgement gives other dates than the client's order and the client has not objected, the dates in the acknowledgement apply; the difference also goes with the findings (“findings”). Without an order, the fields stay empty.",
       "fields": [
        {
         "name": "delivery_agreed",
@@ -319,7 +320,7 @@
           "type": "value",
           "value_list": "variation_statuses",
           "caption": "Status",
-          "instruction": "“Approved” only if a document shows that the client agreed, for example a signed variation; it stays “Approved” even if the client later questions it or its invoice, and that question goes with the queries, disputes and discrepancies. “Disputed” if no document shows that the client agreed and the two sides differ on whether it was ordered or at what price, and also if the client ordered the work but the price was never agreed and is in dispute. If no term fits, “Other”."
+          "instruction": "“Approved” only if a document shows that the client agreed, for example a signed variation; it stays “Approved” even if the client later questions it or its invoice, and that question goes with the queries and disputes. “Disputed” if no document shows that the client agreed and the two sides differ on whether it was ordered or at what price, and also if the client ordered the work but the price was never agreed and is in dispute. If no term fits, “Other”."
          },
          {
           "name": "date",
@@ -536,19 +537,19 @@
      },
      {
       "part": "disputes",
-      "instruction": "Points on which the two sides or the documents do not agree. Name the contradiction with both versions and their documents; do not smooth it over and do not decide who is right.",
+      "instruction": "Questions between the two sides and points on which they do not agree. Give both positions and the documents they are in; do not smooth anything over and do not decide who is right.",
       "fields": [
        {
         "name": "disputes",
         "type": "entries",
-        "caption": "Queries, disputes and discrepancies",
-        "instruction": "For example a query on an invoice, payment on hold, a credit note, or a quotation, order and invoice that differ in amount, revision, dates, reference or address. One entry per point with its latest status, not one per letter or email.",
+        "caption": "Queries and disputes",
+        "instruction": "For example a query on an invoice, payment on hold, a credit note, or a price, date or scope of work that the two sides see differently. One entry per point with its latest status, not one per letter or email.",
         "subfields": [
          {
           "name": "what",
           "type": "text",
           "caption": "What",
-          "instruction": "Who says what, or which document says what, in one or two sentences, for example “The order states 18,200.00, our acknowledgement 18,900.00”. Do not work out the difference."
+          "instruction": "Who says what, in one or two sentences, for example “The client wants to pay 18,200.00, we are asking for 18,900.00”. Do not work out the difference."
          },
          {
           "name": "date",

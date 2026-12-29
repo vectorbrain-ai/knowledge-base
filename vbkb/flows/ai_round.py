@@ -110,6 +110,7 @@ from vbkb.tasks import (
     dossier_refill,
     dossier_session,
     feedback,
+    findings_filter,
     key_facts,
     parties_ai,
     start_check,
@@ -1410,6 +1411,11 @@ class _Agent:
                 **shared,
             )
             return _from_session(end.result, end.session)
+        if step is domain.AiStep.FINDINGS:
+            session = findings_filter.execute(
+                self.round, self.common.book, self.observe, item, **shared
+            )
+            return _from_session(session and session.result, session)
         end = dossier_session.execute(self.round, self.common.book, self.observe, item, **shared)
         return _from_session(end.result, end.session, abandon=end.abandon)
 
@@ -1466,9 +1472,9 @@ class _Agent:
             self.common.request_end(request, feedback.State.ERROR, reason=reason)
 
     def abandon(self, item: task_list.Item, outcome: _Outcome) -> tally_rule.Failure | None:
-        """The last failure, if the step (any but parties) is now given up — also
-        if the line in the dossier could not be written."""
-        if item.step is domain.AiStep.PARTIES or (outcome.result not in _FAILED):
+        """The last failure, if the step is now given up — also if the line in the dossier could
+        not be written. Parties and filter are no steps of a request."""
+        if outcome.result not in _FAILED:
             return None
         tally = ai_session.tally(
             self.common.book,

@@ -21,7 +21,7 @@ from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.base import clock, files
 from vbkb.config import page_shape, settings
-from vbkb.rules import change
+from vbkb.rules import change, findings
 from vbkb.storage import dossier_parts, dossier_sheets, human_task, ledger, manifest
 from vbkb.tasks import dossier_assignment, parties_ai, task_list
 
@@ -76,15 +76,15 @@ FIRST = place()
 SECONDARY = place("Nord GmbH\nWeg 2\n54321 Nordstadt", rel_path="Briefe/b.txt")
 
 
-def answer(*new: dict[str, Any], contradictions: Sequence[str] = ()) -> str:
+def answer(*new: dict[str, Any], found: Sequence[str] = ()) -> str:
     """The answer in lines: a block per party, the contradictions, the closing line."""
     lines: list[str] = []
     for party in new:
         lines.append("=== party")
         for name, value in party.items():
             lines.append(f"{name}: {'; '.join(value) if isinstance(value, list) else value}")
-    if contradictions:
-        lines += ["=== contradictions", *(f"point: {sentence}" for sentence in contradictions)]
+    if found:
+        lines += ["=== findings", *found]
     return "\n".join([*lines, "=== end"])
 
 
@@ -140,14 +140,18 @@ class World:
         self.manifest_write(occurrences, mail_headers)
 
     def manifest_write(self, occurrences, mail_headers=(), was_read: datetime = WAS_READ) -> None:
-        file = domain.ManifestEntry(
-            rel_path="Briefe/a.txt",
-            name="a.txt",
-            extension="txt",
-            date=CHANGE,
-            size=10,
-            checksum="a" * 64,
-            kind="txt",
+        paths = dict.fromkeys(["Briefe/a.txt", *(o.rel_path for o in occurrences or ())])
+        entries = tuple(
+            domain.ManifestEntry(
+                rel_path=path,
+                name=path.rsplit("/", 1)[-1],
+                extension=path.rsplit(".", 1)[-1],
+                date=CHANGE,
+                size=10,
+                checksum=f"{number:x}" * 64,
+                kind="txt",
+            )
+            for number, path in enumerate(paths, start=10)
         )
         header = manifest.Header(
             dossier_id=DOSSIER_ID,
@@ -167,7 +171,7 @@ class World:
             )
         manifest.write(
             self.round.start.work_dir,
-            manifest.Manifest(header=header, files=(file,), occurrences=find),
+            manifest.Manifest(header=header, files=entries, occurrences=find),
         )
 
     def imprint(self) -> str | None:
@@ -225,6 +229,10 @@ class World:
     def items(self) -> Any:
         return json.loads(self.list_location.read_bytes()) if self.list_location.exists() else None
 
+    def findings(self) -> tuple[findings.Finding, ...]:
+        parts = dossier_parts.read(self.folder, [dossier_parts.FINDINGS]).parts
+        return findings.load(parts[dossier_parts.FINDINGS])
+
     def page(self) -> str | None:
         location = self.folder / dossier_sheets.PARTIES
         return location.read_text(encoding="utf-8") if location.exists() else None
@@ -270,7 +278,7 @@ def test_request_creates_list_page_and_link(world: World):
     """List with exactly the entry, page with header, title, role as heading, reference."""
     end = world.session(answer(CUSTOMER))
     assert end.result is RESULT.OK
-    assert world.items() == {"parties": [CUSTOMER], "contradictions": []}
+    assert world.items() == {"parties": [CUSTOMER]}
     page = world.page()
     assert page.startswith('---\nnum: "4711"\n---\n\n# Beteiligte — 4711 Vorgang\n')
     assert "\n## Kunde\n" in page and "- **Firma:** Muster AG" in page
@@ -324,20 +332,22 @@ def test_role_outside_the_list_drops_out_alone(world: World, caplog: pytest.LogC
 READABLE = "=== party\ncompany: A AG\n"
 UNUSABLE = {
     "no_lines": "Keine neuen Beteiligten.",
-    "json": '{"parties": [{"company": "A AG"}], "contradictions": []}',
+    "json": '{"parties": [{"company": "A AG"}]}',
     "broken_off": READABLE + "=== party\ncompany: B A",
     "broken_off_after_a_block": READABLE,
     "unknown_head": "=== person\ncompany: A AG\n=== end",
     "no_known_field": "=== party\ntelefon: 123\n=== end",
     "only_a_foreign_role": "=== party\nrole: Pförtner\n=== end",
-    "no_party_but_contradictions": (
-        "=== person\ncompany: A AG\n=== contradictions\npoint: zwei\n=== end"
+    "no_party_but_findings": (
+        "=== person\ncompany: A AG\n=== findings\nunclear: Name | 1 | zwei | Zwei.\n=== end"
     ),
-    "contradictions_without_field": READABLE + "=== contradictions\n- zwei Kunden\n=== end",
-    "contradictions_without_field_alone": "=== contradictions\n- zwei Kunden\n=== end",
-    "contradictions_misspelled": READABLE + "=== contradiction\npoint: zwei Kunden\n=== end",
-    "contradiction_in_the_head": READABLE + "=== contradictions: zwei Kunden\n=== end",
-    "contradiction_in_the_party": READABLE + "- point: zwei Kunden\n=== end",
+    "findings_without_field": READABLE + "=== findings\n- zwei Kunden\n=== end",
+    "findings_without_field_alone": "=== findings\n- zwei Kunden\n=== end",
+    "findings_misspelled": READABLE + "=== finding\nzwei Kunden\n=== end",
+    "findings_under_another_name": READABLE + "=== contradictions\nzwei Kunden\n=== end",
+    "finding_in_the_head": READABLE + "=== findings: zwei Kunden\n=== end",
+    "contradiction_in_the_party": READABLE + "- contradiction: Kunde | 1 | zwei\n=== end",
+    "unclear_in_the_party": READABLE + "**unclear**: Kunde | 1 | zwei\n=== end",
 }
 
 
@@ -345,7 +355,7 @@ UNUSABLE = {
 def test_unusable_answer_is_an_error_and_writes_nothing(world: World, text):
     """Broken off, nothing readable of the parties or unreadable contradictions — the list stays
     byte-identical, no page, failure; the base does not advance, the dossier stays due."""
-    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    beforehand = world.list_set({"parties": [CUSTOMER]})
     end = world.session(text)
     assert end.result is RESULT.ERROR
     assert "zwei" not in end.reason and "A AG" not in end.reason
@@ -361,7 +371,7 @@ def test_unreadable_party_leaves_the_others(world: World, caplog: pytest.LogCapt
     with caplog.at_level(logging.WARNING):
         end = world.session(answer(CUSTOMER).replace("=== end", lost) + answer(PLANNER))
     assert end.result is RESULT.OK
-    assert world.items() == {"parties": [CUSTOMER, PLANNER], "contradictions": []}
+    assert world.items() == {"parties": [CUSTOMER, PLANNER]}
     assert world.state()["parties_base"] == world.imprint() and world.tasks(RUN_2) == []
     assert "1 unreadable" in caplog.text and "Firma ohne Feld" not in caplog.text
 
@@ -370,7 +380,7 @@ def test_unreadable_party_leaves_the_others(world: World, caplog: pytest.LogCapt
 def test_two_parties_without_a_head_between_them_are_an_error(world: World, between):
     """They must not become one party, nor may the base advance without them, even if another
     party is readable."""
-    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    beforehand = world.list_set({"parties": [CUSTOMER]})
     mixed = f"=== party\nrole: Kunde\ncompany: A AG\n{between}\nrole: Planer\ncompany: B AG\n"
     end = world.session(mixed + answer(PLANNER))
     assert end.result is RESULT.ERROR
@@ -405,8 +415,7 @@ def test_the_same_is_stored_as_from_json(world: World):
                 ],
             },
             {"role": ["Planer"], "company": "Nord GmbH"},
-        ],
-        "contradictions": ["Zwei  Firmen als Kunde: A - B."],
+        ]
     }
     text = """=== party
 role: Kunde; Auftraggeber
@@ -416,8 +425,6 @@ persons: B. Beispiel | | b@b.de
 === party
 role: Planer
 company: Nord GmbH
-=== contradictions
-point: Zwei  Firmen als Kunde: A - B.
 === end"""
     values = dataclasses.replace(world.values, fields=(*GERMAN_FIELDS, PERSONS))
     assert world.session(text, values=values).result is RESULT.OK
@@ -427,7 +434,7 @@ point: Zwei  Firmen als Kunde: A - B.
 def test_known_party_with_empty_fields_is_not_appended_again(world: World):
     """A list from the time of the JSON answers may hold empty fields, a new entry never does."""
     old = {"role": [], "company": "Muster AG", "persons": None}
-    beforehand = world.list_set({"parties": [old], "contradictions": []})
+    beforehand = world.list_set({"parties": [old]})
     assert world.session(answer({"company": "Muster AG"})).result is RESULT.OK
     assert world.list_location.read_bytes() == beforehand
 
@@ -458,7 +465,7 @@ def test_nothing_new(world: World):
 
 def test_nothing_new_creates_missing_page(world: World):
     """List present, page missing (failed earlier) — list byte-identical, page is created."""
-    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    beforehand = world.list_set({"parties": [CUSTOMER]})
     world.session(answer())
     assert world.list_location.read_bytes() == beforehand and "\n## Kunde\n" in world.page()
     assert "[[_Parties]]" in world.project()
@@ -468,7 +475,7 @@ def test_nothing_new_without_list_creates_an_empty_one(world: World):
     """Empty list, no page, no reference, the basis is in place, no longer due."""
     end = world.session(answer())
     assert end.result is RESULT.OK
-    assert world.items() == {"parties": [], "contradictions": []} and world.page() is None
+    assert world.items() == {"parties": []} and world.page() is None
     assert "[[_Parties]]" not in world.project()
     assert world.state()["parties_base"] == world.imprint()
     assert world.tasks(RUN_2) == []
@@ -477,32 +484,111 @@ def test_nothing_new_without_list_creates_an_empty_one(world: World):
 # --- Contradictions ----------------------------------------------------------------------------
 
 
-def test_contradiction_box(world: World):
-    """The box comes after the title before the first role; the web page recognizes it."""
-    world.session(answer(CUSTOMER, contradictions=["Zwei Firmen als Kunde genannt."]))
-    page = world.page()
-    to_title = page.split("# Beteiligte — 4711 Vorgang\n", 1)[1].lstrip("\n")
-    assert to_title.startswith("> [!warning] Widersprüche\n> - Zwei Firmen als Kunde genannt.")
-    assert page.index("[!warning] Widersprüche") < page.index("## Kunde")
-    assert world.items()["contradictions"] == ["Zwei Firmen als Kunde genannt."]
+MOVED = dataclasses.replace(
+    place("Muster AG\nWeg 9\n12345 Musterstadt", rel_path="Briefe/neu.txt"),
+    date=date(2026, 11, 15),
+    further_occurrence_locations=("Briefe/kopie.txt",),
+)
+# Newest first, as the job numbers them: 1 is the newer letter although it comes second.
+ADDRESSES = "contradiction: Address | 1 | Weg 9 | 2 | Hauptstr. 1 | Two addresses of Muster AG."
+
+
+def test_two_addresses_of_a_company_are_a_finding_with_both_documents(world: World):
+    world.manifest_write([FIRST, MOVED])
+    assert world.session(answer(CUSTOMER, found=[ADDRESSES])).result is RESULT.OK
+    [found] = world.findings()
+    assert found.places == (
+        findings.Place(
+            checksum="b" * 64, rel_path="Briefe/neu.txt", date="2026-11-20", value="Weg 9"
+        ),
+        findings.Place(
+            checksum="a" * 64, rel_path="Briefe/a.txt", date="2026-11-20", value="Hauptstr. 1"
+        ),
+    )
+    assert (found.kind, found.subject) == (findings.CONTRADICTION, "Address")
+    assert (found.found_by, found.found_on) == ("parties", "2026-11-23")
+    assert "### Occurrence 1: Briefe/neu.txt" in world.jobs[0]
+    assert "### Occurrence 2: Briefe/a.txt" in world.jobs[0]
+    assert world.items() == {"parties": [CUSTOMER]}
+
+
+def test_findings_alone_leave_list_and_page_alone(world: World):
+    """Neither the parties nor the page know of them; the box and its button are gone."""
+    world.manifest_write([FIRST, MOVED])
+    beforehand = world.list_set({"parties": [CUSTOMER]})
+    assert world.session(answer(found=[ADDRESSES])).result is RESULT.OK
+    assert len(world.findings()) == 1 and world.list_location.read_bytes() == beforehand
+    assert "[!warning]" not in world.page() and "Address" not in world.page()
     html = (world.folder / dossier_sheets.WEB_PAGE).read_text(encoding="utf-8")
-    assert 'data-goto="parties">Widersprüche</button>' in html
+    assert "data-goto" not in html and "warn-link" not in html
 
 
-def test_a_block_per_contradiction_is_read(world: World):
+def test_findings_without_any_party_make_no_page(world: World):
+    world.manifest_write([FIRST, MOVED])
+    assert world.session(answer(found=[ADDRESSES])).result is RESULT.OK
+    assert world.items() == {"parties": []} and world.page() is None and world.findings()
+
+
+def test_a_block_per_finding_is_read(world: World):
     """The head repeated for every contradiction, like that of the parties: none is lost."""
-    blocks = "".join(f"=== contradictions\npoint: {w}\n" for w in ("one", "two"))
+    lines = [f"unclear: {w} | 1 | {w} | Which one?" for w in ("one", "two")]
+    blocks = "".join(f"=== findings\n{line}\n" for line in lines)
     assert world.session(blocks + answer(CUSTOMER)).result is RESULT.OK
-    assert world.items() == {"parties": [CUSTOMER], "contradictions": ["one", "two"]}
+    assert [f.subject for f in world.findings()] == ["one", "two"]
 
 
-def test_contradictions_are_appended_without_duplicates(world: World):
-    """The old contradiction once, the new one after it; the page shows two lines."""
-    world.list_set({"parties": [CUSTOMER], "contradictions": ["old"]})
-    world.session(answer(contradictions=["old", "new", " "]))
-    assert world.items()["contradictions"] == ["old", "new"]
-    page = world.page()
-    assert page.count("> - ") == 2 and "> - old\n> - new\n" in page
+def test_finding_with_an_unknown_occurrence_is_only_counted(
+    world: World, caplog: pytest.LogCaptureFixture
+):
+    line = "contradiction: Geheim | 1 | drei | 9 | vier | Secret."
+    with caplog.at_level(logging.WARNING):
+        assert world.session(answer(CUSTOMER, found=[line])).result is RESULT.OK
+    assert world.findings() == () and world.items()["parties"] == [CUSTOMER]
+    assert "1 finding(s)" in caplog.text and "Geheim" not in caplog.text
+
+
+def test_known_finding_stands_in_the_job_and_is_not_entered_twice(world: World):
+    world.manifest_write([FIRST, MOVED])
+    world.session(answer(CUSTOMER, found=[ADDRESSES]))
+    [before] = world.findings()
+    note = f"- 2026-11-23 14:30 Müller: [{before.id}-] ist egal"
+    notes = f"# Notizen\n\n## Änderungen an der Akte\n\n{note}\n"
+    (world.folder / human_task.NOTES).write_text(notes, encoding="utf-8")
+    world.manifest_write([FIRST, MOVED, SECONDARY])
+    again = "contradiction: Address | 1 | weg 9 | 2 | Hauptstr. 1 | Again."
+    world.session(answer(found=[again]), run=RUN_2)
+    assert f"- {before.id} — settled — Address: Weg 9 (Briefe/neu.txt, 2026-11-20)" in world.jobs[1]
+    assert world.findings() == (before,)
+
+
+def test_finding_entered_during_the_session_stays(world: World):
+    world.manifest_write([FIRST, MOVED])
+    item, connector = world.item(), world.connector(answer(CUSTOMER, found=[ADDRESSES]))
+    other = findings.Finding(
+        id="a3f9c1",
+        kind=findings.UNCLEAR,
+        subject="Other",
+        places=(findings.Place(checksum="", rel_path="z.txt", date="", value="soon"),),
+        what="When?",
+        found_by="workplace",
+        found_on="2026-11-23",
+    )
+
+    def launch(state, job):
+        part = {dossier_parts.FINDINGS: findings.dump([other])}
+        dossier_parts.change(world.folder, lambda _: dossier_parts.Change(parts=part))
+        return connector.launch(state, job)
+
+    parties_ai.execute(
+        world.round,
+        world.book,
+        dataclasses.replace(connector, launch=launch),
+        item,
+        run=RUN,
+        names=lambda _: NAME,
+        values=world.values,
+    )
+    assert [f.subject for f in world.findings()] == ["Other", "Address"]
 
 
 # --- Without occurrences, without template -----------------------------------------------------
@@ -516,7 +602,7 @@ def test_empty_extract_calls_nothing_and_creates_an_empty_list(
     world.dossier(occurrences=())
     end = world.session()
     assert end.result is RESULT.OK and world.jobs == []
-    assert world.items() == {"parties": [], "contradictions": []} and world.page() is None
+    assert world.items() == {"parties": []} and world.page() is None
     assert world.steps() == [("parties", "ok")] and world.tasks(RUN_2) == []
 
 
@@ -524,7 +610,7 @@ def test_empty_extract_leaves_an_existing_list_alone(tmp_path: Path, fake_clock:
     """No occurrences, filled list — it stays byte-identical."""
     world = World(tmp_path)
     world.dossier(occurrences=())
-    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    beforehand = world.list_set({"parties": [CUSTOMER]})
     world.session()
     assert world.list_location.read_bytes() == beforehand and world.jobs == []
 
@@ -536,7 +622,7 @@ def test_empty_extract_writes_the_page_with_the_fields_passed_in(
     round), not those of the default language."""
     world = World(tmp_path)
     world.dossier(occurrences=())
-    world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    world.list_set({"parties": [CUSTOMER]})
     world.session()
     page = world.page()
     assert "- **Firma:** Muster AG" in page and "Company" not in page
@@ -585,7 +671,7 @@ def test_template_is_in_the_order_with_placeholders(world: World):
     [text] = world.jobs
     assert "Vorlage der Firma ." in text and "{company}" not in text
     assert "12345 Musterstadt" in text and "Kunde, Auftraggeber, Planer" in text
-    assert "one sentence under `=== contradictions`" in text and '"contradictions"' not in text
+    assert "\n=== findings\ncontradiction: " in text and "resolved" not in text
 
 
 # --- Errors and faults -------------------------------------------------------------------------
@@ -616,7 +702,7 @@ def test_broken_list_is_not_overwritten(world: World, raw):
 
 def test_unreadable_list_is_not_overwritten(world: World, monkeypatch: pytest.MonkeyPatch):
     """List just not readable — no AI, fault, nothing written."""
-    beforehand = world.list_set({"parties": [CUSTOMER], "contradictions": []})
+    beforehand = world.list_set({"parties": [CUSTOMER]})
     item = world.item()
     read = files.read_bytes
 
@@ -731,19 +817,19 @@ def test_parties_at_tier_2_and_unchanged_extract(world: World):
     assert world.state()["parties_base"] == world.imprint()
     assert world.item(RUN_3).level is task_list.Level.MAINTENANCE
     world.session(answer(), run=RUN_3)
-    assert world.items() == {"parties": [], "contradictions": []}
+    assert world.items() == {"parties": []}
 
 
 def test_new_party_in_mail(world: World):
-    """New occurrence in a mail — the new role is there, the old ones stay, a
-    box of contradictions, the AI saw the full occurrence; no dossier session ran."""
+    """New occurrence in a mail — the new role is there, the old ones stay, the AI saw the full
+    occurrence; no dossier session ran."""
     world.session(answer(CUSTOMER))
     mail = place("Neu Bau GmbH\nGasse 3\n99999 Neustadt\nneu@neu.de", rel_path="Mails/m.eml")
     world.manifest_write([place(), mail])
     new = {"role": ["Auftraggeber"], "company": "Neu Bau GmbH"}
-    world.session(answer(new, contradictions=["Zwei Auftraggeber?"]), run=RUN_2)
+    world.session(answer(new), run=RUN_2)
     page = world.page()
-    assert "## Auftraggeber" in page and "## Kunde" in page and "Widersprüche" in page
+    assert "## Auftraggeber" in page and "## Kunde" in page
     assert "Neu Bau GmbH\nGasse 3\n99999 Neustadt\nneu@neu.de" in world.jobs[-1]
     assert {s for s, _ in world.steps()} == {"parties"}
 
@@ -876,17 +962,9 @@ def test_page_shows_contact_persons_indented():
     assert "- **Ansprechpartner:**\n  - A. Beispiel · Leitung · E-Mail: a@b.de" in text
 
 
-def test_whitespace_stays_contradiction_single_line():
-    items = {
-        "parties": [{"role": ["Auftraggeber"], "company": "Muster  GmbH"}],
-        "contradictions": ["zwei  Firmen   genannt"],
-    }
+def test_whitespace_in_a_value_stays():
+    items = {"parties": [{"role": ["Auftraggeber"], "company": "Muster  GmbH"}]}
     text = parties_ai.page_text(
         {"num": "4711", "name": "Vorgang"}, items, [_field_page("company", "text", "Firma")]
     )
     assert "- **Firma:** Muster  GmbH" in text
-    assert "> - zwei Firmen genannt" in text
-    new, contradictions = parties_ai.answer_check(
-        answer(contradictions=["a  b\u2028c"]), [], {}, what=NAME
-    )
-    assert new == [] and contradictions == ["a  b c"]

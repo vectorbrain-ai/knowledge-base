@@ -15,14 +15,14 @@ the fields the new job names:
   (`Du liest Beträge nach`), also as lines and found by the path; if the old job of the amounts
   has none, the one from the recorded documents applies.
 - **Key facts** (`# Key facts for “<folder>”`): the old answer `{<part>: …, "unsicher"}`
-  as lines, a block `=== <part>` per part with only the fields of the job, then
-  `=== uncertain` with a line `point: …` per point; empty values have no line.
+  as lines, a block `=== <part>` per part with only the fields of the job; empty values have no
+  line. The old points name no document and drop.
 - **Dossier session** (`# Initial fill|Update|Refill of the dossier for case <no.>`): the
   recorded parts `_Parts\\<part>.json` as lines, a block `=== <part>` per part (also `header`)
   with only the fields of the job; a part without a recording is missing in the answer.
 - **Parties** (`# Parties for case <no.>`): the old list `neu` as lines, a block `=== party` per
   entry with only the fields of the job (the old field `rollen` becomes `role`, unless the job
-  names `rollen` itself), then the contradictions under `=== contradictions`, if any.
+  names `rollen` itself). The old contradictions name no document and drop.
 
 Mapping fields means: foreign fields drop, terms only from the allowed list, dates only as ISO
 dates (year, year-month or full date); empty values stay as they were. If no call matches,
@@ -106,8 +106,8 @@ _FACTS = {
 _OLD_NAMES = {
     "documents": {"angaben": ("facts", _FACTS)},  # per checksum
     "amounts": _AMOUNT,  # per amount
-    "key_facts": {"unsicher": "uncertain"},
-    "parties": {"neu": "parties", "widersprueche": "contradictions"},
+    "key_facts": {},
+    "parties": {"neu": "parties"},
 }
 _RECORDED_FILES = "dateien"  # folder of the dossier session in the call
 _OLD_PARTS = {"kopf": "header"}  # file names of the recorded parts
@@ -490,18 +490,13 @@ def _only_asked(facts: dict, job: str, dropped: list[str]) -> dict:
 # --- Key facts, dossier session and parties: answer in named blocks ---------------------------
 
 
-def in_blocks(
-    parts: dict[str, dict], fields: dict[str, list[dict]], uncertain: list[str] | None = None
-) -> str:
-    """The answer in lines: per part (with its `fields` from `sections`) a block, then the
-    uncertain points (`None`: without their block)."""
+def in_blocks(parts: dict[str, dict], fields: dict[str, list[dict]]) -> str:
+    """The answer in lines: per part (with its `fields` from `sections`) a block."""
     lines = []
     for part, content in parts.items():
         lines.append(f"=== {part}")
         for field in fields[part]:
             lines += _field_as_lines(field, content.get(field["name"]))
-    if uncertain is not None:
-        lines += ["=== uncertain", *(f"point: {' '.join(point.split())}" for point in uncertain)]
     return "\n".join([*lines, "=== end"])
 
 
@@ -511,16 +506,13 @@ def party_field_lines(job: str) -> list[str]:
     return _field_lines(job, start) if start >= 0 else []
 
 
-def in_party_blocks(parties: list[dict], fields: list[dict], contradictions: list[str]) -> str:
-    """The answer in lines: a block per party, then the contradictions, if any."""
+def in_party_blocks(parties: list[dict], fields: list[dict]) -> str:
+    """The answer in lines: a block per party."""
     lines = []
     for party in parties:
         lines.append("=== party")
         for field in fields:
             lines += _field_as_lines(field, party.get(field["name"]))
-    if contradictions:
-        lines.append("=== contradictions")
-        lines += [f"point: {' '.join(sentence.split())}" for sentence in contradictions]
     return "\n".join([*lines, "=== end"])
 
 
@@ -627,8 +619,7 @@ def answers(job: str, index: dict, recorded: Path) -> dict:
                 part: map_fields(old.get(part, {}), fields, f"{part}.", dropped)
                 for part, fields in sections(job).items()
             }
-            uncertain = [p for p in old.get("uncertain", []) if isinstance(p, str)]
-            result["text"] = in_blocks(parts, sections(job), uncertain)
+            result["text"] = in_blocks(parts, sections(job))
 
     elif hit := re.match(
         r"# (Initial fill|Update|Refill) of the dossier for case (\S+)",
@@ -672,8 +663,7 @@ def answers(job: str, index: dict, recorded: Path) -> dict:
                 new = map_fields(entry, fields, f"parties[{number_}].", dropped)
                 if new:
                     items.append(new)
-            contradictions = [w for w in old.get("contradictions", []) if isinstance(w, str)]
-            result["text"] = in_party_blocks(items, fields, contradictions)
+            result["text"] = in_party_blocks(items, fields)
 
     result["dropped"] = dropped
     return result

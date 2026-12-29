@@ -41,14 +41,15 @@ EDIT = "edit"
 ERRORS = "errors"
 HEADER = "header"
 PARTIES = "parties_list"
+FINDINGS = "findings"
 # Field of the state: names of the parts that are still to be written anew (`dossier_refill`).
 REWRITE = "rewrite"
-RESERVED = frozenset({"state", HEADER, INVENTORY, "further", EDIT, "key", PARTIES})
+RESERVED = frozenset({"state", HEADER, INVENTORY, "further", EDIT, "key", PARTIES, FINDINGS})
 PART_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 _TEXT_BLOCK = {INVENTORY: "inventory.md", EDIT: "edit.md", ERRORS: "errors.md"}
 # Parts that do not go as `<name>.json` via `parts` (own form or another owner).
-_NONE_JSON_PART = RESERVED - {HEADER, PARTIES}
+_NONE_JSON_PART = RESERVED - {HEADER, PARTIES, FINDINGS}
 
 _REQUIRED = ("type", "num", "name", "folder_path")
 _TEXT_LIST = frozenset(
@@ -57,7 +58,6 @@ _TEXT_LIST = frozenset(
         "remarks",
         "refs",
         "facts_missing",
-        "facts_uncertain",
         "facts_from_notes",
         "facts_not_adopt",
         REWRITE,
@@ -76,7 +76,8 @@ _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 class Parts:
     """What was read of a dossier; `None` means "not there" in each case.
 
-    `parts` holds the requested JSON parts (snippets, `header`, `parties_list`) by name.
+    `parts` holds the requested JSON parts (snippets, `header`, `parties_list`, the
+    contradictions) by name.
     """
 
     state: dict[str, Any] | None

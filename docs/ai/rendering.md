@@ -71,7 +71,7 @@ No CLI command renders pages on its own; rendering is a step inside other flows.
 |---|---|---|
 | `tasks/case_read.py` `_Read.execute()` | `document_index()`, `sidecar()`, `publish()` → `dossier_publish.change()` | each case read in an ingest run ([ingest.md](ingest.md)) |
 | AI round tasks: `dossier_session.py`, `key_facts.py`, `parties_ai.py`, `document_ai.py` | `dossier_publish.change()` then `dossier_publish.web_page()`; `document_ai` calls `dossier_publish.document_index_write()`, which rewrites `_Document_Index.md` with fresh keywords | after each AI step that changes parts ([ai-round.md](ai-round.md)) |
-| `flows/run.py` (`publish`, `afterwards`) | `web_output.maintain(round_, book=, process=dossier_ids)`; at the end, if nothing is left to publish but something was cleaned up: `web_output.overview_write()`; otherwise `web_output.customization_write()` alone | every `OVERVIEW_S` between two cases and at the end of every run |
+| `flows/run.py` (`publish`, `afterwards`) | `web_output.maintain(round_, book=, process=dossier_ids)`; at the end, if nothing is left to publish but something was cleaned up: `web_output.overview_write()`; otherwise `web_output.settings_write()` alone (dossier structure and customization) | every `OVERVIEW_S` between two cases and at the end of every run |
 | `flows/requests.py` `afterwards()` | `web_output.maintain()` | after inbox requests ([requests.md](requests.md)) |
 | `flows/ai_round.py` `_Round.errors_align()` | `document_errors.align()`: writes or removes `errors.md`; only on a change `dossier_publish.change()` and `web_page()` | AI round: after a documents step, and for the dossiers the task list reports in `errors` ([ai-round.md](ai-round.md)) |
 | `flows/ai_round.py` `_Round.line_align()` | `dossier_session.line_align()`: writes the "Not possible:" line into `edit.md` if a step is given up and no fitting line stands there; only then `dossier_publish.change()` and `web_page()` | AI round: at the start for the dossiers the task list reports in `not_possible`, and after successful key facts removed the line ([ai-round.md](ai-round.md)) |
@@ -119,7 +119,7 @@ Steps:
    **not** built inside step 3; it is built at run end by `web_output.dossier_page_write()` for
    exactly the processed dossier IDs.
 5. `web_output.overview_write()` writes `_Dossier_Structure.json` and `_Customization.md`
-   (by-products), then start page,
+   (by-products, only with `with_lists=True`), then start page,
    activity and (with `with_lists=True`) all list pages; finally `AI-Quota.html` or its removal.
 
 ### The publish gate (`tasks/dossier_publish.py`)
@@ -174,8 +174,8 @@ sequenceDiagram
 5. If no snippet has content (`page_shape.has_content`): the skeleton comment
    `%% <case_page.skeleton> %%` and nothing else.
 6. Otherwise boxes (`_box`): excluded warning, each `state.remarks` entry verbatim (written by
-   e.g. `tasks/quote_search.py`), then `facts_missing` (`[!warning]`), `facts_uncertain`
-   (`[!question]`), `facts_from_notes` (`[!info]`), `facts_not_adopt` (`[!note]-`, folded).
+   e.g. `tasks/quote_search.py`), then `facts_missing` (`[!warning]`), `facts_from_notes`
+   (`[!info]`), `facts_not_adopt` (`[!note]-`, folded).
 7. One `## <title>` per section of `dossier.page`, by `source`:
    - `ai` / `facts`: snippets rendered by `field_render`; empty → `*<case_page.still_not_captured>*`.
    - `script`: text block `inventory`, `edit` or `further`; empty and no links → section omitted.
@@ -192,7 +192,7 @@ sequenceDiagram
 Where the box contents come from: `tasks/key_facts.py` computes a facts list with
 `rules/facts_list.py` `compose()` (notes beat documents, revokes, deviations, company
 de-duplication, fingerprint). It stores `facts_fingerprint`, `facts_missing`
-(`FactsList.missing(required)`), `facts_uncertain`, `facts_from_notes`, `facts_not_adopt`
+(`FactsList.missing(required)`), `facts_from_notes`, `facts_not_adopt`
 (`facts_list.not_adopt`) in `state.json`, and the AI-filled `facts` snippets as parts. The case
 page renders only those stored values; `facts_list` itself is never called by render code
 (`FactsList.text` is the AI's input, see [ai-round.md](ai-round.md)).
@@ -257,8 +257,7 @@ and contradictions from them.
   `still_not_incorporated`, link back to `<web_folder>/index.html` and `back_refs`), tabs:
   - project view (only if `_Project.md` exists): Markdown converted by `markdown_html`
     (headings, lists, tables, callouts, wikilinks as plain text, `%%…%%` removed, everything
-    escaped); the section whose snippet part is `parties` gets `data-part="parties"` and, if
-    `_Parties.md` has the contradictions box, a jump button;
+    escaped);
   - files: grouped by first-level folder, one copy per checksum (shortest path; members of
     packed files shown as "name in packed file" and linking the outer packed file), series after
     them, Office files linked via `ms-excel:ofe|u|…` etc., others via `file:///`; script maps each link to
@@ -284,11 +283,17 @@ dossiers)`.
 
 1. `web_folder.web_create(web)` — raises `FileNotFoundError` if the memory is missing; never
    creates the memory.
-2. `dossier_structure_write` and `customization_write`, each inside `log.by_product` (failure
+2. Only with `with_lists` (not in the tick): `settings_write`, that is `dossier_structure_write` and
+   `customization_write`, each inside `log.by_product` (failure
    does not stop pages). The dossier structure raises
    `domain.UnitError` on invalid page shape. Content: `header` (file `header.json`, fields),
    `snippet` list (file, section, fields), `parties` when `features.parties.enabled`,
-   `value_lists`, `hint` (German literal `HINT` in `web_output.py`, not from the catalog).
+   `value_lists`, `hint` (German literal `HINT` in `web_output.py`, not from the catalog),
+   `findings` (filter text with checksum). If that checksum differs from the one in the file on disk
+   (missing or unusable file = changed), `_hidden_rebuild` first runs `dossier_publish.maintain` and
+   `web_page` for every dossier with a judgement `show: false`, without AI, each in its own
+   `log.by_product`; the file is written last, so an aborted rebuild is repeated by the next run. A
+   dossier whose rebuild fails is reported but not repeated.
 3. `dossier_key.read_all(location)` + `manifest.stock(work_dir)`.
 4. Per source of `storage.sources` (fields `type`, `dossier_folder`, `page`, `icon`, `order`,
    `only_text`): `only_text` → `general_page` with free folders (`_units`: documents count,
@@ -329,7 +334,7 @@ no `_Dossier_Structure.json` (`UnitError`), `vbkb check` reports each message as
 - Section `source`: `ai`, `facts` (carry `snippet` parts, `_Parts\<part>.json`), `script`
   (`script`: `inventory`/`further`/`edit`, each at most once), `fixed` (needs `text`). Exactly one
   section has `links: true`. Part names: `[A-Za-z0-9_-]+`, unique case-insensitively, not
-  reserved (`state header inventory further edit key parties_list end uncertain`; the last two are
+  reserved (`state header inventory further edit key parties_list end findings`; the last two are
   heads in the AI answer); a snippet needs
   `instruction` and `fields`.
 - Field types: `text texts date period value values case entries`; header fields only

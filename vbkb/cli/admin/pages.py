@@ -28,8 +28,10 @@ WORD_LISTS = (
 )
 
 
-def _field(key: str, *, advanced: bool = False, read_only: bool = False) -> domain.AdminField:
-    return domain.AdminField(key=key, advanced=advanced, read_only=read_only)
+def _field(
+    key: str, *, advanced: bool = False, read_only: bool = False, long: bool = False
+) -> domain.AdminField:
+    return domain.AdminField(key=key, advanced=advanced, read_only=read_only, long=long)
 
 
 def _word_fields() -> tuple[domain.AdminField, ...]:
@@ -366,6 +368,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 name="hints",
                 fields=(
                     _field("features.facts.keywords"),
+                    _field("dossier.findings_filter", long=True),
                     _field("features.facts.hints"),
                     _field("features.facts.hint_dossier"),
                     _field("features.facts.reference", advanced=True),

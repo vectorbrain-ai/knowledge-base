@@ -179,7 +179,9 @@ def test_inquiry_only_reads():
     assert rules[-1] == {"action": "external_directory", "resource": "*", "effect": "deny"}
 
 
-@pytest.mark.parametrize("task_type", ["documents", "key_facts", "parties", "check", "hello"])
+@pytest.mark.parametrize(
+    "task_type", ["documents", "key_facts", "parties", "findings", "check", "hello"]
+)
 def test_without_tools_everything_is_denied(task_type):
     config = call.run_config(task_type, memory=MEMORY, providers={})
     rules = _agent_rules(config, "vbkb-plain")
