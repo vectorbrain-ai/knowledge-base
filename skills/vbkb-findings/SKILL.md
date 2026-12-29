@@ -50,8 +50,8 @@ The first that applies:
 If an open finding has `touched`, a further document concerns it, but it is not certain that it makes
 clear what applies: whenever you name the finding, name that document (`rel_path`) and its `reason` too.
 
-Two findings are the same if their values are the same and they share a document, whatever the
-wording. Unsure: it is a new one.
+Two findings are the same if they are about the same thing, their values are the same and they share a
+document. The same values for another thing are a finding of its own. Unsure: it is a new one.
 
 ## While you work on a case
 

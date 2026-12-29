@@ -1,7 +1,8 @@
 """Contradictions and unclear places in the documents of a dossier, each with its evidence.
 
-An entry is recognized by its values and a shared document, not by its wording. In doubt it is a
-new one: an entry shown twice is quickly settled, one that is lost misleads.
+An entry is recognized by its subject, its values and a shared document. In doubt it is a new one,
+also if only the subject is worded differently: an entry shown twice is quickly settled, one that is
+lost misleads.
 
 Nothing here removes an entry from the list.
 
@@ -216,7 +217,7 @@ def _same(first: Finding, second: Finding) -> bool:
     return (
         first.kind == second.kind
         and any(_same_document(a, b) for a in first.places for b in second.places)
-        and _subject(first) == _subject(second)
+        and _plain(first.subject) == _plain(second.subject)
         and sorted(_value(p) for p in first.places) == sorted(_value(p) for p in second.places)
     )
 
@@ -229,17 +230,9 @@ def _same_document(first: Place, second: Place) -> bool:
 
 def _new_id(item: Finding, taken: Collection[str]) -> str:
     pairs = sorted((place.checksum or place.rel_path, _value(place)) for place in item.places)
-    total = checksum.from_bytes(json.dumps([pairs, _subject(item)]).encode("ascii"))
+    total = checksum.from_bytes(json.dumps([pairs, _plain(item.subject)]).encode("ascii"))
     parts = (total[n : n + _ID_LENGTH] for n in range(0, len(total), _ID_LENGTH))
     return next(part for part in parts if _ID.fullmatch(part) and part not in taken)
-
-
-def _subject(item: Finding) -> str:
-    """The subject as far as it distinguishes: amounts and dates speak for themselves, a "3" does
-    not."""
-    if all(_amount_or_date(place.value) for place in item.places):
-        return ""
-    return _plain(item.subject)
 
 
 def _value(place: Place) -> str:

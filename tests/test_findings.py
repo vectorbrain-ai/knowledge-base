@@ -68,7 +68,7 @@ SUM = finding((CONTRACT, "18.200 €"), (SUPPLEMENT, "18.900 EUR"))
 
 
 def test_same_values_and_one_shared_document_is_the_same():
-    again = finding((SUPPLEMENT, "18.900,00 €"), (LETTER, "18.200,00 €"), subject="Price")
+    again = finding((SUPPLEMENT, "18.900,00 €"), (LETTER, "18.200,00 €"))
     first = inserted(SUM)
     assert findings.insert(first, [again]) == first
     assert len(inserted(SUM, again)) == 1
@@ -83,7 +83,7 @@ def test_path_or_checksum_makes_a_document_shared(shared):
 
 
 def test_spelled_out_euro_is_the_same_amount():
-    again = finding((CONTRACT, "18.200 Euro"), (LETTER, "18.900,00 EURO"), subject="Price")
+    again = finding((CONTRACT, "18.200 Euro"), (LETTER, "18.900,00 EURO"))
     assert len(inserted(SUM, again)) == 1
 
 
@@ -95,7 +95,7 @@ def test_missing_checksums_are_no_shared_document():
 
 def test_dates_count_in_every_full_notation():
     first = finding((CONTRACT, "2026-03-09"), (SUPPLEMENT, "2026-04-01"), subject="Start")
-    again = finding((CONTRACT, "9.3.2026"), (SUPPLEMENT, "01.04.2026"), subject="Begin")
+    again = finding((CONTRACT, "9.3.2026"), (SUPPLEMENT, "01.04.2026"), subject="start")
     assert len(inserted(first, again)) == 1
 
 
@@ -106,12 +106,16 @@ def test_other_value_is_a_new_finding():
     assert items[0].id != items[1].id
 
 
-def test_plain_numbers_need_the_same_subject():
-    pumps = finding((CONTRACT, "3"), (SUPPLEMENT, "4"), subject="Pumps")
-    doors = finding((CONTRACT, "3"), (SUPPLEMENT, "4"), subject="Doors")
+@pytest.mark.parametrize(
+    "values", [("3", "4"), ("18.200 €", "18.900 €"), ("14.03.2026", "21.03.2026")]
+)
+def test_same_values_of_another_subject_stay_apart(values):
+    """Otherwise the second would be settled with the first."""
+    places = tuple(zip((CONTRACT, SUPPLEMENT), values, strict=True))
+    pumps, doors = finding(*places, subject="Pumps"), finding(*places, subject="Doors")
     items = inserted(pumps, doors, dataclasses.replace(pumps, subject="pumps "))
     assert [f.subject for f in items] == ["Pumps", "Doors"]
-    assert items[0].id != items[1].id
+    assert inserted(pumps)[0].id != inserted(doors)[0].id
 
 
 @pytest.mark.parametrize(
@@ -227,7 +231,7 @@ def test_brought_id_of_another_finding_is_not_shared():
 def test_id_is_calculated_and_takes_the_next_six_if_assigned():
     first = inserted(SUM)[0].id
     assert re.fullmatch("[0-9a-f]{6}", first)
-    turned = dataclasses.replace(SUM, places=SUM.places[::-1], subject="Price")
+    turned = dataclasses.replace(SUM, places=SUM.places[::-1])
     assert inserted(turned)[0].id == first
     occupied = unclear((PLAN, "soon"), id="ffffff", also=(first,))
     second = inserted(occupied, SUM)[1].id
