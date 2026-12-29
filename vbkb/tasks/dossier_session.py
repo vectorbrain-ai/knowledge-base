@@ -557,7 +557,8 @@ def _core_document(
 ) -> ai_jobs.CoreDocument:
     """The core document for the extract. One that is not new is only named and needs no places."""
     text = core.text
-    beginning = text[: document_rule.BEGINNING_CHAR]
+    until, _ = word_places.number_at(text, document_rule.BEGINNING_CHAR)
+    beginning = text[:until]
     places = word_places.find(
         text,
         keywords if new else (),

@@ -247,9 +247,16 @@ class _Engine:
     def look_up(self, rel_path: str, total: str, **more) -> WasRead | None:
         """The text read, in the text cache; a locked entry is an `OSError`. A text that was cut
         off at a page limit counts as missing once `read.ocr_pages` allows more pages, one with
-        failed pages if the case is read `again`."""
+        failed pages if the case is read `again`. An entry "without reader" counts as missing for a
+        file that can be read: the same content under an extension added later."""
         entry = text_cache.read(self.values.start.work_dir, total)
-        if entry is None:
+        member = more.get("member")
+        # The name the reader sees: a member `.pdf` has no extension, unlike its path in the case.
+        extension = _extension(member.path if member else rel_path)
+        if entry is None or (
+            entry.text_source == "ohne-leser"
+            and (reader.has_reader(extension) or archives.is_archive(extension))
+        ):
             return None
         cached = _was_read(rel_path, total, entry, from_cache=True, **more)
         if not (self.more_allowed(entry) or (self.again and entry.pages_failed)):

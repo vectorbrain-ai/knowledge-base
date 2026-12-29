@@ -15,6 +15,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import docx
 import pytest
 
 from tests.environment import access, places
@@ -1203,3 +1204,97 @@ def test_work_dir_stays_free_of_leftovers(world):
     case = world.case({"a.txt": "A", "paket.zip": _zip_bytes({"b.txt": b"B"})})
     world.read(case, RUNS[0], values=world.values(features={"archives": {"enabled": False}}))
     assert os.listdir(world.locations.work_dir) == ["texts"]
+
+
+def _docx_bytes(text: str) -> bytes:
+    document = docx.Document()
+    document.add_paragraph(text)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [("Vertrag.txt", b"Werkvertrag"), ("Vertrag.docx", _docx_bytes("Werkvertrag"))],
+    ids=["txt", "docx"],
+)
+def test_added_extension_gets_the_text(world, name, content):
+    case = world.case({"Vertrag": content})
+    assert world.read(case, RUNS[0])["Vertrag"].entry.text == ""
+    (case / "Vertrag").rename(case / name)
+    result = world.read(case, RUNS[1])[name]
+    assert "Werkvertrag" in result.entry.text and not result.from_cache
+    assert "Werkvertrag" in world.in_cache(_total(content)).text
+
+
+def test_added_extension_opens_a_container(world):
+    content = _zip_bytes({"a.txt": b"Alpha"})
+    case = world.case({"Paket": content})
+    values = _with_archives(world)
+    world.read(case, RUNS[0], values=values)
+    (case / "Paket").rename(case / "Paket.zip")
+    result = world.read(case, RUNS[1], values=values)
+    assert result["Paket.zip › a.txt"].entry.text == "Alpha"
+
+
+@pytest.mark.parametrize("bare_first", [True, False], ids=["bare-first", "bare-last"])
+def test_same_content_with_and_without_extension_in_two_cases(world, bare_first):
+    bare = (world.case({"Angebot": "Angebotstext"}, "1370_Halle"), "Angebot", DOSSIER)
+    named = (world.case({"Angebot.txt": "Angebotstext"}, "1371_Lager"), "Angebot.txt", "f" * 12)
+    order = [bare, named] if bare_first else [named, bare]
+    results = [
+        world.read(case, run, dossier=dossier)[name]
+        for (case, name, dossier), run in zip([*order, bare], RUNS, strict=False)
+    ]
+    # Read before the named file, the bare one has no text yet; it never takes it away again.
+    first_text = "" if bare_first else "Angebotstext"
+    assert [r.entry.text for r in results] == [first_text, "Angebotstext", "Angebotstext"]
+    assert world.in_cache(_total("Angebotstext")).text == "Angebotstext"
+
+
+@pytest.mark.parametrize(
+    ("name", "content"),
+    [
+        ("Post.eml", _post({"Vertrag": b"Werkvertrag"})),
+        ("paket.zip", _zip_bytes({"Vertrag": b"Werkvertrag"})),
+    ],
+    ids=["mail", "archive"],
+)
+def test_bare_attachment_leaves_the_loose_file_its_text(world, name, content):
+    values = _with_archives(world)
+    inside = world.read(world.case({name: content}, "1370_Halle"), RUNS[0], values=values)
+    assert inside[f"{name} › Vertrag"].entry.text == ""
+    loose = world.case({"Vertrag.txt": "Werkvertrag"}, "1371_Lager")
+    result = world.read(loose, RUNS[1], values=values, dossier="f" * 12)
+    assert result["Vertrag.txt"].entry.text == "Werkvertrag"
+
+
+def test_file_without_reader_is_tried_only_once(world):
+    case = world.case({"bild.jpg": b"JPG", "Vertrag": "Werkvertrag"})
+    world.read(case, RUNS[0])
+    beforehand = world.attempts()
+    result = world.read(case, RUNS[1])
+    assert all(r.from_cache and r.entry.text_source == "ohne-leser" for r in result.values())
+    assert world.attempts() == beforehand
+
+
+def test_mail_extension_without_reader_is_tried_only_once(world):
+    case = world.case({"x.p7m": b"Signiert"})
+    _with_archives(world)
+    values = world.values(read={"mail_extensions": ["msg", "eml", "p7m"]})
+    world.read(case, RUNS[0], values=values)
+    beforehand = world.attempts()
+    result = world.read(case, RUNS[1], values=values)
+    assert result["x.p7m"].from_cache
+    assert world.attempts() == beforehand
+
+
+def test_member_named_like_an_extension_is_tried_only_once(world):
+    case = world.case({"paket.zip": _zip_bytes({".pdf": b"PDF"})})
+    values = _with_archives(world)
+    world.read(case, RUNS[0], values=values)
+    beforehand = world.attempts()
+    result = world.read(case, RUNS[1], values=values)
+    assert result["paket.zip › .pdf"].from_cache
+    assert world.attempts() == beforehand

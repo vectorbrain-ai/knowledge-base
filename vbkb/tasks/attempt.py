@@ -117,14 +117,18 @@ def tallies(
 ) -> dict[tally_rule.Unit, tally_rule.Tally]:
     """The tally of many units of a type and dossier, from lines read once.
 
-    For files the attempts of all dossiers count too (a content is one unit). `run` is
-    the own run: its open attempts are still running and are no crash. An attempt type of a
-    package must be registered in the ledger.
+    For files the attempts of all dossiers count too (a content is one unit); only those at the
+    contents asked for are loaded. `run` is the own run: its open attempts are still running and
+    are no crash. An attempt type of a package must be registered in the ledger.
     """
     kind = ledger.attempt_type(book, kind)
-    attempts = ledger.attempts(
-        book, dossier_id=None if kind is domain.AttemptType.READ else dossier_id, types=[kind]
-    )
+    units = list(units)
+    if kind is domain.AttemptType.READ:
+        # A unit of another type is refused by `tally_rule`.
+        checksums = {unit.checksum for unit in units if isinstance(unit, domain.AttemptFile)}
+        attempts = ledger.attempts(book, types=[kind], checksums=checksums)
+    else:
+        attempts = ledger.attempts(book, dossier_id=dossier_id, types=[kind])
     once_more = ledger.once_more_lines(book, dossier_id=dossier_id) if dossier_id else []
     detect = ledger.events(book, event=domain.Event.FAULT_DETECT)
     return {

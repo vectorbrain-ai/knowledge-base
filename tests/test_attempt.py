@@ -291,6 +291,71 @@ def test_counts_for_many_units(book):
     assert tallies[NEIGHBOR].unsuccessful == 0
 
 
+def _seen_attempts(monkeypatch) -> list[list[domain.Attempt]]:
+    """What `tallies` gets from the ledger, per query."""
+    seen: list[list[domain.Attempt]] = []
+    query = ledger.attempts
+
+    def recorded(*args, **kwargs):
+        seen.append(query(*args, **kwargs))
+        return seen[-1]
+
+    monkeypatch.setattr(ledger, "attempts", recorded)
+    return seen
+
+
+def test_only_the_attempts_of_the_asked_files_are_loaded_and_the_count_stays(book, monkeypatch):
+    """Two dossiers, several files per run, failures, crashes and "again": the same tally as from
+    all lines, but only the lines of the asked contents are loaded."""
+    third = domain.AttemptFile(rel_path="Fotos/Dach.jpg", checksum="7" * 64)
+    moved = domain.AttemptFile(rel_path="Alt/Brief.pdf", checksum=FILE.checksum)
+    _fail(book, domain.UnitError("broken"), RUN_1, dossier_id=OTHER_DOSSIER, unit=moved)
+    with pytest.raises(ProcessDies):
+        with _attempt(book, RUN_1, unit=NEIGHBOR), _attempt(book, RUN_1, unit=third):
+            raise ProcessDies()
+    ledger.once_more_enter(book, dossier_id=OTHER_DOSSIER, who="PC-07")
+    _fail(book, ProcessDies(), RUN_2)
+    with _attempt(book, RUN_2, dossier_id=OTHER_DOSSIER, unit=NEIGHBOR):
+        pass
+    _fail(book, domain.Timeout("too long"), RUN_2, dossier_id=OTHER_DOSSIER, unit=third)
+    units = [FILE, NEIGHBOR, third]
+    everything = ledger.attempts(book)
+    seen = _seen_attempts(monkeypatch)
+    for dossier_id in (DOSSIER, OTHER_DOSSIER):
+        from_all_lines = {
+            unit: tally_rule.tally(
+                kind="read",
+                dossier_id=dossier_id,
+                unit=unit,
+                attempts=everything,
+                once_more=ledger.once_more_lines(book, dossier_id=dossier_id),
+                run=RUN_3,
+            )
+            for unit in units
+        }
+        assert any(tally.failures for tally in from_all_lines.values())
+        for asked in ([FILE], [NEIGHBOR, third], units):
+            seen.clear()
+            tallies = attempt.tallies(
+                book, kind="read", dossier_id=dossier_id, units=iter(asked), run=RUN_3
+            )
+            assert tallies == {unit: from_all_lines[unit] for unit in asked}
+            checksums = {unit.checksum for unit in asked}
+            assert seen == [[a for a in everything if a.unit.checksum in checksums]]
+
+
+def test_no_unit_loads_no_attempt(book, monkeypatch):
+    _fail(book, domain.UnitError("broken"), RUN_1)
+    seen = _seen_attempts(monkeypatch)
+    assert attempt.tallies(book, kind="read", dossier_id=DOSSIER, units=[]) == {}
+    assert seen == [[]]
+
+
+def test_unit_does_not_fit_then_no_count(book):
+    with pytest.raises(ValueError, match="does not match type"):
+        _tally(book, unit=CASE)
+
+
 # --- Add-on kinds ---------------------------------------------------------------------------
 
 EXAMPLE = domain.AddonType(name="example", addon="example_addon", fields=("source",))

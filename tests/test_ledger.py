@@ -676,6 +676,48 @@ def test_reading_does_not_change_the_file(book):
     assert book.path.read_bytes() == beforehand
 
 
+CHECKSUM_INDEX = "attempt_file_checksum"
+
+
+def _indexes(path: Path) -> set[str]:
+    return {name for (name,) in _raw(path, "SELECT name FROM sqlite_master WHERE type = 'index'")}
+
+
+def _all_lines(path: Path) -> dict[str, list[tuple]]:
+    return {table: _raw(path, f"SELECT * FROM {table} ORDER BY 1") for table in COLUMNS}
+
+
+def test_missing_index_is_added_on_open_and_the_lines_stay(filled):
+    """A ledger from before the index has all tables; opening it is enough."""
+    _create_raw(filled, f"DROP INDEX IF EXISTS {CHECKSUM_INDEX}")
+    beforehand = _all_lines(filled)
+    assert beforehand["attempt_file"]
+    book = ledger.open_ledger(filled.parent)
+    try:
+        assert CHECKSUM_INDEX in _indexes(filled)
+        assert _all_lines(filled) == beforehand
+        assert [a.unit.checksum for a in ledger.attempts(book, checksums=["p1"])] == ["p1"]
+    finally:
+        ledger.close(book)
+
+
+def test_second_open_after_the_index_writes_nothing(filled):
+    _create_raw(filled, f"DROP INDEX IF EXISTS {CHECKSUM_INDEX}")
+    ledger.close(ledger.open_ledger(filled.parent))
+    assert CHECKSUM_INDEX in _indexes(filled)
+    beforehand = filled.read_bytes()
+    book = ledger.open_ledger(filled.parent)
+    try:
+        asked: list[str] = []
+        book._connection.set_trace_callback(asked.append)
+        assert ledger.open_ledger(filled.parent) is book
+        assert asked
+        assert not [sql for sql in asked if sql.startswith(("BEGIN", "CREATE"))]
+    finally:
+        ledger.close(book)
+    assert filled.read_bytes() == beforehand
+
+
 def test_only_the_one_file_in_the_log_folder(book):
     """No memory next to the log: after all kinds of rows only `ledger.sqlite` lies there."""
     attempt = ledger.attempt_begin(book, **_file())
@@ -711,6 +753,19 @@ def test_read_only_reads_without_the_service_and_leaves_no_trace(filled):
     ledger.close(book)
     assert filled.read_bytes() == beforehand
     filled.rename(filled.with_name("elsewhere"))  # nothing holds the file
+
+
+def test_read_only_reads_a_ledger_without_the_index(filled):
+    """Looking does not fail because of the missing index and does not create it."""
+    _create_raw(filled, f"DROP INDEX IF EXISTS {CHECKSUM_INDEX}")
+    beforehand = filled.read_bytes()
+    book = ledger.open_read_only(filled.parent)
+    try:
+        assert [a.unit.checksum for a in ledger.attempts(book, checksums=["p1"])] == ["p1"]
+        assert ledger.attempts(book, checksums=["p2"]) == []
+    finally:
+        ledger.close(book)
+    assert filled.read_bytes() == beforehand
 
 
 def test_read_only_never_writes(filled):
@@ -1077,6 +1132,34 @@ def test_attempts_filter_by_dossier_type_and_id(book):
     assert ledger.attempts(book, types=[]) == []
     with pytest.raises(ValueError):
         ledger.attempts(book, types=["raten"])
+
+
+def test_attempts_filter_by_checksum(book):
+    """Only the attempts at these contents, across dossiers; an empty selection delivers nothing."""
+    first = ledger.attempt_begin(book, **_file())
+    ledger.attempt_begin(book, **_file(rel_path="b.pdf", checksum="p2"))
+    third = ledger.attempt_begin(book, **_file(rel_path="c.pdf", checksum="p3"))
+    ledger.attempt_begin(book, kind="ai", dossier_id="akte-1", run=RUN, unit=UNITS["ai"])
+    other = ledger.attempt_begin(book, **_file(dossier_id="akte-2", rel_path="d.pdf"))
+    assert ledger.attempts(book, checksums=["p1"]) == [first, other]
+    assert ledger.attempts(book, checksums=(c for c in ("p3", "p1"))) == [first, third, other]
+    assert ledger.attempts(book, checksums=["p1"], dossier_id="akte-2") == [other]
+    assert ledger.attempts(book, checksums=["p1"], types=["read"], to=first.id) == [other]
+    assert ledger.attempts(book, checksums=["unknown"]) == []
+    assert ledger.attempts(book, checksums=[]) == []
+    assert len(ledger.attempts(book, checksums=None)) == 5
+
+
+def test_attempts_by_checksum_use_the_index(book):
+    """The query as it is really asked goes through neither `attempt` nor `attempt_file` whole."""
+    asked: list[str] = []
+    book._connection.set_trace_callback(asked.append)
+    ledger.attempts(book, types=["read"], checksums=["p1", "p2"])
+    book._connection.set_trace_callback(None)
+    (query,) = asked
+    plan = [line[-1] for line in _raw(book.path, f"EXPLAIN QUERY PLAN {query}")]
+    assert any("INDEX attempt_file_checksum (checksum=?)" in step for step in plan), plan
+    assert not [step for step in plan if step.startswith("SCAN") and "json_each" not in step], plan
 
 
 def test_old_depth_attempts_are_skipped(book):

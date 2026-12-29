@@ -710,8 +710,8 @@ TEXTS: dict[str, str] = {
         "{what} terminado: {was_read} leídos, {failed} fallidos, {overlooked} omitidos."
     ),
     "run.interrupted": (
-        "{what} interrumpido por una solicitud: {was_read} leídos, {failed} fallidos, "
-        "{overlooked} omitidos."
+        "{what} terminado antes de tiempo: {was_read} leídos, {failed} fallidos, {overlooked} "
+        "omitidos. La siguiente ronda continúa enseguida, el resto sigue pendiente."
     ),
     "run.twice_failed": "falló dos veces en este estado",
     "run.not_assigned": "sin asignar ({reason})",

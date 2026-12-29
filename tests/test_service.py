@@ -764,6 +764,186 @@ def test_interrupted_run_leaves_the_round_fault_in_place(world, monkeypatch):
     assert TRIGGER.ROUND not in world.open()
 
 
+# --- A changed config or the next sweep during reading ------------------------------------------
+
+
+LOCK = {"type": "Projekt", "rel_path": "1002_Lager"}
+
+
+def _three_cases(world: World) -> None:
+    """Read in the order 1003, 1002, 1001."""
+    for name in ("1001_Halle", "1002_Lager", "1003_Turm"):
+        world.case(name)
+
+
+def _base_use(world: World) -> Path:
+    """The storage settings move from the config into a base beside it; result: the base."""
+    values = world.location.config_read()
+    base = world.location.config.with_name("base.json")
+    base.write_text(json.dumps({"storage": values.pop("storage")}), encoding="utf-8")
+    world.location.config_write({"base": base.name, **values})
+    return base
+
+
+def test_lock_set_while_reading_ends_the_run(world, monkeypatch, caplog):
+    """The case being read is finished, the locked one is never read; the next round follows
+    without a pause."""
+    _three_cases(world)
+    caplog.set_level(logging.INFO)
+    _during(
+        monkeypatch,
+        "vbkb.tasks.case_read.read",
+        lambda: world.location.config_change({"storage": {"blocklist": [LOCK]}}),
+    )
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED and first.pause is False
+    assert second.iteration.outcome is run.Outcome.FINISHED
+    assert world.fake_clock.pauses == []
+    assert _names_read(world) == ["1003_Turm", "1001_Halle"]
+    assert caplog.text.count("Reading ends early: sources or blocklist changed.") == 1
+
+
+def test_exclusion_set_only_in_the_base_ends_the_run(world, monkeypatch):
+    _three_cases(world)
+    base = _base_use(world)
+
+    def exclude() -> None:
+        values = json.loads(base.read_text(encoding="utf-8"))
+        values["storage"]["sources"][0]["exclude"] = ["1002_Lager"]
+        base.write_text(json.dumps(values), encoding="utf-8")
+
+    _during(monkeypatch, "vbkb.tasks.case_read.read", exclude)
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED and first.pause is False
+    assert second.iteration.outcome is run.Outcome.FINISHED
+    assert _names_read(world) == ["1003_Turm", "1001_Halle"]
+
+
+@pytest.mark.parametrize("with_base", [False, True])
+def test_unchanged_config_does_not_end_the_run(world, with_base):
+    """Defaults and conversion are the same on both sides, also for fields the file leaves out."""
+    _three_cases(world)
+    world.location.config_change({"storage": {"blocklist": [{"type": "Projekt", "rel_path": "x"}]}})
+    if with_base:
+        _base_use(world)
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert len(only.iteration.was_read) == 3
+
+
+def test_other_changed_settings_do_not_end_the_run(world, monkeypatch):
+    """Neither a time nor a location: the locations are those from the start of the service."""
+    _three_cases(world)
+    change = {"times": {"active_days": 7}, "machine": {"memory": str(world.general)}}
+    _during(
+        monkeypatch,
+        "vbkb.tasks.case_read.read",
+        lambda: world.location.config_change(change),
+    )
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert len(only.iteration.was_read) == 3
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        None,
+        "{broken",
+        {"times": {"tick_s": "often"}},
+        {"quota_brake": {"legacy_share_5h": 500}},  # only the add-on knows its limit
+    ],
+)
+def test_unusable_config_does_not_end_the_run(world, monkeypatch, broken):
+    """Missing, no JSON or with an invalid value, even if a lock was added with it."""
+    _three_cases(world)
+
+    def destroy() -> None:
+        if isinstance(broken, dict):
+            world.location.config_change({"storage": {"blocklist": [LOCK]}, **broken})
+        else:
+            world.location.config_raw(broken)
+
+    _during(monkeypatch, "vbkb.tasks.case_read.read", destroy)
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert len(only.iteration.was_read) == 3
+
+
+def test_poll_ends_in_the_evening_for_the_sweep(world, monkeypatch, caplog):
+    _three_cases(world)
+    caplog.set_level(logging.INFO)
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: world.fake_clock.places(TUESDAY_23))
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED and first.pause is False
+    assert second.iteration.outcome is run.Outcome.FINISHED
+    assert world.fake_clock.pauses == []
+    assert world.runs() == ["poll", "sweep"]
+    assert _names_read(world) == ["1003_Turm", "1002_Lager", "1001_Halle"]
+    assert caplog.text.count("Reading ends early: the next sweep is due.") == 1
+
+
+def test_poll_after_the_sweep_of_the_night_reads_until_the_next_evening(world, monkeypatch):
+    """For the poll the last complete sweep counts."""
+    world.fake_clock.places(TUESDAY_23)
+    world.launch()
+    _three_cases(world)
+    _during(
+        monkeypatch,
+        "vbkb.tasks.case_read.read",
+        lambda: world.fake_clock.places(TUESDAY_23 + timedelta(hours=1)),
+        lambda: world.fake_clock.places(TUESDAY_23 + timedelta(days=1)),
+    )
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED
+    assert len(first.iteration.was_read) == 2
+    assert second.iteration.outcome is run.Outcome.FINISHED
+    assert world.runs() == ["sweep", "poll", "sweep"]
+
+
+def test_sweep_over_two_evenings_cleans_up_twice(world, monkeypatch):
+    _three_cases(world)
+    world.fake_clock.places(TUESDAY_23)
+    clean_up = places.with_write(monkeypatch, "vbkb.tasks.clean_up.in_sweep")
+    _during(
+        monkeypatch,
+        "vbkb.tasks.case_read.read",
+        lambda: world.fake_clock.places(TUESDAY_23 + timedelta(days=1)),
+    )
+
+    first, second = world.launch(rounds=2).rounds
+
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED and first.pause is False
+    assert second.iteration.outcome is run.Outcome.FINISHED
+    assert world.runs() == ["sweep", "sweep"]
+    assert len(clean_up.calls) == 2
+
+
+def test_sweep_does_not_end_itself_right_after_its_start(world):
+    """Its own start counts, not the last complete sweep: here there has never been one."""
+    _three_cases(world)
+    world.fake_clock.places(TUESDAY_23)
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert world.runs() == ["sweep"] and len(only.iteration.was_read) == 3
+
+
 # --- Requests -----------------------------------------------------------------------------------
 
 
@@ -821,14 +1001,16 @@ def test_error_in_the_requests_costs_only_that_step(world, monkeypatch, caplog):
 # --- Contradictions of the workstations -------------------------------------------------------
 
 
-def _findings_place(world: World, dossier: Path) -> Path:
+def _findings_place(
+    world: World, dossier: Path, *, entry_id: str = "a3f9c1", subject: str = "Doors"
+) -> Path:
     dossier_id = dossier_key.read(dossier).dossier_id
     folder = locations.compose(world.round).inbox / inbox.FINDINGS_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
     place = {"rel_path": "Brief.txt", "value": "3 or 4"}
-    entry = {"id": "a3f9c1", "kind": "unclear", "subject": "Doors", "places": [place], "what": ""}
+    entry = {"id": entry_id, "kind": "unclear", "subject": subject, "places": [place], "what": ""}
     content = {"dossier_id": dossier_id, "computer": "PC-01", "findings": [entry]}
-    file = folder / f"{dossier_id}_aaaaaa.json"
+    file = folder / f"{dossier_id}_{entry_id}.json"
     file.write_text(json.dumps(content), encoding="utf-8")
     return file
 
@@ -850,20 +1032,77 @@ def test_findings_are_entered_in_the_round(world):
     assert not file.exists() and only.failed is None and only.pause is True
 
 
-def test_findings_that_arrive_while_reading_end_the_run(world, monkeypatch):
-    """A first pass that takes days does not hold them up."""
+def _dossier_and_unread(world: World) -> Path:
+    """The dossier of a case already read; three more cases wait to be read."""
     world.case("1001_Halle")
     world.launch()
-    for name in ("1002_Lager", "1003_Turm"):
+    for name in ("1002_Lager", "1003_Turm", "1004_Tor"):
         world.case(name)
-    dossier = world.dossier("1001_Halle")
-    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: _findings_place(world, dossier))
+    return world.dossier("1001_Halle")
+
+
+@pytest.mark.parametrize("place", ["read", "list_files"])
+def test_findings_that_arrive_while_reading_are_entered_in_between(world, monkeypatch, place):
+    """A first pass that takes days does not hold them up, and they do not end it, not even while
+    it is listing."""
+    dossier = _dossier_and_unread(world)
+    _during(monkeypatch, f"vbkb.tasks.case_read.{place}", lambda: _findings_place(world, dossier))
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert len(only.iteration.was_read) == 3
+    assert _finding_ids(dossier) == ["a3f9c1"]
+
+
+def test_findings_together_with_a_request_end_the_run(world, monkeypatch, caplog):
+    dossier = _dossier_and_unread(world)
+    caplog.set_level(logging.INFO)
+
+    def both() -> None:
+        _findings_place(world, dossier)
+        world.request("1002")
+
+    _during(monkeypatch, "vbkb.tasks.case_read.read", both)
 
     first, second = world.launch(rounds=2).rounds
 
-    assert first.iteration.outcome is run.Outcome.INTERRUPTED
+    assert first.iteration.outcome is run.Outcome.INTERRUPTED and first.pause is False
     assert second.iteration.outcome is run.Outcome.FINISHED
     assert _finding_ids(dossier) == ["a3f9c1"]
+    assert caplog.text.count("Reading ends early: a new request waits.") == 1
+
+
+def test_findings_that_stay_are_not_tried_before_every_case(world, monkeypatch):
+    """The dossier is locked: one attempt, the reading goes on, the file waits for the next
+    round."""
+    dossier = _dossier_and_unread(world)
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: _findings_place(world, dossier))
+    enter = places.feed(
+        monkeypatch, "vbkb.tasks.findings_intake._enter", error=OSError("locked"), permanent=True
+    )
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert len(only.iteration.was_read) == 3
+    assert len(enter.calls) == 1
+    assert len(inbox.findings(locations.compose(world.round).inbox)) == 1
+
+
+def test_findings_that_arrive_during_the_entering_are_not_lost(world, monkeypatch):
+    dossier = _dossier_and_unread(world)
+    _during(monkeypatch, "vbkb.tasks.case_read.read", lambda: _findings_place(world, dossier))
+    _during(
+        monkeypatch,
+        "vbkb.tasks.findings_intake._enter",
+        lambda: _findings_place(world, dossier, entry_id="b4e8d2", subject="Windows"),
+    )
+
+    (only,) = world.launch().rounds
+
+    assert only.iteration.outcome is run.Outcome.FINISHED
+    assert sorted(_finding_ids(dossier)) == ["a3f9c1", "b4e8d2"]
 
 
 def test_error_in_the_findings_costs_only_that_step(world, monkeypatch, caplog):

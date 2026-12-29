@@ -32,7 +32,7 @@ Dates of the facts count only if they stand in the text of the document itself (
 as send date or in the name of a mail): a date that the AI writes itself or takes from another
 document is discarded and counted. A date close to the read day that is newer than the
 file is a date field of a template and no date; of a timeline only the first and the last
-count. Terms outside the lists of the config are dropped.
+count, except in a core document. Terms outside the lists of the config are dropped.
 """
 
 from __future__ import annotations
@@ -317,12 +317,14 @@ def marks(
     read_day: date | None,
     change: date | None,
     extra: Iterable[date] = (),
+    core: bool = False,
 ) -> Marks:
     """The dates of a document: from the text, plus `extra` (send date, name of a mail).
 
     Without a read day there is no check for date fields; a date at most `date_field_days`
     from the read day, newer than the last change of the file, is a date field. From
-    `timeline_starting_at` different dates only the earliest and the latest count."""
+    `timeline_starting_at` different dates only the earliest and the latest count; in a core
+    document (`core`) all do."""
     find = find_data(
         text,
         values.months,
@@ -343,7 +345,8 @@ def marks(
         year_from=values.year_from,
         year_until=values.year_until,
     )
-    row = (min(data), max(data)) if len(data) >= values.timeline_starting_at else None
+    timeline = not core and len(data) >= values.timeline_starting_at
+    row = (min(data), max(data)) if timeline else None
     allowed = frozenset(row if row else data)
     return Marks(
         allowed=allowed,
@@ -368,12 +371,15 @@ class Excerpt:
 
 def extract(text: str, values: Values, *, core: bool) -> Excerpt:
     """The excerpt for the facts: a short text whole, a long one as beginning, places around
-    the keywords (in the room for a core document or for any other) and end, hard truncated."""
+    the keywords (in the room for a core document or for any other) and end, hard truncated,
+    but not within a number."""
     beginning, end = values.beginning_char, values.end_char
     room = values.core_room if core else values.other_room
     if len(text) <= beginning + room.at_most + end:
         return Excerpt(text=text, edition="")
-    until = len(text) - end
+    # The places begin and end at the same cuts: a number there can still come with a keyword.
+    beginning, _ = word_places.number_at(text, beginning)
+    _, until = word_places.number_at(text, len(text) - end)
     places = word_places.find(
         text,
         values.keywords,
@@ -627,7 +633,8 @@ def text_read(work_dir: Path, total: str) -> text_cache.Entry | None:
 @_fixed
 class _Entry:
     """A document or note entry that is asked; `excerpt`: what of its text goes into the job for
-    the facts, if they are asked; `earlier`: its facts from an earlier reading."""
+    the facts, if they are asked; `earlier`: its facts from an earlier reading; `core`: whether it
+    is a core document."""
 
     total: str
     rel_path: str
@@ -638,6 +645,7 @@ class _Entry:
     keyword: bool
     excerpt: Excerpt | None
     earlier: ai_cache.Facts | None
+    core: bool
     change: date | None = None
     sender: str | None = None
     subject: str | None = None
@@ -876,6 +884,7 @@ def _open_ones(
                 keyword=need_keywords,
                 excerpt=extract(text.text, values, core=core) if need_facts else None,
                 earlier=cache_facts.get(total),
+                core=core,
                 change=line.date.date(),
                 sender=text.sender or line.sender,
                 subject=text.subject or line.subject,
@@ -902,6 +911,7 @@ def _open_ones(
                     keyword=False,
                     excerpt=extract(findings.without_mark(note.text), values, core=False),
                     earlier=cache_facts.get(note.checksum),
+                    core=False,
                 )
             )
     return entries, already
@@ -994,6 +1004,7 @@ def _mark_from(condition: _Run, entry: _Entry, document: ai_jobs.Document) -> Ma
         read_day=None if entry.note else condition.read_day,
         change=entry.change,
         extra=extra,
+        core=entry.core,
     )
 
 
@@ -1211,13 +1222,14 @@ def _look_up(condition: _Run, case: manifest.Manifest) -> None:
         text = text_read(work_dir, line.checksum)
         if text is None:
             continue
+        until, _ = word_places.number_at(text.text, values.look_up_max_char)
         documents.append(
             ai_jobs.Document(
                 checksum=line.checksum,
                 rel_path=line.rel_path,
                 kind=line.kind,
                 date="",
-                text=text.text[: values.look_up_max_char],
+                text=text.text[:until],
             )
         )
     for bundle in ai_jobs.bundle(

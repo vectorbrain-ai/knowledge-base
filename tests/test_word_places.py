@@ -181,6 +181,76 @@ def test_places_never_exceed_the_limit_and_never_overlap():
             assert place.word in text[place.from_ : place.until]
 
 
+# --- Never within a number -------------------------------------------------------------------
+
+NUMBERS = ["1.250.000,00", "1 250 000", "1\u00a0250\u00a0000", "12.03.2024", "12. 03. 2024"]
+
+
+@pytest.mark.parametrize("number", NUMBERS)
+def test_surroundings_end_at_no_place_within_a_number(number):
+    for window in range(1, len(number) + 4):
+        text = f"{'x' * 50} {number} Deadline {number} {'y' * 50}"
+        (found,) = cut(text, find(text, ["Deadline"], window=window))
+        before, after = found.split("Deadline")
+        # The edge lies in the number from the second character on: then the number comes whole.
+        whole = number if window > 1 else ""
+        assert (before.strip(" x"), after.strip(" y")) == (whole, whole)
+
+
+@pytest.mark.parametrize("number", NUMBERS)
+def test_end_of_the_room_leaves_a_number_out(number):
+    text = f"Deadline {number} {'y' * 50}"
+    for at_most in range(8, 30):
+        (found,) = cut(text, find(text, ["Deadline"], at_most=at_most, separator=0))
+        assert len(found) <= at_most
+        fits = at_most >= len(f"Deadline {number}")
+        assert found.removeprefix("Deadline").strip(" y") == (number if fits else "")
+
+
+@pytest.mark.parametrize("number", NUMBERS)
+def test_number_between_two_places_stays(number):
+    text = f"{'x' * 50} Deadline {number} Total {'y' * 50}"
+    for before in range(len(number) + 3):
+        room = Room(before=before, after=len(number) + 2 - before, at_most=3000)
+        places = word_places.find(
+            text, ["Deadline", "Total"], room, from_=0, until=len(text), separator=3
+        )
+        assert f"Deadline {number} Total" in "|".join(cut(text, places))
+
+
+def test_range_limits_also_the_whole_number():
+    text = "11.222.333 Deadline 44.555.666"
+    (place,) = find(text, ["Deadline"], from_=3, until=len(text) - 4, window=12)
+    assert (place.from_, place.until) == (3, len(text) - 4)
+
+
+def test_number_ends_at_the_line_and_at_other_text():
+    text = "12.03.2024\n5 Stück"
+    assert word_places.number_at(text, 4) == (0, 10)
+    assert word_places.number_at(text, 10) == (10, 10)
+    assert word_places.number_at(text, 11) == (11, 11)
+    assert word_places.number_at("1'250/7-8:30 Uhr", 6) == (0, 12)
+    assert word_places.number_at("ab 12", 1) == (1, 1)
+    assert word_places.number_at("12", 0) == (0, 0)
+    assert word_places.number_at("12", 9) == (9, 9)
+
+
+@pytest.mark.parametrize("row", ["7" * 500, "77 " * 200, "7. " * 200, "a" * 500])
+def test_row_without_an_end_nearby_is_cut_at_the_edge(row):
+    assert word_places.number_at(row, 250) == (250, 250)
+    text = f"Deadline {row} Deadline {row}"
+    for at_most in range(0, 700, 7):
+        places = find(text, ["Deadline"], window=100, at_most=at_most, separator=3)
+        assert sum(p.until - p.from_ + 3 for p in places) <= at_most
+
+
+def test_number_is_looked_for_in_40_characters_on_each_side():
+    assert word_places.number_at("7" * 80, 40) == (0, 80)
+    # On one side the end is too far away, on the other it is found.
+    assert word_places.number_at("7" * 81, 41) == (41, 81)
+    assert word_places.number_at("7" * 81, 40) == (0, 40)
+
+
 ROOM = Room(before=200, after=600, at_most=10_000)
 
 

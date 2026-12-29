@@ -98,7 +98,7 @@ class Outcome(enum.StrEnum):
 
     WAS_READ = "was_read"
     FINISHED = "finished"  # sweep or poll went through, even without work
-    INTERRUPTED = "interrupted"  # sweep or poll ended early for a request; no error
+    INTERRUPTED = "interrupted"  # sweep or poll ended early because `stop` said so; no error
     OCCUPIED = "occupied"  # another ingest holds the lock; nothing done
     UNKNOWN = "unknown"  # no case for this input
     AMBIGUOUS = "ambiguous"  # several folders for this input

@@ -21,7 +21,7 @@ from vbkb import domain
 from vbkb.base import checksum, clock
 from vbkb.config import page_shape, settings
 from vbkb.render import case_page
-from vbkb.rules import change, document_rule, findings
+from vbkb.rules import change, document_rule, findings, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -1845,6 +1845,27 @@ def test_core_documents_bring_their_beginning(world):
     world.session(world.item(STEP.INITIAL_FILL), _writes(**ALL))
     extract = _extract(world)
     assert text.removesuffix("Ende") in extract and "aEnde" not in extract
+
+
+@pytest.mark.parametrize(
+    "number", ["1.250.000,00", "1 250 000", "1\u00a0250\u00a0000", "12.03.2024"]
+)
+def test_beginning_and_place_of_a_core_document_cut_no_number(number):
+    room = word_places.Room(before=200, after=600, at_most=10_000)
+    for shift in range(len(number) + 1):
+        head = "a" * (document_rule.BEGINNING_CHAR - 1 - shift)
+        core = dossier_session._Core(
+            number=1,
+            checksum="c",
+            date=CHANGE,
+            rel_path=CONTRACT,
+            text=f"{head} {number} Frist {'b' * 5000}",
+        )
+        document = dossier_session._core_document(core, ["Frist"], room, new=True)
+        whole = shift == len(number)
+        assert document.beginning == (f"{head} {number}" if whole else f"{head} ")
+        [(word, place)] = document.places
+        assert word == "Frist" and place.startswith(" Frist" if whole else f"{number} Frist")
 
 
 def test_whole_text_from_archive_and_mail_lies_in_the_copy_until_the_end(world):

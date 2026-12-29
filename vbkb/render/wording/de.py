@@ -730,8 +730,8 @@ TEXTS: dict[str, str] = {
         "{what} fertig: {was_read} gelesen, {failed} gescheitert, {overlooked} übergangen."
     ),
     "run.interrupted": (
-        "{what} für eine Anforderung unterbrochen: {was_read} gelesen, {failed} gescheitert, "
-        "{overlooked} übergangen."
+        "{what} vorzeitig beendet: {was_read} gelesen, {failed} gescheitert, {overlooked} "
+        "übergangen. Die nächste Runde macht gleich weiter, der Rest bleibt fällig."
     ),
     "run.twice_failed": "an diesem Stand zweimal gescheitert",
     "run.not_assigned": "nicht zugeordnet ({reason})",

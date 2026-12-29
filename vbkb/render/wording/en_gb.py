@@ -702,7 +702,8 @@ TEXTS: dict[str, str] = {
     "run.poll": "Poll",
     "run.finished": ("{what} finished: {was_read} read, {failed} failed, {overlooked} skipped."),
     "run.interrupted": (
-        "{what} interrupted for a request: {was_read} read, {failed} failed, {overlooked} skipped."
+        "{what} ended early: {was_read} read, {failed} failed, {overlooked} skipped. "
+        "The next round continues at once, the rest stays due."
     ),
     "run.twice_failed": "failed twice at this state",
     "run.not_assigned": "not assigned ({reason})",

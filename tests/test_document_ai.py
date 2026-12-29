@@ -515,6 +515,45 @@ def test_short_text_goes_whole_and_not_by_words():
     assert long.text == "x" * 2000 + document_ai.SEPARATOR + "x" * 600
 
 
+NUMBERS = ["1.250.000,00", "1 250 000", "1\u00a0250\u00a0000", "12.03.2024"]
+
+
+@pytest.mark.parametrize("core", [True, False])
+@pytest.mark.parametrize("number", NUMBERS)
+def test_excerpt_has_a_number_whole_or_not_at_all(number, core):
+    """At the end of the beginning, at the start of the end and around the keyword."""
+    values = dataclasses.replace(
+        VALUES,
+        keywords=("Frist",),
+        beginning_char=50,
+        core_room=word_places.Room(before=20, after=20, at_most=60),
+        passages_char=500,
+        end_char=30,
+    )
+    for shift in range(len(number) + 1):
+        at_beginning = "a" * (49 - shift) + f" {number} " + "b" * 900
+        at_end = "c" * 900 + f" {number} " + "d" * (29 - shift)
+        for text_, found in (
+            (at_beginning + "e" * 100, False),
+            ("a" * 100 + at_end, False),
+            # With a keyword nearby the number is in the place instead.
+            (at_beginning.replace(" b", " Frist b") + "e" * 100, True),
+            ("a" * 100 + at_end.replace("c ", "c Frist "), True),
+        ):
+            excerpt = document_ai.extract(text_, values, core=core)
+            assert excerpt.edition and len(excerpt.text) <= values.extract_at_most
+            rest = excerpt.text.replace(number, "")
+            assert not re.search(r"\d", rest), (shift, excerpt.text)
+            assert number in excerpt.text or not found, (shift, excerpt.text)
+
+
+def test_excerpt_of_digits_only_stays_within_the_limit():
+    for text_ in ("7" * 20_000, "7 " * 10_000, "Frist 77.77" * 2000):
+        for core in (True, False):
+            found = document_ai.extract(text_, VALUES, core=core)
+            assert found.edition and len(found.text) <= VALUES.extract_at_most
+
+
 def test_rare_keyword_far_behind_reaches_the_facts_job(world):
     world.dossier(keywords_read=True)
     world.file("D/a.txt", "x" * 3000 + "Datum 1. " * 2000 + "y" * 5000 + "Summe 4711" + "z" * 5000)
@@ -552,6 +591,41 @@ def test_time_series_only_first_and_last():
     assert marks.allowed == {date(2025, 3, 1), date(2025, 3, 20)}
     few = document_ai.marks("01.03.2025 02.03.2025", values=VALUES, read_day=None, change=None)
     assert few.timeline is None and len(few.allowed) == 2
+
+
+def test_core_document_with_many_dates_keeps_all():
+    text_ = " ".join(f"{day:02d}.03.2025" for day in range(1, 21))
+    marks = document_ai.marks(text_, values=VALUES, read_day=None, change=None, core=True)
+    assert marks.timeline is None
+    assert marks.allowed == {date(2025, 3, day) for day in range(1, 21)}
+    # A date field of a template stays none.
+    marks = document_ai.marks(
+        text_, values=VALUES, read_day=date(2025, 3, 20), change=date(2025, 3, 18), core=True
+    )
+    assert marks.date_fields == (date(2025, 3, 19), date(2025, 3, 20))
+    assert marks.allowed == {date(2025, 3, day) for day in range(1, 19)}
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_middle_deadline_of_many_dates_stays_in_a_core_document_only(world, again):
+    """Also if the document is only answered in the follow-up question."""
+    world.dossier(keywords_read=True)
+    text_ = "Termine: " + ", ".join(f"{day:02d}.03.2025" for day in range(1, 21))
+    core = world.file("Vertrag/v.txt", text_)
+    other = world.file("D/plan.txt", text_)
+    days = ["2025-03-01", "2025-03-10", "2025-03-20", "2025-04-01"]
+    facts = {
+        "document_date": "2025-03-05",
+        "appointments": [{"type": "Lieferung", "from": day} for day in days],
+    }
+    first = [regular(facts=facts, without={core, other})] if again else []
+    world.run(*first, regular(facts=facts))
+    found = {t: world.facts()[t].facts for t in (core, other)}
+    # The last day is not in the text.
+    assert [a["from"] for a in found[core]["appointments"]] == days[:3]
+    assert [a["from"] for a in found[other]["appointments"]] == [days[0], days[2]]
+    assert found[core]["document_date"] == "2025-03-05"
+    assert not found[other].get("document_date")
 
 
 # --- Check the answer ----------------------------------------------------------------------------
@@ -1721,8 +1795,13 @@ def test_look_up_job_asks_for_the_amount_line_of_the_documents_job():
     assert "### Entry 1\nPath: A/b.txt\n\nOffer\n" in job.text
 
 
-def _quote_was_read(world: World, rel_path: str = "A/angebot.txt", **more: Any) -> str:
-    total = world.file(rel_path, "Angebot über 12.000 €", **more)
+def _quote_was_read(
+    world: World,
+    rel_path: str = "A/angebot.txt",
+    content: str = "Angebot über 12.000 €",
+    **more: Any,
+) -> str:
+    total = world.file(rel_path, content, **more)
     ai_cache.facts_save(
         world.book,
         checksum=total,
@@ -2013,6 +2092,20 @@ def test_follow_up_splits_at_the_bundle_limit(world):
     values = dataclasses.replace(LOOK_UP, bundle_max_documents=2)
     world.run(look_up([]), look_up([]), values=values)
     assert [len(totals(a)) for a in world.jobs] == [2, 1]
+
+
+@pytest.mark.parametrize("number", NUMBERS)
+def test_look_up_ends_before_a_number(world, number):
+    world.dossier(keywords_read=True)
+    for shift in range(len(number) + 1):
+        content = "x" * (29 - shift) + f" {number} EUR"
+        _quote_was_read(world, f"A/{shift:02d}.txt", content)
+    world.run(look_up([]), values=dataclasses.replace(LOOK_UP, look_up_max_char=30))
+    [job] = world.jobs
+    for shift in range(len(number) + 1):
+        entry = job.split(f"Path: A/{shift:02d}.txt\n\n")[1].split("\n")[0]
+        whole = number if shift == len(number) else ""
+        assert entry == "x" * (29 - shift) + f" {whole}"
 
 
 # --- Items of the task list ----------------------------------------------------------------------

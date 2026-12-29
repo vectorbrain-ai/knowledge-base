@@ -18,8 +18,10 @@ task scheduler: it is started and ends.
 3. Requests: deep scan requests, then dossier requests. Then what the workstations found is
    entered into the dossiers (`findings_intake`).
 4. Reading: the sweep if it is due according to the system log, otherwise the poll. It ends
-   early (`run.Outcome.INTERRUPTED`) as soon as a request or such a file lies there that did not
-   before step 3; what stays pending does not end it again.
+   early (`run.Outcome.INTERRUPTED`, `_Round.stop`) as soon as a request lies there that did not
+   before step 3 (what stays pending does not end it again), the sources or the blocklist in the
+   config have changed, or the next sweep is due. What the workstations find meanwhile is entered
+   in between, without ending it.
 5. The suspicion of encryption (`suspicion.last`, `suspicion.share_percent`).
 6. The heartbeat, at the end of every round, also after a failed check or round; with the
    way to the AI connector (`load`, from the caller) including `ai_condition` and the page
@@ -35,7 +37,7 @@ through the round, the fault "round" is open ("<error type>: <text>"); it is ove
 round whose sweep or poll goes through; an interrupted one changes nothing. If ingest is occupied
 (run by hand), reading is skipped in this round, without a fault.
 
-**Pause:** none after an interrupted reading, the next round serves the request at once.
+**Pause:** none after an interrupted reading, the next round follows at once.
 Otherwise one tick (`times.tick_s`) after the end of the round, by the wall clock in steps of
 `times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S` (so that waking by the wake timer is noticed
 before Windows sends the machine back to sleep); at every step the daemons start that are due by
@@ -57,12 +59,13 @@ The places that work hold the machine awake themselves while they work.
 import dataclasses
 import enum
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from vbkb import domain
 from vbkb.base import clock, locks, log
+from vbkb.config import load as config_load
 from vbkb.config import locations, module_directory, settings
 from vbkb.flows import ai_round, requests, run, tick
 from vbkb.render import wording
@@ -77,6 +80,9 @@ NOTIFY_TICK = "notify tick"
 MB = 1024 * 1024
 # The end waits this long for the notices tick before it goes on without it.
 NOTIFY_TICK_END_S = 30.0
+# The settings that say what may be read; only their change ends a reading. Never compare all
+# values: the locations of the round are those from the start of the service.
+READING_KEYS = ("storage.sources", "storage.blocklist")
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -287,9 +293,15 @@ def run_round(start: settings.Start, tick_: tick.Tick) -> Round:
 
 @dataclasses.dataclass
 class _Round:
+    """One round. `before`: what lay in the inbox and is not new for `stop`; `last_sweep`: from
+    when `stop` counts to the next sweep, in the poll the last complete one, in a sweep its own
+    start."""
+
     round: settings.Settings
     location: locations.Locations
     tick: tick.Tick
+    before: frozenset[tuple[str, str, int]] = frozenset()
+    last_sweep: datetime | None = None
     lines: tuple[str, ...] = ()
     was_read: str | None = None
     iteration: run.Iteration | None = None
@@ -329,10 +341,10 @@ class _Round:
         self.alert()
         with self.tick.running(round_):
             # Before serving: what arrives while a request is served must end the reading after it
-            before = self.pending()
+            self.before = self.pending()
             self.requests()
             self.findings()
-            self.read(book, stop=lambda: bool(self.pending() - before))
+            self.read(book)
         faults.suspicion_check(
             book,
             process=domain.Process.SERVICE,
@@ -388,13 +400,52 @@ class _Round:
         except (Exception, domain.RunImpossible) as error:
             _log.error("Findings skipped: %s", _error_type(error))
 
-    def read(self, book: ledger.Ledger, stop: Callable[[], bool]) -> None:
-        """The sweep if it is due; otherwise the poll. `stop`: whether a new request waits."""
+    def stop(self) -> bool:
+        """Whether the reading ends here; asked before every listing and every case. What the
+        workstations found comes last: it is entered only if the reading goes on."""
+        new = self.pending() - self.before
+        if any(kind != inbox.FINDINGS_FOLDER for kind, _, _ in new):
+            _log.info("Reading ends early: a new request waits.")
+            return True
+        if self.reading_changed():
+            _log.info("Reading ends early: sources or blocklist changed.")
+            return True
+        if self.sweep_due(clock.now()):
+            _log.info("Reading ends early: the next sweep is due.")
+            return True
+        if new:
+            self.findings()
+            # Not asked anew: what arrived during the entering is still new next time
+            self.before |= new
+        return False
+
+    def reading_changed(self) -> bool:
+        """Whether the config, with its base, now says something else about what may be read than
+        in this round. Not usable: no, the next round reports it."""
+        start = self.round.start
+        try:
+            values = config_load.load(start.config).values
+            if all(values[key] == self.round.value(key) for key in READING_KEYS):
+                return False
+            # Only now with the keys of the add-ons: that takes longer and writes warnings
+            module_directory.for_round(start)
+        except (Exception, domain.RunImpossible):
+            return False
+        return True
+
+    def sweep_due(self, now: datetime) -> bool:
+        return time_rule.sweep_due(now, time_rule.quiet_rest(self.round.value), self.last_sweep)
+
+    def read(self, book: ledger.Ledger) -> None:
+        """The sweep if it is due; otherwise the poll; both until `stop` says yes."""
         round_ = self.round
-        last = time_rule.last_sweep(ledger.events(book, event=domain.Event.RUN_FINISH))
-        if time_rule.sweep_due(clock.now(), time_rule.quiet_rest(round_.value), last):
+        now = clock.now()
+        self.last_sweep = time_rule.last_sweep(ledger.events(book, event=domain.Event.RUN_FINISH))
+        if self.sweep_due(now):
             _log.info("Round: sweep (tonight's sweep is due).")
             run_type = time_rule.RUN_TYPE_SWEEP
+            # Otherwise it would stay due and end itself again and again
+            self.last_sweep = now
         else:
             run_type = run.RUN_TYPE_POLL
         self.was_read = run_type
@@ -402,7 +453,7 @@ class _Round:
             round_,
             run_type=run_type,
             process=domain.Process.SERVICE,
-            stop=stop,
+            stop=self.stop,
         )
         outcome = self.iteration.outcome
         if outcome is run.Outcome.FINISHED:

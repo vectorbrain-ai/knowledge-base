@@ -72,12 +72,13 @@ _TABLES = {
     "mail": "id INTEGER PRIMARY KEY, time TEXT NOT NULL, trigger TEXT NOT NULL, "
     "mail_type TEXT NOT NULL, result TEXT NOT NULL, error TEXT",
 }
-_INDEX = (
-    "CREATE INDEX IF NOT EXISTS attempt_dossier ON attempt (dossier_id)",
-    "CREATE INDEX IF NOT EXISTS once_more_dossier ON once_more (dossier_id)",
-    "CREATE INDEX IF NOT EXISTS keyword_checksum ON keyword (checksum)",
-    "CREATE INDEX IF NOT EXISTS fact_checksum ON fact (checksum)",
-)
+_INDEX = {
+    "attempt_dossier": "attempt (dossier_id)",
+    "attempt_file_checksum": "attempt_file (checksum)",
+    "once_more_dossier": "once_more (dossier_id)",
+    "keyword_checksum": "keyword (checksum)",
+    "fact_checksum": "fact (checksum)",
+}
 _YES = "yes"
 _NO = "no"
 _SEND = "send"
@@ -380,16 +381,22 @@ def _tables(book: Ledger) -> dict[str, str]:
 
 
 def _structure_establish(book: Ledger) -> None:
-    """Checks every existing table against the fixed structure and creates missing ones."""
+    """Checks every existing table against the fixed structure and creates missing ones, likewise
+    missing indexes: a ledger from before an index gets it on opening."""
     tables = _tables(book)
     with book._lock, _access(book.path):
         connection = book._connection
-        if _missing_tables(connection, book.path, tables):
+        missing = _missing_tables(connection, book.path, tables)
+        indexes = {
+            name
+            for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'index'")
+        }
+        if missing or not indexes.issuperset(_INDEX):
             with _transaction(connection):
                 for name, columns in tables.items():
                     connection.execute(f"CREATE TABLE IF NOT EXISTS {name} ({columns})")
-                for index in _INDEX:
-                    connection.execute(index)
+                for name, columns in _INDEX.items():
+                    connection.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {columns}")
             _missing_tables(connection, book.path, tables)
 
 
@@ -626,9 +633,11 @@ def attempts(
     dossier_id: str | None = None,
     types: Iterable[domain.AttemptType | str] | None = None,
     to: int | None = None,
+    checksums: Iterable[str] | None = None,
 ) -> list[domain.Attempt]:
     """Attempts with their unit in the order of the sequence; optionally only of one dossier, only
-    of certain types (of the core or registered packages), only with `id` after `to`.
+    of certain types (of the core or registered packages), only with `id` after `to`, only at files
+    with one of the `checksums` (`None` = all; an empty selection delivers nothing).
     Attempts of unregistered attempt types are skipped."""
     if types is None:
         names = [kind.value for kind in domain.AttemptType] + list(book.addons)
@@ -642,6 +651,10 @@ def attempts(
     if to is not None:
         criteria.append("v.id > ?")
         values.append(to)
+    if checksums is not None:
+        named, named_values = _named(checksums)
+        criteria.append(f"v.id IN (SELECT attempt_id FROM attempt_file {named})")
+        values.extend(named_values)
     addons = list(book.addons.values())
     columns = "".join(
         f", p{number}.{_column(field)}"
