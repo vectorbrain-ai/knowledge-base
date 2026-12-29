@@ -181,10 +181,13 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     # Its texts: the catalog of the display texts per language.
     "addons.questions.wording": frozenset({"base.catalog"}),
     # Sending originals: files only read through the file store, the volumes from the
-    # locations, what is blocked from the name rule (the checker of reading in), foreign paths
+    # locations, the place of a case from the key of its dossier, the name of the loose files from
+    # the assignment, what is blocked from the name rule (the checker of reading in), foreign paths
     # through `rel_path_text`, `fragen_versand` in the ledger (checksum, log.
     "addons.questions.send": frozenset(
         {
+            "domain",
+            "storage.dossier_key",
             "storage.file_store",
             "storage.ledger",
             "config.locations",
@@ -193,6 +196,7 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
             "base.checksum",
             "base.rel_path_text",
             "base.clock",
+            "tasks.dossier_assignment",
         }
     ),
     # Questions by mail: terms of the extension point, `questions` for `NEED`, package kind and

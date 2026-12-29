@@ -7,7 +7,7 @@ file store in the test folder (volumes `Projekte` and `Angebote` from
 Checked: one, several, no hit; choice „2“ within and after the deadline; path outside,
 absolute, with `..`; too large; daily upper limit; sending off; sending only to the list;
 files that reading in does not touch (exclusion list, blocklist, ignored names) look like missing
-ones.
+ones; the way as the memory shows it, over the key of the dossier or as a free folder.
 """
 
 import dataclasses
@@ -20,7 +20,7 @@ import os
 import shutil
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -31,7 +31,7 @@ from vbkb.addons import questions
 from vbkb.addons.questions import channel, send, state, watcher
 from vbkb.base import checksum, clock
 from vbkb.config import settings
-from vbkb.storage import ledger
+from vbkb.storage import dossier_key, ledger
 
 CHANNEL = "test"
 BOSS = "4711"
@@ -812,6 +812,523 @@ def test_block_hits_folders_and_not_similar_names(world):
         world.file(rel_path)
         _ask(world, rel_path)
         assert len(world.last()[2]) == 1
+
+
+# --- The way as the memory shows it -------------------------------------------------------------
+
+DOSSIER_ID = "0123456789ab"
+GENERAL = "Allgemein"
+
+
+def _sources(world, volumes: list[tuple[str, Path, str]], **projects) -> None:
+    """Sources with dossier folders that are called differently from the folders of the server
+    (`Akten`, `Angebote`), a free source `Allgemein`, and the `volumes` (type, path, name)."""
+    pattern = test_locations.NUMBER_PATTERN
+    sources = [
+        {"type": "Projekt", "number_pattern": pattern, "dossier_folder": "Akten", **projects},
+        {"type": "Angebot", "number_pattern": pattern, "dossier_folder": "Angebote"},
+        {"type": GENERAL, "only_text": True, "key_prefix": "A:"},
+    ]
+    entries = []
+    for kind, path, name in volumes:
+        path.mkdir(parents=True, exist_ok=True)
+        entries.append({"type": kind, "path": str(path), "name": name})
+    world.a_places({"storage": {"sources": sources}, "machine": {"volumes": entries}})
+
+
+def _store(world, *parts: str) -> Path:
+    return world.locations.file_store.joinpath(*parts)
+
+
+def _own_volumes(world, *above: str, **projects) -> tuple[Path, Path, Path]:
+    """A volume per type (`P`, `Q`, `R`), below the folders `above`."""
+    roots = tuple(_store(world, *above, name) for name in "PQR")
+    kinds = ("Projekt", "Angebot", GENERAL)
+    _sources(world, [(kind, root, "") for kind, root in zip(kinds, roots, strict=True)], **projects)
+    return roots
+
+
+def _put(path: Path, content: bytes = CONTENT) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    test_locations.time_set(path, FILE_TIME)
+    return path
+
+
+def _dossier(
+    world, name: str, folder: Path | str | None, kind: str = "Akten", folder_name: str | None = None
+) -> Path:
+    """A dossier that consists of its key only, as before the AI has filled it."""
+    dossier = world.locations.memory / kind / name
+    dossier.mkdir(parents=True)
+    dossier_key.write(
+        dossier,
+        dossier_key.Key(
+            dossier_id=DOSSIER_ID,
+            number=None,
+            type=None,
+            path=Path(folder) if folder else None,
+            folder_name=folder_name,
+            folder_identifier=None,
+        ),
+    )
+    return dossier
+
+
+def _goes(world, path: Path, *files: str) -> str:
+    """The AI names `files`; exactly the file `path` goes out."""
+    text = _ask(world, *files)
+    assert [line["path"] for line in world.dispatch()] == [str(path)], text
+    assert len(world.last()[2]) == 1
+    return text
+
+
+def _missing(world, *files: str) -> None:
+    text = _ask(world, *files)
+    assert world.last()[2] == () and world.dispatch() == []
+    assert "nicht vorhanden" in text
+
+
+@pytest.mark.parametrize("above", [(), ("server", "Daten", "Firma")])
+@pytest.mark.parametrize("front", ["Akten/", "Akten\\", ""])
+def test_way_over_a_dossier_goes_wherever_the_volume_lies(world, above, front):
+    """A volume per type, also deep down; the dossier has a key only and lies in a folder that is
+    called differently from the one on the server."""
+    projects, _, _ = _own_volumes(world, *above)
+    path = _put(projects / CONTRACT)
+    _dossier(world, CASE, projects / CASE)
+    text = _goes(world, path, front + CONTRACT)
+    assert f"Projekt {CASE}" in text
+
+
+@pytest.mark.parametrize("front", ["Akten/", ""])
+def test_case_in_a_collection_folder(world, front):
+    projects, _, _ = _own_volumes(world)
+    path = _put(projects / "Archiv 2024" / CONTRACT)
+    _dossier(world, CASE, projects / "Archiv 2024" / CASE)
+    _goes(world, path, front + CONTRACT)
+
+
+def test_dossier_with_a_bracket_means_its_own_folder(world):
+    """Two cases of the same name: with the dossier folder in front only the place from the key
+    counts, although the other file is there too."""
+    projects, _, _ = _own_volumes(world)
+    first = _put(projects / CONTRACT)
+    second = _put(projects / "Archiv 2024" / CONTRACT, b"alt")
+    _dossier(world, CASE, first.parents[1])
+    _dossier(world, f"{CASE} (Archiv 2024)", second.parents[1])
+    _goes(world, second, f"Akten/{CASE} (Archiv 2024)/Verträge/vertrag.pdf")
+
+
+@pytest.mark.parametrize("front", ["", "Akten/"])
+def test_after_a_change_of_the_drive_the_way_from_the_volume_counts(world, front):
+    """The path in the key is renewed only when the case is read again; type and way from the
+    volume stay right. The case lies in a collection folder."""
+    projects, _, _ = _own_volumes(world, "neu")
+    path = _put(projects / "Archiv 2024" / CASE / "02 Vertrag" / "v.pdf")
+    old = _store(world, "alt", "P", "Archiv 2024", CASE)
+    _dossier(world, CASE, old, folder_name=f"Archiv 2024/{CASE}")
+    _goes(world, path, f"{front}{CASE}/02 Vertrag/v.pdf")
+
+
+def test_after_two_drives_were_swapped_the_file_of_the_own_type_goes(world):
+    """The old path in the key now lies under the volume of the other type."""
+    projects, quotes, _ = _own_volumes(world)
+    path = _put(projects / CASE / "v.pdf")
+    _put(quotes / CASE / "v.pdf", b"andere")
+    _dossier(world, CASE, quotes / CASE, folder_name=CASE)
+    _goes(world, path, f"Akten/{CASE}/v.pdf")
+
+
+@pytest.mark.parametrize("name", [f"../Q/{CASE}", f"/{CASE}", f"C:/{CASE}"])
+def test_way_from_the_volume_in_the_key_never_leads_out(world, name):
+    _, quotes, _ = _own_volumes(world, "neu")
+    _put(quotes / CASE / "v.pdf")
+    _dossier(world, CASE, _store(world, "alt", CASE), folder_name=name)
+    _missing(world, f"Akten/{CASE}/v.pdf")
+
+
+def test_with_the_dossier_folder_only_the_place_of_the_key_counts(world):
+    """The same way also exists from a volume: it does not count, even if the right file is gone."""
+    projects, _, _ = _own_volumes(world)
+    _put(projects / "Akten" / CONTRACT, b"andere")
+    (projects / CASE).mkdir()
+    _dossier(world, CASE, projects / CASE)
+    _missing(world, f"Akten/{CONTRACT}")
+
+
+def test_without_the_dossier_folder_different_files_give_the_list(world):
+    projects, _, _ = _own_volumes(world)
+    near = _put(projects / CONTRACT)
+    far = _put(projects / "Archiv 2024" / CONTRACT, b"alt")
+    _dossier(world, CASE, far.parents[1])
+    text = _ask(world, CONTRACT)
+    assert world.last()[2] == ()
+    assert f"1. vertrag.pdf — 03.11.2026 — {near.parent}" in text
+    assert f"2. vertrag.pdf — 03.11.2026 — {far.parent}" in text
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_same_file_over_two_ways_counts_once(world, linked):
+    projects, _, _ = _own_volumes(world)
+    if linked:
+        path = _put(projects / "Archiv 2024" / CONTRACT)
+        _link(projects / CASE, path.parents[1])
+        _dossier(world, CASE, path.parents[1])
+        path = projects / CONTRACT
+    else:
+        path = _put(projects / CONTRACT)
+        _dossier(world, CASE, projects / CASE)
+    _goes(world, path, CONTRACT)
+
+
+def test_way_from_the_memory_and_from_the_server_together_count_once(world):
+    projects, _, _ = _own_volumes(world)
+    path = _put(projects / CONTRACT)
+    _dossier(world, CASE, projects / CASE)
+    _goes(world, path, CONTRACT, f"Akten/{CONTRACT}")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows allows no such folder name")
+def test_folder_name_the_memory_cannot_carry_comes_from_the_key(world):
+    projects, _, _ = _own_volumes(world)
+    path = _put(projects / "1001_Halle: Nord" / "vertrag.pdf")
+    _dossier(world, "1001_Halle_ Nord", path.parent)
+    _goes(world, path, "Akten/1001_Halle_ Nord/vertrag.pdf")
+
+
+def test_same_dossier_name_in_two_types(world):
+    """The dossier folder in front tells which one, also if only the other one has the file;
+    without it both stand in the list."""
+    projects, offers, _ = _own_volumes(world)
+    project, offer = _put(projects / "2024" / CONTRACT), _put(offers / "2024" / CONTRACT, b"alt")
+    _put(projects / "2024" / DRAFT)
+    _dossier(world, CASE, project.parents[1])
+    _dossier(world, CASE, offer.parents[1], kind="Angebote")
+    ways = (f"Akten/{CONTRACT}", f"Angebote/{CONTRACT}", CONTRACT, f"Angebote/{DRAFT}")
+    find = [[hit.path for hit in send.search(_query(world), [way])[0]] for way in ways]
+    assert find == [[project], [offer], [project, offer], []]
+
+
+# The folder of the memory in front.
+
+
+@pytest.mark.parametrize("front", ["memory/", "world/memory/", "memory\\"])
+def test_folder_of_the_memory_in_front(world, front):
+    projects, _, general = _own_volumes(world, "server", "Daten")
+    path = _put(projects / "Archiv 2024" / CONTRACT)
+    form = _put(general / "Formulare" / "antrag.pdf")
+    _dossier(world, CASE, path.parents[1])
+    _goes(world, path, f"{front}Akten/{CONTRACT}")
+    _ask(world, f"{front}{GENERAL}/Formulare/antrag.pdf")
+    assert [line["path"] for line in world.dispatch()] == [str(path), str(form)]
+
+
+@pytest.mark.parametrize("key", [True, False])
+def test_server_folder_called_like_the_memory_is_not_lost(world, key):
+    """The shortened way leads to no file: the way counts as it is written."""
+    projects, _, _ = _own_volumes(world)
+    path = _put(projects / "memory" / "Akten" / CONTRACT)
+    if key:
+        _dossier(world, CASE, projects / CASE)
+    _goes(world, path, f"memory/Akten/{CONTRACT}")
+
+
+def test_blocked_folder_stays_blocked_with_the_memory_in_front(world):
+    projects, _, _ = _own_volumes(world, exclude=["**/Personal"])
+    _put(projects / SECRET)
+    _dossier(world, CASE, projects / CASE)
+    _ask(world, f"memory/Akten/{SECRET}")
+    _nothing_sent(world)
+
+
+# Paths of the server, as the pages of the dossiers show them, mixed with the memory.
+
+
+@pytest.mark.parametrize("kind", ["dossier", "no dossier"])
+@pytest.mark.parametrize(
+    "front",
+    ["P/2024/", "Daten/P/2024/", "file_store/Daten/P/2024/", "Akten/2024/", "memory/Akten/2024/"],
+)
+def test_known_place_in_front_of_the_way_on_the_server(world, front, kind):
+    projects, _, _ = _own_volumes(world, "Daten")
+    path = _put(projects / "2024" / CONTRACT)
+    if kind == "dossier":
+        _dossier(world, CASE, path.parents[1])
+    _goes(world, path, front + CONTRACT)
+
+
+@pytest.mark.parametrize("front", ["P/", "Daten/P/"])
+def test_end_of_the_volume_in_front_of_a_dossier(world, front):
+    """The collection folder is left out: the place comes from the key."""
+    projects, _, _ = _own_volumes(world, "Daten")
+    path = _put(projects / "2024" / CONTRACT)
+    _dossier(world, CASE, path.parents[1])
+    _goes(world, path, front + CONTRACT)
+
+
+def test_free_folder_as_on_the_server_on_a_further_volume(world):
+    first, second = _store(world, "R"), _store(world, "tief", "S")
+    _sources(world, [(GENERAL, first, ""), (GENERAL, second, "Technik")])
+    _put(first / "Formulare" / "antrag.pdf", b"andere")
+    path = _put(second / "Formulare" / "antrag.pdf")
+    plan = _put(second / "Listen" / "plan.pdf")
+    _goes(world, path, "S/Formulare/antrag.pdf")
+    find = send.search(_query(world), [f"{GENERAL}/Listen/plan.pdf"])[0]
+    assert [hit.path for hit in find] == [plan]
+
+
+@pytest.mark.parametrize("way", [f"P/{CONTRACT}", f"memory/{CONTRACT}"])
+def test_known_place_in_front_different_files_give_the_list(world, way):
+    """A folder of the server with that name, the volume and the key: never silently one of them."""
+    projects, _, _ = _own_volumes(world)
+    paths = {
+        _put(projects / way, b"eins"),
+        _put(projects / CONTRACT, b"zwei"),
+        _put(projects / "2024" / CONTRACT, b"drei"),
+    }
+    _dossier(world, CASE, projects / "2024" / CASE)
+    hit, _, _ = send.search(_query(world), [way])
+    assert {found.path for found in hit} == paths and len(hit) == 3
+
+
+def test_place_in_front_is_only_that_volume(world):
+    """`P/…` does not mean the file of the same way on another volume."""
+    _, offers, _ = _own_volumes(world)
+    _put(offers / CONTRACT)
+    _missing(world, f"P/{CONTRACT}")
+
+
+@pytest.mark.parametrize("front", ["P/", "Akten/2024/../"])
+def test_known_place_in_front_never_leads_out(world, front):
+    projects, _, _ = _own_volumes(world)
+    secret = _put(world.locations.root / "geheim" / "x.pdf")
+    _link(projects / "2024" / "Link", secret.parent)
+    _ask(world, f"{front}2024/Link/x.pdf")
+    assert world.last()[2] == () and world.dispatch() == []
+
+
+@pytest.mark.parametrize("front", ["P/", "Akten/"])
+def test_blocked_folder_stays_blocked_with_a_known_place_in_front(world, front):
+    projects, _, _ = _own_volumes(world, exclude=["**/Personal"])
+    _put(projects / "2024" / SECRET)
+    _ask(world, f"{front}2024/{SECRET}")
+    _nothing_sent(world)
+
+
+@pytest.mark.parametrize(
+    ("folder", "way", "rest"),
+    [
+        ("P:\\", "P/a/x.pdf", [("a", "x.pdf")]),
+        ("\\\\server\\P", "P/a/x.pdf", [("a", "x.pdf")]),
+        ("\\\\server\\P", "server/P/a/x.pdf", [("a", "x.pdf")]),
+        ("P:\\Daten", "Daten", []),
+        ("P:\\Daten", "a/x.pdf", []),
+    ],
+)
+def test_drive_and_share_are_parts_of_the_volume(folder, way, rest):
+    assert send._behind_end(tuple(way.split("/")), PureWindowsPath(folder)) == rest
+
+
+# Without a usable key: searched as before.
+
+
+def _broken(world, dossier: Path, text: str) -> None:
+    dossier_key.file(dossier).write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("key", ["none", "json", "id", "field", "path", "foreign", "relative"])
+def test_without_a_usable_key_it_is_searched_as_before(world, key):
+    projects, _, _ = _own_volumes(world)
+    foreign = {"foreign": world.locations.root / "fremd" / CASE, "relative": Path(CASE)}
+    if key == "none":
+        (world.locations.memory / "Akten" / CASE).mkdir(parents=True)
+    else:
+        dossier = _dossier(world, CASE, foreign.get(key))
+        texts = {
+            "json": "{",
+            "id": '{"path": "x"}',
+            "field": f'{{"dossier_id": "{DOSSIER_ID}", "path": 1}}',
+        }
+        if key in texts:
+            _broken(world, dossier, texts[key])
+    path = _put(projects / "Akten" / CONTRACT)
+    _goes(world, path, f"Akten/{CONTRACT}")
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "Akten/gibt es nicht/x.pdf",
+        "Akten/Hinweis.md/x.pdf",
+        "Akten/x.pdf",
+        "Akten",
+        "Akten/" + "n" * 300 + "/x.pdf",
+        "n" * 300 + "/x.pdf",
+        "Akten/a?b/x.pdf",
+        "a\x00b/x.pdf",
+    ],
+)
+def test_way_over_no_dossier_is_missing_and_does_not_wait(world, way):
+    """What the AI invents never looks like an unreachable memory."""
+    _own_volumes(world)
+    _put(world.locations.memory / "Akten" / "Hinweis.md")
+    query = _query(world)
+    hit, refuse, _ = send.search(query, [way])
+    assert hit == [] and [entry.code for entry in refuse] == ["missing"]
+
+
+def _query(world) -> send.Query:
+    return send.Query(
+        round=world.round(),
+        book=None,
+        log_folder=world.locations.log_folder,
+        channel=CHANNEL,
+        identifier=BOSS,
+        attachment_mb=20,
+    )
+
+
+@pytest.mark.parametrize("front", ["Akten/", ""])
+def test_unreadable_memory_waits(world, monkeypatch, front):
+    projects, _, _ = _own_volumes(world)
+    _put(projects / CONTRACT)
+    _dossier(world, CASE, projects / CASE)
+
+    def refused(_dossier):
+        raise PermissionError(errno.EACCES, "refused")
+
+    monkeypatch.setattr(send.dossier_key, "read", refused)
+    with pytest.raises(domain.Environment, match="Memory unreadable"):
+        send.search(_query(world), [front + CONTRACT])
+
+
+def test_missing_memory_waits(world):
+    projects, _, _ = _own_volumes(world)
+    _put(projects / CONTRACT)
+    query = _query(world)
+    world.locations.memory.rename(world.locations.memory.with_name("weg"))
+    with pytest.raises(domain.Environment, match="Memory unreadable"):
+        send.search(query, [f"Akten/{CONTRACT}"])
+
+
+# The key is trusted no more than the AI.
+
+
+@pytest.mark.parametrize("front", ["Akten/", ""])
+@pytest.mark.parametrize("way", ["outside", "up", "up_inside"])
+def test_key_never_leads_out_of_the_volumes(world, front, way):
+    projects, _, _ = _own_volumes(world)
+    _put(world.locations.root / "geheim" / CASE / "x.pdf")
+    _put(projects / "Andere" / "x.pdf")
+    place = {
+        "outside": world.locations.root / "geheim" / CASE,
+        "up": projects.joinpath("..", "..", "geheim", CASE),
+        "up_inside": projects.joinpath("a", "..", "Andere"),
+    }[way]
+    dossier = _dossier(world, CASE, projects)
+    _broken(world, dossier, json.dumps({"dossier_id": DOSSIER_ID, "path": str(place)}))
+    _missing(world, f"{front}{CASE}/x.pdf")
+
+
+@pytest.mark.parametrize("front", ["Akten/", ""])
+def test_rest_of_the_way_never_leads_out(world, front):
+    projects, _, _ = _own_volumes(world)
+    _put(world.locations.root / "geheim.pdf")
+    _dossier(world, CASE, projects / CASE)
+    text = _ask(world, f"{front}{CASE}/../../../geheim.pdf")
+    assert "„..“ im Pfad" in text and world.last()[2] == ()
+
+
+def test_link_in_the_case_never_leads_out(world):
+    projects, _, _ = _own_volumes(world)
+    secret = _put(world.locations.root / "geheim" / "x.pdf")
+    _link(projects / CASE / "Link", secret.parent)
+    _dossier(world, CASE, projects / CASE)
+    _missing(world, f"Akten/{CASE}/Link/x.pdf")
+
+
+@pytest.mark.parametrize("front", ["Akten/", ""])
+@pytest.mark.parametrize("place", [CASE, f"{CASE}/Personal"])
+def test_blocked_folder_stays_blocked_over_the_key(world, front, place):
+    projects, _, _ = _own_volumes(world, exclude=["**/Personal"])
+    _put(projects / SECRET)
+    _dossier(world, CASE, projects / place)
+    _ask(world, f"{front}{CASE}/{SECRET.removeprefix(f'{place}/')}")
+    _nothing_sent(world)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows reads a colon in a name as a stream")
+def test_a_colon_in_the_key_is_no_way_to_a_file(world):
+    projects, _, _ = _own_volumes(world, exclude=["**/Personal"])
+    _put(projects / SECRET)
+    _dossier(world, CASE, f"{projects / CASE / 'Personal'}::$INDEX_ALLOCATION")
+    _missing(world, f"Akten/{CASE}/akte.pdf")
+
+
+# Free folders have no key.
+
+
+@pytest.mark.parametrize("above", [(), ("server", "Daten", "Firma")])
+def test_free_folder_goes_wherever_the_volume_lies(world, above):
+    _, _, general = _own_volumes(world, *above)
+    path = _put(general / "Formulare" / "Urlaub" / "antrag.pdf")
+    _goes(world, path, f"{GENERAL}/Formulare/Urlaub/antrag.pdf")
+
+
+def test_free_folder_on_a_further_volume(world):
+    """Further volumes stand in front of the folder; the first one has a folder of the same name."""
+    first, second = _store(world, "R"), _store(world, "tief", "S")
+    _sources(world, [(GENERAL, first, ""), (GENERAL, second, "Technik")])
+    _put(first / "Formulare" / "antrag.pdf", b"andere")
+    path = _put(second / "Formulare" / "antrag.pdf")
+    _goes(world, path, f"{GENERAL}/Technik – Formulare/antrag.pdf")
+
+
+def test_free_folder_without_the_folder_of_its_source_in_front(world):
+    """The AI leaves out the folder of the source: a further volume and a loose file."""
+    first, second = _store(world, "tief", "R"), _store(world, "tief", "S")
+    _sources(world, [(GENERAL, first, ""), (GENERAL, second, "Technik")])
+    path = _put(second / "Formulare" / "antrag.pdf")
+    loose = _put(first / "Scan.pdf")
+    ways = ("Technik – Formulare/antrag.pdf", "R (lose Dateien)/Scan.pdf")
+    find = [send.search(_query(world), [way])[0] for way in ways]
+    assert [[hit.path for hit in hits] for hits in find] == [[path], [loose]]
+
+
+def test_folder_without_number_of_a_case_volume(world):
+    projects = _store(world, "tief", "P")
+    volumes = [("Projekt", projects, ""), (GENERAL, _store(world, "R"), "")]
+    _sources(world, volumes, without_number="general")
+    path = _put(projects / "Vorlagen" / "brief.pdf")
+    _goes(world, path, f"{GENERAL}/P – Vorlagen/brief.pdf")
+
+
+@pytest.mark.parametrize("number", [0, 1])
+def test_loose_file(world, number):
+    roots = _store(world, "R"), _store(world, "tief", "S")
+    _sources(world, [(GENERAL, roots[0], ""), (GENERAL, roots[1], "Technik")])
+    path = _put(roots[number] / "preise.pdf")
+    label = ("R", "Technik")[number]
+    _goes(world, path, f"{GENERAL}/{label} (lose Dateien)/preise.pdf")
+
+
+@pytest.mark.parametrize("way", ["Technik – ../S/a/x.pdf", f"{GENERAL}/Technik – ../S/a/x.pdf"])
+def test_up_behind_the_name_of_a_volume_never_counts(world, way):
+    """`Technik – ..` is no `..` for `rel_path_check`; without the name of the volume it is."""
+    _sources(world, [(GENERAL, _store(world, "R"), ""), (GENERAL, _store(world, "S"), "Technik")])
+    _put(_store(world, "S", "a", "x.pdf"))
+    _missing(world, way)
+
+
+def test_blocked_free_folder_stays_blocked(world):
+    _, _, general = _own_volumes(world)
+    _put(general / "Personal" / "akte.pdf")
+    config = world.locations.config_read()
+    config["storage"]["sources"][2]["exclude"] = ["Personal"]
+    world.locations.config_write(config)
+    _ask(world, f"{GENERAL}/Personal/akte.pdf")
+    _nothing_sent(world)
 
 
 # --- Upper limit, off, latch d ------------------------------------------------------------------

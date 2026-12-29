@@ -28,7 +28,8 @@ A cycle goes like this:
    reachable, `questions.deadline_drive_min` for a file store not reachable,
    `questions.deadline_blockade_min` for the dispatch, a message not fetchable and every other
    error), it is given up:
-   after "not reachable" and "not fetchable" with "not answerable" to the sender, otherwise
+   after "not reachable" and "not fetchable" with "not answerable" to the sender (drive, and
+   files that were to be stored: their own fixed texts), otherwise
    without notice. "Too complex" and a failure of the AI at this message itself (such as a
    question that is too long) are no waiting but a hint, without a second attempt;
    a permanently rejected dispatch means skipped.
@@ -251,12 +252,13 @@ class _NotAnswerable(domain.Environment):
 
 
 class _AiNotReachable(_NotAnswerable):
-    """AI not reachable: waits `questions.deadline_ai_min`, after that "not answerable"."""
+    """AI not reachable: waits `questions.deadline_ai_min`, after that "not answerable", for files
+    to be stored the fixed text that nothing was filed."""
 
 
 class _DriveNotAvailable(_NotAnswerable):
     """File store (data server, drive) not reachable: waits `questions.deadline_drive_min`, after
-    that the fixed drive text."""
+    that the fixed drive text, for files to be stored the one that nothing was filed."""
 
 
 class _SendFault(domain.Environment):
@@ -454,7 +456,7 @@ def _edit(run: _Run, open_: channel.Channel, incoming: Incoming) -> str:
         return _remember_and_send(run, open_, incoming, hint, incoming.type.value)
     secret_code = access.secret_code if access.with_code else ""
     question = latch.question(incoming.text, round_.value(questions.CITATION_PATTERN), secret_code)
-    if incoming.attachments and run.context.attachments is not None:
+    if _to_store(run, incoming):
         return _attachments(run, open_, incoming, question)
     if not question:
         return _quiet(run, incoming, "none_question")
@@ -528,9 +530,15 @@ def _without_environment(call: Callable[..., Any], *arguments: Any) -> Any:
         raise _DriveNotAvailable(log.error_text(error)) from error
 
 
+def _to_store(run: _Run, incoming: Incoming) -> bool:
+    """Whether the message has files and an add-on accepts them."""
+    return bool(incoming.attachments) and run.context.attachments is not None
+
+
 def _attachments(run: _Run, open_: channel.Channel, incoming: Incoming, question: str) -> str:
     """The message with attachments goes to the add-on that accepts it; its answer like an
-    answer. If its AI is not reachable, it waits like a question."""
+    answer. If its AI is not reachable, it waits like a question; every other environment error
+    is the file store, with the deadline of the drive."""
     job = AttachmentJob(
         round=run.round,
         connector=run.context.connector,
@@ -544,8 +552,10 @@ def _attachments(run: _Run, open_: channel.Channel, incoming: Incoming, question
     )
     try:
         text = run.context.attachments(job).strip()
-    except domain.Environment as error:
+    except answer.AiNotReachable as error:
         raise _AiNotReachable(log.error_text(error)) from error
+    except domain.Environment as error:
+        raise _DriveNotAvailable(log.error_text(error)) from error
     except domain.UnitError as error:
         return _ai_failed(run, open_, incoming, error)
     if not text:
@@ -559,11 +569,15 @@ def _ai_failed(
     run: _Run, open_: channel.Channel, incoming: Incoming, error: domain.UnitError
 ) -> str:
     """The AI failed at this message itself (such as a question that is too long): the hint "not
-    answerable" at once, without a second attempt; the log names the reason."""
+    answerable" (for files to be stored: nothing filed) at once, without a second attempt; the log
+    names the reason."""
     _log.warning(
         wording.AI_FAILED.format(channel=run.name, mark=incoming.mark, text=log.error_text(error))
     )
-    hint = questions.setting_text(run.round, questions.NOT_ANSWERABLE)
+    if _to_store(run, incoming):
+        hint = wording.template(questions.AI_NOT_FILED)
+    else:
+        hint = questions.setting_text(run.round, questions.NOT_ANSWERABLE)
     return _remember_and_send(run, open_, incoming, hint, "ai_failed")
 
 
@@ -649,7 +663,8 @@ def _send(
 
 def _abandon(run: _Run, open_: channel.Channel, incoming: Incoming, error: Exception) -> str:
     """The deadline of this message is over: after "not reachable" or "not fetchable" the hint
-    "not answerable" (if it cannot be sent, without it), otherwise without notice."""
+    "not answerable" or the fixed text for drive and files (if it cannot be sent, without it),
+    otherwise without notice."""
     state.answer_forget(run.log_folder, run.name)
     reason, text = "error", f"{type(error).__name__}: {log.error_text(error)}"
     if isinstance(error, _SendFault):
@@ -657,11 +672,15 @@ def _abandon(run: _Run, open_: channel.Channel, incoming: Incoming, error: Excep
     if isinstance(error, _NotAnswerable):
         reason, text = "deadline_expire", log.error_text(error)
         try:
+            to_store = _to_store(run, incoming)
             if isinstance(error, _DriveNotAvailable):
-                not_answerable = wording.template(questions.DRIVE_UNAVAILABLE)
+                key = questions.DRIVE_NOT_FILED if to_store else questions.DRIVE_UNAVAILABLE
+                hint = wording.template(key)
+            elif isinstance(error, _AiNotReachable) and to_store:
+                hint = wording.template(questions.AI_NOT_FILED)
             else:
-                not_answerable = questions.setting_text(run.round, questions.NOT_ANSWERABLE)
-            open_.answer(incoming.sender, not_answerable, incoming)
+                hint = questions.setting_text(run.round, questions.NOT_ANSWERABLE)
+            open_.answer(incoming.sender, hint, incoming)
         except (domain.UnitError, domain.Environment) as dispatch:
             reason, text = "dispatch_permanent", log.error_text(dispatch)
     _log.info(

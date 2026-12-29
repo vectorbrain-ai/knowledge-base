@@ -53,6 +53,14 @@ TEXTS: dict[str, str] = {
     "questions.texts.drive_unavailable": (
         "Das Laufwerk ist gerade nicht verfügbar, bitte fragen Sie später noch einmal."
     ),
+    "questions.texts.drive_not_filed": (
+        "Nichts abgelegt: Ein Laufwerk des Datenservers ist gerade nicht erreichbar. Bitte "
+        "schicken Sie Ihre Nachricht mit den Dateien später noch einmal."
+    ),
+    "questions.texts.ai_not_filed": (
+        "Nichts abgelegt: Die KI konnte Ihre Nachricht nicht bearbeiten. Bitte schicken Sie sie "
+        "mit den Dateien später noch einmal."
+    ),
     "questions.texts.too_long": (
         "Ihre Sprachnachricht war zu lang und wurde nicht ausgewertet. Bitte fassen Sie sich "
         "kürzer — eine Frage je Nachricht."
@@ -94,12 +102,13 @@ TEXTS: dict[str, str] = {
     "config.questions.deadline_ai_min": (
         "So viele Minuten ab dem ersten Fehlschlag wird eine Nachricht erneut versucht, solange "
         "die KI nicht erreichbar ist. Danach bekommt der Mitarbeiter Bescheid, dass seine Frage "
-        "nicht beantwortet werden konnte."
+        "nicht beantwortet werden konnte oder seine Dateien nicht abgelegt wurden."
     ),
     "config.questions.deadline_drive_min": (
-        "Gilt, wenn eine Antwort Originaldateien mitschicken soll und der Datenserver nicht "
-        "erreichbar ist: So viele Minuten ab dem ersten Fehlschlag wird es erneut versucht. "
-        "Danach bekommt der Mitarbeiter Bescheid, dass das Laufwerk nicht verfügbar ist."
+        "Gilt, wenn eine Antwort Originaldateien mitschicken soll oder geschickte Dateien "
+        "abzulegen sind und der Datenserver nicht erreichbar ist: So viele Minuten ab dem ersten "
+        "Fehlschlag wird es erneut versucht. Danach bekommt der Mitarbeiter Bescheid, dass das "
+        "Laufwerk nicht verfügbar ist oder nichts abgelegt wurde."
     ),
     "config.questions.deadline_blockade_min": (
         "So viele Minuten ab dem ersten Fehlschlag wird eine Nachricht erneut versucht, wenn der "

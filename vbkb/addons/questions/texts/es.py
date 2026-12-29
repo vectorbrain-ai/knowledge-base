@@ -57,6 +57,14 @@ TEXTS: dict[str, str] = {
     "questions.texts.drive_unavailable": (
         "La unidad no está disponible en este momento, por favor vuelve a preguntar más tarde."
     ),
+    "questions.texts.drive_not_filed": (
+        "No se ha guardado nada: una unidad del servidor de datos no está disponible en este "
+        "momento. Por favor, vuelve a enviar tu mensaje con los archivos más tarde."
+    ),
+    "questions.texts.ai_not_filed": (
+        "No se ha guardado nada: la IA no ha podido procesar tu mensaje. Por favor, vuelve a "
+        "enviarlo con los archivos más tarde."
+    ),
     "questions.texts.too_long": (
         "Tu mensaje de voz era demasiado largo y no se ha procesado. Por favor, sé más breve — "
         "una pregunta por mensaje."
@@ -97,12 +105,13 @@ TEXTS: dict[str, str] = {
     "config.questions.deadline_ai_min": (
         "Durante este número de minutos desde el primer fallo se vuelve a intentar un mensaje "
         "mientras no se puede acceder a la IA. Después se comunica a la persona que no se ha "
-        "podido responder a la pregunta."
+        "podido responder a la pregunta o que no se han guardado sus archivos."
     ),
     "config.questions.deadline_drive_min": (
-        "Se aplica cuando una respuesta debe llevar archivos originales y no se puede acceder al "
-        "servidor de datos: se vuelve a intentar durante este número de minutos desde el primer "
-        "fallo. Después se comunica a la persona que la unidad no está disponible."
+        "Se aplica cuando una respuesta debe llevar archivos originales o hay que guardar "
+        "archivos enviados y no se puede acceder al servidor de datos: se vuelve a intentar "
+        "durante este número de minutos desde el primer fallo. Después se comunica a la persona "
+        "que la unidad no está disponible o que no se ha guardado nada."
     ),
     "config.questions.deadline_blockade_min": (
         "Durante este número de minutos desde el primer fallo se vuelve a intentar un mensaje "

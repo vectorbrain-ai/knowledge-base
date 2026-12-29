@@ -10,6 +10,15 @@ module alone, never by the AI and never by a similarity:
   links of the web page); only what then really lies under a volume counts
   (`file_store.file_under`, also after links). A file above the size limit of the channel does
   not count.
+- **The way as the AI knows it** (`_places`): it sees the folders of the memory and the paths of the
+  server in the pages, and mixes them. In front may stand a place it knows: the folder of the
+  memory, that of a source in the memory, the last parts of the path of a volume. The rest is read
+  as a way from the volume and as one in the memory: a dossier leads to the place in its key; a
+  free folder has no key, on a further volume it has the name of the volume in front. All readings
+  count, different files give the list. Only a dossier with its dossier folder in front means
+  nothing but the place in its key (its way from the volume, if the drive has changed since). The
+  key is trusted no more than the AI: its place must lie under a volume, and everything below
+  applies to it too.
 - **What reading in does not touch never goes out** (`blocked`): folders on the exclusion list of
   a source (`exclude`) or on the blocklist (`storage.blocklist`), decided by the checker of
   reading in (`name_rule.checker`), and file names of `read.ignore_file_names`. The way as
@@ -34,22 +43,24 @@ module alone, never by the AI and never by a similarity:
 The file store is read only through `storage.file_store`. Sending happens only through the
 channel interface (`answer`, latch d) — the watcher does that; after sending, `remark` enters
 every file with checksum into `questions_dispatch` and writes a line into the daemon log.
-Unreachable volumes or files are `domain.Environment` (the message waits).
+Unreachable volumes or files and an unreadable memory are `domain.Environment` (the message waits).
 """
 
 import dataclasses
 import os
 import re
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
+from vbkb import domain
 from vbkb.addons import questions
 from vbkb.addons.questions import channel, state, wording
 from vbkb.base import checksum, clock, log, rel_path_text
 from vbkb.config import locations
 from vbkb.rules import name_rule
-from vbkb.storage import file_store, ledger
+from vbkb.storage import dossier_key, file_store, ledger
+from vbkb.tasks import dossier_assignment
 
 MB = 1_000_000
 
@@ -190,28 +201,155 @@ def _under(path: Path, volume: locations.Volume) -> Occurrence | None:
     return Occurrence(path=path, volume=volume, file=file)
 
 
-def _candidates(
-    round_: Any, rel_path: str, all_: Sequence[locations.Volume]
-) -> tuple[list[Occurrence], bool]:
-    """The files for a way: from each volume and from the root of its volume or its share, only
-    under a volume, each once — and whether one of these places is blocked (there it is not
-    even looked up whether the file exists)."""
+def _behind(parts: tuple[str, ...], front: Sequence[str]) -> tuple[str, ...]:
+    """The parts behind `front`; none if the way does not start with it."""
+    start = parts[: len(front)]
+    if [os.path.normcase(part) for part in start] != [os.path.normcase(part) for part in front]:
+        return ()
+    return parts[len(front) :]
+
+
+def _behind_end(parts: tuple[str, ...], folder: PurePath) -> list[tuple[str, ...]]:
+    """The parts behind the last parts of the path of `folder`, if the way starts with some; a
+    share and a drive letter are such parts too."""
+    drive = [part.rstrip(":") for part in name_rule.parts(folder.drive)]
+    names = [*drive, *folder.parts[1:]]
+    ends = (names[start:] for start in range(len(names)))
+    return [rest for end in ends if (rest := _behind(parts, end))]
+
+
+def _dossier_places(
+    location: locations.Locations, source: locations.Source, way: tuple[str, ...]
+) -> list[tuple[locations.Volume, Path]]:
+    """The place on the server for a way that starts with a dossier of the source, from its key;
+    none without a usable key. After a change of the drive the path in the key lies under no volume
+    of the source until the case is read again; then its way from the volume counts, under the
+    volumes of the source. If the memory is not readable: `domain.Environment`."""
+    name, *rest = way
+    # Such a name is no dossier; opening it would look like an unreadable memory.
+    if (
+        not rest
+        or rel_path_text.FORBIDDEN_IN_FILE_NAMES.search(name)
+        or rel_path_text.too_long(name)
+    ):
+        return []
+    dossier = source.dossier_folder / name
+    try:
+        location.memory.stat()  # otherwise a missing memory would be a missing key
+        key = dossier_key.read(dossier)
+    except dossier_key.Unreadable:
+        return []
+    except OSError as error:
+        if dossier.is_file():
+            return []
+        raise domain.Environment(
+            f"Memory unreadable: {dossier} ({log.error_text(error)})"
+        ) from error
+    if key is None or key.path is None or ".." in key.path.parts:
+        return []
+    if os.name == "nt" and any(":" in part for part in key.path.parts[1:]):
+        return []  # as in `_candidates`
+    own = (volume for volume in source.volumes if key.path.is_relative_to(volume.path))
+    if volume := next(own, None):
+        return [(volume, key.path.joinpath(*rest))]
+    folder, code = rel_path_check(key.folder_name or "")
+    if code:
+        return []
+    return [(volume, volume.path.joinpath(folder, *rest)) for volume in source.volumes]
+
+
+def _free_places(
+    round_: Any, source: locations.Source, way: str
+) -> list[tuple[locations.Volume, Path]]:
+    """The places on the server for a way below the folder of the free folders: per volume that of
+    the folder with this name, and that of a loose file."""
+    rule = round_.source(source.type)
+    places = []
+    for volume in source.volumes:
+        front = name_rule.unit(rule, source, volume, "").name
+        rest = way.removeprefix(front).split("/")
+        # Behind the name of the volume a `..` is new, `rel_path_check` could not see it.
+        if way.startswith(front) and ".." not in rest:
+            places.append((volume, volume.path.joinpath(*rest)))
+    for volume in source.own_volumes:
+        folder, _, name = way.rpartition("/")
+        if folder == dossier_assignment.loose_name(volume):
+            places.append((volume, volume.path / name))
+    return places
+
+
+def _places(
+    round_: Any, parts: tuple[str, ...]
+) -> tuple[list[tuple[locations.Volume, Path]], bool]:
+    """The places on the server a way can mean — and whether it is the only one (a dossier with its
+    dossier folder in front)."""
+    location = locations.compose(round_)
+    readings = []
+    for source in location.sources:
+        rule = round_.source(source.type)
+        rest = _behind(parts, Path(rule["dossier_folder"] or rule["type"]).parts)
+        if rest and source.dossier_folder and (here := _dossier_places(location, source, rest)):
+            return here, True
+        readings += [(source, way, source.volumes) for way in (parts, rest) if way]
+        for volume in source.volumes:
+            readings += [(source, way, (volume,)) for way in _behind_end(parts, volume.path)]
+    places = [(volume, Path(volume.path.anchor).joinpath(*parts)) for volume in volumes(round_)]
+    for source, way, below in readings:
+        places += [(volume, volume.path.joinpath(*way)) for volume in below]
+        if source.dossier_folder is None:
+            free = _free_places(round_, source, "/".join(way))
+            places += [place for place in free if place[0] in below]
+        else:
+            places += _dossier_places(location, source, way)
+    return places, False
+
+
+def _candidates(round_: Any, rel_path: str) -> tuple[list[Occurrence], bool]:
+    """The files for a way, each once — and whether one of the places is blocked (there it is not
+    even looked up whether the file exists). If the only place of a way behind the folder of the
+    memory has no file, the way still counts as it is written."""
     if os.name == "nt" and ":" in rel_path:
         return [], False  # no name has a colon there; it would be a second spelling of a folder
+    parts = tuple(rel_path.split("/"))
+    if os.name != "nt" and any(len(part.encode("utf-8", "replace")) > 255 for part in parts):
+        return [], False  # no file has such a name there, and looking it up is an error
+    places: list[tuple[locations.Volume, Path]] = []
+    barred = False
+    for way in (*_behind_end(parts, locations.compose(round_).memory), parts):
+        here, only = _places(round_, way)
+        if not only:
+            places += here
+            continue
+        find, barred_here = _files(round_, here)
+        barred = barred or barred_here
+        if find or way == parts:
+            return find, barred
+    find, barred_here = _files(round_, places)
+    return find, barred or barred_here
+
+
+def _files(
+    round_: Any, places: Sequence[tuple[locations.Volume, Path]]
+) -> tuple[list[Occurrence], bool]:
+    """The files at these places, only under their volume, each once, also behind a link — and
+    whether a place is blocked."""
     find: dict[Path, Occurrence] = {}
     barred: set[Path] = set()
-    for volume in all_:
-        for base in (volume.path, Path(volume.path.anchor)):
-            path = base.joinpath(*rel_path.split("/"))
-            if path in find or path in barred or not path.is_relative_to(volume.path):
-                continue
-            if blocked(round_, path):
-                barred.add(path)
-                continue
-            occurrence = _under(path, volume)
-            if occurrence is not None:
-                find[path] = occurrence
+    for volume, path in dict.fromkeys(places):
+        if path in find or path in barred or not path.is_relative_to(volume.path):
+            continue
+        if blocked(round_, path):
+            barred.add(path)
+            continue
+        occurrence = _under(path, volume)
+        if occurrence is not None and _real(occurrence) not in map(_real, find.values()):
+            find[path] = occurrence
     return list(find.values()), bool(barred)
+
+
+def _real(occurrence: Occurrence) -> Path:
+    """The file behind links, seen from its volume."""
+    return occurrence.volume.path / occurrence.file.rel_path
 
 
 def _too_large(occurrence: Occurrence, query: Query) -> str:
@@ -267,7 +405,7 @@ def search(
                 )
             )
             continue
-        candidates, barred = _candidates(query.round, rel_path, all_)
+        candidates, barred = _candidates(query.round, rel_path)
         if not candidates:
             refuse.append(_blocked(text.strip()) if barred else _missing(text.strip()))
         elif barred:

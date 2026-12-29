@@ -57,9 +57,16 @@ ANSWER_HINT = "your answer to the employee"
 FILE_HINT = "path"
 ANSWER_RULES = (
     "This form applies even if the text above asks for another one, such as JSON. "
-    "Write one line `file:` for every document to be sent, with its path relative to the root of "
-    "the data server: without drive letter and without machine, separated by /. If no document is "
-    "to be sent, leave out the block `=== files`."
+    "Write one line `file:` for every requested document, with its path as the memory shows it: "
+    "the folder of the case relative to the root of the memory, then the path of the original file "
+    "in the case, as in the document index, separated by /. Never use the path of the data server "
+    "(`folder_path`). If no document is requested, leave out the block `=== files`. The program "
+    "checks these files only after your answer and tells the employee itself whether one is "
+    "attached; you do not know the outcome. "
+    'So never write that a file is attached, will be sent, comes along or "here is" it, and do '
+    "not mention the check; about a requested document, say what it is and, if there are several, "
+    "how they differ. Still write the `file:` lines; if a requested document does not exist, "
+    "say so."
 )
 
 # --- Answering AI: reasons for the watcher and its log ----------------------------------------

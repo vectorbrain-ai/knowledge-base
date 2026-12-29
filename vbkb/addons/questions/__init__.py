@@ -39,6 +39,9 @@ TIMEOUT = "questions.texts.timeout"
 NOT_ANSWERABLE = "questions.texts.not_answerable"
 # Fixed text (no setting) when the file store is not reachable past its deadline.
 DRIVE_UNAVAILABLE = "questions.texts.drive_unavailable"
+# Fixed texts (no setting) when the files of a message were not filed: drive or AI.
+DRIVE_NOT_FILED = "questions.texts.drive_not_filed"
+AI_NOT_FILED = "questions.texts.ai_not_filed"
 TOO_LONG = "questions.texts.too_long"
 NOTHING_UNDERSTOOD = "questions.texts.nothing_understood"
 NOT_RETRIEVABLE = "questions.texts.not_retrievable"

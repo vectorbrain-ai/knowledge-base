@@ -696,6 +696,11 @@ def test_a_drive_that_is_gone_lets_the_message_wait(world, tmp_path):
     balance = world.run()
     assert balance.abort and balance.mark == "10"
     assert world.channel.sent == [] and world.files() == []
+    world.fake_clock.further(minutes=6)
+    world.ai(TARGET)
+    world.run()
+    assert world.answer().startswith("Nichts abgelegt: Ein Laufwerk des Datenservers")
+    assert world.files() == []
 
 
 HALLS = ("P:\\Rechnungen", "T:\\Rechnungen", "S:\\Büro\\Rechnungen", "S:\\Büro alt\\Rechnungen")
@@ -921,6 +926,10 @@ def test_ai_unreachable_the_message_waits(world):
     balance = world.run()
     assert balance.abort and balance.mark == "10"
     assert world.channel.sent == [] and world.files() == []
+    world.fake_clock.further(minutes=6)
+    world.run()
+    assert world.answer().startswith("Nichts abgelegt: Die KI")
+    assert world.files() == []
 
 
 def test_ai_too_slow_nothing_filed_with_reason(world, fake_clock):

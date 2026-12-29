@@ -17,7 +17,7 @@ read the answer.
   without readable content, is unusable: it never goes out, the watcher sends the fixed text
   "not answerable" at once. That is no error either, otherwise the message would be tried again.
 - **Error rule** (for attempt and deadline in the watcher): "not reachable" — no AI chosen,
-  refusal by `may_launch`, error type environment or quota — is `domain.Environment`; if the
+  refusal by `may_launch`, error type environment or quota — is `AiNotReachable`; if the
   session fails by itself after the answer time is over, it is "too complex",
   `domain.Timeout`; before that it is an error of this question, `domain.UnitError`.
 
@@ -61,10 +61,14 @@ _FILES = answer_lines.Head(
 _NOT_REACHABLE = frozenset({domain.AiErrorType.ENVIRONMENT, domain.AiErrorType.QUOTA})
 
 
+class AiNotReachable(domain.Environment):
+    """The AI is not reachable; an own class, so that a drive can be told apart from it."""
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Answer:
-    """What the AI answered: the text and the paths it names for sending (relative to the root of
-    the file store, not yet checked). `unusable`: it answered, but nothing of it may go out."""
+    """What the AI answered: the text and the paths it names for sending (as the memory
+    shows them, not yet checked). `unusable`: it answered, but nothing of it may go out."""
 
     text: str
     files: tuple[str, ...] = ()
@@ -117,7 +121,7 @@ class _WithAnswerTime:
 def inquiry(round_: Any, connector: domain.AiConnector | None, text: str) -> str:
     """Asks the AI with the finished job `text` (task type `inquiry`, category request, deadline =
     answer time) and returns its text without surrounding whitespace. Errors per the error
-    rule above: `Environment`, `Timeout` or `UnitError`."""
+    rule above: `AiNotReachable`, `Timeout` or `UnitError`."""
     deadline_s = round_.value(questions.ANSWER_TIME)
     begin = clock.monotonic()
     result = ai_call.call(
@@ -130,7 +134,7 @@ def inquiry(round_: Any, connector: domain.AiConnector | None, text: str) -> str
         return (result.text or "").strip()
     reason = result.reason or wording.WITHOUT_REASON
     if result.outcome is not ai_call.Outcome.ERROR or result.error_type in _NOT_REACHABLE:
-        raise domain.Environment(wording.NOT_REACHABLE.format(reason=reason))
+        raise AiNotReachable(wording.NOT_REACHABLE.format(reason=reason))
     if clock.monotonic() - begin >= deadline_s:
         raise domain.Timeout(wording.TOO_COMPLEX.format(seconds=deadline_s, reason=reason))
     raise domain.UnitError(wording.FAILED.format(reason=reason))

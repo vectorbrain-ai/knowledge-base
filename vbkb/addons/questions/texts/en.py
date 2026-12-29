@@ -51,6 +51,14 @@ TEXTS: dict[str, str] = {
     "questions.texts.drive_unavailable": (
         "The drive is not available at the moment, please ask again later."
     ),
+    "questions.texts.drive_not_filed": (
+        "Nothing filed: a drive of the data server is not available at the moment. Please send "
+        "your message with the files again later."
+    ),
+    "questions.texts.ai_not_filed": (
+        "Nothing filed: the AI could not process your message. Please send it with the files "
+        "again later."
+    ),
     "questions.texts.too_long": (
         "Your voice message was too long and was not processed. Please keep it shorter — one "
         "question per message."
@@ -90,12 +98,14 @@ TEXTS: dict[str, str] = {
     ),
     "config.questions.deadline_ai_min": (
         "For this many minutes from the first failure a message is tried again while the AI is "
-        "not reachable. After that the employee is told that the question could not be answered."
+        "not reachable. After that the employee is told that the question could not be answered "
+        "or that the files were not filed."
     ),
     "config.questions.deadline_drive_min": (
-        "Applies when an answer is to include original files and the data server is not "
-        "reachable: it is tried again for this many minutes from the first failure. After that "
-        "the employee is told that the drive is not available."
+        "Applies when an answer is to include original files, or files sent in are to be filed, "
+        "and the data server is not reachable: it is tried again for this many minutes from the "
+        "first failure. After that the employee is told that the drive is not available or that "
+        "nothing was filed."
     ),
     "config.questions.deadline_blockade_min": (
         "For this many minutes from the first failure a message is tried again when sending is "

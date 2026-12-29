@@ -23,7 +23,7 @@ from tests import addon_example, connector_example
 from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.addons import questions
-from vbkb.addons.questions import channel, state, watcher, wording
+from vbkb.addons.questions import answer, channel, state, watcher, wording
 from vbkb.base import clock, locks, log, processes
 from vbkb.config import settings
 from vbkb.flows import daemon_run
@@ -1130,13 +1130,70 @@ def test_intake_without_ai_waits_like_a_question(world):
     """If the AI is not reachable for the storage, the message waits until the deadline."""
 
     def accept(job):
-        raise domain.Environment("KI nicht erreichbar: Reserve")
+        raise answer.AiNotReachable("KI nicht erreichbar: Reserve")
 
     world.attachments = accept
     world.create()
     world.new(11, attachments=(Path("a.pdf"),))
     balance = world.run()
     assert balance.abort and world.read_pointer().mark == "10"
+
+
+@pytest.mark.parametrize(
+    ("error", "deadline", "other", "text"),
+    [
+        (
+            domain.Environment("Laufwerk Q: nicht erreichbar"),
+            "deadline_drive_min",
+            "deadline_ai_min",
+            "questions.texts.drive_not_filed",
+        ),
+        (
+            answer.AiNotReachable("KI nicht erreichbar: Reserve"),
+            "deadline_ai_min",
+            "deadline_drive_min",
+            "questions.texts.ai_not_filed",
+        ),
+    ],
+)
+def test_intake_drive_and_ai_each_with_own_deadline_and_text(
+    world, fake_clock, error, deadline, other, text
+):
+    """Drive and AI are told apart: each waits its own deadline, then its own fixed text; an own
+    text of the company for unanswered questions does not apply to files."""
+
+    def accept(job):
+        raise error
+
+    texts = {"not_answerable": "Geht gerade nicht."}
+    world.a_places({"questions": {deadline: 10, other: 60, "texts": texts}})
+    world.attachments = accept
+    world.create()
+    world.new(11, attachments=(Path("a.pdf"),))
+    assert world.run().abort
+    fake_clock.further(minutes=9)
+    assert world.run().abort and world.sent == []
+    fake_clock.further(minutes=2)
+    world.run()
+    assert world.sent == [(BOSS, DE[text], "11")]
+    assert world.read_pointer().mark == "11"
+
+
+def test_without_intake_a_question_with_files_keeps_the_question_texts(world, fake_clock):
+    """Files, but storage switched off: only the question counts, also when the AI fails."""
+    world.create()
+    world.new(11, attachments=(Path("a.pdf"),))
+    world.ai.plan = [NOT_REACHABLE, NOT_REACHABLE]
+    world.run()
+    fake_clock.further(minutes=DEADLINE_MIN + 1)
+    world.run()
+    assert world.sent == [(BOSS, DE[questions.NOT_ANSWERABLE], "11")]
+
+
+def test_inquiry_names_the_ai_as_not_reachable(world):
+    """`inquiry` has its own error for the AI, so that a drive can be told apart from it."""
+    with pytest.raises(answer.AiNotReachable):
+        answer.inquiry(world.round(), None, "job")
 
 
 def test_intake_with_failed_ai_session_gives_notice(world):
@@ -1149,7 +1206,7 @@ def test_intake_with_failed_ai_session_gives_notice(world):
     world.create()
     world.new(11, attachments=(Path("a.pdf"),))
     world.run()
-    assert world.sent == [(BOSS, DE[questions.NOT_ANSWERABLE], "11")]
+    assert world.sent == [(BOSS, DE["questions.texts.ai_not_filed"], "11")]
     assert world.read_pointer().mark == "11"
     assert world.line_with("ABANDONED") == ["[test] ABANDONED mark=11 reason=ai_failed"]
 

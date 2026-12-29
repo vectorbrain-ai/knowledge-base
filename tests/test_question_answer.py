@@ -171,6 +171,21 @@ def test_form_of_the_answer_comes_last_and_overrides_the_job(world, job):
     assert "even if the text above asks for another one, such as JSON" in section
 
 
+@pytest.mark.parametrize("job", [None, "Antworte knapp: {question}"])
+def test_form_of_the_answer_leaves_the_attaching_to_the_program(world, job):
+    """The program says itself whether a file is attached, so the AI must not claim it; the
+    `file:` lines stay demanded. Also behind a job that the company wrote itself."""
+    config = {"questions": {"job": job}} if job else None
+    section = answer.job(_round(world, config), QUESTION).partition("\n\n## Answer\n")[2]
+    assert "Write one line `file:` for every requested document" in section
+    assert "path as the memory shows it" in section
+    assert "tells the employee itself whether one is attached" in section
+    assert "never write that a file is attached, will be sent, comes along" in section
+    assert "do not mention the check" in section
+    assert "Still write the `file:` lines" in section
+    assert "if a requested document does not exist, say so" in section
+
+
 def test_inserted_values_are_not_replaced_again(world):
     """A question that itself contains `{company}` or `{memory}` stays literal; a company name
     with `{question}` does not double the question (one pass)."""
