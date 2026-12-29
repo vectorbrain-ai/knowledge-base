@@ -486,7 +486,8 @@ Not part of this setup, on purpose, with either AI agent: how the AI addresses t
 write locks in the memory, automatic note-taking, and any rule on what the AI agent may read,
 write, run or delete (Claude Code: permissions, auto mode, allow and deny lists; opencode:
 `permission`), and with opencode its providers and models. That is the user's own AI agent;
-whoever wants such rules sets them up on their own. With Claude Code the setup writes nothing into
+whoever wants such rules sets them up on their own. With Claude Code auto mode is
+recommended (section "Check", step 4); the user switches it on. With Claude Code the setup writes nothing into
 `~/.claude/settings.json` except the hook of the skill sync; with opencode nothing into
 `opencode.json(c)` except the field `skills`.
 
@@ -672,7 +673,13 @@ help except where noted:
    last message; `setup_state` stays `written`, and "continue with the setup" checks again.
 4. **Workstation with Claude Code:** the skills `vbkb-*` lie in `~/.claude/skills/`, each with
    `.vbkb-managed` (`vbkb-mail`, if it is there, without); `~/.claude/CLAUDE.md` has "My
-   configuration" with the real path (no `{{`).
+   configuration" with the real path (no `{{`). Then recommend **auto mode** in two or three sentences,
+   unless it is on already: Claude Code then checks most steps itself instead of asking before each,
+   and vbkb can usually enter notes and contradictions without interrupting. It is right for normal office work;
+   whoever has to approve every single step stays with asking. It lowers the number of questions, it is
+   no guarantee. The user switches it on: in the desktop app with the mode selector under the message
+   box, in the terminal with Shift+Tab. If it is not offered, their administrator can have turned it
+   off. Never switch it on yourself, and do not wait for it: go on with step 5.
 5. **Workstation, both:** one probe with the user: they name a case or a folder they know, and
    `vbkb-navigation` finds it, including the original in its data source.
 6. **Mail assistant**, only on a workstation where `<home>` exists, the folder `vbkb-mail` in the
