@@ -36,8 +36,9 @@ Read these at the start of work on a case (find it with `vbkb-navigation`):
   `<dossier_id>` stands in `_Parts/key.json` of the case.
 - `_Notes.md` of the case: what people decided.
 - `<memory>/_Dossier_Structure.json`, key `findings`: `definition` (what counts as a finding; follow
-  it. "Report" there means: into the list, not: tell the user), `filter` (the company's filter text) and `filter_checksum`. Without `filter` the company
-  filters nothing: everything open is shown.
+  it. "Report" there means: into the list, not: tell the user), `filter` (the company's
+  filter text) and `filter_checksum`. Without `filter` the company filters nothing: everything open is
+  shown.
 
 The first that applies:
 
@@ -64,12 +65,12 @@ document. The same values for another thing are a finding of its own. Unsure: it
    - Work on the contract: the contract sum, the payment term, an agreed deadline. Not the date of a
      meeting, not the quantity in a delivery note.
    - A value your answer rests on always belongs.
-   - Another topic, or unsure whether it belongs: say nothing, not even that there are more. It is not
-     lost: step 4 enters it.
+   - Another topic, or unsure whether it belongs: say nothing, not even that there are more or that you
+     leave something out. It is not lost: step 4 enters it.
 3. Name a filtered one only if it affects this very piece of work. Of a settled one, name only the
    decision, and work with it.
-4. Enter what is not in the list yet, those you did not name too, without asking and without
-   mentioning it ("Hand in").
+4. Enter what is not in the list yet, those you did not name too, without asking ("Hand in"). The answer
+   does not mention the entering: not that you did it, not how many, not what.
 5. If the user says what applies, or that it is none: settle it ("Settle").
 
 ## Search on request
@@ -96,10 +97,12 @@ resolved with document and reason, filtered with the reason.
 One file per case for everything found so far, never one per finding. What you find later in the
 conversation goes into a new file with only that: the first may already have been taken.
 
-1. **Write the list** with your normal file tool as `<list>`, a new file in the folder `temp` of
-   `setup.json`:
+1. **Write the list** with your normal file tool, always as `vbkb_findings.json` directly in the
+   folder `temp` of `setup.json`. If that file is already there, another conversation has not finished:
+   do step 2 first, then write yours. Never overwrite a list that is not handed in yet; if step 2 fails
+   on it, correct it (step 3).
    ```json
-   [
+   {"dossier_id": "<dossier_id>", "findings": [
      {
        "id": "NEW",
        "kind": "contradiction",
@@ -119,77 +122,34 @@ conversation goes into a new file with only that: the first may already have bee
        "what": "It can mean 40 or 80 pieces.",
        "filter": {"show": false, "reason": "Below the limit.", "checksum": "<filter_checksum>"}
      }
-   ]
+   ]}
    ```
+   - `dossier_id`: from `_Parts/key.json` of the case.
    - `id`: `NEW`; the script rolls it. Only a finding that already has an id keeps it.
    - `contradiction` has two places, `unclear` one.
    - `rel_path`: `source` in the header of the `Analysis_<file>.md`; for an original without one, its
      path below the case folder, with `/`.
-   - `value`: as it stands in the document, always in quotes. `subject` and `what` in the company's
+   - `value`: as it stands in the document, as JSON text (`"5"`, not `5`), without quotes of your own
+     inside it. `subject` and `what` in the company's
      language, `what` in one sentence.
    - `filter`: only your judgement by the **company's** filter text, with the `filter_checksum` you read
      beside it. Unsure: `true`. Leave `filter` out if there is no filter text or you have not judged.
-2. **Run this**, replacing only `<inbox>`, `<dossier_id>` and `<list>`:
+2. **Run the script** of this skill (`<skill>`: the folder of this file):
    ```powershell
-   $ErrorActionPreference = 'Stop'
-   $inbox = '<inbox>'; $case = '<dossier_id>'; $list = '<list>'
-   if (-not (Test-Path -LiteralPath $inbox)) { throw 'inbox not reachable' }
-   $text = [regex]::Replace([IO.File]::ReadAllText($list), '"id":\s*"NEW"',
-     { do { $id = [guid]::NewGuid().ToString('N').Substring(0, 6) } until ($id -match '[a-f]')
-       '"id": "' + $id + '"' })
-   if ($text -notmatch '^\s*\[') { throw 'not a list' }
-   $head = [ordered]@{ dossier_id = $case; computer = $env:COMPUTERNAME
-     time = (Get-Date).ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture)
-   } | ConvertTo-Json -Compress
-   $json = $head.TrimEnd('}') + ',"findings":' + $text + '}'
-   $count = @{ contradiction = 2; unclear = 1 }
-   foreach ($item in (ConvertFrom-Json $json).findings) {
-     $bad = @($item.places | Where-Object { -not $_.rel_path -or $_.value -isnot [string] })
-     if ($item.id -cnotmatch '^(?=.*[a-f])[0-9a-f]{6}$' -or $bad.Count -or
-         $count["$($item.kind)"] -ne @($item.places).Count) {
-       throw "id, kind or places wrong: $($item.subject)" }
-     "$($item.id) $($item.subject)"
-   }
-   $folder = "$inbox\findings"; [void][IO.Directory]::CreateDirectory($folder)
-   $name = $case + '_' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.json'
-   [IO.File]::WriteAllText("$folder\.$name.tmp", $json, (New-Object Text.UTF8Encoding $false))
-   Move-Item -LiteralPath "$folder\.$name.tmp" -Destination "$folder\$name"
+   powershell -NoProfile -ExecutionPolicy Bypass -File "<skill>/assets/hand_in.ps1" "<config folder>/setup.json"
    ```
-   On Linux the script below the list.
-   It prints the id of each finding; you need them to settle.
-3. An error: nothing was handed in. Correct the list and run it again. If the inbox is not reachable, say
+   On Linux:
+   ```sh
+   python3 "<skill>/assets/hand_in.py" "<config folder>/setup.json"
+   ```
+   **Exactly this line every time:** full paths with `/`, nothing before it, nothing after it, and with
+   the same tool: Bash if you have it (on Windows too), otherwise PowerShell. Claude Code asks the user
+   again as soon as one character or the tool differs, even after "always allow".
+   It prints the id of each finding (you need them to settle) and removes the list.
+3. An error: correct the list and run it again. If the list is gone, it is handed in (another
+   conversation can have done it); the ids then stand in the newest
+   `<inbox>/findings/<dossier_id>_*.json`. If the inbox is not reachable, say
    so with the number of findings not entered, show them if the user wants, and write nowhere else.
-
-Step 2 on Linux:
-
-```sh
-python3 - <<'EOF'
-import datetime, json, os, re, secrets, socket
-inbox, case, list_ = "<inbox>", "<dossier_id>", "<list>"
-assert os.path.isdir(inbox), "inbox not reachable"
-with open(list_, encoding="utf-8-sig") as file:
-    items = json.load(file)
-assert isinstance(items, list), "not a list"
-for item in items:
-    if item["id"] == "NEW":
-        while not re.search("[a-f]", item["id"]):
-            item["id"] = secrets.token_hex(3)
-    places = item["places"]
-    good = re.fullmatch("(?=.*[a-f])[0-9a-f]{6}", item["id"])
-    good = good and len(places) == {"contradiction": 2, "unclear": 1}.get(item["kind"])
-    good = good and all(p.get("rel_path") and isinstance(p.get("value"), str) for p in places)
-    assert good, "id, kind or places wrong: " + item["subject"]
-    print(item["id"], item["subject"])
-time = datetime.datetime.now().isoformat(timespec="seconds")
-content = {"dossier_id": case, "computer": socket.gethostname(), "time": time, "findings": items}
-folder = os.path.join(inbox, "findings")
-os.makedirs(folder, exist_ok=True)
-name = f"{case}_{secrets.token_hex(3)}.json"
-with open(os.path.join(folder, f".{name}.tmp"), "w", encoding="utf-8") as file:
-    json.dump(content, file, ensure_ascii=False)
-os.rename(os.path.join(folder, f".{name}.tmp"), os.path.join(folder, name))
-EOF
-```
 
 The scan machine enters the file in its next round, without AI; until then it lies in the inbox, where
 every colleague's AI reads it too. Never say that a finding is already on the case page.
