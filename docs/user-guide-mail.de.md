@@ -154,6 +154,10 @@ dazu, wohin sie gehört: „Leg das als Vertrag unter Auftrag P-2026-014 ab.“
 
 - Die Datei kommt in einen **vorhandenen Ordner** auf dem Datenserver. Ein neuer Ordner wird **nie angelegt**. Die
   KI sucht den Ordner nach Ihrem Text aus; ist das Ziel nicht sicher, wird nichts abgelegt.
+- **Gibt es den Ordner mehrmals**, etwa auf zwei Laufwerken, schreiben Sie den Ort dazu, und zwar in den Text der
+  Mail, nicht in den Betreff: den Namen des Laufwerks, einen übergeordneten Ordner, den nur einer der Orte hat, oder
+  den vollen Pfad. Fehlt der Ort oder ist er nicht eindeutig, wird **nichts abgelegt**, auch nicht auf Verdacht. Die
+  Antwort nennt die Orte; schicken Sie die Datei dann noch einmal, mit dem Ort im Text.
 - Die Antwort hat **eine Zeile je Datei**: „Abgelegt: <voller Pfad>“ oder „Nicht abgelegt: <Name> — <Grund>“.
 - **Nichts wird überschrieben.** Liegt dort schon eine Datei mit diesem Namen, wird nicht abgelegt.
 
@@ -171,6 +175,8 @@ dazu, wohin sie gehört: „Leg das als Vertrag unter Auftrag P-2026-014 ab.“
 - „die KI hat kein Ziel genannt“, „die KI hat in … s kein Ziel gefunden“, „Ziel „…“ gilt nicht: …“, „den Ordner „…“
   gibt es in keinem Laufwerk des Datenservers …; angelegt wird nie einer“: Das Ziel war unklar oder gibt es nicht.
   Nennen Sie in der Mail den Vorgang und die Art der Datei genauer.
+- „den Ordner „…“ gibt es mehrmals (…); bitte die Datei noch einmal schicken und in der Nachricht den Ort
+  dazuschreiben“: In der Klammer stehen die Orte. Nennen Sie einen davon im Text der Mail.
 - „am Ziel liegt schon eine Datei dieses Namens (…); überschrieben wird nie“: Benennen Sie die Datei um.
 - „keine Schreibrechte im Datenserver (…)“ und „Ziel nicht zulässig (…)“: Das ist ein Fehler in der Einrichtung;
   prüfen Sie die Rechte des Scan-Rechners auf dem Datenserver.

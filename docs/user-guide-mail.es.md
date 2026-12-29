@@ -10,7 +10,7 @@ El complemento **«Correo»** ya viene instalado con vbkb; solo tienes que activ
 **Pídeselo a tu IA**, por ejemplo «activa las preguntas por correo»: te guía paso a paso y fija contigo la
 **dirección de preguntas**, el **código secreto** y los remitentes que pueden preguntar. Lo mismo para el
 **envío desde el móvil**: «activa el envío desde el móvil». Todos los detalles están en la guía
-[setup-mail.md](setup-mail.md) de la carpeta `docs`.
+[setup-mail.md](setup-mail.md) (en inglés) de la carpeta `docs`.
 
 ### Página de administración
 
@@ -163,6 +163,10 @@ di dónde debe ir: «Guarda esto como contrato en el pedido P-2026-014.»
 
 - El archivo va a una **carpeta existente** del servidor de datos. **Nunca** se crea una carpeta nueva. La
   IA elige la carpeta según tu texto; si el destino no es seguro, no se guarda nada.
+- **Si la carpeta existe varias veces**, por ejemplo en dos unidades, añade el lugar, y hazlo en el texto del
+  correo, no en el asunto: el nombre de la unidad, una carpeta superior que solo tenga uno de los lugares o la
+  ruta completa. Si falta el lugar o no está claro, **no se guarda nada**, tampoco por suposición. La respuesta
+  indica los lugares; vuelve a enviar entonces el archivo, con el lugar en el texto.
 - La respuesta tiene **una línea por archivo**: «Guardado: <ruta completa>» o «No guardado: <nombre> —
   <motivo>».
 - **No se sobrescribe nada.** Si ya hay allí un archivo con ese nombre, no se guarda.
@@ -183,6 +187,8 @@ di dónde debe ir: «Guarda esto como contrato en el pedido P-2026-014.»
   es válido: …», «la carpeta «…» no existe en ninguna unidad del servidor de datos …; nunca se crean
   carpetas»: el destino no estaba claro o no existe. Indica en el correo con más precisión el caso y el tipo
   de archivo.
+- «la carpeta «…» existe varias veces (…); vuelve a enviar el archivo e indica el lugar en el mensaje»: los
+  lugares están entre paréntesis. Indica uno de ellos en el texto del correo.
 - «en el destino ya hay un archivo con este nombre (…); nunca se sobrescribe»: cambia el nombre del archivo.
 - «sin permiso de escritura en el servidor de datos (…)» y «destino no permitido (…)»: es un fallo de la
   configuración; revisa los permisos del equipo de escaneo en el servidor de datos.

@@ -174,6 +174,7 @@ sequenceDiagram
 `vbkb/addons/questions/answer.py`:
 
 - Job from `questions.job` (default `wording.JOB`), placeholders `{question}`, `{company}` (`company.name`), `{memory}` (`machine.memory`), `{language}` ("Answer in <language>."), replaced in one regex pass. Missing `{question}` → appended `"\n\nQuestion: ..."`. The answer form (`answer_lines.text_section`, `wording.ANSWER_RULES`) is always appended last, not part of the setting; it says that it applies even if the text above asks for another form. `questions.check` warns if `questions.job` still names `JSON` or `"files"`.
+- The default job limits the answer to the memory and names dossiers, project pages and project notes, not the full-text sheets. A case without a dossier (not prepared yet, or before the cutoff date `ai.legacy_prepare_from`, see [ai-round.md](ai-round.md)) has only its full texts, the document index, the notes and a case page without sections there.
 - Call only via `tasks.ai_call.call`, task type `inquiry`, `domain.AiCategory.REQUEST`, no dossier; settings proxy `_WithAnswerTime` overrides `ai.deadline_s` with `questions.answer_time_s`. Connector details: [ai-connector-claude.md](ai-connector-claude.md).
 - Error rule: not an answer / error type `ENVIRONMENT` or `QUOTA` / no connector → `domain.Environment` (this includes a refusal by `may_launch`, which also hits category `request` when a provider limit rejects or is full, or a budget is used up: the message waits for `questions.deadline_ai_min`, then `not_answerable`); error after answer time elapsed → `domain.Timeout`; else `domain.UnitError`.
 - `read` (`answer_lines.read_text`, rest via `read_blocks`): lines `file: <path>` in the block `=== files`, free text below `=== answer` up to the next known head or `=== end`. No format line at all → whole text, no files. `=== end` missing → text counts as it is. Nothing repaired. JSON object (brace plus quoted key) in text or path, or format lines without readable content → `Answer.unusable`: never sent, `questions.texts.not_answerable` at once.
@@ -206,14 +207,21 @@ flowchart TD
     E -->|"Timeout"| R4["all refused: too_long"]
     E -->|"Environment"| W["passes up: watcher waits (_AiNotReachable)"]
     E -->|"UnitError"| X["passes up: watcher replies not_answerable (ai_failed)"]
-    E --> F["_target: rel_path_check + existing folder under a volume"]
-    F -->|"invalid or missing"| R5["all refused, log TARGET REFUSED"]
-    F --> G["per file: attempt mobile_upload_storage, file_store.store (never overwrite)"]
+    E --> F["_target: path check + _hits under all volumes"]
+    F -->|"volume not readable"| W
+    F -->|"no folder named, path invalid, folder missing"| R5["all refused"]
+    F -->|"several places, message names not exactly one"| R6["all refused: several_folders names the places"]
+    F -->|"one place"| G["per file: attempt mobile_upload_storage, file_store.store (never overwrite)"]
     G --> H["line 'Filed: full path', log STORED"]
 ```
 
 - `file_check.reason`: never macro Office (`MACRO_EXTENSIONS`, `vbaProject.bin` inside Zip, `_VBA_PROJECT`/`Macros` in OLE compound), never executables (`EXECUTABLE` extensions or `MZ` header); extension required and in `mobile_upload.file_type`; size ≤ `mobile_upload.max_mb` MB. ZIP never unpacked (only the directory read). No virus check.
-- AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply block `=== target` with one line `folder: <relative folder>` and `=== end`; empty `folder:` = no certain fit. `_folder`: missing `=== end`, a second folder, a damaged block or a misplaced line = no target named. A folder is never created. The blocks of reading in are not checked for the target.
+- AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply block `=== target` with one line `folder: <relative folder>` and `=== end`; empty `folder:` = no certain fit. `_folder`: missing `=== end`, a second folder, a damaged block or a misplaced line = no target named. A folder is never created.
+- **Path check** (`_target`): `_from_volume` turns a full path under a volume into the way from the deepest such volume; then `send.rel_path_check` as for sending (another absolute path, a drive, `..` → refused, warning `TARGET REFUSED`).
+- **Places** (`_hits`): the way is looked for under every volume, from the volume and from the root of its drive or share; the way of each folder found, counted from its volume, is tried under all volumes too. A folder reached over several volumes counts once. A full path the AI named that leads to none of the places gives "folder missing", not the same way on another drive.
+- **Several places** (`_meant`): the message text decides, never the AI, also if it names a drive (mail: the cut body, not the subject). A full path copied into the text counts first; otherwise a folder or drive name that only one place has (whole words, without case and umlaut form; single letters, addresses and the parts of a date do not count). The list of places or drives quoted from an earlier reply is dropped (`_without_quote`). Not exactly one → nothing is stored (`mobile_upload.reason.several_folders`). A single place needs no mention.
+- **Blocked folders** (`mobile_upload.blocked_folders`): on (default), the blocks of reading in do not count for the target (the folder directory leaves locked and excluded folders out all the same, see [ingest.md](ingest.md)). Off, a place where `send.blocked` hits is not looked up and is never used: log `TARGET REFUSED … blocked`; if the message names it, or no other place is left, the reply is that the folder does not exist.
+- **Unreadable volume:** every volume is searched, so one that cannot be read raises `domain.Environment` and nothing is stored, also not on the others. The watcher takes it for `_AiNotReachable`: the message waits `questions.deadline_ai_min`, then `not_answerable`.
 - Store: `file_store.store(file, folder/file.name, root=volume.path)`. `TargetPresent` → `present`; `Forbidden` → `forbidden`; `NotWritable` → `write_permission`. Each failure is a reply line, not a wait.
 - Upper limit counted from successful `mobile_upload_storage` attempts (`intake.today_store`) per channel and identifier; it is also re-applied per file while storing a batch (rest refused `upper_limit`). Refused files (file check) do not stop the others; one target folder serves all accepted files of a message.
 - Reply lines (catalog, en): `Filed: {path}` / `Not filed: {name} — {reason}`; de: `Abgelegt: {path}` / `Nicht abgelegt: {name} — {reason}`.
@@ -255,7 +263,7 @@ Broken JSON in the state folder counts as missing. Ledger details: [data-and-sto
 | `times.afterglow_min` | 15 | energy saving mode (Linux: always): the computer stays awake this long after an addon attempt ends, see [service.md](service.md) |
 | `mail.whitelist`, `mail.imap.{host,user,port=993,folder=INBOX,deadline_s=30}`, `mail.smtp.{host,user,port=465,sender,deadline_s=30}`, `mail.attachment_mb=20`, `mail.forwarding_prefix=["WG:","Fwd:","FW:","Wtr:","TR:"]` | | mail channel |
 | `telegram.whitelist`, `telegram.deadline_s=30`, `telegram.language.{max_duration_s=40,language=de,model=large-v3-turbo,beam=5,pause_detect=true}`, `telegram.attachment_mb=50` | | Telegram channel |
-| `mobile_upload.file_type` (default pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, gif, tif, tiff, bmp, webp, heic, dwg, dxf, zip, eml, msg), `.max_mb=50`, `.per_day=50` (0 = every file refused), `.locked=[]` | | upload |
+| `mobile_upload.file_type` (default pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, gif, tif, tiff, bmp, webp, heic, dwg, dxf, zip, eml, msg), `.max_mb=50`, `.per_day=50` (0 = every file refused), `.blocked_folders=true`, `.locked=[]` | | upload |
 
 Secrets (secrets file via `secret_store`): `IMAP_PASS`, `SMTP_PASS`, `GEHEIMCODE`, `TELEGRAM_TOKEN`. Generated references: `vbkb/addons/*/config_reference.json` (do not edit by hand).
 
@@ -264,7 +272,7 @@ Secrets (secrets file via `secret_store`): `IMAP_PASS`, `SMTP_PASS`, `GEHEIMCODE
 | Situation | Exception class in watcher | Deadline key | After deadline |
 |---|---|---|---|
 | Fetch of whole inbox fails | – | none | cycle ends `FETCH_FAILED`, retried next tick |
-| AI unreachable / quota | `_AiNotReachable` | `questions.deadline_ai_min` | `questions.texts.not_answerable`, `abandon` |
+| AI unreachable / quota; volume unreadable during an upload | `_AiNotReachable` | `questions.deadline_ai_min` | `questions.texts.not_answerable`, `abandon` |
 | File store unreachable (send) | `_DriveNotAvailable` | `questions.deadline_drive_min` | fixed `questions.texts.drive_unavailable` |
 | Message not fetchable / not recognized (`FETCH_ERROR`) | `_NotAnswerable` | `questions.deadline_blockade_min` | `not_answerable` |
 | Send fault (network, server) | `_SendFault` | `questions.deadline_blockade_min` | abandoned silently, reason `dispatch_permanent` |
@@ -298,7 +306,7 @@ Log line formats (English, fixed) are in `vbkb/addons/questions/wording.py` (`SU
 | `vbkb/addons/telegram/bot.py` | HTTP calls, pieces, key erasure |
 | `vbkb/addons/telegram/language.py` | speech recognition |
 | `vbkb/addons/telegram/cli.py` | check, read pointer, look-up, release |
-| `vbkb/addons/mobile_upload/intake.py` | accept flow, AI target, storing |
+| `vbkb/addons/mobile_upload/intake.py` | accept flow, AI target, choice among several places, storing |
 | `vbkb/addons/mobile_upload/file_check.py` | file type, macro, executable, size rules |
 | `vbkb/addons/mobile_upload/undo.py`, `cli.py` | take-back and quarantine |
 

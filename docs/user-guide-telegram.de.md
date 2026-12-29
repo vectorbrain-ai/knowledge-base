@@ -45,7 +45,7 @@ Für jede weitere Person, die den Bot nutzen soll, gehen Sie genauso vor. Die Fr
 
 ## Fragen als Text
 
-Schreiben Sie dem Bot wie jeder Nachricht eine **vollständige Frage mit Vorgang**:
+Schreiben Sie dem Bot wie in jedem anderen Chat, und zwar eine **vollständige Frage mit Vorgang**:
 
 - „Wie ist die Telefonnummer der Ansprechpartnerin beim Auftraggeber von Auftrag P-2026-014?“
 - „Bring mich auf den neuesten Stand zu Auftrag P-2026-014.“
@@ -111,12 +111,13 @@ Geschickt wird nur an **Ihren freigeschalteten Chat**, nie an andere.
 
 ## Dateien ablegen
 
-Nur, wenn das Zusatzmodul **„Ablage von unterwegs“** eingeschaltet ist. Ist sie aus, wird ein Anhang überhört, und die Nachricht gilt als gewöhnliche Frage.
+Nur, wenn das Zusatzmodul **„Ablage von unterwegs“** eingeschaltet ist. Ist es aus, wird ein Anhang überhört, und die Nachricht gilt als gewöhnliche Frage.
 
 Schicken Sie die Datei **als Dokument oder als Foto**, und schreiben Sie **in die Bildunterschrift**, wohin sie gehört: „Leg das als Vertrag unter Auftrag P-2026-014 ab.“ Die Bildunterschrift ist der Text; ohne sie weiß die KI nicht, wohin.
 
 - **Fotos** kommen in der größten Fassung an und heißen `photo_…jpg`. Als **Dokument** geschickt behalten Dateien ihren Namen.
 - Die Datei kommt in einen **vorhandenen Ordner** auf dem Datenserver; ein neuer Ordner wird nie angelegt. Ist das Ziel unklar, wird nichts abgelegt.
+- **Gibt es den Ordner mehrmals**, etwa auf zwei Laufwerken, schreiben Sie den Ort in die Bildunterschrift dazu: den Namen des Laufwerks, einen übergeordneten Ordner, den nur einer der Orte hat, oder den vollen Pfad. Fehlt der Ort oder ist er nicht eindeutig, wird **nichts abgelegt**, auch nicht auf Verdacht. Die Antwort nennt die Orte; schicken Sie die Datei dann noch einmal, mit dem Ort in der Bildunterschrift.
 - Die Antwort nennt je Datei den **vollen Pfad**: **„Abgelegt: …“** — oder **„Nicht abgelegt: Name — Grund“**.
 - **Nichts wird überschrieben.** Liegt dort schon eine Datei mit dem Namen, wird nicht abgelegt.
 
@@ -132,6 +133,7 @@ Schicken Sie die Datei **als Dokument oder als Foto**, und schreiben Sie **in di
 | Obergrenze von … Ablagen je Tag erreicht | Heute geht nichts mehr durch (voreingestellt 50 je Tag); morgen wieder |
 | die KI hat kein Ziel genannt / kein Ziel gefunden | Das Ziel war unklar oder die Frage zu weit; Bildunterschrift genauer schreiben |
 | Ziel gilt nicht / den Ordner gibt es nicht | Der genannte Ordner existiert nicht; angelegt wird keiner |
+| den Ordner gibt es mehrmals | In der Antwort stehen die Orte; Datei noch einmal schicken und einen davon in die Bildunterschrift schreiben |
 | am Ziel liegt schon eine Datei dieses Namens | Es wird nie überschrieben; Datei umbenennen und neu schicken |
 | keine Schreibrechte im Datenserver | Fehler in der Einrichtung; Rechte des Scan-Rechners auf dem Datenserver prüfen |
 

@@ -1804,12 +1804,14 @@ TEXTS: dict[str, str] = {
     ),
     "config.storage.blocklist": "Ordner, die nie eingelesen werden; Einträge macht nur ein Mensch.",
     "config.structure.office_words": (
-        "Nur für den Strukturtest: Ordner mit diesen Wörtern im Namen meldet er. Gelesen wird "
-        "trotzdem alles, was nicht ausgenommen ist."
+        "Nur für den Strukturtest: Ordner mit diesen Wörtern im Namen meldet er. Es zählt das "
+        "ganze Wort, mit * am Ende auch jedes Wort, das so beginnt. Gelesen wird trotzdem "
+        "alles, was nicht ausgenommen ist."
     ),
     "config.structure.template_words": (
-        "Nur für den Strukturtest: Ordner mit diesen Wörtern im Namen meldet er. Gelesen wird "
-        "trotzdem alles, was nicht ausgenommen ist."
+        "Nur für den Strukturtest: Ordner mit diesen Wörtern im Namen meldet er. Es zählt das "
+        "ganze Wort, mit * am Ende auch jedes Wort, das so beginnt. Gelesen wird trotzdem "
+        "alles, was nicht ausgenommen ist."
     ),
     "config.times.quiet_window_start": (
         "Ab dieser Stunde (0–23) läuft im Dauerbetrieb die schwere Arbeit. Im Energiesparmodus "

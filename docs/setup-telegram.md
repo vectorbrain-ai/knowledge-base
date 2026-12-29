@@ -99,6 +99,8 @@ Waiting times when something is unreachable (`questions.deadline_ai_min`, `quest
 4. Wait a minute or two. The answer arrives in the same chat. Voice messages work the same; the answer starts with the recognized text.
 5. Where to look: the log `_channel_telegram.log` in the log folder (the service writes `Start`, the watcher its summary and the waiting or refusal lines, `End` at the close). A line `AI FAILED mark=…` means the AI failed at this very message: the sender gets "could not be answered" at once and it is not tried again. A crash is logged as `Work aborted` with the trace; the next tick restarts the watcher.
 
+Answers come mainly from the dossiers and project pages. A case that has no dossier (not prepared by the AI yet, or old and before the cutoff date `ai.legacy_prepare_from`) may get a thin answer or none.
+
 What silence means: a sender who is not on the whitelist gets **no reply, ever**, not even an error. The same holds for group chats, edited messages, stickers, locations, and for voice messages, documents and photos from unknown senders (nothing is downloaded). If a released person gets no answer, first check the whitelist entry (identifier is the chat id, digits only), then the read pointer, then the log.
 
 ## Removing an employee
@@ -109,7 +111,15 @@ Delete the entry from `telegram.whitelist` — in the admin interface on the pag
 
 With `mobile_upload` switched on, released senders can send a document or photo with a caption saying where it belongs ("file this as a contract under order P-2026-014"); the AI picks an existing folder of the file store and the file goes there. It is the only part of vbkb that writes into the file store.
 
-1. **Write permission.** The account the scan computer runs under needs write permission on the file server. Without it, the sender is told "no write permission in the data server" and nothing is stored.
+**Where a file goes**
+
+- **The same folder exists more than once** (for example on two drives): the caption decides, not the AI. Name the drive, or a folder above that only one of the places has, or the full path. If the caption does not point to exactly one place, nothing is stored; the answer lists the places, and you send the file again with the place in the caption.
+- A **full path** under one of your drives may be named.
+- **A drive is not reachable:** nothing is filed, also not on the other drives. The message waits `questions.deadline_ai_min` minutes (default 5), then the sender gets "could not be answered" and has to send it again.
+
+**Setting it up**
+
+1. **Write permission.** The account the scan computer runs under needs write permission on the file server. Without it, the sender is told "no write permission on the data server" and nothing is stored.
 2. **Switch it on:** in the admin interface at the top of the page "Upload from the road", or add `"mobile_upload"` to `features.addons` (it needs `questions` and a channel). If it is off, the watcher ignores attachments silently and treats the message as a plain question.
 3. **Settings** (in the admin interface on the page "Upload from the road"):
 
@@ -118,6 +128,7 @@ With `mobile_upload` switched on, released senders can send a document or photo 
    | `mobile_upload.file_type` | pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, … (see `vbkb/addons/mobile_upload/config_reference.json`) | Accepted extensions, without dot. Office with macros and executables are never accepted even if listed; ZIP is stored but never unpacked. No virus check. |
    | `mobile_upload.max_mb` | 50 | Largest file |
    | `mobile_upload.per_day` | 50 | Uploads per identifier, channel and calendar day (0: nothing is filed) |
+   | `mobile_upload.blocked_folders` | `true` | On: files may also go into folders that are blocked or excluded from reading in (the folder directory does not list them). Off: nothing is stored there; the sender is told that the folder does not exist, and only the log names the reason. |
    | `mobile_upload.locked` | `[]` | Identifiers whose attachments are never filed |
 
    **Leave the folder directory on: `features.folder_directory.enabled` = `true`** (default on). The AI picks the target from `_Folder_Directory.txt` in the memory, and only this switch writes that file. Without it every file comes back as *not filed*. A folder is never created, an existing file is never overwritten.

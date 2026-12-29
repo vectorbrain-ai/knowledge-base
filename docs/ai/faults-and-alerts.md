@@ -11,7 +11,7 @@ This doc covers how the package records problems and tells people about them:
 
 The basic rules:
 
-1. **Impossible run: abort and report.** `domain.RunImpossible` (config, file store, memory, disk, network, setup) derives from `BaseException`, so no per-unit `except Exception` swallows it. Only the flows catch it (`vbkb/flows/run.py`, `vbkb/flows/service.py`, `vbkb/flows/ai_round.py`, `vbkb/flows/reconcile.py`, the add-on CLIs, and `_attempt` in `vbkb/cli/__init__.py`). They report it as a result or fault and end the run or step.
+1. **Impossible run: abort and report.** `domain.RunImpossible` (config, file store, memory, disk, network, setup) derives from `BaseException`, so no per-unit `except Exception` swallows it. Only the outer layers catch it (the modules in `vbkb/flows/`, the add-ons with their commands and the watcher of the questions, `_attempt` in `vbkb/cli/__init__.py` and the admin interface in `vbkb/cli/admin/`). They report it as a result or fault and end the run or step.
 2. **One unreadable file: note it and move on.** A file that fails becomes a `Without` entry with a warning. The rest of the case is read. The failure is one line in `attempt`. The next run tries again only if the tally allows it, and after `LIMIT` unsuccessful runs the content is given up for good.
 3. **No self-healing.** Nothing repairs, re-downloads or rewrites around a fault. A fault closes only when the condition is observed to be gone (next round, next check). "AI switched off" (`ai_from`) closes only by hand. A given-up unit stays given up until a `once_more` line for its dossier resets the count.
 4. **No state outside the ledger.** Open/closed faults, sent mails and tallies are recomputed from ledger lines on every call. There are no counters or flag files. The only exception is the notices folder, whose entries *are* the state.
@@ -90,7 +90,7 @@ Consumers of the fault state:
 
 ### Suspicion of encryption
 
-`faults.suspicion_check(book, process, last, share_percent)` runs in each service round whose start check passed, after requests and reading (`_Round.steps`; not after a failed start check). It works like this:
+`faults.suspicion_check(book, process, last, share_percent)` runs in each service round whose start check passed, after requests, findings and reading (`_Round.steps`; not after a failed start check). It works like this:
 
 - `ledger.last_reading(book, last)` counts the last `last` finished `read` attempts with result `ok`/`error`/`timeout`, returned as `(read, failed)`. Open attempts and `environment` attempts are excluded.
 - If fewer than `last` attempts exist, it closes `encryption` and returns `None`.
@@ -194,7 +194,7 @@ Feedback works only if the building block `notices` is enabled (`features.notice
 - `Target(folder, lock, sender, valid)`:
   - `sender` = `features.notices.sender`, or else `wording.text("feedback.sender")`.
   - `valid` = 3 × `times.tick_s`, in energy saving mode plus the time to the next planned wake time (`rules/time_rule.py` `until_wake`, also used by `heartbeat.alarm_min`), if waking is set up. It counts from the `now` passed to `target()`, so a target is formed anew for each write.
-- The entry schema is fixed German, because a notice window reads it (none ships with vbkb; the skill `vbkb-deep-scan` reads deep-scan entries on request): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. Kinds are `meldung` (waiting), `hinweis` (result) and `stoerung` (waiting on AI `logout`/`ai_from`). Waiting entries carry `gueltig_bis`; results do not.
+- The entry schema is fixed German, because a notice window reads it (none ships with vbkb; the skill `vbkb-deep-scan` reads the entry of a deep-scan or dossier request when asked): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. Kinds are `meldung` (waiting), `hinweis` (result) and `stoerung` (waiting on AI `logout`/`ai_from`). Waiting entries carry `gueltig_bis`; results do not.
 - `State`:
   - waiting states: `wait`, `running`, plus the dossier-only AI waits `quota`, `not_reachable`, `logout`, `ai_from`;
   - result states: `finished`, `empty` (dossier only), `not_find`, `error`, `several`.
@@ -270,7 +270,7 @@ Further pure functions:
 
 - `environment_retry(...)`: true if the unit already ended `environment` after the last `once_more` and the latest fault event since then is a `fault_past`. In that case a renewed environment problem is blamed on the unit itself. Used by `tasks/ai_session._retry` with `HELLO_TRIGGERS` events, and only if no other AI session ran beside the attempt (`ai_session._beside`).
 - `first_one_fail(...)`: start of the first non-`ok` attempt since the last `ok`, counting `environment` and crashes of other runs. This is for deadline-based logic instead of counting; used by `addons/questions/state.py`.
-- `failures(...)` / `fix(...)`: type `case` only, otherwise `ValueError`.
+- `failures(...)` / `fix(...)`: look only at attempts of type `case`.
   - `failures` lists cases that reached `LIMIT` unsuccessful runs at one state (`Failed(dossier_id, folder_name, since, reason)`).
   - `fix` lists cases that were failed and later got an `ok` (`Fix`).
   - They feed the `_pulse.json` key `"failed"`, the `_state.js` incidents (`tasks/heartbeat.py`) and reconciliation (`flows/reconcile.py`).

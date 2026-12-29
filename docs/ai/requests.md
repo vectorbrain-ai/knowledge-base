@@ -6,12 +6,12 @@ A workstation (outside this package) drops a JSON file into the inbox to ask the
 
 | Kind | `RequestType` | File location | Meaning |
 |---|---|---|---|
-| Deep scan request | `DEEP_SCAN` (`"deep_scan"`) | `<inbox>\<case>.json` | "read this case now": read the case once more, before all others |
+| Deep scan request | `DEEP_SCAN` (`"deep_scan"`) | `<inbox>\<case>.json` | "read this case now": read the case once more, at once |
 | Dossier request | `HUB` (`"hub"`) | `<inbox>\hub\<case>.json` | "bring the dossier up to date": re-ingest the case, then leave it pending for the AI round |
 
-Besides requests, workstations put contradictions there, see [Findings of the workstations](#findings-of-the-workstations).
+The service reads new and changed cases without being asked, at any hour ([ingest.md](ingest.md)); a request makes it read one particular case now. Besides requests, workstations put contradictions there, see [Findings of the workstations](#findings-of-the-workstations).
 
-Every request is treated as "once more" for its case: it writes a `once_more` line into the ledger (every unit of the dossier gets two new attempts) before ingesting, and removes the dossier's `_Parts\errors.md` (given-up documents). The scan machine only reads and moves request files; it never writes them. Progress and results go back to the workstation as entries in the notice folder (the "notice board", module `vbkb/tasks/feedback.py`).
+Every request is treated as "once more" for its case: it writes a `once_more` line into the ledger (every unit of the dossier gets two new attempts) before ingesting, and removes the dossier's `_Parts\errors.md` (given-up documents). The reading for a request (as the run by hand) also reads again the files in which pages failed, for instance because recognizing a page took longer than `read.deadline_page_s` ([ingest.md](ingest.md)). The scan machine only reads and moves request files; it never writes them. Progress and results go back to the workstation as entries in the notice folder (the "notice board", module `vbkb/tasks/feedback.py`).
 
 Main code:
 
@@ -22,7 +22,7 @@ Main code:
 
 ## Entry points
 
-There is no CLI command for requests; they are served only by the service (`vbkb/flows/service.py`, see [service.md](service.md)). A request that arrives while cases are being read interrupts the sweep or poll after the case it is at (`service._Round.read`, `stop`), and the next round serves it.
+There is no CLI command for requests; they are served only by the service (`vbkb/flows/service.py`, see [service.md](service.md)). A new request ends a running sweep or poll early, never inside a case (`service._Round.read`, `stop`), and the next round follows without a pause and serves it.
 
 | Caller | Call | Kind |
 |---|---|---|
@@ -170,16 +170,16 @@ The AI round (separate process, [ai-round.md](ai-round.md)) picks a request up v
 - `dossier_wait(round_, request, state, until=None)`, allowed states `_AI_WAIT`: `WAIT` (round stopped before the end of the sequence), `QUOTA` (optional `until`), `NOT_REACHABLE`, `LOGOUT`, `AI_FROM`. Called from `ai_round.end` for unfinished running requests and, if the round waits for the AI, for every pending `hub` request.
 - `dossier_finish(round_, request, state, reason="")`, allowed `_AI_ENDS`: `FINISHED` ("ist aufbereitet"), `EMPTY` ("ist noch leer"), `ERROR` ("nicht möglich"); writes the entry, then `inbox.acknowledge`. Wrong state → `ValueError`.
 
-How a request ends (`ai_round` `sequence_end`, `task_list.given_up`): documents the AI has given up do not stop `FINISHED` (`errors.md` in the dossier names how many were not evaluated), nor does a given-up parties step. Any other given-up step ends it as `ERROR` ("nicht möglich"), with the reason in words: the dossier line "Nicht möglich: …", or the same line rebuilt from the failure.
+How a request ends (`ai_round` `sequence_end`, `task_list.given_up`): documents the AI has given up do not stop `FINISHED` (`errors.md` in the dossier names how many were not evaluated), nor does a given-up parties or filter step (`findings`). Any other given-up step ends it as `ERROR` ("nicht möglich"), with the reason in words: the dossier line "Nicht möglich: …", or the same line rebuilt from the failure.
 
 `_ai_notify` writes these entries from the AI process; the service tick renews their validity.
 
 ## Findings of the workstations
 
-`<inbox>\findings\<dossier ID>_<6 hex>.json` (`inbox.FINDINGS_FOLDER`): contradictions and unclear places found at a workstation, one or many per file, written by the skill `vbkb-findings`. Format: [../memory-interface.md](../memory-interface.md#findings). It is no `RequestType`: no AI, no attempt in the ledger, no notice.
+`<inbox>\findings\<dossier ID>_<6 hex>.json` (`inbox.FINDINGS_FOLDER`): contradictions and unclear places found at a workstation (skill `vbkb-findings`), one or many per file. Format: [../memory-interface.md](../memory-interface.md#findings). It is no `RequestType`: no AI, no attempt in the ledger, no notice.
 
-- `inbox.findings` lists the `*.json` whose names start with neither `_` nor `.`, oldest first. The name must begin with the `dossier_id` of the content. `inbox.pending` counts them, so that a file arriving while cases are read ends the reading.
-- `findings_intake.run` runs in every service round after the requests: finds the dossier by its ID, takes checksum and date of the documents from the manifest, `findings.insert` through `dossier_publish.change`, builds the web page, then `inbox.findings_done`.
+- `inbox.findings` lists the `*.json` whose names start with neither `_` nor `.`, oldest first. The name must begin with the `dossier_id` of the content. `inbox.pending` counts them, so that a file arriving while cases are read ends the reading early.
+- `findings_intake.run` runs in every service round between the requests and the reading: finds the dossier by its ID, takes checksum and date of the documents from the manifest, `findings.insert` through `dossier_publish.change`, builds the web page, then `inbox.findings_done`.
 - A judgement counts only with the checksum of today's filter text, otherwise it is dropped and the entry judged anew.
 - An unusable entry costs only itself. An unusable file, an unknown or an excluded dossier: log line without content, `_done`. Unknown while the key of a dossier is unreadable, dossier locked, memory gone, web page failed: the file stays for the next round.
 - Excluding a dossier removes its files, waiting and done (`inbox.findings_remove`).
@@ -215,7 +215,7 @@ Notice board (`vbkb/tasks/feedback.py`, storage `vbkb/storage/notice_folder.py`)
 - Folder: `<inbox>\<features.notices.folder>` or default `<inbox>\_notices`; one subfolder per workstation (`Request.workplace`, must match `[A-Za-z0-9_.-]{1,80}`, else `ValueError`); file `anf-<type>-<case>.json` (`<type>` = `deep_scan` or `hub`; a case with `\ / : * ? " < > |` or control characters cannot be a file name → no entry, silently); changes under the short lock `<work_dir>\running\notices.lock` (`locks.Occupied` propagates). Writing is atomic and replaces any file of that name; the notice folder and the workstation folder are created, not their parents. An `OSError` on write/delete logs a warning and returns `False` (the run goes on).
 - `notice_folder` touches only `anf-*.json`. Add-ons use the separate `addon_entries` / `addon_write` / `addon_delete` with their own prefix (`<prefix>-<rest>.json`, prefix `[a-z0-9]+-`, never `anf-`), same lock, but errors surface as `OSError`; files with another prefix are never listed, written or deleted by the request functions.
 - Written to the requesting workstation and to every workstation that has a waiting entry for the same type and case.
-- Entry schema (German keys, fixed interface for a notice window; vbkb ships none — at the workstation the skill `vbkb-deep-scan` reads the entry when the user asks, see [skills.md](skills.md) section 9): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. `art`: `meldung` for waiting states (`WAIT`, `RUNNING`, `QUOTA`, `NOT_REACHABLE`), `stoerung` for `LOGOUT`, `AI_FROM`, `hinweis` for results. Waiting entries carry `gueltig_bis` = now + 3 × `times.tick_s`, in energy saving mode plus the time to the next planned wake time; they are only written if `Target.wait` (service or AI process).
+- Entry schema (German keys, fixed interface for a notice window; vbkb ships none — at the workstation the skill `vbkb-deep-scan` reads the entry when the user asks, see [skills.md](skills.md) section 9): `art`, `titel`, `text`, `absender`, `zeit`, `gueltig_bis`. `art`: `meldung` for waiting states (`WAIT`, `RUNNING`, `QUOTA`, `NOT_REACHABLE`), `stoerung` for `LOGOUT`, `AI_FROM`, `hinweis` for results. Waiting entries carry `gueltig_bis` = now + 3 × `times.tick_s`, in energy saving mode plus the time to the next planned wake time; they are written by the service and the AI process.
 - `absender`: `features.notices.sender`, empty → wording `feedback.sender`.
 - Titles/texts come from `vbkb/render/wording` (`deep_scan.*`, `dossier.*`, `request.*`), e.g. German "Vorgang {number}: Lesen angefordert · wartet", "Akte {number} wird aufbereitet · wartet", "Den Vorgang {number} gibt es nicht.", "Mehrere Ordner". The `{number}` is `request.case` as written by the workstation.
 - `feedback.tick` (service notices thread, started only with feature `notices`, once at start, then every `times.tick_s` and after every round; `service._NotifyTick.once`): backfills a missing "wartet" for each pending request with a workplace, renews `gueltig_bis`, deletes waiting entries whose request is gone, deletes results older than `features.notices.retain_days`. Details in [faults-and-alerts.md](faults-and-alerts.md).
@@ -227,7 +227,7 @@ Notice board (`vbkb/tasks/feedback.py`, storage `vbkb/storage/notice_folder.py`)
 | ingest lock | `<work_dir>\running\ingest.lock` | `_Tasks.read` |
 | notices lock | `<work_dir>\running\notices.lock` | `notice_folder` writes |
 | requests | `<inbox>\*.json`, `<inbox>\hub\*.json` | read only |
-| findings | `<inbox>\findings\*.json` | read only |
+| findings | `<inbox>\findings\*.json` | read, then moved to `_done`; deleted when the dossier is excluded (`inbox.findings_remove`) |
 | receipts | `<inbox>\_done\`, `<inbox>\hub\_done\`, `<inbox>\findings\_done\` | `inbox.acknowledge`, `inbox.findings_done` |
 | notice entries | `<inbox>\_notices\<workplace>\anf-<type>-<case>.json` | `feedback.notify` |
 | ledger `once_more` | `id, dossier_id, time, who, request` | `ledger.once_more_enter`; read by `once_more_lines` |
@@ -272,7 +272,7 @@ Ledger schema: [data-and-storage.md](data-and-storage.md).
 | `vbkb/render/wording/*.py` | texts of entries (`deep_scan.*`, `dossier.*`, `request.*`) |
 | `vbkb/domain/__init__.py` | `Request`, `RequestType`, `OnceMore` |
 
-`vbkb/storage/human_task.py` is not part of the request flow: it reads the staff-written `_Notes.md` (`note_read`: entries `change` = line `- YYYY-MM-DD HH:MM <who>: <text>` in the open/adopted block, `day_note` = `## YYYY-MM-DD` section, `note` = other lines of a block; block names and end mark come from the caller's language) and `_Parts\further.md` (`further_read`), never writes them, and creates only missing templates (`_Notes.md` of a new dossier, `_Folder.md` per subfolder); see [data-and-storage.md](data-and-storage.md).
+`vbkb/storage/human_task.py` (the staff-written notes) is not part of the request flow; see [data-and-storage.md](data-and-storage.md).
 
 ## Related docs
 

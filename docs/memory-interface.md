@@ -29,7 +29,7 @@ inside the files follow the language file. Paths below are relative to the memor
 | `_Requests/_notices/` | scan machine, add-ons | workstations | [Notice board](#notice-board) |
 | `<dossier folder>/<case>/` | scan machine and people | everyone | [Case folders](#case-folders) |
 | `_Dossier_Structure.json` | scan machine | the AI at the workstation | [Dossier structure](#dossier-structure) |
-| `_Folder_Directory.txt` | scan machine, in each complete sweep | search and mail assistant at the workstation | [Folder directory](#folder-directory) |
+| `_Folder_Directory.txt` | scan machine, in each sweep before reading | search and mail assistant at the workstation | [Folder directory](#folder-directory) |
 | `_Customization.md` | scan machine | people and the AI at the workstation | [Customization](#customization) |
 | `Web/` | scan machine | browsers | [Web folder](#web-folder) |
 | `Knowledge-Base-Docs/` | `vbkb docs` | people and AIs | copy of `docs/` from the code; the docs of an add-on module under `addons/<module>/` |
@@ -114,14 +114,24 @@ A workstation hands in contradictions and unclear places of a case as
 - `id` is six random characters of `0-9a-f`, at least one of them a letter: digits alone could be a
   case number. With it the finding can be settled in `_Notes.md` at once.
 - `kind` is `contradiction` with two places or `unclear` with one. Each place needs `rel_path`, the
-  path of the document in the case, and `value` as text.
+  path of the document in the case, and `value` as text, both not empty.
 - `filter` is optional: the judgement by the filter text of the company. It counts only with the
   current `filter_checksum` from [`_Dossier_Structure.json`](#dossier-structure).
+- `computer` becomes `found_by`, the day of `time` becomes `found_on` (without `time` today).
 
 Write the file atomically; names starting with `_` or `.` are ignored. The scan machine enters the
-findings into `_Parts/findings.json` in its next round and moves the file to `findings/_done/`. A
-finding that is already there is not entered twice; its new `id` then stands in `also`. An unusable
-finding is left out, and an unusable file goes to `_done/` as well; only the log says so.
+findings into `_Parts/findings.json` in its next round and moves the file to
+`findings/_done/<name>_<YYYYmmdd_HHMMSS_ffffff>.json`. While the case folder is locked or cannot be
+read, the file stays for a later round. An unusable finding is left out, and an unusable file, or
+one for an unknown or excluded case, goes to `_done/` as well; only the log says so.
+
+**Recognition:** a finding counts as already there if an entry has the same `kind`, the same
+`subject`, the same values, and at least one document in common (same `rel_path` or same checksum).
+Upper and lower case do not matter, and certain dates and euro amounts are compared in a uniform
+notation (`14.03.2026` is `2026-03-14`). Then no second entry arises: the new `id` goes to `also`, a
+`filter` brought along replaces the old one, and `resolved` becomes `null`. A line in `_Notes.md`
+that settled the entry still applies. A subject worded differently makes a new entry. An `id` that
+another entry already has is not used; a new entry then gets one from the scan machine.
 
 ## Pulse
 
@@ -133,11 +143,11 @@ read. If it is older than `alarm_min` minutes, the scan machine is down.
 | `base_scan` | `{time, process}`: end of the last reading run that ended without an error or an interruption, and the number of cases it processed, 0 if nothing was due. Absent if there was none |
 | `window` | `{start: "HH:00", end: "HH:00", rest_days: ["saturday", …]}`: quiet window and rest days. The weekday names are English |
 | `alarm_min` | minutes after which a missing pulse means an outage: six ticks. In energy saving mode (all seven weekdays are rest days) with waking set up, the scan machine may sleep, and it is the time to the next planned wake time plus six ticks |
-| `notices` | `{enabled: false}` or `{enabled: true, sender, valid_min, folder}`, where `folder` is relative to the inbox |
+| `notices` | `{enabled: false}` or `{enabled: true, sender, valid_min, folder}`, where `folder` is relative to the inbox, `null` if it lies outside |
 | `faults` | open faults: `{<trigger>: {since, text}}`. `text` follows the language. Triggers: `precheck`, `logout`, `halted`, `ai_from`, `quota`, `connector`, `round`, `encryption`, `daemon` |
 | `failed` | `[{folder, since, reason}]`: cases the scan machine gave up on |
 | `running` | `{run_type, since}`: present only while a run is going |
-| `ai_condition` | only with an AI connector: `{condition, since?, reason?, running: [{dossier, category, step, since}], wait?, connector}`. `condition` is `disabled`, `logout`, `halted`, `running_not` or `ok` |
+| `ai_condition` | state of the AI on the scan machine: `{condition, since?, reason?, running: [{dossier, category, step, since}], wait?, connector}`. `condition` is `disabled`, `logout`, `halted`, `running_not` or `ok`; `since` and `reason` are there only while a fault stops the AI. `wait` is `{<category>: {until, reason}}` for each of `request`, `maintenance` and `legacy` that may not start now (`until` may be `null`). `connector` is `{name, display}`, or `null` without an AI connector (`condition` is then `disabled`) |
 
 ## Notice board
 
@@ -146,8 +156,9 @@ with `features.notices.enabled`. The folder is `_Requests/_notices/`, and `featu
 changes it, relative to the inbox.
 
 vbkb ships no window that shows these entries. At a workstation with the shipped skills, the skill
-`vbkb-deep-scan` reads the requester's own entry when the user asks how a deep scan stands. A
-window or tool of your own can read them; the keys below are fixed.
+`vbkb-deep-scan` reads the requester's own entry when the user asks how a request stands:
+`anf-deep_scan-<case>.json` for a deep scan, `anf-hub-<case>.json` for a dossier. A window or tool of
+your own can read them; the keys below are fixed.
 
 - There is one subfolder per requester, named by the request's `identifier`.
 - The scan machine writes and removes only `anf-<deep_scan|hub>-<case>.json`.
@@ -170,7 +181,8 @@ The entry keys are fixed. They are German, and they do not follow the language:
 - `art` is one of:
   - `meldung`: still waiting; it carries `gueltig_bis` and is renewed each tick;
   - `hinweis`: the result;
-  - `stoerung`: the AI is logged out or switched off.
+  - `stoerung`: a dossier request waits because the AI is logged out or switched off; like
+    `meldung` it carries `gueltig_bis` and is renewed.
 - `titel` and `text` follow the language.
 - Results are removed after `features.notices.retain_days` days (default 7).
 
@@ -180,7 +192,8 @@ One flat folder per case under its dossier folder. Free folders, which have no c
 under the folder of the data source that is for search only (`only_text`): its `dossier_folder`, else
 its `type`. Below it follows the path from the root of the volume. For every volume except the first
 one of this source, also for a volume with cases, the name of the volume stands in front:
-`<volume> – <path>`.
+`<volume> – <path>`. Files that lie directly in a volume of this source form one free folder of their
+own, `<volume> (loose files)` (the words follow the language).
 
 | File | Written by | Content |
 |---|---|---|
@@ -206,8 +219,9 @@ mails included. File kinds it cannot read, such as photos, have none.
   `text_source`, `truncated`, `scanned_at`, `source_hash` (checksum of the original) and `tags`.
 - **The same content more than once:** if a file from an archive or mail also lies loose in the case,
   or in another archive, it gets no second sheet. Every loose file has its own.
-- **No text:** if the file could not be read, the header has `reason` instead of `text_source` and
-  `truncated`, and a short explanation stands in place of the text.
+- **No text:** if the file could not be read, the header has `reason` (`environment`, `crashed`,
+  `timeout` or `error`) instead of `text_source` and `truncated`, `kind` is `error`, and a short
+  explanation stands in place of the text.
 - **Names:** a name that is too long or not allowed on Windows is cut or cleaned and ends in
   ` ~<8 characters>.md`. Take the original from `source`, not from the name.
 - **Your own files:** the scan machine replaces and removes only files with `type: deep_scan`. A file
@@ -231,9 +245,9 @@ Customer called, wants the delivery moved to March.
   `- YYYY-MM-DD HH:MM <who>: <text>` is one change (the time also as `HH.MM`), and other lines in
   the block form one undated note.
 - The block ends at the `block_end` line, or at the next heading.
-- When the scan machine has taken changes over, the heading reads
-  `## Changes to the dossier — taken over`. Moving a line between the two blocks does not make it
-  new.
+- A `## Changes to the dossier — taken over` heading opens a second block, for changes that people
+  regard as done. The scan machine never moves a line there and never renames a heading; it reads
+  the lines of both blocks alike. Moving a line between the two blocks does not make it new.
 - **Settling a finding:** the text of a change may begin with the `id` of an entry of
   `_Parts/findings.json` in brackets, or with one of its `also`. The latest line of all these ids
   counts, the earlier ones no longer do:
@@ -295,20 +309,22 @@ ids (settled, or open again), `resolved` (resolved), `show: false` with the curr
 
 - `header`: `{file: "header.json", fields}`
 - `snippet`: `[{file, section, fields}]`
-- `parties`: only with the parties feature
+- `parties`: `{file: "parties_list.json", fields}`, only with the parties feature
 - `value_lists`: `{name: [values]}`
 - `hint`: a short note for the AI
-- `findings`: `{file, inbox, filter, filter_checksum, definition}`: the file in `_Parts/`, the folder
-  in the inbox, the filter text of the company with the checksum a judgement must carry (both missing
-  without a filter text), and what counts as a finding
+- `findings`: `{file: "findings.json", inbox: "findings", filter, filter_checksum, definition}`: the
+  file in `_Parts/`, the folder in the inbox, the filter text of the company with the checksum a
+  judgement must carry (both missing without a filter text), and what counts as a finding
 
 Each field is `{name, type, caption, value_list, subfields}`, where `caption` and `section`
-follow the config or the language. The file is written after runs that changed something.
+follow the config or the language; empty keys are left out. The file is brought up to date by ingest
+runs and written only if its content changes.
 
 ## Folder directory
 
-`_Folder_Directory.txt` is only there with `features.folder_directory.enabled` and is removed
-when the feature is switched off. It is a fallback for searching folders by name:
+`_Folder_Directory.txt` lists the folders of all volumes, also those without a case folder in the
+memory, for finding a folder by name. It is there with `features.folder_directory.enabled` (on by
+default) and is removed when the feature is switched off:
 
 ```
 # Folder directory: type<TAB>path relative to the drive of the type (folders only, down to the recognized case)
@@ -317,9 +333,11 @@ project<TAB>2026/P-2026-014 Kitchen Riverside
 ```
 
 The listing reaches down to the recognised case, or to `features.folder_directory.depth` levels
-for unrecognised folders. Paths use `/`.
+(default 4) for free and unrecognised folders. Locked and excluded folders are missing. Paths use
+`/`. If a volume cannot be reached, the previous file stays.
 
-The `# <type><TAB><path>` lines at the top name the root of each type on the scan machine. With them
+The `# <type><TAB><path>` lines at the top name the volumes on the scan machine, one line each; a
+type with several volumes has several. With them
 a workstation turns `folder_path` from the header of `_Project.md` into the folder on its own drive.
 The window of the mail assistant needs them: without this file it files nothing into a case.
 
@@ -339,7 +357,7 @@ changes.
 |---|---|
 | `index.html`, `Activity.html` | start page and activity |
 | `<page>.html` | case list per source (`storage.sources[].page`) |
-| `AI-Quota.html` | only with an AI connector |
+| `AI-Quota.html` | state of the AI: what runs, what waits, and the display of the quota calculator |
 | `_state.js` | `window.VBKB_STATE = {…};` with `time`, `time_text`, `alarm_min`, `incident: [{text, fix}]`, `running?`, rewritten every tick |
 | `_reconcile.js`, `Reconcile/Reconcile_<YYYY-MM-DD>.md` | nightly reconcile; the newest `reconcile.report_keep` reports are kept |
 

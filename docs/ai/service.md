@@ -3,9 +3,11 @@
 ## Purpose
 
 `vbkb service` is the long-lived process of the scan computer. It holds one lock and runs **round
-after round** until the process ends: start check, alert, add-on daemons, requests, reading (sweep
-or poll), encryption suspicion, heartbeat. Beside the rounds a thread renews the
-notice board ("notices tick"). Whether it keeps the machine awake depends on the mode of operation
+after round** until the process ends: start check, add-on daemons, alert, requests, findings of the
+workstations, reading (sweep or poll), encryption suspicion, heartbeat. Reading has no time window:
+every round reads, day and night. Beside the rounds one thread renews the notice board ("notices
+tick"), and while a round serves and reads, another keeps the heartbeat and the daemons going
+("tick"). Whether it keeps the machine awake depends on the mode of operation
 and the system ([Staying awake and waking](#staying-awake-and-waking)). The service never schedules
 itself: an external task scheduler starts it repeatedly; the lock makes every start after the first
 a no-op, which doubles as "restart after crash".
@@ -46,6 +48,7 @@ Processes involved:
 
 - **service process** (`vbkb service` = `python -m vbkb.cli service` via the starter script), main thread = round loop.
 - **thread `"notify tick"`** (`NOTIFY_TICK`) inside the service, daemon thread.
+- **thread `"tick"`** (`tick.THREAD`), only while a round serves requests and reads ([The tick](#the-tick-vbkbflowstickpy)).
 - **add-on daemon processes**, one per `domain.Daemon`, started detached by the tick
   (`python -m <module>`); in the open package: `channel_mail` (`vbkb/addons/mail/daemon`) and
   `channel_telegram` (`vbkb/addons/telegram/daemon`).
@@ -67,7 +70,7 @@ flowchart TD
     E --> H["run_round"]
     H --> I{"result.pause?"}
     I -->|yes| J["Awake.pause: times.tick_s in steps, each with tick.daemons + Awake.decide"]
-    I -->|"no (reading interrupted for a request)"| E
+    I -->|"no (reading interrupted for something new in the inbox)"| E
     J -->|"tick over, or machine woke"| E
     H -.->|"rounds limit reached / Ctrl+C / crash"| K["awake hold released, notify_tick.stop, locks.release"]
     K --> L["Outcome.FINISH"]
@@ -108,8 +111,8 @@ entries are renewed only at the end of each round.
 - The config is read anew before every round and at every step (`_Loop.read` via
   `module_directory.for_round(start)`); if it is unreadable the last good one is used (`_Loop.last`).
   So switching the mode of operation works without a restart of the service.
-- No pause when a new request interrupted the reading (`run.Outcome.INTERRUPTED`): the next round
-  serves it at once.
+- No pause when something new in the inbox interrupted the reading (`run.Outcome.INTERRUPTED`):
+  the next round takes it up at once.
 
 ### Round (`run_round` → `_Round`)
 
@@ -124,7 +127,8 @@ flowchart TD
     R4 -->|no| R5["faults.close PRECHECK, alert"]
     R5 --> R6["with tick.running(round): until reading has ended"]
     R6 --> R7["requests.serve: deep scan requests, then dossier requests"]
-    R7 --> R8{"time_rule.sweep_due?"}
+    R7 --> R7F["findings_intake.run"]
+    R7F --> R8{"time_rule.sweep_due?"}
     R8 -->|yes| R9["run.traverse(run_type=sweep)"]
     R8 -->|no| R10["run.traverse(run_type=poll)"]
     R9 --> R11["faults ROUND close/notify"]
@@ -146,19 +150,24 @@ Numbered (`_Round.steps`, then `expire`):
 5. If start check failed: `_fault(PRECHECK, lines)`, `alert()`, stop the steps.
 6. Else: `faults.close(... PRECHECK)`, `alert()` (with connector via
    `ai_round.settings_read(start, tick.load)` if `load` is set; `alert.run_round(setting, connector=...)`).
-7. `with tick.running(round_)` around steps 8 and 9: heartbeat and daemons go on in a thread of
-   their own. First `inbox.pending` notes what already lies in the inbox.
+7. `with tick.running(round_)` around steps 8 to 10: heartbeat and daemons go on in a thread of
+   their own. First `inbox.pending` notes what already lies in the inbox (requests of both kinds and
+   files with findings, each with its time of change).
 8. `requests`: `requests.serve(...)` for the deep scan requests, then for the dossier
    requests, each guarded separately.
-9. `read`: last sweep from ledger events `RUN_FINISH` (`time_rule.last_sweep`);
+9. `findings`: `findings_intake.run(...)` enters the findings of the workstations into the
+   dossiers, without AI ([requests.md](requests.md#findings-of-the-workstations)); an error costs
+   only this step.
+10. `read`: last sweep from ledger events `RUN_FINISH` (`time_rule.last_sweep`);
    if `time_rule.sweep_due(now, time_rule.quiet_rest(round_.value), last)` → sweep; else poll.
-   `run.traverse(round_, run_type=…, process=SERVICE, stop=…)`; `stop` says whether a request has
-   arrived since step 7 and ends the run after the case it is at (`INTERRUPTED`, no effect on
-   faults). `FINISHED` closes fault `ROUND`; `FAILED`/`IMPOSSIBLE` opens it with
+   `run.traverse(round_, run_type=…, process=SERVICE, stop=…)`; `stop` says whether something lies
+   in the inbox that did not at step 7. The run asks it before every listing and every case, so it
+   ends early but never inside a case (`INTERRUPTED`, no effect on faults); what was read still
+   gets its by-products. What stays pending does not end it again. `FINISHED` closes fault `ROUND`; `FAILED`/`IMPOSSIBLE` opens it with
    `_iteration_text` (last traceback line or the run notice). If ingest is occupied (manual
    `vbkb run`), the run returns without failing and no fault is raised.
-10. `faults.suspicion_check(book, last=suspicion.last, share_percent=suspicion.share_percent)`.
-11. `expire`: any `Exception`/`RunImpossible` escaping `steps` → fault `ROUND`
+11. `faults.suspicion_check(book, process=SERVICE, last=suspicion.last, share_percent=suspicion.share_percent)`.
+12. `expire`: any `Exception`/`RunImpossible` escaping `steps` → fault `ROUND`
     (`"<ErrorType>: <text>"`). Then **always** `tick.heartbeat(round_, immediately=True)`.
 
 Start check (`vbkb/tasks/start_check.py`, `check(location, *, volumes=True)` → tuple of error lines,
@@ -175,7 +184,7 @@ removed; any failure = not writable. Other callers: the manual run (`run.py`) an
 `start_check.require` (raises `start_check.Failed`, a `RunImpossible`, `lines` kept); `ai_round`
 uses `check(..., volumes=False)` (never reads originals); `overall_check` reuses `check`.
 
-Details of steps 8–10: [requests.md](requests.md), [ingest.md](ingest.md),
+Details of steps 8–11: [requests.md](requests.md), [ingest.md](ingest.md),
 [faults-and-alerts.md](faults-and-alerts.md).
 
 ## The tick (`vbkb/flows/tick.py`)
@@ -185,7 +194,7 @@ when `times.tick_s` has passed since its last firing, and `_daemons`, due by its
 `times.daemon_s` (both also if they never fired). The interval is re-read from the round settings
 on each call. `_lock` guards the counters, `_write` serializes heartbeat writing.
 
-`running(round_)` is a context manager: as long as its block runs (requests and reading), the thread
+`running(round_)` is a context manager: as long as its block runs (requests, findings and reading), the thread
 `"tick"` calls `heartbeat(round_)` and `daemons(round_)`, waking at the shorter of the two intervals.
 So both keep their rhythm also during a single long case. An error costs only this tick (log line
 `"Tick skipped (…)"`); the end of the block waits for the thread. In the pause between rounds only the daemons are asked, once
@@ -197,14 +206,14 @@ Both parts require `locations.compose(round_).memory.is_dir()`; if memory is mis
 ```mermaid
 sequenceDiagram
     participant L as Round loop (main thread)
-    participant R as requests.serve / run.traverse
+    participant R as requests.serve / findings_intake / run.traverse
     participant T as Tick (thread "tick" while reading)
     participant D as Daemon process
     L->>T: daemons(round) (step 4)
     T->>T: _outage_notify (fault DAEMON open/close)
     T->>D: processes.detached(python -m module, env)
     L->>T: running(round): start the thread
-    L->>R: serve, traverse(stop=…)
+    L->>R: serve, findings, traverse(stop=…)
     loop until both have ended
         T->>T: heartbeat if due
         T->>D: daemons if due and lock free
@@ -228,9 +237,10 @@ list, never aborts):
    Connector keys not fitting the config → `ValueError`, only this by-product fails.
 2. Only with an AI part: the AI quota page `AI-Quota.html` (`web_output.AI_PAGE` in `<memory>/<dossier.web_folder>`):
    `web_output.ai_page_write` if the file exists (writes only on content change), otherwise
-   `web_output.overview_write(..., with_lists=False, ai=ai)` to restore page and home card.
+   `web_output.overview_write(..., with_lists=False, ai=ai)` to restore page and home card. While a
+   run is writing its web output (`web_output.LOCK` held), the page waits for the next tick.
 3. `_state.js` in the web folder — `heartbeat.state_write(round_, now, by_products=log.failure_by_products())`,
-   then `log.forget_by_products()` (only reached if the state write succeeded).
+   then `log.forget_by_products(by_products)` (only reached if the state write succeeded).
 
 The service is the **only writer** of both files; no lock, atomic whole-file replace, recomputed
 from ledger + config + time each time (no remembered state).
@@ -292,7 +302,8 @@ When the daemon counter is due and memory is present:
      [--extra <addon>] python -X utf8 -m <module>` if env `UV` is set, else
      `<sys.executable> -X utf8 -m <module>`.
    - Environment: `VBKB_LOG_FILE` (daemon log), `VBKB_DAEMON_CONFIG` (config path),
-     `VBKB_DAEMON_LOCK` (if a lock).
+     `VBKB_ADDON_PATHS` (the valid folders of `features.addon_paths`, so that a module from there
+     loads in the fresh process), `VBKB_DAEMON_LOCK` (if a lock).
    - `processes.detached(command, work_dir=processes.code_folder(), environment=...)`: no window,
      stdin/stdout/stderr to DEVNULL, new process group (Windows) / new session; returns pid.
    - Log `"Daemon <name> (add-on <addon>) started, process <pid>"`.
@@ -367,10 +378,12 @@ is up to the idle setting of the operating system.
 releases it.
 
 - **Windows**: `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`, on exit
-  `ES_CONTINUOUS`. A failure is an `OSError`.
+  `ES_CONTINUOUS`.
 - **Linux**: a lock process `systemd-inhibit --what=idle --mode=block … cat` (`IDLE_LOCK_COMMAND`).
-  It ends with the vbkb process, however that ends. If the lock cannot be taken, a warning goes to
-  the log (one until it works again) and the work goes on without.
+  It ends with the vbkb process, however that ends.
+
+On both systems a hold that cannot be taken is a warning in the log (one until it works again) and
+the work goes on without; one that cannot be released is a warning too.
 
 Two layers use it. First, the long-lived loops of the service and the AI process decide with
 `ai_round.Awake.decide` before every round and at every step of the pause (rule:
@@ -379,7 +392,7 @@ Two layers use it. First, the long-lived loops of the service and the AI process
 | Situation | Held by the loop |
 |---|---|
 | Windows, continuous operation (`processes.held_in_continuous_operation`) | throughout, without a gap |
-| energy saving mode, and Linux in either mode | the first round after the start or after waking; in the service also as long as the afterglow runs; in the AI process the pause and the next round after a round that got work done |
+| energy saving mode, and Linux in either mode | the first round after the start or after waking, with those that follow it without a pause; in the service also as long as the afterglow runs; in the AI process the pause and the next round after a round that got work done |
 
 **Afterglow** (`service._Afterglow`): `times.afterglow_min` minutes from the end of the latest
 finished add-on attempt in the ledger (for instance an answered message), so that a follow-up
@@ -564,7 +577,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 | Lock held | `OCCUPIED`, exit 0 |
 | Config broken in a round | fault `PRECHECK`, no heartbeat this round, pause with last `tick_s` |
 | Start check findings | fault `PRECHECK`, daemons + alert + heartbeat still run, no reading |
-| Requests / alert error | only that step skipped, log line |
+| Requests / findings / alert error | only that step skipped, log line |
 | Sweep/poll failed or program error in round | fault `ROUND` (`"<ErrorType>: <text>"`); closed by next successful sweep/poll |
 | `RunImpossible` in a round | caught as fault, service never ends on a round |
 | Ledger unreadable | `_pulse.json` unchanged; `_state.js` names it; `_fault` falls back to the log only |
@@ -572,7 +585,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 | Heartbeat file write fails | warning; listed as by-product incident in next `_state.js` |
 | Daemon start error | only that daemon; tick error → only that tick |
 | Daemon crash / hang | fault `DAEMON` via next due tick |
-| Awake hold not taken or released by the loop | warning, the process goes on; Windows: next try at the next step; Linux: at the next change from "not held" to "held" |
+| Awake hold not taken or released by the loop | warning, the process goes on; next try at the next change from "not held" to "held" |
 | Ledger unreadable for the afterglow | warning once per pause, the last known end counts |
 | Ctrl+C / process crash | propagates; awake hold released, `finally` stops notices thread and releases lock (OS releases lock and awake hold on hard crash) |
 
@@ -581,6 +594,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 | File | Responsibility |
 |---|---|
 | `vbkb/flows/service.py` | start, lock, loop, when to pause, afterglow, round step order, fault `PRECHECK`/`ROUND`, notices thread |
+| `vbkb/tasks/findings_intake.py`, `vbkb/storage/inbox.py` | findings step; what counts as lying in the inbox (`pending`) |
 | `vbkb/flows/ai_round.py` (`Awake`) | awake hold and pause of the service and the AI process, noticing a wake-up |
 | `vbkb/rules/time_rule.py` | energy saving mode, awake rule, wake plan |
 | `vbkb/base/clock.py` | pause by the wall clock, limits for "slept" and for a step |
@@ -600,7 +614,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 
 - [overview.md](overview.md) — overall flow
 - [ingest.md](ingest.md) — sweep, poll, `run.traverse`
-- [requests.md](requests.md) — deep scan and dossier requests
+- [requests.md](requests.md) — deep scan and dossier requests, findings of the workstations
 - [ai-round.md](ai-round.md) — the separate AI process, its lock
 - [faults-and-alerts.md](faults-and-alerts.md) — faults, alert, notices
 - [data-and-storage.md](data-and-storage.md) — ledger, heartbeat formats

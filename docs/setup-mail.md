@@ -170,6 +170,9 @@ Without `mobile_upload`, the prefix has no effect.
      mail server), `Fetch failed`, `Channel not running — …` (setup incomplete), `No progress mark` (create the read
      pointer).
 
+Answers come mainly from the dossiers and project pages. A case that has no dossier (not prepared by the AI yet, or
+old and before the cutoff date `ai.legacy_prepare_from`) may get a thin answer or none.
+
 **Silence is by design.** Whoever is not on the whitelist, or leaves out the secret code, or writes it differently
 (the code must stand exactly so, also upper and lower case, even in the middle of a word), gets **no reply and no
 error message, ever**. If a test mail stays unanswered, look for `QUIET … reason=latch` first. The code is looked for
@@ -188,6 +191,17 @@ for filing, use the take-back below.
 With this add-on a mail attachment goes into the file store. The AI picks an **existing** folder from the text of
 the mail; a folder is never created, nothing is overwritten.
 
+**Where a file goes**
+
+- **The same folder exists more than once** (for example on two drives): the text of the mail decides, not the
+  subject and not the AI. Name the drive, or a folder above that only one of the places has, or the full path. If
+  the mail does not point to exactly one place, nothing is stored; the answer lists the places, and you send the
+  file again with the place in the text.
+- A **full path** under one of your drives may be named.
+- **A drive is not reachable:** nothing is filed, also not on the other drives. The mail waits
+  `questions.deadline_ai_min` minutes (default 5), then the sender gets "could not be answered" and has to send it
+  again.
+
 1. **Write permission.** It is the only part of vbkb that writes into the file store. The account under which the
    scan computer's service runs needs **write access** to the file server. Without it the answer says *no write
    permission* and nothing is stored.
@@ -204,6 +218,7 @@ the mail; a folder is never created, nothing is overwritten.
    | `mobile_upload.file_type` | pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, gif, tif, tiff, bmp, webp, heic, dwg, dxf, zip, eml, msg | accepted extensions (without dot). Office files with macros and executables are never accepted, even if listed; a ZIP file is stored but never unpacked; there is no virus check |
    | `mobile_upload.max_mb` | 50 | largest file in MB |
    | `mobile_upload.per_day` | 50 | filings per sender, channel and calendar day (0 = nothing is filed) |
+   | `mobile_upload.blocked_folders` | `true` | on = files may also go into folders that are blocked or excluded from reading in (the folder directory does not list them). Off = nothing is stored there; the sender is told that the folder does not exist, and only the log names the reason |
    | `mobile_upload.locked` | `[]` | identifiers whose attachments are never filed |
 
    The AI has `questions.answer_time_s` seconds (default 180) to find the target.

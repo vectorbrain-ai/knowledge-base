@@ -49,7 +49,7 @@
     "blocklist": []
   },
   "structure": {
-    "_office_words": "List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read.",
+    "_office_words": "List of texts. Only for the structure check: it reports folders with these words in their name. The whole word counts, with * at its end also every word that begins like this. Everything that is not excluded is still read.",
     "office_words": [
       "template",
       "templates",
@@ -62,7 +62,7 @@
       "holidays",
       "test"
     ],
-    "_template_words": "List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read.",
+    "_template_words": "List of texts. Only for the structure check: it reports folders with these words in their name. The whole word counts, with * at its end also every word that begins like this. Everything that is not excluded is still read.",
     "template_words": [
       "template"
     ]

@@ -112,6 +112,11 @@ group (`admin_shape.GROUPS`), in their order:
   place has nothing else.
 - **Another connector** (`suggestCalculator` in `app.js`): if the calculator does not suit it, the page
   offers the one the connector names (`quota`); it never changes it unasked.
+- **Controls** follow the type of the setting (`CONTROLS` in `app.js`). A setting of the type `day`
+  gets a date field that may be emptied: `ai.legacy_prepare_from` on the page `ai`, the cutoff date
+  for preparing dormant cases (empty: none). A free text gets several lines if its `AdminField` says
+  `long`, as `dossier.findings_filter` does (`textControl` also does so by itself for a value or
+  default with line breaks, a default of more than 100 characters and the keys `*.texts.*`).
 - **Read-only:** `machine.memory`, `machine.work_dir` and `machine.log_folder` are only shown.
 - **Add-ons switched on or not** all appear (`module_directory.offers`), so one can be set up before
   it is switched on. One that cannot be loaded, or for which the config holds a wrong value, has no
@@ -146,8 +151,8 @@ file of the dossier (`<part>.json`) that the AI writes in one go, with its own i
 | project page | sections → snippets → fields → subfields |
 | misc | the extra field every snippet gets |
 | parties | switch, search for places in the text, fields of the parties list |
-| How the AI reads documents | terms, hints, recognition |
-| search patterns | date forms and months, postal code, mail address (fixed, only shown), keywords |
+| How the AI reads documents | allowed terms, "What matters to your company", comparing and looking up |
+| search patterns | date forms and months, postal code, mail address (fixed, only shown) |
 | value lists | one entry per list; one that a field uses cannot be removed |
 | predecessor, start page, technical | the settings of these sections |
 | More settings | only if there are any: settings of the page that no other branch shows, such as those an add-on brings with `into="dossier"` (a section with a view or passwords of its own stands below the tree) |
@@ -168,6 +173,15 @@ file of the dossier (`<part>.json`) that the AI writes in one go, with its own i
   page, section, explanation), not single snippets or fields; a hit on this page unfolds the tree
   and opens the place (`jump` in `app.js`, `editor.show`). Refused values lead there the same way.
 - **"Copy structure as text"** puts the whole tree with its values on the clipboard.
+
+### What matters to your company
+
+The section starts with the keywords (`features.facts.keywords`) and the filter text for
+contradictions (`dossier.findings_filter`, free text; empty shows all), followed by the hints for
+the AI; further settings of the reading are folded under "Fine settings". Both first settings can
+mean AI work after saving. Neither is one of `refill_order.KEYS`, so `/api/plan` works out no
+consequences for finished dossiers; what a change sets off stands in the explanation below each
+field. What the AI does then is described in [ai-round.md](ai-round.md).
 
 ### New snippet
 
@@ -194,19 +208,23 @@ A template is a file `vbkb/config/templates/<language>/<name>.json`; a new file 
 without a change to the program. The page offers those of the set `language`; without any, the button
 is missing. A template needs no counterpart in another language.
 
-- **Fields:** `title`, `text`, `notes` (sentences to read before; may be missing) and `settings` with
-  exactly `dossier.page`, `dossier.header_fields` and `dossier.value_lists`, written as in the
-  config. Missing fields of an entry get their default. A file with a mistake is left out with a
-  warning in the log.
+- **Fields:** `title`, `text`, `notes` (sentences to read before; may be missing) and `settings`,
+  written as in the config. `settings` holds `dossier.page`, `dossier.header_fields` and
+  `dossier.value_lists` (`dossier_templates.SETTINGS`) and may add `features.facts.keywords` and
+  `dossier.findings_filter` (`OPTIONAL`), nothing else. Missing fields of an entry get their
+  default. A file with a mistake is left out with a warning in the log.
 - **Rules the test suite checks:** the structure is valid, uses all three program blocks and every
   list it brings. A snippet with the same file name has the same fields and types in all templates
   of a language and in its default page; otherwise old content would count as valid under another
   structure.
-- **Taking over the whole structure** replaces these three settings, after a question. The parties
-  list and the value lists it uses stay. Columns of the web lists whose header field is gone are
-  named beforehand; they stay in the setting and are empty.
+- **Taking over the whole structure** replaces the three settings in `SETTINGS`, after a question.
+  The parties list and the value lists it uses stay. Columns of the web lists whose header field is
+  gone are named beforehand; they stay in the setting and are empty. Keywords of the template are
+  added to the own ones (case does not count); its filter text is taken over only if the company
+  has none.
 - **Taking over one snippet** puts it into the section with the same title, otherwise into a new
-  one, and brings its value lists along. Names already taken get a number.
+  one, and brings its value lists along, but no keywords and no filter text. Names already taken
+  get a number.
 
 Both are steps like any other: unsaved, and they can be undone.
 
@@ -292,7 +310,7 @@ the wake plan changed and the setup has to run again ([service.md](service.md)).
 `overview.read` only collects what the program already determines: `alive` (last sign of life from
 `_state.js`), `faults`, `quota` (`levels`, `refusal` and `display` of the quota calculator), `ai`
 (the content of the AI page), `next_wake` and `changes` (the last lines of the change log).
-Beside them the page shows the plan of the week. While it is visible it asks again every 30 seconds.
+Beside them the page shows the plan of the week and which add-ons are on. While it is visible it asks again every 30 seconds.
 
 Every part has its own `problem` (codes in the head of `overview.py`), so one that fails does not
 hide the others. The ledger is opened with `ledger.open_read_only`: never created, only a short wait
@@ -329,7 +347,8 @@ technical names, in the group `system`. For a page of its own:
 1. Define `ADMIN_PAGE = domain.AdminPage(name=..., group=..., order=..., sections=...)` in the
    module. Connectors and calculators pass it as `admin_page` of `CONNECTOR` / `CALCULATOR`.
 2. Name every own setting in exactly one `AdminField`; only `hidden` ones may be missing. Settings
-   of the core are not allowed there.
+   of the core are not allowed there. Besides `key` a field can be `advanced` or `read_only`, offer
+   `suggestions` for a free text, or be `long` (a text of several sentences).
 3. Put the texts into the catalog of the add-on, for every language: `admin.page.<page>.title` and
    `.intro`, `admin.section.<page>.<section>.title` and `.text`, `admin.label.<key>`,
    `admin.secret.<name>`; the full list is in the head of `admin_shape.py`. An add-on without a

@@ -147,27 +147,51 @@ Start your AI agent and tell it where the setup skill is:
 You copy nothing: the AI agent reads the skill there and puts it into its own skill folder at the
 end of the setup. It goes through with you:
 
-- the **data sources** — as many drives and folders as you like — and which folders in them must
-  never be read (personnel files, payroll, private matters);
+- whether you want **dossiers or only the search** (see
+  [With or without dossiers](#with-or-without-dossiers));
 - the **memory**, the work folder and the log folder;
+- the **data sources** — as many drives and folders as you like. Before that it asks whether it may
+  see the names of your folders and files. If you say no, you describe your filing to it and run the
+  commands that show names yourself;
+- which **folders must never be read** (personnel files, payroll, private matters);
+- the **structure test**: does your filing fit these settings? (see
+  [The structure test](#the-structure-test));
 - the **features** and the add-ons you want;
 - the **AI agent**, the model and the budget. For this it asks you to run two commands yourself in
-  the terminal (`vbkb ai-agent`, `vbkb ai-quota`), because they ask their own questions there.
+  the terminal (`vbkb ai-agent`, `vbkb ai-quota`), because they ask their own questions there;
+- what the **dossier** contains, and whether there is a **cutoff date**: cases whose newest file is
+  older do not get a dossier on their own (see [Phase 2: Old cases](#phase-2-old-cases)). What counts
+  is the date the file was changed, not the year in the folder name. Check beforehand that these dates
+  are right: copying to another server may have set them anew.
 
 It writes the settings itself. Then it makes the first run with you:
 
-- **Reading in:** it reads your whole stock in once. With a large file server this takes long.
-- **Amount of AI work:** it tells you how many active cases the AI prepares first and how much text
-  that is. You say whether to start with that many or with fewer at first.
-- **Starting continuous operation:** you do this yourself in the terminal (next section).
+- **One case as a test:** it lists all folders and reads one case in. You look at the result
+  together. In scans, the text recognition reads at most 30 pages per file. If that is not enough,
+  raise the limit (`read.ocr_pages`, in the administration "Pages per scan" on the page "Reading";
+  `0` = no limit). You can also do this later: only the files that were cut off are then read again.
+- **Starting continuous operation:** you do this yourself in the terminal right afterwards (next
+  section). vbkb then reads everything else in by itself, the newest first. With a large file server
+  this takes several days, with a very large one even longer; you do not have to wait for it. You can
+  already search what has been read, have single cases moved to the front and go on testing. Set up the
+  workstations of the staff when you are satisfied.
+- **Skills for the workstations:** it puts them into the memory (folder `Skills`), with a template for
+  the setup of the workstations. With AI it does this while vbkb is still reading, otherwise at the end.
+- **Amount of AI work** (only with AI): the AI stays off until you say yes, and requested dossiers wait
+  until then too. Do not run `vbkb ai-agent` before that, it switches the AI on. Come back when
+  `vbkb ai-run --quota-report`, run twice about an hour apart, shows the same number under "Running, not
+  yet prepared" and the number of open "Archived cases" has risen in between, or, with a cutoff date,
+  the number at "full text only". It is also time if neither changes for half a day and the start page
+  shows no fault. Then tell the AI agent "continue with the setup": it tells you how many active cases
+  the AI prepares first and how much text that is. You say whether to start with that many, with fewer
+  at first or not at all.
 - **A test dossier:** together you pick a small case that the AI prepares right away. This shows you
   whether it works before the large rest has its turn.
 - **Does the computer sleep?** If it always runs, everything stays as it is. If it sleeps at times,
   the AI agent sets up energy saving mode with you and asks whether vbkb may wake the computer
   (Part 3, [Continuous operation, energy saving mode](#continuous-operation-energy-saving-mode)).
 
-At the end it puts the skills for the workstations and a template for their setup into the memory
-(folder `Skills`). Feel free to ask it along the way what a setting means or what it recommends.
+Feel free to ask it along the way what a setting means or what it recommends.
 
 **Network shares get a drive letter (Windows).** Claude Code asks before every read of a path
 `\\server\share`, and the AI sessions of the scan machine cannot answer such a question. So the
@@ -176,11 +200,41 @@ otherwise it connects the share (only with your yes) and puts a shortcut `vbkb -
 the startup folder, which reconnects the drive at every sign-in. If the letter is already taken
 by another share, the setup stops.
 
+### With or without dossiers
+
+Dossiers pay off if you have really many cases and your folders are neatly sorted. Otherwise take only
+the search: every folder of the first level is then a **free folder**. Its text can be searched, but it
+gets no dossier. For this the scan machine needs no AI and no budget. You can also use both side by
+side, one per drive.
+
+If you are unsure, start with the search. You can add dossiers later; just tell the AI agent on the scan
+machine which drive you want dossiers for. vbkb then reads this drive in again.
+
+**Old folders without a number:** if vbkb recognizes your cases by the number in the folder name, by
+default it does **not** read folders without a number; only the nightly reconcile reports them. If you want
+to be able to search them, tell the AI agent during the setup. It sets "Folders without a number" to
+`general` and creates a data source for free folders ("Text only, no dossier"). Both are needed together.
+
+### The structure test
+
+The structure test shows, **before** anything is read in, what would be missing or read wrongly: loose
+files next to the cases, for example, or an archive folder that would count as one single case. It reads
+only the names of folders and files and changes nothing in your filing.
+
+During the setup, the AI agent runs it with you. Later, for example when you rearrange your filing, tell it
+on the scan machine: "Run the structure test". By hand, the command is `vbkb structure`. Go through the
+messages together: some are solved by a setting, folders filed in the wrong place you move yourself. A
+suspicion can also be wrong. Repeat the test until it says "Everything is explained" or you know that the
+rest is meant to be that way.
+
+> **The structure test does not recognize confidential folders.** You have to name what must never be read yourself, and before anything is read in for the first time.
+
 ## Continuous operation
 
 During the first run the AI agent asks you to start continuous operation yourself, in the code
-folder. The script only shows the AI agent and the budget and asks nothing. You can change both at
-any time with `vbkb ai-agent` and `vbkb ai-quota`.
+folder. The script only shows the AI agent and the budget and asks nothing; as long as the AI is waiting
+for your yes, it shows no AI agent as set. After that you can change both at any time with
+`vbkb ai-agent` and `vbkb ai-quota`.
 
 ### Linux
 
@@ -235,6 +289,16 @@ From then on the skills come from the memory by themselves: opencode reads them 
 there at every start, Claude Code gets them through the sync at every start — the setup skill
 itself included.
 
+**With Claude Code we recommend auto mode.** Claude Code then checks most steps itself instead of asking
+before each one, and usually enters notes and contradictions without interrupting you. For normal office
+work this is the right choice; if you have to approve every step yourself, stay with being asked. You get
+fewer questions, but there is no guarantee. The setup does not switch it on, you do:
+
+- **Desktop app:** with the mode selector below the input field.
+- **Terminal:** with Shift+Tab.
+
+If it is not offered, the administrator of your Claude account may have switched it off.
+
 ## Mail assistant for Thunderbird, if you want it
 
 With the mail assistant, the AI works on mails from Thunderbird. A button at the mail opens a small window:
@@ -269,6 +333,76 @@ If the computer is to sleep at night, read Part 3, "Continuous operation, energy
 
 # Part 3 – In operation
 
+## Introducing vbkb in three phases
+
+Every case goes through two steps: first the scan machine **reads** its documents, then the **AI** writes
+the dossier from what was read. The computer has usually finished reading after several days; for the
+dossiers of a large stock the AI needs months. So you can search the full text of a case long before it
+has a dossier.
+
+| Phase | What happens | How long |
+|---|---|---|
+| **1. Reading** | The scan machine reads the whole stock, the newest first. The AI already prepares the active cases. | several days with a large file server, even longer with a very large one |
+| **2. Old cases** | Everything has been read, and the staff work with it. Bit by bit, the AI writes the dossiers of the dormant cases. | weeks to many months, depending on the amount and the AI quota |
+| **3. Everyday work** | The old cases are done. Only what changes from day to day is added. | permanently |
+
+If you have only free folders and no cases, there is no phase 2: everyday work begins after the reading.
+
+**Dossier and full text** have different jobs. The dossier gives you the overview of a case, and the AI
+answers questions across all cases from the dossiers. The full text is there for working on a case you
+already know; the AI searches the texts of all cases only if you agree. If someone needs the dossier of a
+dormant case sooner, they tell their AI: "Make a dossier for 1234".
+
+### Phase 1: Reading
+
+Let the computer work day and night. Reading goes on around the clock anyway. The AI, however, waits for the
+night and the weekend by default. As long as nobody works with the memory yet, it does not have to: switch to
+energy saving mode ([Switching to energy saving mode](#switching-to-energy-saving-mode)), and the AI works
+during the day too. As long as there is something to do, the computer stays awake. For this phase, that
+applies to a very large stock as well; whether you keep it that way afterwards, you decide in phase 2.
+
+The phase is **finished** when the report of the nightly reconcile says "not ingested yet 0 folders" in the
+line "File store". If the same small number stays there for several nights, these folders cannot be read.
+Ask the AI agent on the scan machine: "Has everything been read in, and what is holding up the rest?"
+
+### Phase 2: Old cases
+
+Now the staff work with the memory, and alongside them the AI works through the dormant cases. The program
+calls them "archived cases". How fast this goes depends on the AI quota.
+
+**Our recommendation for companies with Claude: a subscription of its own just for the scan machine.** Then
+the staff and the scan machine take nothing away from each other, and it may use up almost all of its quota.
+
+**If both share one subscription,** give the archived cases hours of their own when nobody is working, and
+small shares:
+
+| What | In the administration | Setting |
+|---|---|---|
+| Hours for archived cases | page "Operating times" | `times.legacy_window_start`, `times.legacy_window_end` |
+| Days on which they run around the clock; only has an effect together with hours of their own | page "Operating times" | `times.legacy_rest_days` |
+| Limits with a Claude subscription | page "Brake" | `quota_brake.legacy_share_5h`, `quota_brake.legacy_share_day`, `quota_brake.legacy_week_limit` |
+| Limits with a budget in dollars | page "Cost limit" | `quota_budget.legacy_share_day`, `quota_budget.legacy_month_limit` |
+
+There is no perfect setting in advance. An example: the archived cases start at 19:00, someone works until
+22:00 for once, and at 21:00 their 5-hour window is used up. `vbkb ai-run --quota-report` shows whether it
+was the scan machine. In that case, let the archived cases start later or lower their share of the 5-hour
+window.
+
+**Not every old case needs a dossier.** With a cutoff date (`ai.legacy_prepare_from`), the AI does not
+prepare dormant cases on its own if their newest file is older. Their full text can still be searched, but
+they are missing from the search across all cases. They still get a dossier if a file is changed on or after
+the cutoff date, or if someone requests one.
+
+The phase is **finished** when `vbkb ai-run --quota-report` shows "nothing open" in the line "Archived
+cases". Until then, the line says how many are still open and roughly when they will be done.
+
+### Phase 3: Everyday work
+
+The scan machine now reads only what is new or has changed, and the AI keeps the dossiers up to date. It
+usually no longer needs a subscription of its own for this. If it shares one with the staff again, set the
+limits for archived cases back to small shares. Energy saving mode can stay on: the computer sleeps when
+there is nothing to do.
+
 ## The administration in the browser
 
 The administration page shows you whether the scan machine is running, and there you change almost all
@@ -290,7 +424,9 @@ looks for. On the left you see the structure as a tree, on the right you edit th
 "snippet" is a part of the dossier on one topic, which the AI writes following an instruction of its own.
 
 - **Starting with a template:** under "Templates" you take over a whole structure or single snippets. A
-  whole structure replaces your sections, header fields and value lists.
+  whole structure replaces your sections, header fields and value lists; the list of parties stays. It
+  also brings keywords, which are added to yours, and a text for "Which contradictions are shown". The page
+  takes that text over only if your field is empty.
 - **Adding something of your own:** "New snippet" takes you in five steps from the question the dossier
   should answer to the place on the project page.
 - **Checking search patterns:** for date, postal code and mail address, "Try it on a text" shows you at once
@@ -306,6 +442,19 @@ well, a lot of it if you have many dossiers.
 
 Until the AI has written a dossier anew, the text so far stays there. Only if it no longer fits the changed
 structure does it say "not captured yet" in that place.
+
+**What matters to your company:** this is the name of an area on the page "Dossier", in the tree under "How
+the AI reads documents". Here you tell the AI what is important in your documents:
+
+| Field | What you enter | What a change sets off |
+|---|---|---|
+| "Keywords" | single words that make up a case, such as "deadline" or "termination". The AI is given the places in long documents where they appear | The AI reads long core documents again and adds to the key facts. Finished texts in the dossiers stay until you fill the part anew |
+| "Which contradictions are shown" | in your own sentences, which contradictions between documents count and which do not, such as "amounts only from a difference of 100 euros". Empty means: all are shown | The AI sorts the open contradictions anew, without reading documents. Until then, all open ones are shown |
+| "Hints for reading the documents" | peculiarities of your company, such as what an abbreviation means | **The AI reads all documents again. This uses a lot of AI quota** |
+| "Hints for writing the dossier" | how the AI should phrase things and what it should watch for | applies to dossiers written after that |
+
+With a large case, not all core documents fit into one AI session. The AI then needs several, and until it is
+done the project page says "Papers from … not yet incorporated".
 
 **Backups:** on the page "Backups", "Create backup" keeps the current state of the settings, and
 "Restore" brings it back; before that you see what will change. Passwords, dossiers and documents are
@@ -327,11 +476,18 @@ Tell the AI agent on the scan machine, for example "take in the offers folder to
 source and publishes the skills again. Then say "set up this workstation" once more on every
 workstation — it asks only for the path of the new source.
 
+Here too, the AI agent first runs the [structure test](#the-structure-test). Before that, tell it which
+folders must never be read.
+
 ## Excluding folders
 
 Personnel files, payroll and other private folders should never be read. Tell the AI agent on the
 scan machine which folders stay out, for example "never read the folder Personnel". Files from these
 folders are not sent by mail or Telegram either.
+
+**The block applies to the scan machine, not to the AI at the workstation.** That AI can open every file
+that the signed-in employee may open on the server. So always protect confidential folders with the access
+rights on the server as well.
 
 Exclude such folders before the scan machine reads them. A block only affects future reading, even if you
 enter it in the administration under "Excluded folders": what the AI has already written into a dossier
@@ -349,20 +505,22 @@ the scan machine "switch to energy saving mode" or "switch to continuous operati
 | | Continuous operation (default) | Energy saving mode |
 |---|---|---|
 | The computer | runs all the time | may sleep, vbkb wakes it at set times |
-| Heavy work: filling and updating dossiers, full pass, full text | in the quiet window: at night from 22:00 to 06:00, all day on Saturday and Sunday | at once, as soon as the computer is awake |
+| Reading new and changed documents | at any time; in cases and free folders that have been dormant for more than seven days, some of it only in the daily full pass | as soon as the computer is awake, some of it in dormant folders only in the daily full pass |
+| Heavy work: filling and updating dossiers, daily full pass | in the quiet window: at night from 22:00 to 06:00, all day on Saturday and Sunday | at once, as soon as the computer is awake |
 | Requests and questions from the road | at any time | as soon as the computer is awake |
 
 In energy saving mode the only brakes left on the AI are the budget or the subscription and, if you
 have set any, hours of their own for archived cases. With a Claude subscription, bear in mind: the
 scan machine and you share the windows of the subscription, and its work then falls into your working
-hours. With a very large stock and a great deal of daily growth, stay with continuous operation. How
-much is still open is shown by `vbkb ai-run --quota-report`:
+hours. Once the staff work with the memory, continuous operation is the better choice for a very large
+stock with a great deal of daily growth. How much is still open is shown by
+`vbkb ai-run --quota-report`:
 
 | Line | What it counts |
 |---|---|
 | "Running, not yet prepared" | cases with changes in the last seven days that the AI has never filled, and how much text that is; they come first |
 | "To be refilled" | dossiers in which parts are still missing after the first filling or are to be written anew |
-| "Archived cases" | cases without a change in the last seven days: filled, open and roughly when they will be done; "nothing open" means: all have been filled once |
+| "Archived cases" | cases without a change in the last seven days: filled, open and roughly when they will be done; "nothing open" means: all have been filled once. With a cutoff date, it also says how many have "full text only" |
 
 ### Switching to energy saving mode
 
@@ -573,12 +731,34 @@ documents of all finished dossiers once more. This uses AI quota.
 If the memory is in a different place afterwards, say "set up this workstation" once more on every
 workstation and give the new path.
 
+## Moving the file server
+
+If your documents move to another server, plan the move by hand. **Keep the old server until everything
+works with the new one.**
+
+1. **Bring the block list up to date** (page "Data sources", "Blocked folders"). Folders that were renamed or
+   moved since they were blocked, or that are entered only with their identifier, are not recognized by the
+   scan machine in the new place, and it would read them.
+2. **Copy with the modification times of the folders**, while nobody is working in the folders: on Linux with
+   `rsync -a`, on Windows with `robocopy <old> <new> /E /DCOPY:DAT`, not with `xcopy`. Set up the access
+   rights on the new server yourself.
+3. **Change the path**: page "Data sources", "Volumes on this computer". The names and the arrangement of the
+   folders below it stay the same.
+4. **Wait one night before anyone works in the folders again.** During this night the scan machine memorizes
+   the folders in the new place.
+
+If you do not copy the times or go back to work too early, single cases may get a new, empty dossier. Your
+notes are then still in the old one.
+
+If the path has changed at the workstations too, say "set up this workstation" there once more.
+
 ## Everyday commands
 
 | Command | What it does |
 |---|---|
 | `vbkb admin` | Open the administration in the browser |
 | `vbkb check` | Checks config, add-ons, AI connector, programs and places; changes nothing |
+| `vbkb structure` | The structure test: shows, before the first reading in or after you rearrange your filing, what would be missing or read wrongly. Reads only names; the full report is in the work folder (`--report <file>`: in another place) |
 | `vbkb run --case <no>` / `--sweep` / `--poll` | Ingest by hand: one case, all, or only the new and changed |
 | `vbkb ai-run --once` / `--quota-report` | One AI round / show the budget or quota |
 | `vbkb ai-agent` | Choose the AI agent and, for opencode, the model (`--show`: only show) |

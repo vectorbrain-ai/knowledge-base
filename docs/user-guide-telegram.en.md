@@ -117,6 +117,7 @@ Send the file **as a document or as a photo**, and write **in the caption** wher
 
 - **Photos** arrive in the largest version and are named `photo_…jpg`. Sent as a **document**, files keep their name.
 - The file goes into an **existing folder** on the data server; a new folder is never created. If the target is unclear, nothing is filed.
+- **If the folder exists more than once**, for example on two drives, add the place in the caption: the name of the drive, a folder above it that only one of the places has, or the full path. If the place is missing or not clear, **nothing is filed**, not even on a guess. The answer names the places; then send the file again, with the place in the caption.
 - The answer gives the **full path** for each file: **"Filed: …"** — or **"Not filed: name — reason"**.
 - **Nothing is overwritten.** If a file with that name is already there, it is not filed.
 
@@ -132,6 +133,7 @@ Send the file **as a document or as a photo**, and write **in the caption** wher
 | limit of … files per day reached | Nothing more goes through today (50 per day by default); try again tomorrow |
 | the AI did not name a target / found no target | The target was unclear or the question too broad; write the caption more precisely |
 | target is not valid / the folder does not exist | The named folder does not exist; none is created |
+| the folder exists more than once | The answer lists the places; send the file again and write one of them in the caption |
 | a file with this name already exists at the target | Never overwritten; rename the file and send it again |
 | no write permission on the data server | Error in the setup; check the scan computer's permissions on the data server |
 

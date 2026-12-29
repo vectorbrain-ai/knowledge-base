@@ -46,7 +46,7 @@ in the memory:
 
 - a **list of all documents**, by subfolder,
 - a **page for the browser** with all files to click on,
-- the **full text** of every document; it is read in bit by bit overnight.
+- the **full text** of every document.
 
 That way your AI can find a document even through a word that appears only in the text: "Which
 invoice from the city utilities was the highest?" or "Where does my rental contract state the
@@ -58,7 +58,10 @@ example: "The Invoices folder holds all incoming invoices, one subfolder per yea
 remember that. The program does not know this; your AI then searches specifically in the right
 folder.
 
-There is no dossier, overview, notes or keywords for free folders.
+If there are several versions of something, your AI searches all free folders and names the one that
+applies.
+
+There is no dossier, overview, notes, keywords or list of contradictions for free folders.
 
 ### Cases
 
@@ -78,8 +81,11 @@ Many have both: free folders for general matters and a few cases for customers o
 | find something in any document | "Where does my rental contract state the notice period?" | The AI searches across all folders |
 | work on a case | "Open case 1234" · "The case on Garden Street" | The AI reads the dossier and tells you where things stand |
 | find a document | "Where is the expert report for 1234?" | The AI names the folder and file name |
-| ask across all cases | "Which cases did we have with company X?" | The AI searches across all dossiers |
-| get the full text of a case | "Request a deep scan for 1234" · later "Is it done?" | The scan computer reads the case in full; the AI checks when you ask |
+| ask across all cases | "Which cases did we have with company X?" | The AI searches across all dossiers. It does not find cases without a dossier this way |
+| get a dossier for a case that has none yet | "Make a dossier for 1234" · later "Is it done?" | The case goes ahead of all others |
+| have a case read right away or once more | "Request a deep scan for 1234" · later "Is it done?" | The scan computer reads it before all others; the AI checks when you ask |
+| find contradictions | "Find all contradictions in 1234" | The AI goes through the full text of the case and names what does not fit together |
+| settle a contradiction | "March 14 is right" · "That is not a contradiction" | Your decision is in the notes, the contradiction counts as settled |
 | record something for the team | "Note for 1234: …" | An entry with the date and your name, all colleagues see it |
 | correct an entry in the dossier | "For 1234 it says client X, the right one is Y" | The overview picks it up on the next run |
 | answer a mail in a conversation | "Take the mail" | With the mail assistant for Thunderbird, see below: the AI reads the mail, names the case and writes the answer with you |
@@ -100,8 +106,9 @@ The skills are supplied for opencode and Claude Code.
 | Skill | What for | Does it change anything? |
 |---|---|---|
 | `vbkb-navigation` | find cases, documents and folders, read the dossier | No, it only reads. |
-| `vbkb-case-notes` | notes for the team, corrections to the dossier | It writes only into the `_Notes.md` of the case. |
-| `vbkb-deep-scan` | request a deep scan; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
+| `vbkb-case-notes` | notes for the team, corrections to the dossier, settled contradictions | It writes only into the `_Notes.md` of the case. |
+| `vbkb-findings` | name, search for and filter contradictions between the documents of a case, and settle them with you | It adds to the case's list of contradictions. Your decisions go into the `_Notes.md`. |
+| `vbkb-deep-scan` | request a dossier or a deep scan; check on your question whether it is done | Only after your yes does it put a request into the inbox. If one is already there, it tells you it is still waiting. |
 | `vbkb-docs` | answer questions about the knowledge base; say whether the scan computer is running or has a fault | No, it only reads. |
 | `vbkb-mail` | work on mails from Thunderbird; only there if you have set up the mail assistant | It writes answers and appointments into a folder on your computer. At your word it files a mail or an attachment in the folder of the case. It cannot send anything. |
 | `vbkb-setup` | set up a computer, check or change the setup | Yes: the vbkb settings on this computer and entries in the settings of your AI agent; on the scan computer also the skills in the memory. |
@@ -143,21 +150,32 @@ What is not certain is shown visibly in boxes of their own:
 
 | Box | Means |
 |---|---|
+| **Open contradictions** (with their number) | Two documents say different things, or a passage can be read in two ways. The values are shown with their documents. "see also …" names a further document on this. |
 | **Missing** | This entry appears in no document. |
-| **Uncertain** | The documents say different things, or the entry is not clear-cut. |
 | **Taken from the notes** | A colleague has corrected or added the entry. |
 | **Not taken over** | Read, but not confirmed by the check. |
 
-Below come the list of all documents, the parties and the team's notes. If a document has been read
-in full text, **keywords** appear in its row of the list. That way your AI can also find a document
+Below the open contradictions there may be a line saying how many **more findings** are on record:
+settled ones, ones resolved by a later document, and ones your company has chosen not to show. Your AI
+shows them if you ask. How to settle a contradiction is described under
+[Settling contradictions](#settling-contradictions).
+
+Below come the list of all documents, the parties and the team's notes. If the AI has evaluated a
+document, **keywords** appear in its row of the list. That way your AI can also find a document
 whose name says nothing about its content.
+
+Your company decides which sections and entries the project page has. It does so in the administration
+on the scan computer, on the page "Dossier".
 
 Two lines on the project page say that something is still missing:
 
-- **"Not prepared yet …":** The AI has not filled this dossier yet. That happens by itself.
+- **"Not prepared yet …":** The AI has not filled this dossier yet. For active cases that happens by
+  itself, for old ones often only much later or only on request, see
+  [How up to date the dossier is](#how-up-to-date-the-dossier-is).
 - **"Not evaluated: …":** The AI has failed twice on the documents or notes of this dossier and is
-  not trying any further. Keywords and facts from them are missing. Request a new deep scan once.
-  If the line comes back afterwards, someone has to take a look at the scan computer.
+  not trying any further. Keywords and facts from them are missing. Request a deep scan once.
+  If the line comes back afterwards, take a look at the scan computer; the AI agent there helps you
+  with it.
 
 And on working with the dossier:
 
@@ -170,40 +188,66 @@ And on working with the dossier:
 
 ## How up to date the dossier is
 
-What has been in the file store for a while is captured. When something new arrives, the knowledge
-base catches up in three stages:
+When something new arrives, the knowledge base catches up in two steps: first the scan computer
+**reads** the documents, then the **AI** writes the dossier from them.
 
-| Stage | What is known | When it is there |
+| Step | What is known then | When it is there |
 |---|---|---|
-| **Directory** | every document with name, folder and date | usually a few minutes after it is filed, otherwise the next morning |
-| **Overview** | the key facts, see above | for a new case usually the next morning; if an important document arrives, such as a contract or an order, it is added overnight in the same way |
-| **Full text** | every document word for word, plus keywords | bit by bit overnight for all cases, the most recently changed first; on request right away |
+| **Reading** | every document with name, folder and date, and its full text | usually shortly after it is filed, later if there are many or scanned documents; in cases and folders where nothing has changed for more than a week, sometimes only the next morning |
+| **Dossier** | the key facts, see above, and keywords for the documents | usually the next morning; if an important document arrives, such as a contract or an order, it is added to the dossier overnight in the same way |
 
-The scan computer does the overview and the full text at night and on weekends. If there is a lot to
-do, for example in the first weeks after setup, or if the AI is fully used, it takes longer; the most
-recently changed cases come first.
+The AI writes the dossiers at night and on weekends. If there is a lot to do or if the AI is fully
+used, it takes longer; the most recently changed cases come first.
+
+**In the first period after setup** the gap is large: it takes several days until everything has been
+read, longer if you have a very large number of files. The dossiers of the old cases only come bit by
+bit, over months if there are many. This is how you notice it:
+
+- **Working on a particular case** is possible even without a dossier. Your AI then searches the full
+  text.
+- **Asking across all cases**, for example "Which cases did we have with company X?", finds only cases
+  that already have a dossier.
+- **You need a dossier sooner?** Say "Make a dossier for 1234", and the case goes ahead of all others.
+
+Your company can set a cutoff date. Older cases then do not get a dossier by themselves, only their full
+text is there. If a file is changed there after the cutoff date, or if you request the dossier, one is
+created there too. What counts is the date the file was changed, not the day it was filed.
 
 The scan computer can also be set up so that it **sleeps** in between and wakes at fixed times
 (energy saving mode). Then it works through everything as soon as it is awake, during the day as
 well. While it is asleep, nothing happens: new documents and requests wait until it next wakes.
 
+### Requesting a dossier
+
+If you open a case that has no dossier yet, your AI tells you so and answers your question from the full
+text. Then it asks: **"Shall I have a dossier created for the project?"** Say yes if you need the
+overview or if the case should turn up in searches across all cases. You can also ask for it yourself:
+"Make a dossier for 1234".
+
+The scan computer then reads what is still missing, and the AI writes the dossier, both before all other
+cases and during the day as well. Every dossier uses AI capacity; request only what you need.
+
 ### Requesting a deep scan
 
-For a quick overview, directory and overview are enough. If you want to look up contents or create
-documents from the case, the AI should know **every document in full text**. Then you request a
-deep scan. The request takes priority over everything else the scan computer does. If your company
-has excluded old years from being read in, those cases can be requested this way too.
+**Deep scan** means: read this case now, before all others. You rarely need it, because the scan
+computer reads every new or changed case in full by itself. It helps if
 
-The AI makes the request by putting a small file into the inbox in the memory. How that works is
-described in the description of the system.
+- a case or a free folder has not been read yet and you do not want to wait,
+- a file was not read, or not completely: it is then tried once more,
+- your company has excluded old years from being read in and you need a case from them.
 
-**Whether it is done, you ask your AI**, for example "Is the deep scan for 1234 done?". Nobody
-reports by themselves; the AI checks as soon as you ask. It answers, for example:
+This does not create a dossier. If there is none, request the dossier; the case is then read as well.
 
-- **Still waiting:** The scan computer has not got to it yet or is reading right now. Usually it
-  starts within a few minutes. If the scan computer is asleep, it only starts after it next wakes.
-- **Done:** Every document of the case has been read in full text. The AI writes the keywords
-  shortly afterwards.
+### Asking whether it is done
+
+**Ask your AI**, for example "Is the dossier for 1234 done?" or "Is the deep scan done?". You are not
+notified; the AI checks as soon as you ask. It answers, for example:
+
+- **Still waiting:** It is not the case's turn yet, or it is being worked on right now. The scan computer
+  starts reading as soon as it has finished the case it is reading at the moment. If it is asleep, it only
+  starts after it next wakes. A dossier may also have to wait until AI capacity is free again.
+- **Done:** With a deep scan, every document the scan computer can read has been read; with a dossier,
+  the overview is there too.
 - **Did not work:** The AI tells you why, as far as the scan computer says so, for example because
   the number does not exist. Check the number and request again. If that does not help, take a look
   at the scan computer; the AI agent there helps you with it.
@@ -232,6 +276,39 @@ your name. After the AI's next run, usually the next morning, it appears in the 
 "Taken from the notes", with your name as the source. No later run overwrites it. If you
 withdraw a correction, the old entry does not come back either.
 
+### Settling contradictions
+
+The contract says March 14, the confirmation says March 21: the knowledge base collects contradictions
+like this for every case in **one list for everyone**. The open ones are on the project page.
+
+- **While you work:** After the answer, your AI names the open contradictions that belong to the topic,
+  with both values and both documents. It does not mention what does not belong to the topic; that stays
+  in the list.
+- **Finding all of them:** Say "Find all contradictions in 1234". The AI goes through the whole case and
+  names everything that is open. If it is too much, say "Filter that by our rule".
+- **Settling:** Say what applies ("March 21 is right") or that it is none ("That is the same company, just
+  spelled differently"). The AI writes it into the notes with the date and your name. From then on the
+  contradiction counts as settled for everyone. You see that on the project page after the next run.
+- **Reopening:** "Reopen the contradiction about the delivery date."
+
+The AI enters new contradictions into the list by itself. **Claude Code** asks for your permission when it
+does, usually twice: whether it may write a file and whether it may run a script. Both are fine. If you
+choose "always allow" for the script, it usually does not ask again in this folder. For the file it asks
+once in every new conversation. In **auto mode**, which we recommend for normal office work, it usually
+enters notes and contradictions without asking: you switch it on in the desktop app with the mode selector
+under the message box, in the terminal with Shift+Tab.
+
+A **newer document** resolves a contradiction by itself, but only if it makes clear what applies.
+Otherwise the contradiction stays open, and the document is listed with it as "see also …".
+
+**What is shown** is decided by two filters. Nothing gets lost, the list stays complete:
+
+- **Your company's filter** applies to the project page and so to everyone. It is set in the
+  administration on the scan computer under "Which contradictions are shown". Your AI helps you write the
+  text for it and uses a case to show you what it does.
+- **Your own filter** applies only to you. Tell your AI "I never want to see contradictions about delivery
+  notes". It remembers this in your personal memory. The project page does not change because of it.
+
 ### By hand, without an AI
 
 You can also open `_Notes.md` yourself in any text editor. This is what the file looks like:
@@ -249,8 +326,6 @@ Customer called, the delivery is to be moved to March.
 - **Correction:** in the section `## Changes to the dossier` a line
   `- YYYY-MM-DD HH:MM <name>: <text>`.
 - The headings must be written exactly like this. Otherwise the correction is not recognized.
-- After it has been taken over, the heading reads `## Changes to the dossier — taken over`.
-
 The words depend on the language that is set. In German the section is called
 `## Änderungen an der Akte`.
 
@@ -265,7 +340,9 @@ From there you can get through all folders of the memory:
 
 - **Case lists:** all cases as a list with a search field, filterable and sortable by any
   column.
-- **Free folders:** The page "General" lists all free folders, with the state of the full text.
+- **Free folders:** The page "General" lists the free folders that have been read, with the number of
+  documents and the time the folder was last read ("As of"). Below that it says which files could not be
+  read and why.
 - **Opening:** Every case and every free folder has a page of its own, for cases with the keywords
   per document. From there one click leads to the original on the server.
 - **Start page:** It also shows whether the scan computer is running and whether there is a
@@ -276,13 +353,18 @@ From there you can get through all folders of the memory:
 ## Good to know
 
 - **The dossier follows the folder.** If someone renames or moves a folder, the dossier goes along.
+- **A quote becomes an order.** If the search for this is switched on, the scan computer recognizes from
+  identical files which quote belongs to an order, and links the two dossiers to each other. If several
+  quotes fit, there is only a hint in the order. The search runs once a day and only if all drives were
+  reachable and all cases could be read, otherwise the next day.
 - **Not everything is text.** Plans and images appear by name in the directory. What can be seen
   in them is not read.
 - **Bulk data**, that is, many files of the same kind such as daily reports, time sheets or
   forms, appear as one line with the number and the period.
 - **Files inside ZIP and other archives** are captured too. Nobody has to unpack them.
-- **What nobody is supposed to see**, your company can exclude. Such folders do not go into the
-  knowledge base.
+- **What should not go into the knowledge base**, your company can exclude. The scan computer does not
+  read such folders. Your AI at the workplace can still open them on the server if you have access there
+  yourself: what counts for that are the permissions on the server.
 - **Old years** can be excluded from being read in by your company. On request it works anyway.
 - **The file store stays untouched.** The scan computer only reads and changes nothing on the
   server.
@@ -297,10 +379,28 @@ Most of the time the answer is simple:
 
 - The case has not been read in yet.
 - A folder is deliberately excluded.
+- The case has been read but has no dossier yet.
 - A request is still waiting.
 - The scan computer is asleep right now.
 
 If that does not help, take a look at the scan computer; the AI agent there helps you with it.
+
+### Pages are missing from the text that was read
+
+You can open a PDF by hand, but your AI says that pages of it have not been read. The reason is in the
+text that was read from the document:
+
+- **"Pages not read because time ran out":** This is the most common case. Recognizing a scanned page took
+  longer than allowed (one minute by default), for example because the scan computer was busy. Request a
+  deep scan for the case, and exactly these files are read once more. If it happens often, raise the
+  "Time limit per scanned page" on the scan computer and then request again.
+- **"Pages not read because of errors":** Request a deep scan here too. If nothing changes, open the file
+  by hand and save it again.
+- **"Only the first … of … scanned pages read":** Only a certain number of scanned pages is read per file
+  (30 by default). A deep scan does not change that. Raise "Pages per scan" on the scan computer; after
+  that, only the files that were cut off are read again.
+
+Until then, look up the missing pages in the original, or ask your AI to do it.
 
 ---
 
@@ -344,6 +444,8 @@ the case:
   documents or working on something for longer does not work on the road.
 - **Ask narrowly.** If a question is too broad ("all cases with …"), you get a hint to ask it more
   narrowly.
+- **Cases without a dossier:** The answer about them may be thin. Have a dossier created at your
+  workplace if you want to ask about the case on the road.
 - **If the scan computer is asleep,** the answer only comes after it next wakes.
 - **Nothing private.** Your message stays in your company's mailbox or chat and goes to the AI
   service.
@@ -357,8 +459,8 @@ the case:
 | Term | Meaning |
 |---|---|
 | **File store** | Your folders on the server, as you know them. The knowledge base only reads them and changes nothing in them. |
-| **Dossier** | The folder for a case in the memory: overview, list of all documents, parties, notes. It is created automatically and follows the folder on the server. |
-| **Request** | An order to the scan computer, for example a deep scan. |
+| **Dossier** | The folder for a case in the memory: overview, list of all documents, parties, notes. It is created automatically; for cases from before the cutoff date only when a file there is changed later or someone requests it. It follows the folder on the server. |
+| **Request** | An order to the scan computer, for example a dossier or a deep scan. |
 | **Correction** | An entry in the dossier that you correct or add. After the next run it appears in the overview, with your name as the source. |
 | **Parties** | Companies and persons who appear in the documents of a case, for example clients, consultants, suppliers. |
 | **Free folder** | A folder without a number, sorted by topic, for example Invoices or Contracts. It gets a document list, a page for the browser and the full text, but no dossier. |
@@ -370,9 +472,11 @@ the case:
 | **Note** | An entry for a case in `_Notes.md` that all colleagues see. |
 | **Scan computer** | The computer that keeps reading along with your file store and creates and maintains the dossiers — a computer of its own or your server itself. You never work on it directly. |
 | **Skill** | A short instruction for your AI on how to deal with the knowledge base. Comes from the memory and stays up to date by itself. |
-| **Keywords** | A few words per document that say what it is about. The AI writes them as soon as the document has been read in full text. Only for cases, not for free folders. |
-| **Deep scan** | A case is read in completely, every document word for word. Runs on request, with priority over everything else. |
-| **Overview** | The key facts of a case, second of the three stages. Also: the pages in the browser. |
-| **Directory** | Every document with name, folder and date, first of the three stages. |
-| **Full text** | Every document word for word, third of the three stages; for cases plus keywords. |
+| **Keywords** | A few words per document that say what it is about. The AI writes them after the document has been read. Only for cases, not for free folders. |
+| **Cutoff date** | A date your company can set. Dormant cases whose newest file is older do not get a dossier by themselves. Their full text is there all the same. |
+| **Deep scan** | Reading a case or a free folder now, before all others. Runs only on request. |
+| **Overview** | The key facts of a case on the project page. Also: the pages in the browser. |
+| **Directory** | The list of all documents with name, folder and date. |
+| **Full text** | The text read from every document, word for word. |
 | **Case** | Anything you manage with a number: an order, a quote, a project, a customer. There is one folder per case in the file store and one dossier. |
+| **Contradiction** | Two documents of a case give different values for the same thing, or a passage can be read in two ways. It stays open until someone says what applies or a later document makes it clear. |

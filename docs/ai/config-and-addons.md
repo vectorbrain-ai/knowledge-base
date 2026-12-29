@@ -122,7 +122,8 @@ Steps:
   `figure` (int, not bool), `decimal` (int or float → float), `switch` (bool only), `list` (texts),
   `pattern` (must compile; empty = none), `selection` (one of `entry.selection`), `object` (list of
   objects, fields per part; missing fields take field defaults; unknown fields warn),
-  `figure_list`, `data_list` (`YYYY-MM-DD`, valid dates), `date_patterns` (regexes; `{month_name}`
+  `figure_list`, `day` (one date as `YYYY-MM-DD`, empty = none), `data_list` (list of such dates),
+  `date_patterns` (regexes; `{month_name}`
   placeholder; must have groups `day`, `year` and exactly one of `month`/`month_name`).
   Limits `smallest`/`largest` are inclusive; the single values in `also_allowed` are valid
   outside them (`load._limits`).
@@ -137,8 +138,9 @@ Steps:
 
 Contextual checks (required values, contradicting sources/volumes, pattern groups, features
 lacking prerequisites, `company.tag`, page shape, `dossier.refill` entries without a part,
-work/log folder on a network path) are not in
-`load` but in `self_check.check(loaded, depth_extensions=...)`, all `Severity.WARNING`, shown by
+empty `read.core_documents` while the AI is to update dossiers, work/log folder on a network
+path) are not in
+`load` but in `self_check.check(loaded)`, all `Severity.WARNING`, shown by
 `vbkb check`. Its `page(values)` and `party_fields(values)` also serve the admin interface when it
 saves. See [reconcile.md](reconcile.md) for the overall check in the nightly run.
 
@@ -148,15 +150,15 @@ saves. See [reconcile.md](reconcile.md) for the overall check in the nightly run
 Defaults are neutral: no location, no source, no feature on, no company words. Entries are
 immutable (`_fixed`: lists → tuples, dicts → `MappingProxyType`).
 
-Sections of the core (prefixes): `language`, `company.*`, `machine.*`, `storage.*`, `times.*`,
-`reconcile.*`, `suspicion.*`, `ai.*` (only provider-neutral keys: `ai.connector`, `ai.quota`,
-`ai.legacy_prepare`, `ai.deadline_s`, `ai.core_document_max_kb`, `ai.skill_initial_fill`,
+Sections of the core (prefixes): `language`, `company.*`, `machine.*`, `storage.*`,
+`structure.*`, `times.*`, `reconcile.*`, `suspicion.*`, `ai.*` (only provider-neutral keys:
+`ai.connector`, `ai.quota`, `ai.legacy_prepare`, `ai.legacy_prepare_from`, `ai.deadline_s`, `ai.core_document_max_kb`, `ai.skill_initial_fill`,
 `ai.skill_refresh`, `ai.new_check_min`, `ai.calibration.example.<list>`), `read.*`, `dossier.*`,
 `features.<feature>.*` (archives, sidecar, folder_directory, parties, facts,
 quote_search, notices, alert, addons), `supplement.read.<list>`.
 
 Helpers: `_text`, `_path`, `_figure(default, smallest=, largest=)`, `_comma` (decimal), `_figures`,
-`_data`, `_switch`, `_list`, `_pattern`, `_objects(part, default)`, `_by_language(kind, ...)`,
+`_day`, `_data`, `_switch`, `_list`, `_pattern`, `_objects(part, default)`, `_by_language(kind, ...)`,
 `_e(...)` for anything else. `Entry.private=True` keeps a value off the page of the
 customization (blocklist, recipients, login names, secrets file; see "Page of the
 customization").
@@ -169,11 +171,21 @@ system (only for the config reference).
 
 Language-dependent defaults: `_by_language(...)` → `Entry(default=None, language_defaults=catalog.CORE)`;
 value in `DEFAULTS[<key>]` of `vbkb/render/wording/<code>.py`. Current such keys:
-`ai.skill_initial_fill`, `ai.skill_refresh`, `dossier.page`, `dossier.value_lists`,
+`structure.office_words`, `structure.template_words`, `ai.skill_initial_fill`, `ai.skill_refresh`, `dossier.page`, `dossier.value_lists`,
 `dossier.misc_caption`, `features.parties.postal_code_pattern`, `features.parties.fields`,
 `features.facts.own_roles`, `features.facts.legal_forms`, `features.facts.without_fingerprint`,
 `features.facts.keywords`, `features.facts.total_from`, `features.facts.months`,
 `features.facts.date_patterns`.
+
+Some keys and where their effect is (all keys with limits and defaults: `docs/configuration.md`):
+
+| Key | Effect |
+|---|---|
+| `ai.legacy_prepare_from` (type `day`) | resting cases never prepared whose newest file is older get no dossier on their own ([ai-round.md](ai-round.md)) |
+| `dossier.findings_filter` | the company's own sentences on which contradictions are shown, empty = all; a change has no case read again, but the AI judges the open contradictions anew ([ai-round.md](ai-round.md#filter-of-the-contradictions-vbkbtasksfindings_filterpy)) |
+| `read.ocr_pages` (0 = all), `read.deadline_page_s`, `read.text_max_char` | limits of text recognition and of the length of a text ([ingest.md](ingest.md)) |
+| `features.facts.core_passages_char`, `core_passage_before_char`, `core_passage_after_char`, `passages_char` | room for the excerpts around the keywords when the AI reads long documents and, for core documents, writes the dossier ([ai-round.md](ai-round.md)) |
+| `structure.office_words`, `structure.template_words` | only for `vbkb structure`, which reports folders with such words; they exclude nothing. An entry counts as a whole word, with `*` at the end also as the beginning of one, ignoring case (`rules/structure_pattern.Words`) |
 
 Explanations are **not** in the registry: core key `config.<key>`, core part field
 `config.part.<part>.<field>`, both in `TEXTS` of every core language file. Repeated sentences stand
@@ -219,10 +231,13 @@ texts `config_reference.hint.<name>`): read an explanation with `config_referenc
 `vbkb/config/dossier_templates.py` reads `vbkb/config/templates/<language>/<name>.json`, pure data;
 a new file is a new template, without a change to the program. A template belongs to one language
 and needs no counterpart in another. Fields: `title`, `text`, optional `notes` (sentences to read
-before taking it over), `settings` with exactly `dossier.page`, `dossier.header_fields` and
-`dossier.value_lists`, written as in the config. `of_language(language)` returns them by file
-name; a file that is unreadable or fails the registry's value check (warnings count) is left out
-with a log warning. The editor of the dossier in the admin interface offers those of the set
+before taking it over), `settings`, written as in the config: all of `dossier.page`,
+`dossier.header_fields` and `dossier.value_lists` (`SETTINGS`), and if wanted
+`features.facts.keywords` and `dossier.findings_filter` (`OPTIONAL`), nothing else. On taking a
+template over, the editor adds its keywords to those of the company and takes its filter text
+only where the company has none. `of_language(language)` returns the templates by file name; a
+file that is unreadable, lacks a field or fails the registry's value check (warnings count) is
+left out with a log warning. The editor of the dossier in the admin interface offers those of the set
 language ([admin-interface.md](admin-interface.md)).
 
 ## Secrets
@@ -239,8 +254,8 @@ configuration folder, never backed up, never reported, never written by calibrat
   aborts. `set_value(file, name, new)` replaces the first line or appends; keeps BOM, line endings,
   comments, permissions; no backup. `missing_error(missing)` builds the English error text.
 - No message ever contains a value. Secret names in use: `SMTP_PASS`, `IMAP_PASS`, `GEHEIMCODE`
-  (mail add-on), `TELEGRAM_TOKEN` (telegram add-on), alert SMTP password via
-  `vbkb/storage/mail_dispatch.py`.
+  (mail add-on), `TELEGRAM_TOKEN` (telegram add-on), `STOERMELDUNG_SMTP_PASS`
+  (fault report, `vbkb/tasks/alert.py`).
 - Set them by hand in the file or in the admin interface, which shows only whether one is set.
 - Add-on `check(round, secrets_file)` gets the path as entered (`None` if not set); see
   `overall_check._addons`.
@@ -507,8 +522,8 @@ date, so the page changes only with the customization.
 
 `tasks.web_output.customization_write` writes it to `<memory>\_Customization.md`
 (`storage.web_folder.CUSTOMIZATION`) only if the text changed: with the web output
-(`web_output.maintain`) and after a run without work (`flows/run.py`); a failure is a
-by-product and does not stop the run.
+(`web_output.maintain`) and after a run without work (`web_output.settings_write`, called by
+`flows/run.py`); a failure is a by-product and does not stop the run.
 
 ## CLI command table
 
@@ -524,6 +539,7 @@ from the catalog of the chosen calculator (`quota_<name>.cli.ai_quota.*`). Every
 | `service` | `service_launch` | service loop ([service.md](service.md)) | 0 ran or already running, 1 impossible |
 | `ai-run [--once \| --quota-report \| --ai-reenable]` | `ai_run` | AI process ([ai-round.md](ai-round.md)) | 0 / 1 |
 | `reconcile` | `reconcile_launch` | nightly reconcile + check ([reconcile.md](reconcile.md)) | 0 report written, 1 |
+| `structure [--report FILE]` | `structure_launch` → `flows.structure_check.running` | structure test before the first reading in: lists only the names on the volumes of `machine.volumes` (memory, work and log folder may be missing; without a work folder `--report` is required), prints a short report and writes the full one (JSON) to `<work_dir>\structure\` or to the new file `FILE` (not in the memory or on a volume); names of folders never go to the log | 0 test ran, whatever it found, 1 impossible, 2 call |
 | `check [FILE]` | `config_check` → `_check` | `overall_check.check`; prints `cli.check.ok` or one line per finding + `cli.check.count` | 0 clean, 1 findings/impossible |
 | `set KEY (VALUE \| --value-file FILE) (--reason "…" \| --preview)` | `value_set` → `_set` | VALUE parsed as JSON else text; `--value-file` instead of VALUE (exactly one of the two): the UTF-8 file (BOM allowed, trailing line breaks dropped) is read the same way, so lists and objects pass no shell; unreadable → `cli.set.value_file_unreadable`, return 2; `settings_change.set_values` with keys of switched-on add-ons (none if file missing); prints `cli.set.done`/`cli.set.unchanged`, after a change to a key of `time_rule.WAKE_KEYS` also `cli.set.setup_again` (run the setup again), after a change to `refill_order.KEYS` the consequences (`_consequences`: groups, `cli.set.orders`, `cli.set.refill_how` with the `dossier.refill` value that fills anew what stays, notes); then `_check`. `--preview`: nothing written, no reason needed, `cli.set.preview` (or `unchanged`), the same consequences (`cli.set.refill_later` instead of the value), errors of an invalid new page shape, no `_check` | 2 nothing written (also `--reason` missing without `--preview`); preview 0; else as `check` |
 | `value KEY` | `value_display` | prints exactly one line on stdout (text raw, else JSON); all logging redirected to stderr (start scripts read it) | 0, 1 config unreadable, 2 unknown key |
@@ -572,6 +588,7 @@ and with the same name in two folders the first of `features.addon_paths` wins.
 | `config_reference*.json`, `docs/configuration.md` | `vbkb config-reference` |
 | `<memory>\Knowledge-Base-Docs\` | `vbkb docs` |
 | `<memory>\_Customization.md` | `tasks.web_output.customization_write` |
+| `<work_dir>\structure\Structure_<date>.json` or `--report FILE` | `storage.structure_folder`, on `vbkb structure` |
 
 ## Failure behavior
 

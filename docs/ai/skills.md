@@ -25,13 +25,13 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 
 | Skill | Used on | Does | Writes |
 |---|---|---|---|
-| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, questions about a setting (also names the admin interface, `vbkb admin`, for changing it by hand: [admin-interface.md](admin-interface.md)) | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), dossier requests in `<inbox>/hub/` for the test case and, if wanted, for recently changed cases (3.2) |
-| `vbkb-navigation` | workstation | find cases, documents, folders | nothing |
-| `vbkb-case-notes` | workstation | team notes and corrections of the case page | `_Notes.md` of a case |
-| `vbkb-deep-scan` | workstation | request a deep scan: read this case now; on request say how it stands | one request file in the inbox |
-| `vbkb-findings` | workstation | contradictions and unclear places of a case: name what is new and open, search on request, filter, hand in, adjust the filter text | one file per hand-in in `<inbox>/findings/`; settling goes through `vbkb-case-notes` |
+| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, a data source added later, from search only to dossiers, questions about a setting (also names the admin interface, `vbkb admin`, for changing it by hand: [admin-interface.md](admin-interface.md)) | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), request files in the inbox for the test folder and test case and, if wanted, for recently changed cases (3.2); the trial copy and, on a yes, the clean-up of old entries (3.7) |
+| `vbkb-navigation` | workstation | find cases, documents, folders; search across all cases; name the valid version of a document in free folders; say what is missing in a case | nothing |
+| `vbkb-case-notes` | workstation | team notes, corrections of the case page, settling a contradiction | `_Notes.md` of a case |
+| `vbkb-deep-scan` | workstation | move one case or free folder to the front: create a dossier, or a deep scan (read it now); on request say how it stands | one request file in the inbox |
+| `vbkb-findings` | workstation | contradictions and unclear places of a case: after the work name the open ones that belong to its topic, search on request, filter, settle, adjust the filter text | files in `<inbox>/findings/`; settling goes through `vbkb-case-notes`; the user's own filter into their own memory |
 | `vbkb-docs` | workstation | answer questions about vbkb from its docs; is it running? | nothing |
-| `vbkb-mail` | workstation with Thunderbird, optional, installed on request | the conversation part of the mail assistant: read a mail handed over from Thunderbird, find its case, write the answer, attach files, file mail or attachments, prepare an appointment; never sends. Filing by button and short instructions run in the window at the mail, without the skill (section 12) | answer and appointment files in the folder `answers`; through its helper the mail memory and, on the user's word, copies in a folder of the case |
+| `vbkb-mail` | workstation with Thunderbird, optional, installed on request | the conversation part of the mail assistant: read a mail handed over from Thunderbird, find its case, write the answer, attach files, file mail or attachments, prepare an appointment; never sends. Filing by button and short instructions run in the window at the mail, without the skill (section 12) | answer and appointment files in the folder `answers`; through its helper the mail memory and, on the user's word, copies in a folder of a case or of a data source |
 
 Every skill is in English; the description (frontmatter) decides when the AI loads it. The five
 skills that need a path of this computer (`vbkb-navigation`, `vbkb-deep-scan`, `vbkb-findings`,
@@ -44,7 +44,7 @@ It sends them to the vbkb block in the rules of the AI agent (opencode `AGENTS.m
 
 ## 3 Setup (`vbkb-setup`)
 
-**Start by path, no hand copy** (2026-12-19). The person starts the AI agent and says "run the
+**Start by path, no hand copy.** The person starts the AI agent and says "run the
 skill in the folder `<folder>`": scan machine `<code_dir>/skills/vbkb-setup`, workstation
 `<memory>/Skills/vbkb-setup`. The agent reads `SKILL.md` there; `assets/` paths are relative to
 that folder. Installed afterwards: on the scan machine by Publish, step 0 (section 4), into the
@@ -90,26 +90,35 @@ workstation part with the same memory.
 ### 3.2 Scan machine part
 
 Precondition: code installed, `uv sync` ran; `vbkb` means `.\vbkb.cmd` / `./vbkb.sh` in the code
-folder until `vbkb_setup.sh --setup` links the command. Order, one question per message:
-language and company → `machine.memory` (a new, empty folder of the administrator's choice,
-proposal `<parent>/memory`) → `machine.work_dir`, `machine.log_folder`,
-`machine.secrets_file` (local, not in memory or code folder) → data sources (`machine.volumes`,
-`storage.sources`; per source a `purpose` sentence kept for the template; a list is replaced as a
-whole, so before each `vbkb set` on a list the skill reads it with `vbkb value` and writes it
-complete) → locks (`exclude`,
-`storage.blocklist` with `type`, `rel_path`, `identifier` = inode via `os.stat`) → programs and
-`read.ocr_language` → features (table in `tinkerers-guide.md`; `features.folder_directory` stays
-on) → **AI agent of the program** (step 8: the skill explains, among it that running cases
-(`times.active_days`) come first and the archived cases are held back, and that a model that costs nothing
-needs both budget limits `-1` ([quota-budget.md](quota-budget.md)); then the administrator runs
-`vbkb ai-agent` and `vbkb ai-quota` in a terminal; both ask themselves; the skill goes on at "done"
-and shows the values with `--show`; reads first "Installing the AI agent" in `setup-vbkb.md` and
-"AI budget" / "AI quota (the brake)" in `tinkerers-guide.md`; free models only for demo data;
-without AI `ai.connector` is empty and both are skipped). After every block `vbkb check`.
+folder until `vbkb_setup.sh --setup` links the command.
 
-Config rules: only `vbkb set KEY VALUE --reason "…"`; lists and objects as a JSON file written
-with the Write tool and passed as `vbkb set KEY --value-file FILE --reason "…"` (see
-[config-and-addons.md](config-and-addons.md), CLI table). Before a change to the structure of the
+**Names of folders and files.** The company's files may lie beside the code folder, so until the
+administrator has answered whether the AI may see names, the skill lists nothing outside the code
+and config folder; it never opens a file of the company. After a no, the administrator runs
+everything that needs or prints names: the structure check, every `vbkb check`, `vbkb set` and
+`vbkb ai-run --quota-report`, the first reading (`vbkb run --sweep --one`), a clean-up. Lists that
+hold names the skill writes with `<NAME>` in their place; the administrator fills in a copy and
+sets it. The administrator reports back without names. A paragraph in the rules block (section 8)
+keeps this for later conversations. The daily work with the other skills is free of it.
+
+Order, one question per message:
+
+| Step | Asked or done |
+|---|---|
+| 0 | Dossiers, search only (`only_text`) or both? Dossiers pay off only with many cases and a clean folder structure; they can be added later (3.7). Search only needs no case numbers and no AI budget |
+| 1 | `language`, `company.name`, `company.tag` |
+| 2 | `machine.memory`: a new, empty folder of the administrator's choice, proposal `<parent>/memory` |
+| 3 | `machine.work_dir`, `machine.log_folder`, `machine.secrets_file`: local, not in memory or code folder |
+| 4 | Drives: the question about names, in a message of its own; which drives or folders; with "both", cases or search only per drive; one `purpose` sentence each, kept for the template |
+| 5 | Locks: `exclude` per source, `storage.blocklist` with `type`, `rel_path`, `identifier` = inode via `os.stat` |
+| 6 | Sources and structure check ([reconcile.md](reconcile.md), "Structure test"): look, propose (`number_pattern`, `collection_folder`, `without_number`, `only_text`), write in the order `storage.blocklist`, `storage.sources`, `machine.volumes`, so that nothing is readable without its lock. Then `vbkb structure`, settle the findings, repeat until everything is explained or meant to be so, confirm the overview "How you file". Nothing is read in before this step is finished |
+| 7 | Programs, `read.ocr_language`, features (table in `tinkerers-guide.md`; `features.folder_directory` stays on) |
+| 8 | AI agent of the program: the skill explains it (running cases, `times.active_days`, come first; a model that costs nothing needs both budget limits `-1`, [quota-budget.md](quota-budget.md)); free models only for demo data. The administrator runs `vbkb ai-agent` and `vbkb ai-quota` in a terminal. Without AI `ai.connector` is empty and both are skipped. With cases also what the dossier holds (a structure template, `read.core_documents`, `features.parties.enabled`, `read.series_enabled`) and, with AI, the cutoff date `ai.legacy_prepare_from`: older cases are read and searched as full text, get a dossier only on request or with a newer file, and a search across the dossiers does not find them |
+
+Config rules: a list is replaced as a whole, so it is read with `vbkb value` and written
+complete; after every block `vbkb check`. Changes only with `vbkb set KEY VALUE --reason "…"`;
+lists and objects as a JSON file written with the Write tool and passed as `vbkb set KEY
+--value-file FILE --reason "…"` (see [config-and-addons.md](config-and-addons.md), CLI table). Before a change to the structure of the
 dossier (`dossier.page`, `dossier.header_fields`, `dossier.value_lists`, `dossier.refill`) the skill
 runs the same call with `--preview` (writes nothing, needs no reason), says what it means for the
 finished dossiers (what the AI writes anew and so uses quota, what works without AI, what stays) and
@@ -127,11 +136,14 @@ section 5, steps 1 and 3, but no field `skills`; Claude Code `~/.claude/CLAUDE.m
 before the service starts: a setup broken off later is found, goes on at the first run instead of
 asking for the AI agent again, and still knows a no to "Names".
 
-Then the first run (step 11): one case as a test, continuous operation, one folder as a test, the
-yes to the AI, one case for the AI. How it goes is in the skill; the reasons:
+Then the first run (step 11): one case read by hand, the AI switched off, continuous operation, one
+folder as a test (where there are free folders), the yes to the AI, one case for the AI. How it goes is in the
+skill; the reasons:
 
 - **Nobody waits for the whole stock.** `vbkb run --sweep --one` lists all folders and reads one
   case; the service reads the rest and serves requests in between ([requests.md](requests.md)).
+  The administrator looks at the full texts of that case, and at the limit of pages recognized
+  per scanned file (`read.ocr_pages`).
 - **The AI waits for a yes to its amount.** `ai.connector` is empty from before the service starts
   until then; the value from before stands in the `--reason` and so in `config_changes.log`. The
   setting is read anew per AI round, so no restart is needed.
@@ -139,7 +151,8 @@ yes to the AI, one case for the AI. How it goes is in the skill; the reasons:
   first: once the open archived cases rise, the running ones are through. `setup_state` stays
   `written` until then; "continue with the setup" takes it up (3.6).
 - **A test case is done** only when the file is in `hub/_done` **and** "Not prepared yet …" is gone
-  from `_Project.md`; failed and empty cases are moved too.
+  from `_Project.md`; failed and empty cases are moved too. A case without a number is requested
+  by its `dossier_id`.
 - **`vbkb check` at the end:** if the last AI session reported no quota level or no cost, the
   archived cases do not run by themselves; a free model gets both limits `-1`, else the skill offers
   to request the recently changed cases by hand, one file each.
@@ -184,6 +197,8 @@ The setup writes no rule on what the user's AI may read, write, run or delete: C
 the user's own agent (rule of the community version). The only change in the user's agent files is
 the vbkb block in the rules file, with opencode the field `skills` in `opencode.json(c)`, with
 Claude Code the `SessionStart` hook in the global `~/.claude/settings.json`; existing entries stay.
+With Claude Code the check of a workstation recommends auto mode at the end (SKILL.md, "Check"); the user
+switches it on, the setup never does.
 The AI sessions the scan machine starts itself are protected in the core, not here: Claude
 `--safe-mode --setting-sources ""` ([ai-connector-claude.md](ai-connector-claude.md)), opencode
 with its own `XDG_CONFIG_HOME` and `OPENCODE_CONFIG` per run ([ai-connector-opencode.md](ai-connector-opencode.md));
@@ -193,14 +208,15 @@ in both the AI changes no file: it answers in lines and the program writes
 ### 3.6 Check
 
 `setup_state: written`. opencode: straight after writing, in the same message, without waiting for
-the user (opencode takes up the files while running; measured 2026-12-19 in the setup test on
-Ubuntu LTS). Claude Code: after the restart, user says "continue with the setup"; the rules in the
-session have no "My configuration" → not fully closed, give its part of `assets/restart.md` again.
-Then: the memory, every source and every own folder can be read; scan machine: `vbkb
-check` clean, `_Template/setup.json` and `_stand.txt` exist, continuous operation set up (Windows
-`Get-ScheduledTask -TaskName vbkb-service`, Linux `systemctl --user status vbkb-service`; if not,
-step 11 of the scan part is still open and `setup_state` stays `written`, also while the AI waits for
-its yes); workstation with opencode:
+the user (opencode takes up the files while running). Claude Code: after the restart, user says
+"continue with the setup"; the rules in the session have no "My configuration" → not fully closed,
+give its part of `assets/restart.md` again.
+Then: the memory, every source and every own folder can be read (without listing names). Scan
+machine, in this order: if the AI still waits for its yes, the skill goes on in step 11 and
+`setup_state` stays `written`; `vbkb check` clean (after a no to names the administrator runs it);
+`_Template/setup.json` and `_stand.txt` exist, else publish again; continuous operation set up
+(Windows `Get-ScheduledTask -TaskName vbkb-service`, Linux `systemctl --user status
+vbkb-service`), else step 11 is still open. Workstation with opencode:
 `opencode.json(c)` has the distributor in `skills`, `AGENTS.md` has "My configuration" with the real
 path; then the probe question, and at the user's answer (the next message, where the new rules and
 skills are in the agent's context) `vbkb-navigation` is in the agent's own skill list with a path
@@ -214,12 +230,27 @@ profile: the helper of the mail assistant answers `check` (12.2); it never chang
 
 ### 3.7 A data source added later
 
-On the scan machine (`vbkb-setup`, section "A data source added later"): like step 4 of the scan
-part (lists read with `vbkb value`, written complete; locks; `vbkb check`), the entry with
-`purpose` and path into `sources` of the scan machine's `setup.json`, publish (writes the template
-with the new source), then every workstation says "set up this workstation" again: with
-`setup_state: done` it asks only for the new source's path. Without that path `vbkb-navigation`
-finds the dossiers of the new source but not their originals.
+On the scan machine (`vbkb-setup`, section "A data source added later"): steps 4 to 6 of the scan
+part for the new source. The service reads a source as soon as it is in the config, so the
+structure check runs on a copy of the config (`--config <copy>`); only then the values go into the
+real one. The first source with cases also needs step 8 and a test case, the first one for search
+only a test folder. Then the entry with `purpose` and path into `sources` of the scan machine's
+`setup.json`, publish (writes the template with the new source), and every workstation says "set up
+this workstation" again: with `setup_state: done` it asks only for the new source's path. Without
+that path `vbkb-navigation` finds the dossiers of the new source but not their originals.
+
+**From search only to dossiers** (`vbkb-setup`, section of that name): the drive leaves the
+search-only source and becomes a source of its own with cases and a new `type`, locks copied for
+that type. Every folder is read anew. Once the dossiers are there, the old entries are removed by
+hand, or a search finds every document twice: the skill picks them by the first line of the files
+in `<work_dir>/manifests` (`dossier` null, the old `type`, `folder_path` on this drive) and, on a
+yes, deletes their folders in the memory and their manifests; nothing on the file server.
+
+**Trial copy**, for whoever does not know yet how the dossiers should look: the folder structure of
+the company without files and without locked folders, plus a few real cases, with a config, memory
+and work folder of its own. It is read with `vbkb run --sweep`, the AI runs with `vbkb ai-run
+--once`; there is no continuous operation and no request is served. The settled values then go into
+the real config, and the structure check runs there again.
 
 ### 3.8 Continuous operation and energy saving mode
 
@@ -247,8 +278,8 @@ saving mode"):
    puts the computer to sleep when idle, otherwise the administrator switches that on.
 
 Back: ask the rest days, proposal `[5, 6]`, write, `vbkb check`, run the setup again (takes the
-waking out); under Linux the administrator then switches off the automatic sleep. Tested on Linux
-(2026-12-20, suspend to RAM and resume): same processes carry on; a source on a CIFS share needs
+waking out); under Linux the administrator then switches off the automatic sleep. On Linux, after
+suspend to RAM and resume, the same processes carry on; a source on a CIFS share needs
 1–2 minutes after resume, so the first round may report a failed start check that clears with the
 next round. Human doc: `setup-vbkb.md`, "Continuous operation, energy saving mode".
 
@@ -274,7 +305,7 @@ On the scan machine, at the end of its setup and after every code update ("publi
    there; differs → old one moved to `<config folder>/backup/vbkb-setup.<yyyy-MM-dd-HHmm>`, then
    copied. If the running text itself is older than the code, the agent reads the code's
    `SKILL.md` and continues from its "Publish". So `git pull` + "publish the skills" never
-   publishes old skills (the reason for step 0: setup test 2026-12-19). From then on the skill is
+   publishes old skills (the reason for step 0). From then on the skill is
    found without a path; Claude Code after its restart.
 
 1. Per skill folder of `<code_dir>/skills/`: `<memory>/Skills` and `<memory>/Skills/.backup` are
@@ -331,11 +362,11 @@ opencode reads the skills straight from the distributor; nothing is copied or sy
 5. **Not touched:** own skills, providers, models, `permission`, the rest of both files.
 6. `setup_state: written`, **no stop**: opencode watches its config folder and takes up
    `opencode.json`, `AGENTS.md` and skills while running, from the next message; `opencode reload`
-   once as a safety step (works against the running service, measured 2026-12-19; a failure is
+   once as a safety step (works against the running service; a failure is
    ignored), then straight on with the check (3.6) in the same message. Part "opencode" of
    `assets/restart.md` only when the check finds the skills or the rules missing;
    `opencode service restart` only after changed environment variables such as `OPENCODE_CONFIG`.
-   Reason: in the setup test (2026-12-19) the stop after `written` read like "done".
+   Reason: a stop after `written` reads like "done".
 
 ## 6 Claude Code workstation and skill sync
 
@@ -426,19 +457,24 @@ guessing. Nothing else in the file is touched.
   (`--value-file` for lists), then `vbkb check`; read `config_reference.json` (Linux
   `config_reference_linux.json`) before explaining a value.
 
-Paths in both blocks are written with `/`; the same block serves Windows and Linux (setup test
-2026-12-18: a block with `\` and only the Windows reference misled Claude on Linux).
+Paths in both blocks are written with `/`; the same block serves Windows and Linux (a block with
+`\` and only the Windows reference misleads Claude on Linux).
+
+After a no to the question about names (3.2) the skill adds a paragraph at the end of "My
+configuration" of the scan-machine block: in work on the setup and the settings the AI lists no
+names, opens no setting that holds names and leaves the commands that print them to the
+administrator. A block that has the paragraph keeps it when it is replaced.
 
 ## 9 The workstation skills and what they rely on
 
 | Skill | Reads / writes | Core contract |
 |---|---|---|
-| `vbkb-navigation` | reads `<dossier folder>/<case>/_Project.md` (`num:`, `name:`, `folder_path:`), `_Document_Index.md` (one `##` per subfolder), `<sub>/Analysis_<file>.md`, `_Folder_Directory.txt`; the originals via `sources[].path` | case search level by level (dossier folders → case folders with `_Project.md`), never a deep glob; several hits → ask. `folder_path` is the path **on the scan machine**: the skill strips the root of its type (header line `# <type>\t<root on the scan machine>` of `_Folder_Directory.txt`) and puts the rest behind `sources[].path` (SKILL.md, "Find a case"); without the file it names `folder_path` as the scan machine's path. Fallback `_Folder_Directory.txt` (`<type>\t<path>`, written by the sweep with `features.folder_directory.enabled`, default on; [ingest.md](ingest.md)). Locks are decided only on the scan machine (`storage.blocklist`). On opening a case also: `_Parts/errors.md`, `_Parts/edit.md` (line "Not possible:", in the installation's language) and the block `### Not readable (n)` ("Nicht lesbar", "No legibles") of `_Parts/inventory.md`, found by search, never the whole sheet. "Not possible" → no new request, to the administrator; else for failed evaluation or unreadable files one question, on yes one deep scan (`vbkb-deep-scan`) |
+| `vbkb-navigation` | reads `<dossier folder>/<case>/_Project.md` (`num:`, `name:`, `folder_path:`, the lines "Filed under" and "Not prepared yet …"), `_Parties.md`, `_Document_Index.md` (one `##` per subfolder), `<sub>/Analysis_<file>.md`, `_Folder_Directory.txt`; the originals via `sources[].path` | case search level by level (dossier folders → case folders with `_Project.md`), never a deep glob; several hits → ask. `folder_path` is the path **on the scan machine**: the skill strips the root of its type (header line `# <type>\t<root on the scan machine>` of `_Folder_Directory.txt`) and puts the rest behind `sources[].path` (SKILL.md, "Find a case"); without the file it names `folder_path` as the scan machine's path. `_Folder_Directory.txt` (`<type>\t<path>`, written by the sweep with `features.folder_directory.enabled`, default on; [ingest.md](ingest.md)) is searched when a number gives no hit, and always for a name, because a folder above the cases may carry it. Locks are decided only on the scan machine (`storage.blocklist`). On opening a case also: `_Parts/errors.md`, `_Parts/edit.md` (line "Not possible:", in the installation's language) and the block `### Not readable (n)` ("Nicht lesbar", "No legibles") of `_Parts/inventory.md`, found by search, never the whole sheet. "Not possible" → no new request, to the administrator; else for failed evaluation or unreadable files one question, on yes one deep scan (`vbkb-deep-scan`). A question across cases searches `_Project.md` and `_Parties.md`; the full texts of all cases only on a yes. In free folders, before answering what a document says, a second search over all of them looks for other versions and names the one in force. A case without a written dossier is answered from its full texts, then the dossier is offered (`vbkb-deep-scan`) |
 | `vbkb-case-notes` | `_Notes.md` of a case (created with head `# Notes – <number> <name>` + `[[_Project]]` if missing) | three modes: note (dated `##` heading), correct the dossier (line `- YYYY-MM-DD HH:MM <login>: <text>` at the top of the open block, time with `InvariantCulture`; `<text>` beginning with `[<id>]`, `[<id>-]` or `[<id>?]` settles a finding or opens it again, `rules/findings.py` `Kind`), read. Block names must match the company language exactly (en `## Changes to the dossier`, `## Changes to the dossier — taken over`, `<!-- End of changes -->`; de and es likewise, from `human_task.block_*`), else ignored. The scan machine reads it and works corrections into the page at night ([data-and-storage.md](data-and-storage.md), `storage/human_task.py`) |
-| `vbkb-deep-scan` | writes `<inbox>/<name>.json` (`case`, `computer`, `identifier` = `<COMPUTER>_<USER>` normalized to `[A-Za-z0-9_.-]`, max 80, `time`, `before` = "As of" time of `_Document_Index.md` before the request, ignored by the core), UTF-8 without BOM, atomically (`.<name>.json.tmp`, then rename, `-LiteralPath`); reads `<inbox>/_pulse.json` (`notices.enabled`, `notices.folder`, `alarm_min`), its own notice `<inbox>/<notices.folder>/<identifier>/anf-deep_scan-<name>.json` (`titel`, `text`, `art`), `<inbox>/_done/` and the `Analysis_<file>.md` sheets of the case | only on the user's yes; pending if the file exists; served requests move to `<inbox>/_done/` ([requests.md](requests.md)). No notice window ships: nothing reports back by itself, the skill looks when the user asks — notice first, else request still in the inbox (waiting) or in `_done/`: "As of" differs from `before` = done, the same or no index = failed (reason only in the notice) |
-| `vbkb-findings` | reads `_Parts/findings.json`, `_Parts/key.json` (`dossier_id`), `_Notes.md`, the waiting `<inbox>/findings/<dossier_id>_*.json`, key `findings` of `_Dossier_Structure.json`; writes `<inbox>/findings/<dossier_id>_<6 hex>.json`, provisional `.<name>.tmp`, then rename. The script in the skill rolls the ids and refuses what the scan machine would drop | states in the order of `findings.state`; the definition of a finding stands only in `ai_jobs.FINDING_DEFINITION` and reaches the skill through `_Dossier_Structure.json`. A judgement counts only with the `filter_checksum` of today; `filter` and `filter_checksum` are missing without a filter text. Handing a finding in again replaces its judgement if one is brought along, but opens a resolved one again (`findings.insert`). A user's own filter never reaches the file. |
+| `vbkb-deep-scan` | writes `<inbox>/hub/<name>.json` (create a dossier) or `<inbox>/<name>.json` (deep scan); `<name>` is the case number or free folder name, the `dossier_id` of `_Parts/key.json` for a case without a number or one of several with the same number. Fields `case`, `computer`, `identifier` = `<COMPUTER>_<USER>` normalized to `[A-Za-z0-9_.-]`, max 80, `time`, `before` = "As of" time of `_Document_Index.md` before the request, ignored by the core; UTF-8 without BOM, atomically (`.<name>.json.tmp`, then rename, `-LiteralPath`). Reads `<inbox>/_pulse.json` (`ai_condition`, `notices.enabled`, `notices.folder`, `alarm_min`, `running`, `run_type`), its own notice `<inbox>/<notices.folder>/<identifier>/anf-hub-<name>.json` or `anf-deep_scan-<name>.json` (`titel`, `text`, `art`), `hub/_done/`, `_done/`, `_Project.md`, `_Parts/edit.md` | only on the user's yes; without `ai_condition`, or with `disabled`, no dossier is offered; pending if the file exists; served requests move to `_done/` beside them, one for a dossier only when the dossier is finished ([requests.md](requests.md)). No notice window ships: nothing reports back by itself, the skill looks when the user asks — notice first; else for a dossier the file in `hub/` (waiting) or the page of the case, for a deep scan the file in the inbox (waiting) or in `_done/`: "As of" differs from `before` = done, the same or no index = failed |
+| `vbkb-findings` | reads `_Parts/findings.json`, `_Parts/key.json` (`dossier_id`), `_Notes.md`, the waiting `<inbox>/findings/<dossier_id>_*.json`, key `findings` of `_Dossier_Structure.json`, the user's own filter in `personal_memory`; writes the list `vbkb_findings.json` in `temp` of `setup.json`, from which the script `hand_in` in its `assets/` (PowerShell on Windows, Python on Linux) makes `<inbox>/findings/<dossier_id>_<6 hex>.json`, rolls new ids, prints them and removes the list | while working on a case it names only open findings that belong to the topic of the work, after the answer; the rest goes into the list without a word; on request it searches the whole case. States in the order of `findings.state`; the definition of a finding stands only in `ai_jobs.FINDING_DEFINITION` and reaches the skill through `_Dossier_Structure.json`. A judgement counts only with the `filter_checksum` of today; `filter` and `filter_checksum` are missing without a filter text. Handing a finding in again replaces its judgement if one is brought along, but opens a resolved one again (`findings.insert`). A user's own filter never reaches the file. The call of the script is the same line every time and everything that changes stands in the list, because Claude Code keeps "always allow" only for exactly the same command, per tool and working folder; writing the list it asks about once per conversation (section 3.5). |
 | `vbkb-docs` | reads `<memory>/Knowledge-Base-Docs/` (the whole `docs/` folder, put there by `vbkb docs` and by setup/update), `<memory>/_Customization.md` and `_pulse.json` | answers from the installed version's docs: `user-guide.<lang>.md`, `memory-interface.md`, `ai/overview.md` → the one page it names, `tinkerers-guide.md`, `setup-*.md`; add-on modules of `features.addon_paths`: `addons/<module>/` in that folder. How this installation is set: `_Customization.md` first (add-ons on, settings off the default; some values "set, value not shown"). Running/faults from `_pulse.json` (`faults`, `failed`, `ai_condition`; [service.md](service.md)) |
-| `vbkb-mail` | reads `settings.json` and `program/python.txt` of the mail assistant, the newest folder in `mails` whose `mail.json` does not say `"purpose": "window"` (`mail.json`, `mail.eml`, `attachments/`); finds cases through `vbkb-navigation`; `sources[].type` of `setup.json`, `num:` and `name:` of `_Project.md`, `_Parties.md` where there is one; writes only what section 12 names | the core knows nothing of it; it reads what the core writes anyway. For the window its helper finds cases by itself (12.3): `memory` and `sources` of `setup.json`, the case folders, `num:`, `name:`, `folder_path:` of `_Project.md`, the head lines of `_Folder_Directory.txt`. A mail or attachment filed into a folder of the case is read in like any other new file ([ingest.md](ingest.md)) |
+| `vbkb-mail` | reads `settings.json` and `program/python.txt` of the mail assistant, the newest folder in `mails` whose `mail.json` does not say `"purpose": "window"` (`mail.json`, `mail.eml`, `attachments/`); finds cases through `vbkb-navigation`; `sources[].type` of `setup.json`, `num:` and `name:` of `_Project.md`, `_Parties.md` where there is one; writes only what section 12 names | the core knows nothing of it; it reads what the core writes anyway. For the window its helper finds cases by itself (12.3): `memory` and `sources` of `setup.json`, the case folders, `num:`, `name:`, `folder_path:` of `_Project.md`, the head lines of `_Folder_Directory.txt`. In the conversation it files into any existing folder the user names, in the case or in a data source without cases; for a case without a number the mail memory holds the folder name. A filed mail or attachment is read in like any other new file ([ingest.md](ingest.md)) |
 
 ## 10 Relation to the core
 
@@ -459,7 +495,11 @@ A change here changes what the skills find; check the skill in the same step.
 
 | Skill relies on | Core code |
 |---|---|
-| inbox `<memory>/_Requests`, request file, `_done/` | `vbkb/config/locations.py` (`locations.INBOX`), `vbkb/storage/inbox.py` (`inbox.requests`, `inbox.next_request`, `inbox.acknowledge`, `inbox.DONE`, `inbox.EXTENSION`) |
+| inbox `<memory>/_Requests`, request file, `hub/`, `_done/` | `vbkb/config/locations.py` (`locations.INBOX`), `vbkb/storage/inbox.py` (`inbox.requests`, `inbox.next_request`, `inbox.acknowledge`, `inbox.DOSSIER_FOLDER`, `inbox.DONE`, `inbox.EXTENSION`) |
+| lines "Filed under", "Not prepared yet …" of `_Project.md`, "As of" of `_Document_Index.md` | texts `case_page.filed_under`, `case_page.skeleton`, `document_index.state` in every language file |
+| structure check in the setup: verdicts, short and full report | `vbkb structure` (`cli.structure_launch`), `vbkb/flows/structure_check.py`, `vbkb/render/structure_report.py` |
+| clean-up after "From search only to dossiers" | `vbkb/storage/manifest.py` (`manifest.MANIFEST_FOLDER`; fields `dossier`, `type`, `folder_name`, `folder_path`) |
+| preview before a change of the dossier structure | `vbkb set --preview`, `vbkb/cli/settings_change.py`, `vbkb/rules/refill_order.py` |
 | `_pulse.json` (`alarm_min`, `notices`, `faults`, `failed`, `ai_condition`) | `vbkb/storage/pulse.py` (`pulse.FILE`, `pulse.write`), `vbkb/tasks/heartbeat.py` (`heartbeat.pulse_content`, `heartbeat.pulse_write`, `heartbeat.alarm_min`, `heartbeat.ai_condition`) |
 | notices of a deep scan | `vbkb/tasks/feedback.py` (`feedback.notify`, `feedback.tick`), `vbkb/storage/notice_folder.py` (`notice_folder.write`, `notice_folder.delete`) |
 | `_Notes.md`: head, blocks, line format | `vbkb/storage/human_task.py` (`human_task.NOTES`, `human_task.note_read`, `human_task.template_create`, `human_task.CHANGE`, `human_task.DAY_NOTE`, `human_task.NOTE`) |
@@ -469,7 +509,7 @@ A change here changes what the skills find; check the skill in the same step.
 | `Knowledge-Base-Docs/`, `addons/<module>/` in it | `vbkb/tasks/docs.py` (`docs.store`, `docs.FOLDER`, `docs.SOURCE`, `docs.ADDONS`), `vbkb/config/module_directory.py` (`module_directory.addon_docs`), command `vbkb docs` (`cli.docs_store`) |
 | `_Customization.md` | `vbkb/storage/web_folder.py` (`web_folder.CUSTOMIZATION`, `web_folder.customization_write`), `vbkb/tasks/web_output.py` (`web_output.customization`), `vbkb/config/config_reference.py` (`config_reference.customization`) |
 | `_Parts/errors.md`, `edit.md`, block "Not readable" of `inventory.md` | `vbkb/tasks/document_errors.py` (`document_errors.align`), `vbkb/render/side_sheets.py` (`side_sheets.errors`, `side_sheets.not_possible`, `side_sheets.edit`, `side_sheets.inventory`), texts `side_sheets.*` in every language file, `vbkb/storage/dossier_parts.py` |
-| test case and report of the first run | `<inbox>/hub/` ([requests.md](requests.md)), texts `case_page.skeleton`, `ai_report.*`; `vbkb ai-run --quota-report`, `--ai-reenable` |
+| test case and report of the first run | `<inbox>/hub/` ([requests.md](requests.md)), texts `case_page.skeleton`, `ai_report.*`; `vbkb run --sweep --one`, `vbkb ai-run --quota-report`, `--ai-reenable` |
 | update and continuous operation | `vbkb_setup.ps1`, `vbkb_setup.sh` (their switches and messages), `vbkb wake-times` (`cli.wake_times_display`) |
 | `vbkb set --value-file`, `vbkb ai-agent`, `vbkb ai-quota` (setup on the scan machine) | `vbkb/cli/__init__.py` (`cli.value_set`) and the commands of the same module |
 | AI sessions without the user's skills | `vbkb/addons/ai_claude/call.py` (`call.WITHOUT_USER_SETTINGS`, `call.command`), `vbkb/addons/ai_opencode/call.py` |
@@ -609,7 +649,8 @@ The mail is saved with the first action (`purpose` `window`) and used again for 
    four digits, and `RE-2026-015` if the folder of `P-2026-014` is called `2026-014_…`. The question
    is "3715 Riverside (Projects), right?" (folder name and dossier folder), up to three to choose
    from, or which one it is. After one description in words, or if the AI fails, the list of all
-   cases. A typed number counts by itself only next to the name of the case and filler words;
+   cases. The list holds the cases of those data sources that have case pages at all; with none,
+  `no_cases`. A typed number counts by itself only next to the name of the case and filler words;
    otherwise the AI reads the sentence.
 3. **Folder** (`folders_choose`): without AI if the case has no subfolders, or for the mail alone if
    exactly one folder already holds mails. Otherwise the AI picks from the numbered list of real
@@ -674,7 +715,7 @@ add-on, the add-on says that the helper is missing or outdated.
 | `settings_read`, `settings_write` | show or save the settings (12.6), empty ones filled with what is found; saving creates both folders. They must be separate, neither inside the other |
 | `mail_save` | saves a mail with its attachments (`header`, `eml` and contents in base64) with `purpose` and `sent`; returns `folder` and `failed`. Then cleans up |
 | `case_find` | `folder`, `hint`, `language` → `state` `sure` (one case, with `by` `user`, `number`, `sender` or `ai`, and `known`: file without asking), `choose` or `unknown`; `cases`, `reason` |
-| `case_list` | the IDs of all cases, `<dossier folder>/<case>` |
+| `case_list` | the IDs of the cases to choose from, `<dossier folder>/<case>`: all folders of the data sources that have at least one case page |
 | `case_remember` | `folder`, `case`, `instead_of` (an entry to take out, or empty) → `remembered`, `new`, `several` (the sender now has more than one), `reason` if not remembered: `own_mail`, `forwarded`, `other_reply_address`, `shared_number`, `unreadable` |
 | `folders_choose` | `folder`, `case`, `what` (`mail`, `attachments`, `both`), `hint`, `confirmed` → `state` `doubt`, or `done` with `folders`, `ai_error` and per file `place` (`to`), `no_place`, `picture` or `not_saved`; copies nothing |
 | `put_files` | `folder`, `case`, `files` (`file`, `to`; 0 is the mail, attachments from 1) → per file `filed`, `same` or `failed` |
@@ -733,7 +774,7 @@ characters, so that many recipients do not push the text out, then the whole at 
   A limit or a lost connection ends the run at once instead of waiting. The session is deleted afterwards (10 seconds,
   a failure has no consequence), else the mail text would stay in opencode's database.
 - **PDF:** opencode reads a PDF attachment only with a model that takes PDFs; the free models tried
-  on 2026-12-26 did not. Claude Code reads them.
+  did not. Claude Code reads them.
 - **The answer** of both is checked against the schema (`ai_form`); if it does not fit, `ai_failed`.
 - **Ending** takes the programs it started along (Windows `taskkill /T`, Linux process group).
 
@@ -750,6 +791,7 @@ no part.
 | `ai_missing`, `ai_no_model` | AI program or model not found: enter it on the settings page |
 | `ai_failed`, `ai_timeout`, `ai_cancelled` | no usable answer (`reason`), longer than 120 seconds, window closed |
 | `case_unknown`, `not_in_case` | no such case in the memory, or its page cannot be read; the target is not there or not in the folder of the case |
+| `no_cases` | there are no cases here: the window points to "Edit with AI", which files into any folder |
 | `time_unclear`, `file_not_found`, `attach_without_reply` | only in `not_done` of `instruction_run`: that part was not prepared |
 | `no_message_id` | the mail has no ID (a draft) and cannot be answered later, so it is not saved |
 | `not_json`, `too_large`, `missing_field`, `wrong_type`, `unknown_kind`, `unknown_field`, `bad_time` | the answer or appointment file is not valid; shown locked in the list |

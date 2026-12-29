@@ -77,8 +77,9 @@ The two run well side by side: Paperless for the receipts, vbkb for the projects
 That is the closer comparison: there, too, an AI answers questions from the company's documents.
 Copilot is made for data that lies in the Microsoft cloud. **vbkb** opens up the file server that has
 grown over the years right where it stands, without a move, and creates a dossier for each case by
-itself. For this job it can replace Copilot. For meetings and working in Word it cannot, with mail it
-so far helps only in Thunderbird, and it does not know permissions per person yet.
+itself, if you like only for cases from a cutoff date on. For this job it can replace Copilot. For
+meetings and working in Word it cannot, with mail it so far helps only in Thunderbird, and it does
+not know permissions per person yet.
 
 - **Free and open.** The source code is open and the program costs nothing, not per employee either.
   You only pay for the AI you choose.
@@ -95,9 +96,12 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
   structure, same habits, no migration. Open your AI next to it and work with your documents
   right away.
 - **Read once, ready for every question.** Every document, scans included, is read once and
-  kept as plain text — and where your folders are cut per case, as a dossier per case too. Your
-  AI searches finished text instead of opening PDFs again for each question — faster, cheaper,
-  and it finds what a scan hides.
+  kept as plain text, and read again only when it changes. Where your folders are cut per case, the
+  AI then writes the dossiers one after another; the text of a case is searchable long before its
+  dossier is finished. How long that takes is in
+  [Introducing vbkb in three phases](docs/setup-vbkb.md#introducing-vbkb-in-three-phases). Your AI
+  searches finished text instead of opening PDFs again for each question — faster, cheaper, and it
+  finds what a scan hides.
 - **All in one package.** Reading in place, a dossier per case, and access from the road by
   mail and Telegram — originals sent back, documents filed into the right folder — in one
   service on one computer.
@@ -118,10 +122,14 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
   migration, no upload — your folders remain the truth.
 - **Runs anywhere.** One PC, a home server or the company's file server, Windows or Linux. The same
   service for one person or a whole office.
-- **One dossier per case.** Key facts, parties, dates, amounts, open points and a document
-  index, with contradictions between documents pointed out.
-- **Reads almost anything.** PDFs including scans (OCR), Word, Excel, old Office files, mails and
-  archives.
+- **A test before the first reading.** The structure test looks only at the names of your folders and
+  files and tells you what would be missed or read wrongly.
+- **One dossier per case.** Key facts, parties, dates, amounts, open points and a document index.
+- **Points out contradictions.** Where the AI notices that documents disagree, the case page shows
+  both values and where they come from. You tell your AI which one applies, and the matter is
+  settled. In the administration you say in your own words which contradictions are shown.
+- **Reads almost anything.** PDFs including scans (OCR, up to 30 scanned pages per file unless you
+  raise the limit), Word, Excel, old Office files, mails and archives.
 - **Plain files, any AI.** The memory is Markdown and plain HTML: start page, case pages,
   full-text search. Any AI at the workplace can read it, and so can you.
 - **Work through your mail with it.** Optional, for Thunderbird: one click files a mail or its
@@ -162,8 +170,9 @@ It does **not** fit a folder that mixes several running matters, such as one cli
 four proceedings in it. The program runs, but the dossier comes out wrong: older valid values get
 pushed aside, and contradictions appear that are none.
 
-Folders without a case number are still read (folder pages, document index, full text), just
-without a dossier. What each of those folders is for, you tell your AI yourself.
+Folders without a case number can be read too (folder pages, document index, full text), just
+without a dossier; you choose that during the setup. What each of those folders is for, you tell
+your AI yourself.
 
 ## Two ways to set it up
 
@@ -229,7 +238,7 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
 - **[Memory interface](docs/memory-interface.md)** — places and formats in the memory, for your
   own monitoring or tools.
 - **[User guide](docs/user-guide.en.md)** — for staff at the workplace: the case pages, notes,
-  requests, asking the AI; questions from the road by [mail](docs/user-guide-mail.en.md) and
+  contradictions, requests, asking the AI; questions from the road by [mail](docs/user-guide-mail.en.md) and
   [Telegram](docs/user-guide-telegram.en.md); the
   [mail assistant for Thunderbird](docs/user-guide-mail-assistant.en.md).
 - **In the memory** — the setup places the docs for the AI there, so the AI at every workplace

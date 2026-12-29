@@ -1818,11 +1818,13 @@ TEXTS: dict[str, str] = {
     ),
     "config.structure.office_words": (
         "Solo para la prueba de estructura: avisa de las carpetas con estas palabras en el nombre. "
-        "Aun así se lee todo lo que no está excluido."
+        "Cuenta la palabra entera; con * al final, también toda palabra que empiece así. Aun así "
+        "se lee todo lo que no está excluido."
     ),
     "config.structure.template_words": (
         "Solo para la prueba de estructura: avisa de las carpetas con estas palabras en el nombre. "
-        "Aun así se lee todo lo que no está excluido."
+        "Cuenta la palabra entera; con * al final, también toda palabra que empiece así. Aun así "
+        "se lee todo lo que no está excluido."
     ),
     "config.times.quiet_window_start": (
         "Desde esta hora (0–23) se hace el trabajo pesado en funcionamiento continuo. En el modo "

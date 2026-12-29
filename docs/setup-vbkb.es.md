@@ -154,29 +154,54 @@ Arranca tu agente de IA y dile dónde está el skill de instalación:
 No copias nada: el agente de IA lee el skill allí y, al final de la instalación, lo pone él mismo
 en su carpeta de skills. Repasa contigo:
 
-- las **fuentes de datos** (tantas unidades y carpetas como quieras) y qué carpetas de ellas no se
-  deben leer nunca (expedientes de personal, nóminas, asuntos privados);
+- si quieres **expedientes o solo la búsqueda** (mira
+  [Con o sin expedientes](#con-o-sin-expedientes));
 - la **memoria**, la carpeta de trabajo y la de registros;
+- las **fuentes de datos** (tantas unidades y carpetas como quieras). Antes te pregunta si puede ver los
+  nombres de tus carpetas y archivos. Si dices que no, le describes cómo archivas y ejecutas tú mismo los
+  comandos que muestran nombres;
+- qué **carpetas no se deben leer nunca** (expedientes de personal, nóminas, asuntos privados);
+- la **prueba de estructura**: ¿encaja tu forma de archivar con estos ajustes? (mira
+  [La prueba de estructura](#la-prueba-de-estructura));
 - las **funciones** y los complementos que quieras;
 - el **agente de IA**, el modelo y el presupuesto. Para ello te pide que ejecutes tú mismo dos
   comandos en el terminal (`vbkb ai-agent`, `vbkb ai-quota`), porque allí hacen sus propias
-  preguntas.
+  preguntas;
+- qué contiene el **expediente** y si hay una **fecha límite**: los casos cuyo archivo más reciente es
+  anterior no reciben un expediente por sí solos (mira
+  [Fase 2: Casos antiguos](#fase-2-casos-antiguos)). Cuenta la fecha de modificación del archivo, no el
+  año en el nombre de la carpeta. Comprueba antes que esas fechas sean correctas: al copiar a otro
+  servidor pueden haber cambiado.
 
 Los ajustes los escribe él mismo. Después hace contigo la primera ejecución:
 
-- **Lectura:** lee una vez todos tus documentos. Con un servidor de archivos grande tarda mucho.
-- **Cantidad de trabajo de la IA:** te dice cuántos casos activos prepara primero la IA y cuánto texto
-  es. Tú decides si se empieza con todos esos o primero con menos.
-- **Arrancar el funcionamiento continuo:** esto lo haces tú en el terminal (siguiente sección).
+- **Un caso como prueba:** hace una lista de todas las carpetas y lee un caso. Revisas el resultado
+  con él. En los escaneos, el reconocimiento de texto lee como máximo 30 páginas por archivo. Si no
+  basta, sube el límite (`read.ocr_pages`, en la administración «Páginas por escaneo», en la página
+  «Lectura»; `0` = sin límite). También puedes hacerlo más tarde: entonces solo se vuelven a leer los
+  archivos que quedaron cortados.
+- **Arrancar el funcionamiento continuo:** esto lo haces tú justo después en el terminal (siguiente
+  sección). vbkb lee entonces todo lo demás por sí solo, primero lo más nuevo. Con un servidor de
+  archivos grande tarda varios días, con uno muy grande aún más; no tienes que esperar a que termine. Ya
+  puedes buscar en lo que se ha leído, hacer que algunos casos pasen delante y seguir probando. Instala
+  los puestos de trabajo del personal cuando estés satisfecho.
+- **Skills para los puestos de trabajo:** los pone en la memoria (carpeta `Skills`), con una plantilla
+  para la instalación de los puestos. Con IA lo hace mientras vbkb todavía lee; sin IA, al final.
+- **Cantidad de trabajo de la IA** (solo con IA): la IA está desactivada hasta que digas que sí, y los
+  expedientes pedidos también esperan hasta entonces. No ejecutes antes `vbkb ai-agent`, porque la activa.
+  Vuelve cuando `vbkb ai-run --quota-report`, ejecutado dos veces con una hora de diferencia más o menos,
+  muestre el mismo número en «En curso, aún sin preparar» y entretanto haya subido el número de «Casos
+  archivados» abiertos o, con una fecha límite, el de «solo con texto completo». También es el momento si
+  ninguno de los dos cambia durante medio día y la página de inicio no muestra ninguna avería. Dile
+  entonces al agente de IA «sigue con la instalación»: te dice cuántos casos activos prepara primero la IA
+  y cuánto texto es. Tú decides si se empieza con todos esos, primero con menos o con ninguno.
 - **Un expediente de prueba:** eliges con él un caso pequeño que la IA prepara enseguida. Así ves si
   funciona antes de que le toque a todo lo demás.
 - **¿El equipo duerme?** Si está siempre encendido, todo queda como está. Si duerme a ratos, el agente
   de IA configura contigo el modo de ahorro de energía y te pregunta si vbkb puede despertar el equipo
   (Parte 3, [Funcionamiento continuo, modo de ahorro de energía](#funcionamiento-continuo-modo-de-ahorro-de-energía)).
 
-Al final pone en la memoria (carpeta `Skills`) los skills para los puestos de trabajo y una plantilla
-para su instalación. Pregúntale sin problema por el camino qué significa un ajuste o qué te
-recomienda.
+Pregúntale sin problema por el camino qué significa un ajuste o qué te recomienda.
 
 **Los recursos compartidos de red reciben una letra de unidad (Windows).** Claude Code pregunta
 antes de cada lectura de una ruta `\\servidor\recurso`, y las sesiones de IA del equipo de escaneo
@@ -186,11 +211,42 @@ y pone un acceso directo `vbkb - connect X` en la carpeta de inicio, que vuelve 
 unidad en cada inicio de sesión. Si la letra ya la ocupa otro recurso compartido, la instalación
 se detiene.
 
+### Con o sin expedientes
+
+Los expedientes merecen la pena si tienes de verdad muchos casos y tus carpetas están bien ordenadas. Si
+no, quédate solo con la búsqueda: entonces cada carpeta del primer nivel es una **carpeta libre**. Se puede
+buscar en su texto, pero no recibe un expediente. Para eso el equipo de escaneo no necesita IA ni
+presupuesto. También puedes usar las dos cosas a la vez, una por unidad.
+
+Si no lo tienes claro, empieza con la búsqueda. Los expedientes los puedes añadir más tarde; dile entonces
+al agente de IA del equipo de escaneo para qué unidad los quieres. vbkb vuelve a leer esa unidad.
+
+**Carpetas antiguas sin número:** si vbkb reconoce tus casos por el número en el nombre de la carpeta, por
+defecto **no** lee las carpetas sin número; solo avisa de ellas la conciliación nocturna. Si quieres poder
+buscar en ellas, díselo al agente de IA durante la instalación. Él pone «Carpetas sin número» en `general` y
+crea una fuente de datos para carpetas libres («Solo texto, sin expediente»). Hacen falta las dos cosas
+juntas.
+
+### La prueba de estructura
+
+La prueba de estructura muestra, **antes** de leer nada, qué faltaría o se leería mal: por ejemplo, archivos
+sueltos junto a los casos o una carpeta de archivo que contaría como un único caso. Solo lee los nombres de
+las carpetas y los archivos y no cambia nada en ellos.
+
+Durante la instalación, el agente de IA la hace contigo. Más tarde, por ejemplo si reorganizas tus carpetas,
+dile en el equipo de escaneo: «Haz la prueba de estructura». A mano, el comando es `vbkb structure`. Repasa
+los avisos con él: algunos se resuelven con un ajuste; las carpetas mal archivadas las mueves tú mismo. Una
+sospecha también puede ser falsa. Repite la prueba hasta que ponga «Todo está explicado» o sepas que el
+resto está así a propósito.
+
+> **La prueba de estructura no reconoce las carpetas confidenciales.** Lo que no se debe leer nunca lo tienes que indicar tú mismo, y antes de la primera lectura.
+
 ## Funcionamiento continuo
 
 Durante la primera ejecución, el agente de IA te pide que arranques tú mismo el funcionamiento
 continuo en la carpeta del código. El script solo muestra el agente de IA y el presupuesto y no
-pregunta nada. Puedes cambiar ambos en cualquier momento con `vbkb ai-agent` y `vbkb ai-quota`.
+pregunta nada; mientras la IA espera tu sí, no muestra ningún agente de IA configurado. Después puedes
+cambiar ambos en cualquier momento con `vbkb ai-agent` y `vbkb ai-quota`.
 
 ### Linux
 
@@ -249,6 +305,17 @@ A partir de ahí, los skills llegan solos desde la memoria: opencode los lee dir
 en cada arranque, Claude Code los recoge mediante la sincronización en cada arranque, incluido el
 propio skill de instalación.
 
+**Con Claude Code recomendamos el modo automático.** Claude Code comprueba entonces él mismo la mayoría de
+los pasos, en lugar de preguntar antes de cada uno, y casi siempre registra las notas y las contradicciones sin
+interrumpirte. Para el trabajo normal de oficina es lo adecuado; si tienes que aprobar tú cada paso, deja que
+siga preguntando. Recibes menos preguntas, pero no es una garantía. La instalación no lo activa, eso lo haces
+tú:
+
+- **Aplicación de escritorio:** con el selector de modo debajo del campo de texto.
+- **Terminal:** con Mayús+Tab.
+
+Si no aparece, puede que lo haya desactivado quien administra tu cuenta de Claude.
+
 ## Asistente de correo para Thunderbird, si lo quieres
 
 Con el asistente de correo, la IA trabaja con los correos de Thunderbird. Un botón en el correo abre una
@@ -285,6 +352,78 @@ modo de ahorro de energía».
 
 # Parte 3 – En funcionamiento
 
+## La puesta en marcha en tres fases
+
+Cada caso pasa por dos pasos: primero el equipo de escaneo **lee** sus documentos; después la **IA** escribe
+el expediente a partir de lo leído. El equipo suele terminar de leer en varios días; si tienes muchos
+documentos, la IA necesita meses para los expedientes. Por eso puedes buscar en el texto completo de un caso mucho antes de
+que tenga un expediente.
+
+| Fase | Qué ocurre | Cuánto dura |
+|---|---|---|
+| **1. Lectura** | El equipo de escaneo lee todos los documentos, primero lo más nuevo. La IA ya prepara los casos activos. | varios días con un servidor de archivos grande, aún más con uno muy grande |
+| **2. Casos antiguos** | Todo está leído y el personal trabaja con ello. La IA escribe poco a poco los expedientes de los casos inactivos. | de semanas a muchos meses, según la cantidad y la cuota de IA |
+| **3. Día a día** | Los casos antiguos están terminados. Solo se añade lo que cambia cada día. | de forma permanente |
+
+Si solo tienes carpetas libres y ningún caso, la fase 2 no existe: después de la lectura empieza el día a día.
+
+**El expediente y el texto completo** tienen tareas distintas. El expediente te da la visión general de un
+caso, y la IA responde a las preguntas sobre todos los casos a partir de los expedientes. El texto completo
+sirve para trabajar en un caso que ya conoces; en los textos de todos los casos, la IA solo busca si estás de
+acuerdo. Si alguien necesita antes el expediente de un caso inactivo, se lo dice a su IA: «Crea un
+expediente para el 1234».
+
+### Fase 1: Lectura
+
+Deja que el equipo trabaje día y noche. La lectura funciona de todos modos las 24 horas. La IA, en cambio,
+espera por defecto a la noche y al fin de semana. Mientras nadie trabaje todavía con la memoria, no hace
+falta que espere: cambia al modo de ahorro de energía
+([Cambiar al modo de ahorro de energía](#cambiar-al-modo-de-ahorro-de-energía)) y la IA trabajará también de
+día. Mientras haya algo que hacer, el equipo sigue despierto. En esta fase, eso vale también si tienes
+muchísimos documentos; si lo dejas así después, lo decides en la fase 2.
+
+La fase está **terminada** cuando, en el informe de la conciliación nocturna, la línea «Servidor» dice «aún
+sin importar 0 carpetas». Si durante varias noches aparece allí el mismo número pequeño, esas carpetas no se
+pueden leer. Pregunta al agente de IA del equipo de escaneo: «¿Está todo leído, y qué pasa con el resto?»
+
+### Fase 2: Casos antiguos
+
+Ahora el personal trabaja con la memoria y, al mismo tiempo, la IA va preparando los casos inactivos. El
+programa los llama «casos archivados». La rapidez depende de la cuota de IA.
+
+**Nuestra recomendación para empresas con Claude: una suscripción propia solo para el equipo de escaneo.**
+Así el personal y el equipo de escaneo no se quitan nada, y este puede aprovechar casi toda su cuota.
+
+**Si los dos comparten una suscripción,** da a los casos archivados un horario propio en el que nadie
+trabaje, y partes pequeñas:
+
+| Qué | En la administración | Ajuste |
+|---|---|---|
+| Horario para los casos archivados | página «Horarios de funcionamiento» | `times.legacy_window_start`, `times.legacy_window_end` |
+| Días en los que funcionan las 24 horas; solo tiene efecto junto con un horario propio | página «Horarios de funcionamiento» | `times.legacy_rest_days` |
+| Límites con una suscripción de Claude | página «Freno» | `quota_brake.legacy_share_5h`, `quota_brake.legacy_share_day`, `quota_brake.legacy_week_limit` |
+| Límites con un presupuesto en dólares | página «Límite de costes» | `quota_budget.legacy_share_day`, `quota_budget.legacy_month_limit` |
+
+No hay un ajuste perfecto de antemano. Un ejemplo: los casos archivados empiezan a las 19:00, alguien trabaja
+por una vez hasta las 22:00 y a las 21:00 se le ha agotado la ventana de 5 horas. Si ha sido el equipo de
+escaneo, lo muestra `vbkb ai-run --quota-report`. En ese caso, haz que los casos archivados empiecen más
+tarde o baja su parte de la ventana de 5 horas.
+
+**No todos los casos antiguos necesitan un expediente.** Con una fecha límite (`ai.legacy_prepare_from`), la
+IA no prepara por sí sola los casos inactivos cuyo archivo más reciente es anterior. Se puede seguir buscando
+en su texto completo, pero no aparecen en la búsqueda en todos los casos. Aun así reciben un expediente si un
+archivo se modifica en la fecha límite o después, o si alguien lo pide.
+
+La fase está **terminada** cuando `vbkb ai-run --quota-report` muestra «nada abierto» en la línea «Casos
+archivados». Hasta entonces, la línea dice cuántos quedan abiertos y cuándo estarán terminados más o menos.
+
+### Fase 3: Día a día
+
+El equipo de escaneo ya solo lee lo que es nuevo o ha cambiado, y la IA mantiene al día los expedientes. Para
+eso normalmente ya no necesita una suscripción propia. Si vuelve a compartir una con el personal, pon otra
+vez los límites de los casos archivados en partes pequeñas. El modo de ahorro de energía puede quedarse: el
+equipo duerme cuando no hay nada que hacer.
+
 ## La administración en el navegador
 
 En la página de administración ves si el equipo de escaneo funciona, y allí cambias tú mismo casi todos
@@ -307,7 +446,9 @@ IA. A la izquierda ves la estructura en forma de árbol; a la derecha cambias el
 «fragmento» es una parte del expediente sobre un tema, que la IA escribe siguiendo una instrucción propia.
 
 - **Empezar con una plantilla:** en «Plantillas» puedes usar una estructura completa o fragmentos sueltos. Una
-  estructura completa sustituye tus secciones, campos de cabecera y listas de valores.
+  estructura completa sustituye tus secciones, campos de cabecera y listas de valores; la lista de partes se
+  conserva. También trae palabras clave, que se añaden a las tuyas, y un texto para «Qué contradicciones se
+  muestran». La página solo usa ese texto si tu campo está vacío.
 - **Añadir algo propio:** «Fragmento nuevo» te lleva en cinco pasos desde la pregunta que debe responder el
   expediente hasta el lugar en la página del caso.
 - **Comprobar los patrones de búsqueda:** para la fecha, el código postal y la dirección de correo, «Probarlo
@@ -323,6 +464,19 @@ y guarda. Eso también consume cuota de IA, y mucha si tienes muchos expedientes
 
 Hasta que la IA haya vuelto a escribir un expediente, allí se queda el texto anterior. Solo si ya no encaja en
 la estructura cambiada, en ese lugar pone «aún sin registrar».
+
+**Lo que importa en tu empresa:** así se llama un apartado de la página «Expediente», en el árbol, debajo de
+«Cómo lee la IA los documentos». Aquí le dices a la IA qué es lo importante en tus documentos:
+
+| Campo | Qué escribes | Qué provoca un cambio |
+|---|---|---|
+| «Palabras clave» | palabras sueltas que caracterizan un caso, por ejemplo «plazo» o «rescisión». La IA recibe los pasajes de los documentos largos en los que aparecen | La IA vuelve a leer los documentos clave largos y completa los datos clave. Los textos terminados de los expedientes se quedan hasta que vuelvas a rellenar la parte |
+| «Qué contradicciones se muestran» | con tus propias frases, qué contradicciones entre documentos cuentan y cuáles no, por ejemplo «importes solo a partir de 100 euros de diferencia». Vacío significa que se muestran todas | La IA vuelve a clasificar las contradicciones abiertas, sin leer documentos. Hasta entonces se ven todas las abiertas |
+| «Indicaciones para leer los documentos» | particularidades de tu empresa, por ejemplo qué significa una abreviatura | **La IA vuelve a leer todos los documentos. Eso consume mucha cuota de IA** |
+| «Indicaciones para escribir el expediente» | cómo debe redactar la IA y en qué debe fijarse | vale para los expedientes que se escriban después |
+
+En un caso grande, no todos los documentos clave caben en una sesión de IA. Entonces la IA necesita varias y,
+hasta que termina, en la página del caso pone «Documentos desde … aún no importados».
 
 **Copias de seguridad:** en la página «Copias de seguridad», «Crear copia de seguridad» conserva el
 estado actual de los ajustes y «Restaurar» lo recupera; antes ves qué va a cambiar. No incluyen
@@ -345,11 +499,18 @@ Díselo al agente de IA del equipo de escaneo, por ejemplo «incluye también la
 Registra la fuente y vuelve a publicar los skills. Después di otra vez «instala este puesto de
 trabajo» en cada puesto de trabajo; solo pregunta por la ruta de la nueva fuente.
 
+También aquí el agente de IA hace primero la [prueba de estructura](#la-prueba-de-estructura). Dile antes qué
+carpetas no se deben leer nunca.
+
 ## Excluir carpetas
 
 Los expedientes de personal, las nóminas y otras carpetas privadas no deberían leerse nunca. Dile
 al agente de IA del equipo de escaneo qué carpetas se quedan fuera, por ejemplo «no leas nunca la
 carpeta Personal». Los archivos de esas carpetas tampoco se envían por correo ni por Telegram.
+
+**El bloqueo vale para el equipo de escaneo, no para la IA del puesto de trabajo.** Esa IA puede abrir
+cualquier archivo que pueda abrir en el servidor la persona que ha iniciado sesión. Por eso, protege siempre
+las carpetas confidenciales también con los permisos de acceso del servidor.
 
 Excluye esas carpetas antes de que el equipo de escaneo las lea. Un bloqueo solo afecta a lo que se lea
 después, también si lo pones en la administración, en «Carpetas excluidas»: lo que la IA ya ha escrito en un
@@ -369,20 +530,22 @@ continuo».
 | | Funcionamiento continuo (por defecto) | Modo de ahorro de energía |
 |---|---|---|
 | El equipo | está siempre encendido | puede dormir, vbkb lo despierta a horas fijas |
-| Trabajo pesado: llenar y actualizar expedientes, pasada completa, texto completo | en la ventana de reposo: de noche de 22:00 a 06:00, y todo el día los sábados y domingos | enseguida, en cuanto el equipo está despierto |
+| Leer documentos nuevos y modificados | en cualquier momento; en los casos y las carpetas libres que llevan más de siete días sin cambios, una parte solo en la pasada completa diaria | en cuanto el equipo está despierto; en las carpetas sin cambios recientes, una parte solo en la pasada completa diaria |
+| Trabajo pesado: llenar y actualizar expedientes, pasada completa diaria | en la ventana de reposo: de noche de 22:00 a 06:00, y todo el día los sábados y domingos | enseguida, en cuanto el equipo está despierto |
 | Peticiones y preguntas desde fuera | en cualquier momento | en cuanto el equipo está despierto |
 
 En el modo de ahorro de energía, a la IA ya solo la frenan el presupuesto o la suscripción y, si lo has
 puesto, un horario propio de los casos archivados. Con una suscripción de Claude, ten en cuenta que las
 ventanas de la suscripción se reparten entre el equipo de escaneo y tú, y su trabajo cae entonces en tu
-horario de trabajo. Si tienes muchísimos documentos y cada día llega muchísimo material nuevo, quédate
-en el funcionamiento continuo. Cuánto queda abierto lo muestra `vbkb ai-run --quota-report`:
+horario de trabajo. En cuanto el personal trabaje con la memoria, el funcionamiento continuo es la mejor
+opción si tienes muchísimos documentos y cada día llega muchísimo material nuevo. Cuánto queda abierto lo
+muestra `vbkb ai-run --quota-report`:
 
 | Línea | Qué cuenta |
 |---|---|
 | «En curso, aún sin preparar» | casos con cambios en los últimos siete días que la IA no ha llenado nunca, y cuánto texto es; van primero |
 | «Por completar» | expedientes a los que, después de llenarlos por primera vez, aún les faltan partes o en los que hay partes que se deben volver a escribir |
-| «Casos archivados» | casos sin cambios en los últimos siete días: cargados, abiertos y cuándo estarán terminados más o menos; «nada abierto» significa que todos se han llenado una vez |
+| «Casos archivados» | casos sin cambios en los últimos siete días: cargados, abiertos y cuándo estarán terminados más o menos; «nada abierto» significa que todos se han llenado una vez. Con una fecha límite, también dice cuántos están «solo con texto completo» |
 
 ### Cambiar al modo de ahorro de energía
 
@@ -601,12 +764,34 @@ todos los expedientes terminados. Eso consume cuota de IA.
 Si después la memoria está en otro lugar, di otra vez «instala este puesto de trabajo» en cada puesto de
 trabajo e indica la ruta nueva.
 
+## Trasladar el servidor de archivos
+
+Si tus documentos pasan a otro servidor, planifica el traslado a mano. **Conserva el servidor antiguo hasta
+que todo funcione con el nuevo.**
+
+1. **Pon al día la lista de bloqueos** (página «Fuentes de datos», «Carpetas bloqueadas»). Las carpetas que
+   han cambiado de nombre o de lugar desde que las bloqueaste, o que solo están registradas con su
+   identificador, el equipo de escaneo no las reconoce en el lugar nuevo y las leería.
+2. **Copia con las fechas de modificación de las carpetas**, mientras nadie trabaje en ellas: en Linux con
+   `rsync -a`, en Windows con `robocopy <antiguo> <nuevo> /E /DCOPY:DAT`, no con `xcopy`. Los permisos de
+   acceso los configuras tú mismo en el servidor nuevo.
+3. **Cambia la ruta**: página «Fuentes de datos», «Unidades en este equipo». Los nombres y la organización de
+   las carpetas que hay debajo se quedan igual.
+4. **Espera una noche antes de que alguien vuelva a trabajar en las carpetas.** Durante esa noche, el equipo
+   de escaneo memoriza las carpetas en el lugar nuevo.
+
+Si no copias las fechas o se vuelve a trabajar demasiado pronto, puede que algunos casos reciban un
+expediente nuevo y vacío. Tus notas siguen entonces en el antiguo.
+
+Si la ruta también ha cambiado en los puestos de trabajo, di allí otra vez «instala este puesto de trabajo».
+
 ## Comandos del día a día
 
 | Comando | Qué hace |
 |---|---|
 | `vbkb admin` | Abrir la administración en el navegador |
 | `vbkb check` | Comprueba la configuración, los complementos, el conector de IA, los programas y los lugares; no cambia nada |
+| `vbkb structure` | La prueba de estructura: antes de la primera lectura o después de reorganizar tus carpetas, muestra qué faltaría o se leería mal. Solo lee nombres; el informe completo está en la carpeta de trabajo (`--report <archivo>`: en otro lugar) |
 | `vbkb run --case <n.º>` / `--sweep` / `--poll` | Leer a mano: un caso, todos, o solo lo nuevo y lo cambiado |
 | `vbkb ai-run --once` / `--quota-report` | Una ronda de IA / mostrar el presupuesto o la cuota |
 | `vbkb ai-agent` | Elegir el agente de IA y, con opencode, el modelo (`--show`: solo mostrar) |

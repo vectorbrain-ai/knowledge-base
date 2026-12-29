@@ -7,7 +7,7 @@ description: 'Moves one case or free folder to the front of the queue of the vbk
 
 The scan machine reads every new or changed case whole by itself; where the company uses the AI part of
 vbkb, the AI then writes the dossiers, one after the other. With a large stock the reading is through after
-weeks, the dossiers of old cases only after months, or never if the company set a cutoff date. This
+several days, with a very large one later, the dossiers of old cases only after months, or never if the company set a cutoff date. This
 skill moves one case to the front. There are two requests:
 
 | Request | For | What happens |

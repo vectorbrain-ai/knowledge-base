@@ -80,9 +80,10 @@ Beides läuft gut nebeneinander: Paperless für die Belege, vbkb für die Projek
 
 Damit ist vbkb eher vergleichbar: Auch dort beantwortet eine KI Fragen aus den Unterlagen der Firma.
 Copilot ist für Daten gemacht, die in der Microsoft-Cloud liegen. **vbkb** erschließt den gewachsenen
-Dateiserver dort, wo er steht, ohne Umzug, und legt zu jedem Vorgang von selbst eine Akte an. Für
-diese Aufgabe kann es Copilot ersetzen. Für Besprechungen und das Arbeiten in Word tut es das nicht,
-bei Mails hilft es bisher nur in Thunderbird, und Rechte je Person kennt es noch nicht.
+Dateiserver dort, wo er steht, ohne Umzug, und legt zu jedem Vorgang von selbst eine Akte an, auf
+Wunsch nur für Vorgänge ab einem Stichtag. Für diese Aufgabe kann es Copilot ersetzen. Für
+Besprechungen und das Arbeiten in Word tut es das nicht, bei Mails hilft es bisher nur in
+Thunderbird, und Rechte je Person kennt es noch nicht.
 
 - **Frei und offen.** Der Quelltext liegt offen, das Programm kostet nichts, auch nicht je
   Mitarbeiter. Bezahlt wird nur die KI, die Sie wählen.
@@ -100,10 +101,12 @@ Telegram darauf zu.
   Ablage, gleiche Gewohnheiten, keine Übernahme. Öffnen Sie Ihre KI daneben und arbeiten Sie
   sofort mit Ihren Dokumenten.
 - **Einmal gelesen, bereit für jede Frage.** Jedes Dokument, auch Scans, wird einmal gelesen und
-  als einfacher Text abgelegt — und wo Ihre Ordner nach Vorgängen geschnitten sind, auch als Akte
-  je Vorgang. Ihre KI sucht in fertigem Text, statt
-  bei jeder Frage wieder PDFs zu öffnen — schneller, günstiger, und sie findet, was in einem Scan
-  verborgen bleibt.
+  als einfacher Text abgelegt, und erst dann wieder gelesen, wenn es sich ändert. Wo Ihre Ordner nach
+  Vorgängen geschnitten sind, schreibt die KI danach eine Akte nach der anderen; der Text eines
+  Vorgangs ist schon durchsuchbar, lange bevor seine Akte fertig ist. Wie lange das dauert, steht in
+  [Die Einführung in drei Phasen](docs/setup-vbkb.de.md#die-einführung-in-drei-phasen). Ihre KI sucht
+  in fertigem Text, statt bei jeder Frage wieder PDFs zu öffnen — schneller, günstiger, und sie
+  findet, was in einem Scan verborgen bleibt.
 - **Alles in einem Paket.** Lesen an Ort und Stelle, eine Akte je Vorgang und Zugriff von
   unterwegs per Mail und Telegram — Originale zurückgeschickt, Dokumente in den richtigen Ordner
   abgelegt — in einem Dienst auf einem Rechner.
@@ -125,10 +128,15 @@ Telegram darauf zu.
   keine Übernahme, kein Hochladen — Ihre Ordner bleiben maßgeblich.
 - **Läuft überall.** Ein PC, ein Heimserver oder der Dateiserver der Firma, Windows oder Linux.
   Derselbe Dienst für eine Person oder ein ganzes Büro.
+- **Ein Test vor dem ersten Einlesen.** Der Strukturtest sieht sich nur die Namen Ihrer Ordner und
+  Dateien an und sagt Ihnen, was fehlen oder falsch gelesen würde.
 - **Eine Akte je Vorgang.** Eckdaten, Beteiligte, Termine, Beträge, offene Punkte und ein
-  Dokumentindex; Widersprüche zwischen Dokumenten werden benannt.
-- **Liest fast alles.** PDFs samt Scans (Texterkennung), Word, Excel, alte Office-Dateien, Mails
-  und Archive.
+  Dokumentindex.
+- **Zeigt Widersprüche.** Fällt der KI auf, dass Dokumente sich widersprechen, zeigt die
+  Vorgangsseite beide Werte und woher sie stammen. Sie sagen Ihrer KI, was gilt, und die Sache ist
+  geklärt. In der Verwaltung legen Sie in eigenen Sätzen fest, welche Widersprüche angezeigt werden.
+- **Liest fast alles.** PDFs samt Scans (Texterkennung, bis zu 30 gescannte Seiten je Datei, wenn Sie
+  die Grenze nicht erhöhen), Word, Excel, alte Office-Dateien, Mails und Archive.
 - **Schlichte Dateien, jede KI.** Das Gedächtnis ist Markdown und schlichtes HTML: Startseite,
   Vorgangsseiten, Volltextsuche. Jede KI am Arbeitsplatz kann es lesen, und Sie auch.
 - **Bearbeiten Sie Ihre Mails damit.** Freiwillig, für Thunderbird: Ein Klick legt eine Mail oder ihre
@@ -171,8 +179,9 @@ Es passt **nicht** zu einem Ordner, in dem mehrere laufende Sachen durcheinander
 Mandantenordner mit vier Verfahren. Das Programm läuft, aber die Akte wird falsch: ältere gültige
 Werte werden verdrängt, und es tauchen Widersprüche auf, die keine sind.
 
-Ordner ohne Vorgangsnummer werden trotzdem gelesen (Ordnerseiten, Dokumentindex, Volltext), nur
-ohne Akte. Wofür welcher dieser Ordner da ist, erklären Sie Ihrer KI selbst.
+Auch Ordner ohne Vorgangsnummer können gelesen werden (Ordnerseiten, Dokumentindex, Volltext), nur
+ohne Akte; das legen Sie bei der Einrichtung fest. Wofür welcher dieser Ordner da
+ist, erklären Sie Ihrer KI selbst.
 
 ## Zwei Arten der Einrichtung
 
@@ -248,7 +257,7 @@ Außer der Einrichtungsanleitung und der Anleitung für Mitarbeiter ist die Doku
 - **[Memory interface](docs/memory-interface.md)** — Orte und Formate im Gedächtnis, für eigene
   Überwachung oder Werkzeuge.
 - **[Anleitung für Mitarbeiter](docs/user-guide.de.md)** — für den Arbeitsplatz: Vorgangsseiten,
-  Notizen, Anfragen, die KI fragen; Fragen von unterwegs per [Mail](docs/user-guide-mail.de.md)
+  Notizen, Widersprüche, Anfragen, die KI fragen; Fragen von unterwegs per [Mail](docs/user-guide-mail.de.md)
   und [Telegram](docs/user-guide-telegram.de.md); der
   [Mailassistent für Thunderbird](docs/user-guide-mail-assistant.de.md).
 - **Im Gedächtnis** — die Einrichtung legt die Doku dort ab, damit die KI an jedem Arbeitsplatz

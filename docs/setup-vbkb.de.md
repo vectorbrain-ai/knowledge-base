@@ -151,21 +151,33 @@ Starten Sie Ihren KI-Agenten und sagen Sie ihm, wo der Einrichtungsskill liegt:
 Kopieren müssen Sie nichts: Der KI-Agent liest den Skill dort und legt ihn am Ende der Einrichtung
 selbst in sein Skill-Verzeichnis. Er geht mit Ihnen durch:
 
-- die **Datenquellen** — beliebig viele Laufwerke und Ordner — und welche Ordner darin nie gelesen
-  werden dürfen (Personalakten, Lohn, Privates);
+- ob Sie **Akten oder nur die Suche** wollen (siehe [Mit oder ohne Akten](#mit-oder-ohne-akten));
 - das **Gedächtnis**, den Arbeits- und den Log-Ordner;
+- die **Datenquellen** — beliebig viele Laufwerke und Ordner. Vorher fragt er, ob er die Namen Ihrer
+  Ordner und Dateien sehen darf. Sagen Sie Nein, beschreiben Sie ihm Ihre Ablage und führen Befehle, die
+  Namen zeigen, selbst aus;
+- welche **Ordner nie gelesen** werden dürfen (Personalakten, Lohn, Privates);
+- den **Strukturtest**: Passt Ihre Ablage zu diesen Einstellungen? (siehe
+  [Der Strukturtest](#der-strukturtest));
 - die **Funktionen** und die Zusatzmodule, die Sie wollen;
 - den **KI-Agenten**, das Modell und das Budget. Dafür bittet er Sie, zwei Befehle selbst im
   Terminal auszuführen (`vbkb ai-agent`, `vbkb ai-quota`), weil sie dort ihre eigenen Fragen
-  stellen.
+  stellen;
+- was in der **Akte** steht, und ob es einen **Stichtag** gibt: Vorgänge, deren neueste Datei älter ist,
+  bekommen von selbst keine Akte (siehe [Phase 2: Altbestand](#phase-2-altbestand)). Es zählt das
+  Änderungsdatum der Datei, nicht das Jahr im Ordnernamen. Sehen Sie vorher nach, ob diese Daten stimmen:
+  Beim Kopieren auf einen anderen Server können sie neu gesetzt worden sein.
 
 Die Einstellungen schreibt er dabei selbst. Danach macht er mit Ihnen den ersten Lauf:
 
 - **Ein Vorgang als Test:** Er listet alle Ordner auf und liest einen Vorgang ein. Das Ergebnis sehen
-  Sie sich zusammen an.
+  Sie sich zusammen an. Bei Scans liest die Texterkennung höchstens 30 Seiten je Datei. Reicht das
+  nicht, erhöhen Sie die Grenze (`read.ocr_pages`, in der Verwaltung „Seiten je Scan“ auf der Seite
+  „Einlesen“; `0` = ohne Grenze). Das geht auch später: Neu gelesen werden dann nur die Dateien, die
+  abgeschnitten waren.
 - **Dauerbetrieb starten:** Das machen Sie gleich danach selbst im Terminal (nächster Abschnitt).
   vbkb liest dann alles Übrige von selbst ein, das Neueste zuerst. Bei einem großen Dateiserver dauert
-  das Tage; warten müssen Sie darauf nicht. Sie können schon durchsuchen, was gelesen ist, einzelne
+  das mehrere Tage, bei einem sehr großen auch länger; warten müssen Sie darauf nicht. Sie können schon durchsuchen, was gelesen ist, einzelne
   Vorgänge vorziehen lassen und weiter testen. Die Arbeitsplätze der Mitarbeiter richten Sie ein,
   wenn Sie zufrieden sind.
 - **Skills für die Arbeitsplätze:** Er legt sie mit einer Vorlage für deren Einrichtung ins Gedächtnis
@@ -174,7 +186,7 @@ Die Einstellungen schreibt er dabei selbst. Danach macht er mit Ihnen den ersten
   warten so lange. Starten Sie bis dahin `vbkb ai-agent` nicht, das schaltet sie ein. Kommen Sie
   wieder, sobald `vbkb ai-run --quota-report` im Abstand von etwa einer Stunde zweimal dieselbe Zahl
   unter „Laufend, noch nicht aufbereitet“ zeigt und die Zahl der offenen „Archive“ dazwischen
-  gestiegen ist. Auch wenn sich einen halben Tag lang beides nicht ändert und die Startseite keine
+  gestiegen ist, mit einem Stichtag auch die Zahl bei „nur Volltext“. Auch wenn sich einen halben Tag lang beides nicht ändert und die Startseite keine
   Störung zeigt, ist es so weit. Sagen Sie dem KI-Agenten dann „mach mit der Einrichtung weiter“: Er
   nennt Ihnen, wie viele laufende Vorgänge die KI zuerst aufbereitet und wie viel Text das ist. Sie
   sagen, ob es mit so vielen losgehen soll, erst mit weniger oder gar nicht.
@@ -193,6 +205,36 @@ einen Laufwerksbuchstaben: einen, der schon dorthin zeigt, sonst verbindet sie d
 Ihrem Ja) und legt eine Verknüpfung `vbkb - connect X` in den Autostart-Ordner, die das Laufwerk bei
 jeder Anmeldung neu verbindet. Ist der Buchstabe schon mit einer anderen Freigabe belegt, hält die
 Einrichtung an.
+
+### Mit oder ohne Akten
+
+Akten lohnen sich, wenn Sie wirklich viele Vorgänge haben und Ihre Ordner sauber sortiert sind. Sonst
+nehmen Sie nur die Suche: Dann ist jeder Ordner der ersten Ebene ein **freier Ordner**. Sein Text ist
+durchsuchbar, eine Akte bekommt er nicht. Dafür braucht der Scan-Rechner keine KI und kein Budget. Beides
+geht auch nebeneinander, je Laufwerk eines.
+
+Sind Sie unsicher, fangen Sie mit der Suche an. Akten können Sie später dazunehmen; sagen Sie dem
+KI-Agenten auf dem Scan-Rechner dann, für welches Laufwerk Sie Akten wollen. vbkb liest dieses Laufwerk
+dafür neu ein.
+
+**Alte Ordner ohne Nummer:** Erkennt vbkb Ihre Vorgänge an der Nummer im Ordnernamen, liest es Ordner ohne
+Nummer in der Vorgabe **nicht**; nur der nächtliche Abgleich meldet sie. Sollen sie durchsuchbar sein, sagen
+Sie das dem KI-Agenten bei der Einrichtung. Er stellt „Ordner ohne Nummer“ auf `general` und legt eine
+Datenquelle für freie Ordner an („Nur Text, keine Akte“). Beides zusammen ist nötig.
+
+### Der Strukturtest
+
+Der Strukturtest zeigt, **bevor** etwas eingelesen wird, was fehlen oder falsch gelesen würde: etwa lose
+Dateien neben den Vorgängen oder ein Archivordner, der als ein einziger Vorgang gälte. Er liest nur die Namen
+von Ordnern und Dateien und ändert an Ihrer Ablage nichts.
+
+Bei der Einrichtung macht ihn der KI-Agent mit Ihnen. Später, etwa wenn Sie Ihre Ablage umbauen, sagen Sie
+ihm auf dem Scan-Rechner: „Mach den Strukturtest“. Von Hand heißt der Befehl `vbkb structure`. Gehen Sie die
+Meldungen gemeinsam durch: Manches löst eine Einstellung, falsch abgelegte Ordner verschieben Sie selbst.
+Ein Verdacht kann auch falsch sein. Wiederholen Sie den Test, bis „Alles erklärt“ dasteht oder Sie wissen,
+dass der Rest so gewollt ist.
+
+> **Der Strukturtest erkennt keine vertraulichen Ordner.** Was nie gelesen werden darf, müssen Sie selbst nennen, und zwar vor dem ersten Einlesen.
 
 ## Dauerbetrieb
 
@@ -253,6 +295,16 @@ schon ein eigenes Gedächtnis haben, und legt die Ordner `Input`, `Output`, `Scr
 Danach kommen die Skills von selbst aus dem Gedächtnis: opencode liest sie bei jedem Start direkt
 dort, Claude Code holt sie bei jedem Start über den Abgleich — auch den Einrichtungsskill selbst.
 
+**Mit Claude Code empfehlen wir den Automatikmodus.** Claude Code prüft die meisten Schritte dann selbst,
+statt vor jedem zu fragen, und trägt Notizen und Widersprüche meist ohne Unterbrechung ein. Für die normale
+Büroarbeit ist das richtig; wer jeden Schritt selbst freigeben muss, bleibt beim Nachfragen. Es gibt dann
+weniger Rückfragen, eine Garantie ist es nicht. Die Einrichtung schaltet ihn nicht ein, das machen Sie:
+
+- **Desktop-App:** mit der Modus-Auswahl unter dem Eingabefeld.
+- **Terminal:** mit Umschalt+Tab.
+
+Wird er nicht angeboten, kann ihn die Verwaltung Ihres Claude-Kontos abgeschaltet haben.
+
 ## Mailassistent für Thunderbird, auf Wunsch
 
 Mit dem Mailassistenten bearbeitet die KI Mails aus Thunderbird. Ein Knopf an der Mail öffnet ein kleines
@@ -287,6 +339,77 @@ Soll der Rechner nachts schlafen, lesen Sie in Teil 3 „Dauerbetrieb, Energiesp
 
 # Teil 3 – Im Betrieb
 
+## Die Einführung in drei Phasen
+
+Jeder Vorgang geht durch zwei Schritte: Zuerst **liest** der Scan-Rechner seine Dokumente, danach schreibt
+die **KI** aus dem Gelesenen die Akte. Mit dem Lesen ist der Rechner meist nach mehreren Tagen durch, die KI braucht für
+die Akten eines großen Bestands Monate. Ein Vorgang lässt sich also schon im vollen Text durchsuchen, lange
+bevor er eine Akte hat.
+
+| Phase | Was geschieht | Wie lange |
+|---|---|---|
+| **1. Lesen** | Der Scan-Rechner liest den ganzen Bestand, das Neueste zuerst. Die KI bereitet schon die laufenden Vorgänge auf. | bei einem großen Dateiserver mehrere Tage, bei einem sehr großen auch länger |
+| **2. Altbestand** | Alles ist gelesen, die Mitarbeiter arbeiten damit. Die KI schreibt nach und nach die Akten der ruhenden Vorgänge. | je nach Menge und KI-Kontingent Wochen bis viele Monate |
+| **3. Alltag** | Der Altbestand ist fertig. Es kommt nur noch dazu, was sich täglich ändert. | auf Dauer |
+
+Haben Sie nur freie Ordner und keine Vorgänge, entfällt Phase 2: Nach dem Lesen beginnt der Alltag.
+
+**Akte und voller Text** haben verschiedene Aufgaben. Die Akte gibt den Überblick über einen Vorgang, und
+Fragen über alle Vorgänge beantwortet die KI aus den Akten. Der volle Text ist für die Arbeit an einem
+Vorgang da, den Sie schon kennen; in den Texten aller Vorgänge sucht die KI nur, wenn Sie zustimmen. Braucht
+jemand die Akte eines ruhenden Vorgangs früher, sagt er seiner KI: „Erzeuge eine Akte für 1234“.
+
+### Phase 1: Lesen
+
+Lassen Sie den Rechner Tag und Nacht arbeiten. Gelesen wird ohnehin rund um die Uhr. Die KI wartet dagegen
+in der Vorgabe auf die Nacht und das Wochenende. Solange noch niemand mit dem Gedächtnis arbeitet, muss sie
+das nicht: Stellen Sie auf den Energiesparmodus um
+([Auf Energiesparmodus umstellen](#auf-energiesparmodus-umstellen)), dann arbeitet auch sie am Tag. Solange
+etwas zu tun ist, bleibt der Rechner wach. Das gilt für diese Phase auch bei einem sehr großen Bestand; ob
+es danach dabei bleibt, entscheiden Sie mit Phase 2.
+
+**Fertig** ist die Phase, wenn im Bericht des nächtlichen Abgleichs in der Zeile „Bestand“ steht: „noch
+nicht eingelesen 0 Ordner“. Bleibt dort mehrere Nächte dieselbe kleine Zahl, lassen sich diese Ordner nicht
+lesen. Fragen Sie den KI-Agenten auf dem Scan-Rechner: „Ist alles eingelesen, und woran hängt der Rest?“
+
+### Phase 2: Altbestand
+
+Jetzt arbeiten die Mitarbeiter mit dem Gedächtnis, und die KI arbeitet daneben die ruhenden Vorgänge ab. Im
+Programm heißen sie „Archive“. Wie schnell das geht, bestimmt das KI-Kontingent.
+
+**Unsere Empfehlung für Firmen mit Claude: ein eigenes Abo nur für den Scan-Rechner.** Dann nehmen sich
+Mitarbeiter und Scan-Rechner nichts weg, und er darf sein Kontingent fast ganz ausnutzen.
+
+**Teilen sich beide ein Abo,** geben Sie den Archiven eine eigene Zeit, in der niemand arbeitet, und kleine
+Anteile:
+
+| Was | In der Verwaltung | Einstellung |
+|---|---|---|
+| Zeit für Archive | Seite „Betriebszeiten“ | `times.legacy_window_start`, `times.legacy_window_end` |
+| Tage, an denen sie rund um die Uhr laufen; wirkt nur zusammen mit einer eigenen Zeit | Seite „Betriebszeiten“ | `times.legacy_rest_days` |
+| Grenzen bei einem Claude-Abo | Seite „Bremse“ | `quota_brake.legacy_share_5h`, `quota_brake.legacy_share_day`, `quota_brake.legacy_week_limit` |
+| Grenzen bei einem Budget in Dollar | Seite „Kostengrenze“ | `quota_budget.legacy_share_day`, `quota_budget.legacy_month_limit` |
+
+Perfekt lässt sich das nicht voreinstellen. Ein Beispiel: Die Archive beginnen um 19 Uhr, ein Mitarbeiter
+arbeitet ausnahmsweise bis 22 Uhr, und um 21 Uhr ist sein 5-Stunden-Fenster verbraucht. Ob es der
+Scan-Rechner war, zeigt `vbkb ai-run --quota-report`. Lassen Sie die Archive dann später beginnen, oder
+senken Sie ihren Anteil am 5-Stunden-Fenster.
+
+**Nicht jeder alte Vorgang braucht eine Akte.** Mit einem Stichtag (`ai.legacy_prepare_from`) bereitet die KI
+ruhende Vorgänge, deren neueste Datei älter ist, nicht von selbst auf. Ihr voller Text bleibt durchsuchbar,
+in der Suche über alle Vorgänge fehlen sie. Eine Datei, die am Stichtag oder später geändert wurde, oder eine Anforderung bringt ihnen doch
+eine Akte.
+
+**Fertig** ist die Phase, wenn `vbkb ai-run --quota-report` in der Zeile „Archive“ „nichts offen“ zeigt.
+Unterwegs nennt die Zeile, wie viele noch offen sind und wann sie in etwa fertig sind.
+
+### Phase 3: Alltag
+
+Der Scan-Rechner liest nur noch, was neu ist oder sich geändert hat, und die KI führt die Akten nach. Ein
+eigenes Abo braucht er dafür meist nicht mehr. Teilt er sich wieder eines mit den Mitarbeitern, stellen Sie
+die Grenzen für Archive zurück auf kleine Anteile. Der Energiesparmodus kann bleiben: Der Rechner schläft,
+wenn nichts zu tun ist.
+
 ## Die Verwaltung im Browser
 
 Auf der Verwaltungsseite sehen Sie, ob der Scan-Rechner läuft, und ändern fast alle Einstellungen selbst,
@@ -308,7 +431,9 @@ Links sehen Sie den Aufbau als Baum, rechts bearbeiten Sie die gewählte Stelle.
 der Akte zu einem Thema, den die KI mit einer eigenen Anweisung schreibt.
 
 - **Mit einer Vorlage anfangen:** Unter „Vorlagen“ übernehmen Sie einen ganzen Aufbau oder einzelne
-  Schnipsel. Ein ganzer Aufbau ersetzt Ihre Abschnitte, Kopffelder und Wertelisten.
+  Schnipsel. Ein ganzer Aufbau ersetzt Ihre Abschnitte, Kopffelder und Wertelisten; die
+  Beteiligtenliste bleibt. Er bringt auch Schlüsselwörter mit, sie kommen zu Ihren hinzu, und einen Text für
+  „Welche Widersprüche angezeigt werden“. Den übernimmt die Seite nur, wenn Ihr Feld leer ist.
 - **Etwas Eigenes ergänzen:** „Neuer Schnipsel“ führt Sie in fünf Schritten von der Frage, die die Akte
   beantworten soll, bis zum Platz auf der Projektseite.
 - **Suchmuster prüfen:** Bei Datum, Postleitzahl und E-Mail-Adresse sehen Sie unter „An einem Text
@@ -324,6 +449,19 @@ kostet KI-Kontingent, bei vielen Akten viel.
 
 Bis die KI eine Akte neu geschrieben hat, bleibt dort der bisherige Text stehen. Nur wenn er nicht mehr zum
 geänderten Aufbau passt, steht an der Stelle „noch nicht erfasst“.
+
+**Was Ihrer Firma wichtig ist:** So heißt ein Bereich auf der Seite „Akte“, im Baum unter „Wie die KI
+Dokumente liest“. Hier sagen Sie der KI, worauf es in Ihren Unterlagen ankommt:
+
+| Feld | Was Sie eintragen | Was eine Änderung auslöst |
+|---|---|---|
+| „Schlüsselwörter“ | einzelne Wörter, die einen Vorgang ausmachen, etwa „Frist“ oder „Kündigung“. Die KI bekommt die Stellen in langen Dokumenten vorgelegt, an denen sie stehen | Die KI liest lange Kerndokumente neu und ergänzt die Eckdaten. Fertige Texte in den Akten bleiben, bis Sie den Teil neu befüllen |
+| „Welche Widersprüche angezeigt werden“ | in eigenen Sätzen, welche Widersprüche zwischen Dokumenten zählen und welche nicht, etwa „Beträge erst ab 100 Euro Unterschied“. Leer heißt: alle werden angezeigt | Die KI ordnet die offenen Widersprüche neu ein, ohne Dokumente zu lesen. Bis dahin sind alle offenen zu sehen |
+| „Hinweise beim Lesen der Dokumente“ | Eigenheiten Ihrer Firma, etwa was eine Abkürzung bedeutet | **Die KI liest alle Dokumente neu. Das kostet viel KI-Kontingent** |
+| „Hinweise beim Schreiben der Akte“ | wie die KI formulieren und worauf sie achten soll | gilt für Akten, die danach geschrieben werden |
+
+Bei einem großen Vorgang passen nicht alle Kerndokumente in eine KI-Sitzung. Dann braucht die KI mehrere, und
+auf der Projektseite steht so lange „Unterlagen vom … noch nicht eingearbeitet“.
 
 **Sicherungen:** Auf der Seite „Sicherungen“ halten Sie mit „Sicherung anlegen“ den Stand der
 Einstellungen fest und holen ihn mit „Zurückspielen“ wieder; vorher sehen Sie, was sich ändert.
@@ -346,11 +484,18 @@ Sagen Sie es dem KI-Agenten auf dem Scan-Rechner, etwa „nimm den Angebotsordne
 die Quelle ein und veröffentlicht die Skills neu. Sagen Sie danach an jedem Arbeitsplatz noch einmal
 „richte diesen Arbeitsplatz ein“ — er fragt dann nur nach dem Pfad der neuen Quelle.
 
+Auch hier macht der KI-Agent zuerst den [Strukturtest](#der-strukturtest). Nennen Sie ihm vorher die Ordner,
+die nie gelesen werden dürfen.
+
 ## Ordner ausschließen
 
 Personalakten, Lohn und andere private Ordner sollten nie gelesen werden. Sagen Sie dem KI-Agenten
 auf dem Scan-Rechner, welche Ordner draußen bleiben, etwa „lies den Ordner Personal nie“. Dateien aus
 diesen Ordnern werden auch nicht per Mail oder Telegram verschickt.
+
+**Die Sperre gilt für den Scan-Rechner, nicht für die KI am Arbeitsplatz.** Diese kann jede Datei öffnen, die
+der angemeldete Mitarbeiter auf dem Server öffnen darf. Schützen Sie vertrauliche Ordner darum immer auch mit
+den Zugriffsrechten auf dem Server.
 
 Schließen Sie solche Ordner aus, bevor der Scan-Rechner sie liest. Eine Sperre wirkt nur für künftiges
 Lesen, auch wenn Sie sie in der Verwaltung unter „Ausgenommene Ordner“ eintragen: Was die KI schon in eine
@@ -369,20 +514,21 @@ KI-Agenten auf dem Scan-Rechner „stell auf Energiesparmodus um“ oder „stel
 | | Dauerbetrieb (Vorgabe) | Energiesparmodus |
 |---|---|---|
 | Der Rechner | läuft durch | darf schlafen, vbkb weckt ihn zu festen Zeiten |
-| Schwere Arbeit: Akten füllen und nachführen, ganzer Durchlauf, Volltext | im Ruhefenster: nachts von 22 bis 6 Uhr, samstags und sonntags ganztags | sofort, sobald der Rechner wach ist |
+| Neue und geänderte Dokumente lesen | jederzeit; in Vorgängen und freien Ordnern, die länger als sieben Tage ruhen, manches erst beim täglichen ganzen Durchlauf | sobald der Rechner wach ist, manches in ruhenden Ordnern erst beim täglichen ganzen Durchlauf |
+| Schwere Arbeit: Akten füllen und nachführen, täglicher ganzer Durchlauf | im Ruhefenster: nachts von 22 bis 6 Uhr, samstags und sonntags ganztags | sofort, sobald der Rechner wach ist |
 | Anforderungen und Fragen von unterwegs | jederzeit | sobald der Rechner wach ist |
 
 Gebremst wird die KI im Energiesparmodus nur noch vom Budget oder vom Abo und, falls Sie welche
 eingestellt haben, von eigenen Stunden für Archive. Mit einem Claude-Abo bedenken Sie: Der
 Scan-Rechner und Sie selbst teilen sich die Fenster des Abos, und seine Arbeit fällt dann in Ihre
-Arbeitszeit. Bei einem sehr großen Bestand mit sehr viel täglichem Zuwachs bleiben Sie beim
-Dauerbetrieb. Wie viel noch offen ist, zeigt `vbkb ai-run --quota-report`:
+Arbeitszeit. Sobald die Mitarbeiter mit dem Gedächtnis arbeiten, ist bei einem sehr großen Bestand mit
+sehr viel täglichem Zuwachs der Dauerbetrieb die bessere Wahl. Wie viel noch offen ist, zeigt `vbkb ai-run --quota-report`:
 
 | Zeile | Was sie zählt |
 |---|---|
 | „Laufend, noch nicht aufbereitet“ | Vorgänge mit Änderungen in den letzten sieben Tagen, die die KI noch nie gefüllt hat, und wie viel Text das ist; sie kommen zuerst |
 | „Nachzufüllen“ | Akten, in denen nach dem ersten Füllen noch Teile fehlen oder neu zu schreiben sind |
-| „Archive“ | ruhende Vorgänge, also ohne Änderung in den letzten sieben Tagen: befüllt, offen und wann sie in etwa fertig sind; „nichts offen“ heißt: alle sind einmal gefüllt |
+| „Archive“ | ruhende Vorgänge, also ohne Änderung in den letzten sieben Tagen: befüllt, offen und wann sie in etwa fertig sind; „nichts offen“ heißt: alle sind einmal gefüllt. Mit einem Stichtag steht dort auch, wie viele „nur Volltext“ haben |
 
 ### Auf Energiesparmodus umstellen
 
@@ -598,12 +744,35 @@ fertigen Akten noch einmal. Das kostet KI-Kontingent.
 Liegt das Gedächtnis danach an einem anderen Ort, sagen Sie an jedem Arbeitsplatz noch einmal „richte
 diesen Arbeitsplatz ein“ und nennen den neuen Pfad.
 
+## Den Datenserver umziehen
+
+Ziehen Ihre Dokumente auf einen anderen Server, planen Sie den Umzug von Hand. **Lassen Sie den alten Server
+stehen, bis mit dem neuen alles funktioniert.**
+
+1. **Bringen Sie die Sperrliste auf den heutigen Stand** (Seite „Datenquellen“, „Gesperrte Ordner“). Ordner,
+   die seit dem Sperren umbenannt oder verschoben wurden oder nur mit ihrer Kennung eingetragen sind, erkennt
+   der Scan-Rechner am neuen Ort nicht wieder und würde sie lesen.
+2. **Kopieren Sie mit den Änderungszeiten der Ordner**, während niemand in den Ordnern arbeitet: unter Linux
+   mit `rsync -a`, unter Windows mit `robocopy <alt> <neu> /E /DCOPY:DAT`, nicht mit `xcopy`. Die
+   Zugriffsrechte richten Sie auf dem neuen Server selbst ein.
+3. **Stellen Sie den Pfad um**: Seite „Datenquellen“, „Laufwerke auf diesem Rechner“. Die Namen und die
+   Aufteilung der Ordner darunter bleiben gleich.
+4. **Warten Sie eine Nacht ab, bevor wieder jemand in den Ordnern arbeitet.** In dieser Nacht merkt sich der
+   Scan-Rechner die Ordner am neuen Ort.
+
+Wer die Zeiten nicht mitkopiert oder zu früh weiterarbeitet, riskiert, dass einzelne Vorgänge eine neue,
+leere Akte bekommen. Ihre Notizen stehen dann noch in der alten.
+
+Hat sich auch an den Arbeitsplätzen der Pfad geändert, sagen Sie dort noch einmal „richte diesen Arbeitsplatz
+ein“.
+
 ## Befehle für den Alltag
 
 | Befehl | Was er tut |
 |---|---|
 | `vbkb admin` | Die Verwaltung im Browser öffnen |
 | `vbkb check` | Prüft Anpassung, Zusatzmodule, KI-Anschluss, Programme und Orte; ändert nichts |
+| `vbkb structure` | Der Strukturtest: zeigt vor dem ersten Einlesen oder nach einem Umbau der Ablage, was fehlen oder falsch gelesen würde. Liest nur Namen; der vollständige Bericht liegt im Arbeitsordner (`--report <datei>`: an einem anderen Ort) |
 | `vbkb run --case <nr>` / `--sweep` / `--poll` | Von Hand einlesen: einen Vorgang, alle, oder nur neue und geänderte |
 | `vbkb ai-run --once` / `--quota-report` | Eine KI-Runde / das Budget oder Kontingent anzeigen |
 | `vbkb ai-agent` | Den KI-Agenten wählen und bei opencode das Modell (`--show`: nur zeigen) |

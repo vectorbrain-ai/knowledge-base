@@ -286,6 +286,7 @@ other. The AI writes replies in the language of the mail.
 | “The mail has no ID, for example because it is a draft.” | Drafts do not work, only received and sent mails. |
 | “The AI took too long and was stopped.” | It stops after two minutes. Try again, or work on the mail in a conversation. |
 | “The AI gave no usable answer: …” | The reason comes after it. Check whether your AI program answers otherwise, then try again. When filing, you can also choose the case from the list. |
+| “There are no projects here. …” | With the buttons, the mail assistant only files into cases, and your company has none here. Click “Edit with AI (in a conversation)” and name the folder to the AI. |
 | “File to attach not found: …” | The file is not in the folder of the case, or the case was not clear. In a conversation, the AI searches the whole data server. |
 | “The folder “…” cannot be reached.” | Check whether the network drive is connected. |
 | “The original mail was not found in Thunderbird.” | The mail has been deleted. Copy the text from the conversation with the AI. |

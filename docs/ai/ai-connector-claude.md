@@ -73,7 +73,7 @@ calculator (`quota_brake.json`), the running sessions in the `running\ai\*.lock`
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | `str` | value of `ai.connector`; package must be `vbkb.addons.ai_<name>` |
-| `launch` | `(settings, AiJob) -> AiAnswer` | `AiJob(task_type, text, dossier_id, category)`; the gate fills in `dossier_id` (`None` for work without a dossier) and `category`. `AiAnswer` must carry exactly one of `text` or `error_type` (core raises `ValueError` otherwise); `limits`, `model`, `sent_kb`, `cost`, `calculated_cost` optional |
+| `launch` | `(settings, AiJob) -> AiAnswer` | `AiJob(task_type, text, dossier_id, category, size_kb)`; the gate fills in `dossier_id` (`None` for work without a dossier), `category` and `size_kb` (the text in KB, a started one counts in full). `AiAnswer` must carry exactly one of `text` or `error_type` (core raises `ValueError` otherwise); `limits`, `model`, `sent_kb`, `cost`, `calculated_cost` optional |
 | `may_launch`, `display`, `levels`, `refusal`, `agents` | optional | not delivered by a connector; the module directory sets them from the quota calculator |
 | `check` | `(settings) -> Sequence[CheckFinding]` or `None` | `CheckFinding(text, severity)`; `None` = nothing to report |
 | `tables` | `tuple[AddonTable, ...]` | own ledger tables (`addon_<name>`), none for this connector |
@@ -107,7 +107,7 @@ optional `agents(settings) -> int` (how many
 sessions may run side by side now; without it one; the core holds the number between 1 and
 `domain.AGENTS_AT_MOST`); `tables`, `settings`, `wording` (keys `quota_<name>.…`), `commands`
 (`AddonCommand`s, e.g. `ai-quota`, listed before the add-ons' commands). It starts no AI; what it
-learns about a session is the job (dossier and category: `job.dossier_id`, `job.category`) and the
+learns about a session is the job (with `job.dossier_id`, `job.category`, `job.size_kb`) and the
 `AiAnswer`. `compose`: `may_launch`/`display`/`levels`/`refusal`/`agents` from the calculator; `launch` = connector
 `launch`, then `record` (exception → warning, answer unchanged); `check` = both lists.
 
@@ -335,7 +335,8 @@ stop only at a rejecting or full limit. Only the reported level is compared with
 > (`times.active_days`, default 7), not by the kind of work (`vbkb/tasks/task_list.py` `Level`):
 > the steps of a running case, its initial fill included, are `maintenance`; those of a resting
 > case are `legacy`, except what a new note raises. Never prepared resting cases are taken only
-> with `ai.legacy_prepare` (default on), prepared ones also without it, so the heartbeat always
+> with `ai.legacy_prepare` (default on) and, if `ai.legacy_prepare_from` names a day, not when
+> their last change is before it; prepared ones also without it, so the heartbeat always
 > asks `legacy`. The three numbers can be adjusted any day: in the admin interface
 > (page Quota), with `vbkb ai-quota`, or
 > `vbkb set quota_brake.<key> <value> --reason "…"` (see below).
@@ -510,7 +511,7 @@ Core keys used: `ai.connector`, `ai.quota`, `ai.deadline_s` (7200), `times.quiet
 
 | File | Responsibility |
 |---|---|
-| `vbkb/addons/ai_claude/__init__.py` | `launch`, `CONNECTOR`, `ADMIN_PAGE`, text quantity, translation of the windows into limits |
+| `vbkb/addons/ai_claude/__init__.py` | `launch`, `CONNECTOR`, `ADMIN_PAGE`, translation of the windows into limits |
 | `vbkb/addons/ai_claude/call.py` | command line, tool profiles, work dir, env, error classification regexes |
 | `vbkb/addons/ai_claude/output.py` | stream-JSON parsing, window names |
 | `vbkb/addons/ai_claude/check.py` | overall-check findings |

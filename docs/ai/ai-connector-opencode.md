@@ -331,7 +331,7 @@ Core keys used: `ai.connector`, `ai.deadline_s` (7200). Paths from `settings.sta
 
 | File | Responsibility |
 |---|---|
-| `vbkb/addons/ai_opencode/__init__.py` | `launch`, `CONNECTOR`, `ADMIN_PAGE`, text quantity |
+| `vbkb/addons/ai_opencode/__init__.py` | `launch`, `CONNECTOR`, `ADMIN_PAGE` |
 | `vbkb/addons/ai_opencode/call.py` | command line, run configuration and rules per profile, environment, providers of the user, work dir, classification |
 | `vbkb/addons/ai_opencode/output.py` | event parsing, answer text, cost, the observer's stop decision |
 | `vbkb/addons/ai_opencode/check.py` | overall-check findings, central configuration, `~/.agents/skills` |

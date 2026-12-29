@@ -26,13 +26,14 @@ machine (setting up by hand with the demo data runs like this; for a computer th
 then see [Energy saving mode and waking](#energy-saving-mode-and-waking)). Either way it needs read access to the files, and its work and log folders must not lie
 below a folder of the file server.
 
-It does not need to be big. In our tests so far the computing power was never the bottleneck; it
-was always the AI credit. How much a scan machine gets done in a day depends on how much AI your
-budget or your subscription allows, however fast the machine is — with a local model, on the
-computer that runs it.
-For scale, from a real installation: an ordinary office PC (Core i5, 32 GB RAM) read in the file
-server of a whole company in about a day. Since then the daily work takes about 20 minutes, the
-longest night run so far 65 minutes.
+It does not need to be big. Two things take time:
+
+- **The first reading in** reads every case completely, the most recently changed first, and
+  recognizes the text of scans. This needs no AI, only computing power: with a large stock it takes
+  several days, with a very large one longer, on a faster machine less. After that only what is new
+  or changed is read.
+- **Writing the dossiers** depends on how much AI your budget or your subscription allows, however
+  fast the machine is — with a local model, on the computer that runs it.
 
 ## Features of the core that are off by default
 
@@ -42,14 +43,11 @@ longest night run so far 65 minutes.
 | `features.quote_search.enabled` | For a case of type `to` (e.g. a project), finds its quotation of type `from` and links it |
 | `features.notices.enabled` | Feedback on requests on the notice board of the workstations; no window ships, the AI at the workstation reads it when asked |
 | `features.alert.enabled` | Fault report by mail: start check failed, AI connector fault (for example program or login missing, no cost or quota level reported), AI switched off, quota calculator faulty, an add-on stuck or crashed, ransomware suspicion; AI halted (for example logged out or not reachable) only after `features.alert.halted_starting_at_h` hours, default 72 |
-| `features.sidecar.enabled` | Per case, a list of the protocol and image files, without content |
+| `features.sidecar.enabled` | Per case, a list of the log and image files, without content |
 
 On by default and worth knowing: `features.archives` (looks into ZIP, RAR, 7z and TAR archives
-and mail attachments, up to `depth` levels), `features.deep_scan` (full text of a case on
-request, for the extensions in `extensions`), `features.full_text` (full text in advance at
-night, for all cases, resting ones too, most recently changed first; then the folders without a
-case, those in `precedence` first), `features.folder_directory` (a directory of all folders at
-night, as a fallback for searching).
+and mail attachments, up to `depth` levels) and `features.folder_directory` (a directory of the
+folders down to the case, without excluded ones, written with every full pass, for searching).
 
 The fault report needs an SMTP account (`features.alert.smtp.*`, recipients in
 `features.alert.recipient`) and the password as `STOERMELDUNG_SMTP_PASS` in the secrets file.
@@ -57,17 +55,24 @@ The fault report needs an SMTP account (`features.alert.smtp.*`, recipients in
 
 ## Admin interface
 
-`vbkb admin` (on Windows also a double-click on `vbkb_admin.cmd`, on Linux `vbkb_admin.sh`) opens the
+`vbkb admin` (on Linux also `vbkb_admin.sh`, on Windows a double-click on `vbkb_admin.cmd`) opens the
 administration in the browser: an overview of what the scan machine is doing, every setting of the
 core and the add-ons with its explanation, passwords, and backups of the settings.
 
 - **Saving:** changes collect until you press "Review and save"; it shows old and new values and asks
   for a reason. They take effect with the next round. Rarely used settings appear with "Advanced".
+- **Structure of the dossier:** the page "Dossier" is an editor for sections, snippets, fields and
+  value lists, with ready-made templates. Before saving it says what the change means for finished
+  dossiers, and what of it costs AI quota; `vbkb set <key> <value> --preview` says the same in the
+  terminal and writes nothing. A template of your own is one more file in
+  `vbkb/config/templates/<language>/`.
 - **Passwords and keys** are saved one by one with "Set" and never shown.
 - **Channels:** on the pages "Mail" and "Telegram" you switch the add-on on, edit who may ask, check
   the connection and create the read pointer; on "Telegram" you also look up and release new people.
 - **Backups:** the page "Backups" keeps a copy of the settings, without passwords, and restores it.
-  Before a restore the present state is backed up by itself; saving creates no backup.
+  Before a restore the present state is backed up by itself; saving creates no backup. A restore
+  brings back the settings, not the content of the dossiers: a field that reappears may stay empty
+  in finished dossiers until you have that part filled anew.
 - **Reach:** only on the scan machine itself. It is not a service: it ends with "Close the
   administration" or after `machine.admin_idle_min` minutes without use (default 30).
 - **On a server without a browser,** forward a port: `ssh -L 8765:127.0.0.1:8765 <user>@<host>`, then
@@ -169,13 +174,17 @@ contract under P-2026-014"). It is the only part of vbkb that writes into the fi
 account of the scan machine needs **write access** there; without it, the answer says so and
 nothing is stored. The core itself never writes into the file store. The AI picks the folder from
 `_Folder_Directory.txt` in the memory, which is written only with
-`features.folder_directory.enabled` on (default on).
+`features.folder_directory.enabled` on (default on). If the folder exists in several places, the
+place named in the message decides, not the AI; if the message does not name exactly one, nothing
+is stored and the answer lists the places. A full path below a drive of the file store works too.
+No folder is ever created.
 
 | Key | Default | |
 |---|---|---|
 | `mobile_upload.file_type` | pdf, docx, xlsx, jpg, … | accepted extensions; macros and executables never, ZIP is never unpacked |
 | `mobile_upload.max_mb` | 50 | largest file |
 | `mobile_upload.per_day` | 50 | uploads per sender, channel and day |
+| `mobile_upload.blocked_folders` | `true` | files may also go into [excluded or blocked folders](#excluding-folders); off = the sender is told the folder does not exist |
 | `mobile_upload.locked` | `[]` | identifiers that may no longer upload (lost phone) |
 
 A phone gone missing: `vbkb storage-take-back <identifier> --since <time>` locks the identifier
@@ -183,15 +192,42 @@ and takes back what it stored since then.
 
 ## File types
 
-What is read and how is under `read.*` and `features.deep_scan.extensions`. The ones you are most
+Every case is read completely. What is read and how is under `read.*`. The ones you are most
 likely to touch:
 
 - `read.mail_extensions` — files read as mails, with their header lines (`msg`, `eml`)
 - `read.ignore_file_names` — never read (`thumbs.db`)
 - `read.ocr_language` — Tesseract language(s), e.g. `eng`, `deu`, `eng+deu`; install the matching
   language data
-- `read.ocr_pages` — how many pages of a scan are recognised (default 2)
-- `features.deep_scan.extensions` — extensions whose full text is read in the deep scan
+- `read.ocr_pages` — how many scanned pages per file are recognised (default 30, 0 = no limit);
+  after raising it, only the files that were cut off are read again
+- `read.deadline_page_s` — seconds the recognition of one page may take (default 60)
+- `read.text_max_char` — characters of text read per document (default 10 million)
+- `read.series_enabled` — off = every file is listed on its own in the dossier instead of being
+  grouped with similar ones
+
+**Pages missing from the text.** A PDF opens fine by hand, but its full-text sheet says that pages
+were not read. A common cause is that a page took longer than `read.deadline_page_s`, for example
+on a busy machine. Ask for the case to be read again: files with missing pages are then read anew.
+If it keeps happening, raise the limit.
+
+## Teach it your business
+
+The settings that say what matters to you are easiest to edit on the page "Dossier" of the
+[admin interface](#admin-interface); the templates there can bring keywords and a filter text
+along.
+
+- **Keywords** (`features.facts.keywords`): single words that define a case for you, such as
+  "termination". In long documents the program looks for them and shows the AI those places. Four
+  settings tune how much it sees: `features.facts.core_passages_char`,
+  `core_passage_before_char` and `core_passage_after_char` for core documents, `passages_char` for
+  all others. More text costs more quota.
+- **Contradictions** (`dossier.findings_filter`): say in your own sentences what settles itself,
+  from what amount on something counts and which topics matter. Empty = all are shown. After a
+  change the AI sorts the open ones again without reading documents.
+
+What a change makes the AI read or write again differs from setting to setting:
+[configuration.md](configuration.md) says it for each.
 
 ## Excluding folders
 
@@ -199,7 +235,17 @@ See the setup guide, [Excluding folders](setup-vbkb.md#excluding-folders): `excl
 `storage.blocklist` for single folders that stay locked even after renaming. Both also keep the
 originals from being sent by mail or Telegram. A block does not reach into a folder below it that is
 entered as a source of its own; enter the block for that source again. Block before the first read:
-of a case that is blocked later, the dossier, notes and parties stay in the memory.
+of a case that is blocked later, the dossier, notes and parties stay in the memory. The blocks are
+for the scan machine; what the AI at a workstation may open is decided by the rights on the file
+server.
+
+**Check your folder structure** before the first reading in, or after a change to the filing:
+`vbkb structure`. It looks only at the names of folders and files and tells what would be missing
+or be read wrongly. It prints a short report and writes the full one into the folder `structure` in
+the work folder (or to `--report <new file>`). The word lists `structure.office_words` and
+`structure.template_words` only steer what it reports (`*` at the end of a word also matches the
+beginning of a longer one). It cannot recognise confidential folders: what has to stay out, you
+enter yourself.
 
 ## The web pages on your own web server
 
@@ -239,7 +285,9 @@ the internet.
 
 ## Energy saving mode and waking
 
-By default vbkb runs in **continuous operation**: the heavy work waits for the quiet window
+By default vbkb runs in **continuous operation**: new cases and changes in active ones are read at any
+time, while the heavy work (the AI on the dossiers, the daily full pass, which also finds changes
+deep inside resting cases and free folders) waits for the quiet window
 (`times.quiet_window_start` to `times.quiet_window_end`, default 22 to 6, and all day on
 `times.rest_days`, default Saturday and Sunday). With all seven weekdays in `times.rest_days` it
 runs in **energy saving mode**: the window is open around the clock, the computer may sleep in
@@ -276,13 +324,18 @@ instead: next section.)
 resting, not what is done to it. A case is active if something in it changed within the last
 `times.active_days` days (default 7).
 
-- **Up to the full budget** run requests (staff questions, dossier requests, fresh deep scans), at
-  any hour, and all work on active cases, the initial fill included, in the quiet window.
+- **Up to the full budget** run requests (staff questions, dossier requests, cases someone has just
+  asked to have read), at any hour, and all work on active cases, the initial fill included, in the quiet window.
 - **Held back** is the work on resting cases, the archived cases (`legacy` in the names of the
   settings). It comes after the active cases and stops earlier, at the two shares below.
   Resting cases that have never been prepared are taken only with `ai.legacy_prepare` on (the
   default); those already prepared are kept up to date either way. A new note or correction in a
   resting case is worked in like work on an active case.
+
+**Cutoff date.** With `ai.legacy_prepare_from` (a day, `YYYY-MM-DD`; empty by default), resting
+cases without a dossier whose newest file was last changed before that day get none on their own.
+They are read like all others, finished dossiers stay up to date, and a file changed on or after
+that day, or a request, still leads to a dossier.
 
 To hold back more at the start, set `times.active_days` lower: more cases then count as resting.
 
@@ -466,7 +519,7 @@ active cases) waits, and the state of the archived cases.
 |---|---|
 | "Running, not yet prepared" | Active cases still waiting for their initial fill, with the amount of text. They come first and may use up the budget or the subscription |
 | "To be refilled" | Dossiers in which parts are still missing or are to be written anew |
-| "Archived cases" | Resting cases filled and open, with the forecast |
+| "Archived cases" | Resting cases filled and open, with the forecast; with a cutoff date also how many have their full text only |
 | "Abandoned dossiers" | Dossiers the AI has given up on |
 
 ## Test the model choice on your own cases
@@ -505,8 +558,6 @@ python -m tools.model_choice replay <test folder> key_facts sonnet low
    files are only read. Then run the case once with your current settings, as printed: `vbkb run --case <number>`
    and `vbkb ai-run --once` with `--config <test folder>/config.json`, until a round ends with
    0 items. Every AI call of this base run is recorded (`python -m tools.model_choice calls`).
-   Keywords per document are only asked for a case with a deep scan; to judge them too, run
-   the deep scan of the case in the test folder before the AI rounds.
 3. **Replay per task type** with `replay`, every model starting on `low`. The three models are
    independent, so run them side by side (one terminal each).
 4. **Judge every cell** (`python -m tools.model_choice answer <test folder> key_facts sonnet-low-1`).

@@ -80,9 +80,9 @@ Los dos funcionan bien uno al lado del otro: Paperless para los recibos, vbkb pa
 Esa es la comparación más cercana: también ahí una IA responde preguntas a partir de los documentos
 de la empresa. Copilot está hecho para datos que están en la nube de Microsoft. **vbkb** abre a la IA el
 servidor de archivos que ha ido creciendo con los años, allí donde está, sin mudanza, y crea por sí
-solo un expediente para cada caso. Para esta tarea puede sustituir a Copilot. Para las reuniones y el
-trabajo en Word, no; con el correo, por ahora solo ayuda en Thunderbird, y todavía no conoce permisos
-por persona.
+solo un expediente para cada caso; si quieres, solo para los casos a partir de una fecha límite. Para
+esta tarea puede sustituir a Copilot. Para las reuniones y el trabajo en Word, no; con el correo, por
+ahora solo ayuda en Thunderbird, y todavía no conoce permisos por persona.
 
 - **Libre y abierto.** El código fuente es abierto y el programa no cuesta nada, tampoco por empleado.
   Solo pagas la IA que elijas.
@@ -101,10 +101,12 @@ Telegram.
   estructura, las mismas costumbres, sin migración. Abre tu IA al lado y trabaja con tus
   documentos desde el primer momento.
 - **Leído una vez, listo para cada pregunta.** Cada documento, también los escaneados, se lee una
-  vez y se guarda como texto plano, y, donde tus carpetas van por caso, también como expediente
-  por caso. Tu IA busca en texto ya hecho en
-  lugar de abrir de nuevo los PDF en cada pregunta: más rápido, más barato, y encuentra lo que un
-  escaneo esconde.
+  vez y se guarda como texto plano, y solo se vuelve a leer cuando cambia. Donde tus carpetas van
+  por caso, la IA escribe después los expedientes, uno tras otro; en el texto de un caso puedes
+  buscar mucho antes de que su expediente esté terminado. Cuánto tarda lo explica
+  [La puesta en marcha en tres fases](docs/setup-vbkb.es.md#la-puesta-en-marcha-en-tres-fases). Tu
+  IA busca en texto ya hecho en lugar de abrir de nuevo los PDF en cada pregunta: más rápido, más
+  barato, y encuentra lo que un escaneo esconde.
 - **Todo en un paquete.** Lectura en su sitio, un expediente por caso y acceso desde fuera
   por correo y Telegram (originales enviados de vuelta, documentos guardados en la carpeta
   correcta), en un solo servicio en un solo equipo.
@@ -126,10 +128,15 @@ Telegram.
   sin migración, sin subir nada: tus carpetas siguen siendo la referencia.
 - **Funciona en cualquier sitio.** Un PC, un servidor doméstico o el servidor de archivos de la
   empresa, Windows o Linux. El mismo servicio para una persona o para toda una oficina.
+- **Una prueba antes de la primera lectura.** La prueba de estructura solo mira los nombres de tus
+  carpetas y archivos y te dice qué faltaría o se leería mal.
 - **Un expediente por caso.** Datos clave, partes, fechas, importes, puntos abiertos y un índice
-  de documentos, con las contradicciones entre documentos señaladas.
-- **Lee casi todo.** PDF también escaneados (OCR), Word, Excel, archivos antiguos de Office,
-  correos y archivos comprimidos.
+  de documentos.
+- **Señala las contradicciones.** Cuando la IA nota que unos documentos no coinciden, la página del
+  caso muestra los dos valores y de dónde sale cada uno. Le dices a tu IA cuál es el válido, y asunto
+  resuelto. En la administración describes con tus propias palabras qué contradicciones se muestran.
+- **Lee casi todo.** PDF también escaneados (OCR, hasta 30 páginas escaneadas por archivo, salvo que
+  subas el límite), Word, Excel, archivos antiguos de Office, correos y archivos comprimidos.
 - **Archivos sencillos, cualquier IA.** La memoria es Markdown y HTML sencillo: página de inicio,
   páginas de caso, búsqueda de texto completo. Cualquier IA del puesto de trabajo puede leerla, y
   tú también.
@@ -173,9 +180,9 @@ asunto (el asunto es el caso; el cliente, una parte).
 cuatro procedimientos dentro. El programa funciona, pero el expediente sale mal: valores antiguos
 aún válidos quedan desplazados y aparecen contradicciones que no lo son.
 
-Las carpetas sin número de caso se leen igualmente (páginas de carpeta, índice de documentos, texto
-completo), solo que sin expediente. Para qué sirve cada una de esas carpetas se lo explicas tú
-mismo a tu IA.
+Las carpetas sin número de caso también se pueden leer (páginas de carpeta, índice de documentos,
+texto completo), solo que sin expediente; eso lo eliges durante la instalación. Para qué sirve cada
+una de esas carpetas se lo explicas tú mismo a tu IA.
 
 ## Dos formas de instalarlo
 
@@ -252,7 +259,7 @@ Salvo la guía de instalación y la guía para el personal, la documentación es
 - **[Memory interface](docs/memory-interface.md)**: ubicaciones y formatos en la memoria, para tu
   propia supervisión o herramientas.
 - **[Guía para el personal](docs/user-guide.es.md)**: para el puesto de trabajo: las páginas del
-  caso, notas, peticiones, preguntar a la IA; preguntas desde fuera por
+  caso, notas, contradicciones, peticiones, preguntar a la IA; preguntas desde fuera por
   [correo](docs/user-guide-mail.es.md) y [Telegram](docs/user-guide-telegram.es.md);
   el [asistente de correo para Thunderbird](docs/user-guide-mail-assistant.es.md).
 - **En la memoria**: la instalación deja allí la documentación para que la IA de cada puesto de

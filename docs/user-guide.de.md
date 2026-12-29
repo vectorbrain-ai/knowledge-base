@@ -46,7 +46,7 @@ legt der Scan-Rechner im Gedächtnis an:
 
 - eine **Liste aller Dokumente**, nach Unterordnern,
 - eine **Seite für den Browser** mit allen Dateien zum Anklicken,
-- den **vollen Text** jedes Dokuments; er wird nachts nach und nach eingelesen.
+- den **vollen Text** jedes Dokuments.
 
 So findet Ihre KI ein Dokument auch über ein Wort, das nur im Text steht: „Welche Rechnung der
 Stadtwerke war die höchste?“ oder „Wo steht die Kündigungsfrist meines Mietvertrags?“
@@ -57,7 +57,10 @@ selbst**, etwa: „Im Ordner Rechnungen liegen alle Eingangsrechnungen, je Jahr 
 Lassen Sie sie sich das merken. Das Programm weiß es nicht; Ihre KI sucht dann gezielt im
 richtigen Ordner.
 
-Eine Akte, eine Übersicht, Notizen oder Stichwörter gibt es für freie Ordner nicht.
+Liegt etwas in mehreren Fassungen da, sucht Ihre KI in allen freien Ordnern und nennt die gültige.
+
+Eine Akte, eine Übersicht, Notizen, Stichwörter oder eine Liste der Widersprüche gibt es für freie
+Ordner nicht.
 
 ### Vorgänge
 
@@ -77,8 +80,11 @@ Viele haben beides: freie Ordner für das Allgemeine und ein paar Vorgänge für
 | etwas in irgendeinem Dokument finden | „Wo steht die Kündigungsfrist meines Mietvertrags?“ | Die KI sucht quer durch alle Ordner |
 | an einem Vorgang arbeiten | „Öffne Vorgang 1234“ · „Der Vorgang in der Gartenstraße“ | Die KI liest die Akte und sagt Ihnen den Stand |
 | ein Dokument finden | „Wo ist das Gutachten zu 1234?“ | Die KI nennt Ordner und Dateinamen |
-| über alle Vorgänge fragen | „Welche Vorgänge hatten wir mit Firma X?“ | Die KI sucht quer durch alle Akten |
-| den vollen Text eines Vorgangs | „Fordere einen Tiefenscan für 1234 an“ · später „Ist er fertig?“ | Der Scan-Rechner liest den Vorgang vollständig ein; die KI sieht auf Ihre Frage nach |
+| über alle Vorgänge fragen | „Welche Vorgänge hatten wir mit Firma X?“ | Die KI sucht quer durch alle Akten. Vorgänge ohne Akte findet sie so nicht |
+| eine Akte für einen Vorgang, der noch keine hat | „Erzeuge eine Akte für 1234“ · später „Ist sie fertig?“ | Der Vorgang kommt vor allen anderen dran |
+| einen Vorgang sofort oder noch einmal einlesen lassen | „Fordere einen Tiefenscan für 1234 an“ · später „Ist er fertig?“ | Der Scan-Rechner liest ihn vor allen anderen; die KI sieht auf Ihre Frage nach |
+| Widersprüche finden | „Suche in 1234 alle Widersprüche“ | Die KI geht den vollen Text des Vorgangs durch und nennt, was nicht zusammenpasst |
+| einen Widerspruch klären | „Es gilt der 14. März“ · „Das ist kein Widerspruch“ | Ihre Entscheidung steht in den Notizen, der Widerspruch gilt als geklärt |
 | etwas fürs Team festhalten | „Notier zu 1234: …“ | Eintrag mit Datum und Ihrem Namen, alle Kollegen sehen ihn |
 | eine Angabe in der Akte berichtigen | „Bei 1234 steht Auftraggeber X, richtig ist Y“ | Die Übersicht übernimmt es beim nächsten Lauf |
 | eine Mail im Gespräch beantworten | „Nimm die Mail“ | Mit dem Mailassistenten für Thunderbird, siehe unten: Die KI liest die Mail, nennt den Vorgang und schreibt mit Ihnen die Antwort |
@@ -99,8 +105,9 @@ passenden Skill von selbst. Mitgeliefert werden die Skills für opencode und Cla
 | Skill | Wofür | Ändert er etwas? |
 |---|---|---|
 | `vbkb-navigation` | Vorgänge, Dokumente und Ordner finden, die Akte lesen | Nein, er liest nur. |
-| `vbkb-case-notes` | Notizen fürs Team, Berichtigungen der Akte | Er schreibt nur in die `_Notes.md` des Vorgangs. |
-| `vbkb-deep-scan` | einen Tiefenscan anfordern; auf Ihre Frage nachsehen, ob er fertig ist | Erst nach Ihrem Ja legt er eine Anforderung in den Briefkasten. Liegt schon eine, sagt er Ihnen, dass sie noch wartet. |
+| `vbkb-case-notes` | Notizen fürs Team, Berichtigungen der Akte, geklärte Widersprüche | Er schreibt nur in die `_Notes.md` des Vorgangs. |
+| `vbkb-findings` | Widersprüche zwischen den Dokumenten eines Vorgangs nennen, suchen, filtern und mit Ihnen klären | Er ergänzt die Liste der Widersprüche des Vorgangs. Ihre Entscheidungen kommen in die `_Notes.md`. |
+| `vbkb-deep-scan` | eine Akte oder einen Tiefenscan anfordern; auf Ihre Frage nachsehen, ob es fertig ist | Erst nach Ihrem Ja legt er eine Anforderung in den Briefkasten. Liegt schon eine, sagt er Ihnen, dass sie noch wartet. |
 | `vbkb-docs` | Fragen zur Wissensdatenbank beantworten; sagen, ob der Scan-Rechner läuft oder eine Störung hat | Nein, er liest nur. |
 | `vbkb-mail` | Mails aus Thunderbird bearbeiten; nur da, wenn Sie den Mailassistenten eingerichtet haben | Er schreibt Antworten und Termine in einen Ordner auf Ihrem Rechner. Auf Ihr Wort legt er eine Mail oder einen Anhang im Ordner des Vorgangs ab. Senden kann er nichts. |
 | `vbkb-setup` | einen Rechner einrichten, die Einrichtung prüfen oder ändern | Ja: die Einstellungen von vbkb auf diesem Rechner und Einträge in den Einstellungen Ihres KI-Agenten; am Scan-Rechner auch die Skills im Gedächtnis. |
@@ -146,22 +153,32 @@ Was nicht sicher ist, steht sichtbar in eigenen Kästen:
 
 | Kasten | heißt |
 |---|---|
+| **Offene Widersprüche** (mit Anzahl) | Zwei Dokumente sagen Verschiedenes, oder eine Stelle lässt sich zweifach lesen. Da stehen die Werte mit ihren Dokumenten. „siehe auch …“ nennt ein weiteres Dokument dazu. |
 | **Fehlt** | Diese Angabe steht in keinem Dokument. |
-| **Unsicher** | Die Dokumente sagen Verschiedenes, oder die Angabe ist nicht eindeutig. |
 | **Aus den Notizen übernommen** | Ein Kollege hat die Angabe berichtigt oder nachgetragen. |
 | **Nicht übernommen** | Gelesen, aber bei der Prüfung nicht bestätigt. |
 
-Darunter folgen die Liste aller Dokumente, die Beteiligten und die Notizen des Teams. Ist ein
-Dokument im Volltext gelesen, stehen in seiner Zeile der Liste **Stichwörter**. So findet Ihre
-KI auch ein Dokument, dessen Name nichts über den Inhalt verrät.
+Unter den offenen Widersprüchen kann stehen, wie viele **weitere Befunde** festgehalten sind: geklärte,
+durch ein späteres Dokument erledigte und solche, die Ihre Firma nicht anzeigen lässt. Ihre KI zeigt sie,
+wenn Sie danach fragen. Wie Sie einen Widerspruch klären, steht unter
+[Widersprüche klären](#widersprüche-klären).
+
+Darunter folgen die Liste aller Dokumente, die Beteiligten und die Notizen des Teams. Hat die KI ein
+Dokument ausgewertet, stehen in seiner Zeile der Liste **Stichwörter**. So findet Ihre KI auch ein
+Dokument, dessen Name nichts über den Inhalt verrät.
+
+Welche Abschnitte und Angaben die Projektseite hat, legt Ihre Firma in der Verwaltung am Scan-Rechner
+fest, auf der Seite „Akte“.
 
 Zwei Zeilen auf der Projektseite sagen, dass noch etwas fehlt:
 
-- **„Noch nicht aufbereitet …“:** Die KI hat diese Akte noch nicht gefüllt. Das kommt von selbst.
+- **„Noch nicht aufbereitet …“:** Die KI hat diese Akte noch nicht gefüllt. Bei laufenden Vorgängen kommt
+  das von selbst, bei alten oft erst spät oder nur auf Anforderung, siehe
+  [Wie aktuell die Akte ist](#wie-aktuell-die-akte-ist).
 - **„Nicht ausgewertet: …“:** Die KI ist an den Dokumenten oder Notizen dieser Akte zweimal
   gescheitert und versucht es nicht weiter. Stichwörter und Angaben daraus fehlen. Fordern Sie
-  einmal einen neuen Tiefenscan an. Kommt die Zeile danach wieder, muss am Scan-Rechner jemand
-  nachsehen.
+  einmal einen Tiefenscan an. Kommt die Zeile danach wieder, sehen Sie am Scan-Rechner nach; der
+  KI-Agent dort hilft Ihnen dabei.
 
 Und zum Umgang mit der Akte:
 
@@ -174,42 +191,66 @@ Und zum Umgang mit der Akte:
 
 ## Wie aktuell die Akte ist
 
-Was schon länger in der Ablage liegt, ist erfasst. Kommt etwas Neues dazu, zieht die
-Wissensdatenbank in drei Stufen nach:
+Kommt etwas Neues dazu, zieht die Wissensdatenbank in zwei Schritten nach: Zuerst **liest** der
+Scan-Rechner die Dokumente, danach schreibt die **KI** daraus die Akte.
 
-| Stufe | Was bekannt ist | Wann es da ist |
+| Schritt | Was dann bekannt ist | Wann es da ist |
 |---|---|---|
-| **Verzeichnis** | jedes Dokument mit Name, Ordner und Datum | meist wenige Minuten, nachdem es abgelegt ist, sonst am nächsten Morgen |
-| **Übersicht** | die Grundangaben, siehe oben | bei einem neuen Vorgang meist am nächsten Morgen; kommt ein wichtiges Dokument dazu, etwa ein Vertrag oder ein Auftrag, wird sie genauso über Nacht ergänzt |
-| **Volltext** | jedes Dokument Wort für Wort, dazu Stichwörter | nachts nach und nach für alle Vorgänge, die zuletzt geänderten zuerst; auf Anforderung sofort |
+| **Lesen** | jedes Dokument mit Name, Ordner und Datum und sein voller Text | meist kurz nachdem es abgelegt ist, bei vielen oder gescannten Dokumenten später; in Vorgängen und Ordnern, an denen länger als eine Woche nichts geändert wurde, manchmal erst am nächsten Morgen |
+| **Akte** | die Grundangaben, siehe oben, und Stichwörter zu den Dokumenten | meist am nächsten Morgen; kommt ein wichtiges Dokument dazu, etwa ein Vertrag oder ein Auftrag, wird die Akte genauso über Nacht ergänzt |
 
-Die Übersicht und den Volltext macht der Scan-Rechner nachts und am Wochenende. Ist viel zu tun,
-etwa in der ersten Zeit nach der Einrichtung, oder ist die KI ausgelastet, dauert es länger;
-zuletzt geänderte Vorgänge kommen zuerst.
+Die Akten schreibt die KI nachts und am Wochenende. Ist viel zu tun oder ist die KI ausgelastet,
+dauert es länger; zuletzt geänderte Vorgänge kommen zuerst.
+
+**In der ersten Zeit nach der Einrichtung** ist der Abstand groß: Gelesen ist alles nach mehreren
+Tagen, bei einem sehr großen Bestand auch später. Die Akten der alten Vorgänge kommen erst nach und nach, bei einem großen Bestand über Monate.
+Das merken Sie so:
+
+- **An einem bestimmten Vorgang arbeiten** geht schon ohne Akte. Ihre KI sucht dann im vollen Text.
+- **Über alle Vorgänge fragen**, etwa „Welche Vorgänge hatten wir mit Firma X?“, findet nur
+  Vorgänge, die schon eine Akte haben.
+- **Sie brauchen eine Akte früher?** Sagen Sie „Erzeuge eine Akte für 1234“, dann kommt der Vorgang
+  vor allen anderen dran.
+
+Ihre Firma kann einen Stichtag festlegen. Ältere Vorgänge bekommen dann von selbst keine Akte, nur
+ihr voller Text ist da. Wird dort nach dem Stichtag eine Datei geändert oder fordern Sie die Akte an,
+entsteht auch dort eine. Es zählt das Änderungsdatum der Datei, nicht der Tag, an dem sie abgelegt wurde.
 
 Der Scan-Rechner kann auch so eingestellt sein, dass er zwischendurch **schläft** und zu festen Zeiten
 aufwacht (Energiesparmodus). Dann arbeitet er alles ab, sobald er wach ist, auch am Tag. Solange er
 schläft, passiert nichts: Neue Dokumente und Anforderungen warten bis zum nächsten Aufwachen.
 
+### Eine Akte anfordern
+
+Öffnen Sie einen Vorgang, der noch keine Akte hat, sagt Ihre KI das und beantwortet Ihre Frage aus dem
+vollen Text. Danach fragt sie: **„Soll ich eine Akte für das Projekt erzeugen?“** Sagen Sie Ja, wenn Sie
+den Überblick brauchen oder der Vorgang in der Suche über alle Vorgänge auftauchen soll. Sie können auch
+selbst darum bitten: „Erzeuge eine Akte für 1234“.
+
+Der Scan-Rechner liest dann, was noch fehlt, und die KI schreibt die Akte, beides vor allen anderen
+Vorgängen und auch am Tag. Jede Akte verbraucht KI-Leistung; fordern Sie nur an, was Sie brauchen.
+
 ### Tiefenscan anfordern
 
-Für einen schnellen Überblick reichen Verzeichnis und Übersicht. Wollen Sie Inhalte nachschlagen
-oder aus dem Vorgang Dokumente erzeugen, sollte die KI **jedes Dokument im Volltext** kennen.
-Dann fordern Sie einen Tiefenscan an. Die Anforderung hat Vorrang vor allem, was der Scan-Rechner
-sonst tut. Hat Ihre Firma alte Jahrgänge vom Einlesen ausgenommen, lassen sich auch diese Vorgänge
-so anfordern.
+**Tiefenscan** heißt: diesen Vorgang jetzt lesen, vor allen anderen. Nötig ist das selten, denn der
+Scan-Rechner liest jeden neuen oder geänderten Vorgang von selbst ganz ein. Er hilft, wenn
 
-Die KI stellt die Anforderung, indem sie eine kleine Datei in den Briefkasten im Gedächtnis
-legt. Wie das geht, steht in der Beschreibung des Systems.
+- ein Vorgang oder ein freier Ordner noch nicht gelesen ist und Sie nicht warten wollen,
+- eine Datei nicht oder nicht ganz gelesen wurde: Sie wird dann noch einmal versucht,
+- Ihre Firma alte Jahrgänge vom Einlesen ausgenommen hat und Sie einen Vorgang daraus brauchen.
 
-**Ob er fertig ist, fragen Sie Ihre KI**, etwa „Ist der Tiefenscan für 1234 fertig?“. Von selbst
+Eine Akte entsteht dabei nicht. Fehlt sie, fordern Sie die Akte an; gelesen wird dann auch.
+
+### Nachfragen, ob es fertig ist
+
+**Fragen Sie Ihre KI**, etwa „Ist die Akte für 1234 fertig?“ oder „Ist der Tiefenscan fertig?“. Von selbst
 meldet sich niemand; die KI sieht nach, sobald Sie fragen. Sie antwortet zum Beispiel:
 
-- **Wartet noch:** Der Scan-Rechner ist noch nicht dran oder liest gerade. Meist beginnt er
-  innerhalb weniger Minuten. Schläft der Scan-Rechner gerade, beginnt er erst nach dem nächsten
-  Aufwachen.
-- **Fertig:** Jedes Dokument des Vorgangs ist im Volltext gelesen. Die Stichwörter schreibt die KI
-  kurz danach.
+- **Wartet noch:** Der Vorgang ist noch nicht dran oder wird gerade bearbeitet. Mit dem Lesen beginnt der
+  Scan-Rechner, sobald er mit dem Vorgang fertig ist, den er gerade liest. Schläft er, beginnt er erst nach
+  dem nächsten Aufwachen. Eine Akte kann außerdem warten, bis wieder KI-Leistung frei ist.
+- **Fertig:** Beim Tiefenscan ist jedes Dokument gelesen, das der Scan-Rechner lesen kann; bei der Akte
+  steht auch die Übersicht.
 - **Hat nicht geklappt:** Die KI sagt Ihnen, warum, soweit der Scan-Rechner es mitteilt, etwa
   weil es die Nummer nicht gibt. Prüfen Sie die Nummer und fordern Sie neu an. Hilft das nicht,
   sehen Sie am Scan-Rechner nach; der KI-Agent dort hilft Ihnen dabei.
@@ -235,8 +276,40 @@ die Notizen.
 Steht in der Übersicht etwas Falsches oder fehlt etwas, sagen Sie es einfach: „Bei 1234 steht
 Auftraggeber X, richtig ist Y.“ Die Berichtigung kommt in die Notizen, in einen eigenen Abschnitt
 mit Datum, Uhrzeit und Ihrem Namen. Nach dem nächsten Lauf der KI, meist am nächsten Morgen, steht
-sie in der Übersicht, im Kasten „Aus den Notizen übernommen“, mit Ihrem Namen als Quelle. Kein späterer Lauf überschreibt sie. Nehmen
-Sie eine Berichtigung zurück, kommt auch die alte Angabe nicht wieder.
+sie in der Übersicht, im Kasten „Aus den Notizen übernommen“, mit Ihrem Namen als Quelle. Kein späterer
+Lauf überschreibt sie. Nehmen Sie eine Berichtigung zurück, kommt auch die alte Angabe nicht wieder.
+
+### Widersprüche klären
+
+Im Vertrag steht der 14. März, in der Bestätigung der 21.: Solche Widersprüche sammelt die
+Wissensdatenbank für jeden Vorgang in **einer Liste für alle**. Die offenen stehen auf der Projektseite.
+
+- **Bei der Arbeit:** Ihre KI nennt nach der Antwort die offenen Widersprüche, die zum Thema gehören, mit
+  beiden Werten und beiden Dokumenten. Was nicht zum Thema gehört, erwähnt sie nicht; es bleibt in der Liste.
+- **Alle suchen:** Sagen Sie „Suche in 1234 alle Widersprüche“. Die KI geht den ganzen Vorgang durch und nennt
+  alles, was offen ist. Ist es zu viel, sagen Sie „Filtere das nach unserer Regel“.
+- **Klären:** Sagen Sie, was gilt („Es gilt der 21. März“) oder dass es keiner ist („Das ist dieselbe Firma,
+  nur anders geschrieben“). Die KI schreibt es mit Datum und Ihrem Namen in die Notizen. Danach gilt der
+  Widerspruch für alle als geklärt. Auf der Projektseite sehen Sie das nach dem nächsten Lauf.
+- **Wieder öffnen:** „Mach den Widerspruch zum Liefertermin wieder auf.“
+
+Neue Widersprüche trägt die KI von selbst in die Liste ein. **Claude Code** fragt Sie dabei um Erlaubnis,
+meist zweimal: ob es eine Datei schreiben und ob es ein Skript ausführen darf. Beides ist in Ordnung. Wählen
+Sie beim Skript „immer erlauben“, dann fragt es danach in diesem Ordner in der Regel nicht wieder. Nach der
+Datei fragt es in jedem neuen Gespräch einmal. Im **Automatikmodus**, den wir für die normale Büroarbeit
+empfehlen, trägt es Notizen und Widersprüche meist ohne Rückfrage ein: Sie schalten ihn in der Desktop-App
+mit der Modus-Auswahl unter dem Eingabefeld ein, im Terminal mit Umschalt+Tab.
+
+Ein **neueres Dokument** erledigt einen Widerspruch von selbst, aber nur, wenn daraus klar hervorgeht, was
+gilt. Sonst bleibt er offen, und das Dokument steht mit „siehe auch …“ dabei.
+
+**Was angezeigt wird,** regeln zwei Filter. Verloren geht dabei nichts, die Liste bleibt vollständig:
+
+- **Der Filter Ihrer Firma** gilt für die Projektseite und damit für alle. Eingestellt wird er in der
+  Verwaltung am Scan-Rechner unter „Welche Widersprüche angezeigt werden“. Ihre KI hilft, den Text dafür zu
+  schreiben, und zeigt an einem Vorgang, was er bewirkt.
+- **Ihr eigener Filter** gilt nur für Sie. Sagen Sie Ihrer KI „Widersprüche zu Lieferscheinen will ich nie
+  sehen“. Sie merkt es sich in Ihrem persönlichen Gedächtnis. Die Projektseite ändert sich dadurch nicht.
 
 ### Von Hand, ohne KI
 
@@ -255,7 +328,6 @@ Kunde hat angerufen, die Lieferung soll in den März.
 - **Berichtigung:** im Abschnitt `## Änderungen an der Akte` eine Zeile
   `- JJJJ-MM-TT HH:MM <Name>: <Text>`.
 - Die Überschriften müssen genau so geschrieben sein. Sonst wird die Berichtigung nicht erkannt.
-- Nach der Übernahme heißt die Überschrift `## Änderungen an der Akte — übernommen`.
 
 Die Wörter hängen von der eingestellten Sprache ab. Auf Englisch heißt der Abschnitt
 `## Changes to the dossier`.
@@ -271,8 +343,9 @@ Von dort kommen Sie durch alle Ordner des Gedächtnisses:
 
 - **Vorgangslisten:** alle Vorgänge als Liste mit Suchfeld, filterbar und nach jeder Spalte
   sortierbar.
-- **Freie Ordner:** Die Seite „Allgemein“ führt alle freien Ordner auf, mit dem Stand des
-  Volltexts.
+- **Freie Ordner:** Die Seite „Allgemein“ führt die gelesenen freien Ordner auf, mit der Zahl der Dokumente
+  und dem Zeitpunkt, zu dem der Ordner zuletzt gelesen wurde („Stand“). Darunter steht, welche Dateien
+  sich nicht lesen ließen und warum.
 - **Öffnen:** Jeder Vorgang und jeder freie Ordner hat eine eigene Seite, bei Vorgängen mit den
   Stichwörtern je Dokument. Von dort führt ein Klick zum Original auf dem Server.
 - **Startseite:** Sie zeigt auch, ob der Scan-Rechner läuft und ob es eine Störung gibt. Schläft er
@@ -284,13 +357,18 @@ Von dort kommen Sie durch alle Ordner des Gedächtnisses:
 
 - **Die Akte folgt dem Ordner.** Benennt jemand einen Ordner um oder verschiebt ihn, geht die Akte
   mit.
+- **Aus einem Angebot wird ein Auftrag.** Ist die Suche danach eingeschaltet, erkennt der Scan-Rechner an
+  gleichen Dateien, welches Angebot zu einem Auftrag gehört, und verweist in beiden Akten aufeinander. Passen
+  mehrere Angebote, steht im Auftrag nur ein Hinweis. Gesucht wird einmal am Tag und nur, wenn alle Laufwerke
+  erreichbar waren und sich alle Vorgänge lesen ließen, sonst am nächsten Tag.
 - **Nicht alles ist Text.** Pläne und Bilder stehen mit Namen im Verzeichnis. Was darauf zu sehen
   ist, wird nicht gelesen.
 - **Massendaten**, also viele gleichartige Dateien wie Tagesberichte, Stundenzettel oder
   Vordrucke, stehen als eine Zeile mit Anzahl und Zeitraum.
 - **Dateien in ZIP- und anderen Archiven** werden mit erfasst. Auspacken muss sie niemand.
-- **Was niemand sehen soll**, kann Ihre Firma ausnehmen. Solche Ordner kommen nicht in die
-  Wissensdatenbank.
+- **Was nicht in die Wissensdatenbank soll**, kann Ihre Firma ausnehmen. Der Scan-Rechner liest solche Ordner
+  nicht. Ihre KI am Arbeitsplatz kann sie auf dem Server trotzdem öffnen, wenn Sie selbst dort Zugriff haben:
+  Dafür zählen die Rechte auf dem Server.
 - **Alte Jahrgänge** kann Ihre Firma vom Einlesen ausnehmen. Auf Anforderung geht es trotzdem.
 - **Die Ablage bleibt unberührt.** Der Scan-Rechner liest nur und ändert nichts auf dem Server.
 
@@ -304,10 +382,29 @@ läuft. Meistens ist die Antwort einfach:
 
 - Der Vorgang ist noch nicht eingelesen.
 - Ein Ordner ist bewusst ausgenommen.
+- Der Vorgang ist gelesen, hat aber noch keine Akte.
 - Eine Anforderung wartet noch.
 - Der Scan-Rechner schläft gerade.
 
 Hilft das nicht, sehen Sie am Scan-Rechner nach; der KI-Agent dort hilft Ihnen dabei.
+
+### Im gelesenen Text fehlen Seiten
+
+Ein PDF lässt sich von Hand öffnen, aber Ihre KI sagt, dass Seiten davon nicht gelesen sind. Der Grund steht
+im gelesenen Text des Dokuments:
+
+- **„Seiten nicht gelesen, weil die Zeit nicht reichte“:** Das ist der häufigste Fall. Eine gescannte Seite zu
+  erkennen hat länger gedauert als erlaubt (voreingestellt eine Minute), etwa weil der Scan-Rechner
+  ausgelastet war. Fordern Sie einen Tiefenscan für den Vorgang an, dann werden genau diese Dateien noch
+  einmal gelesen. Kommt es öfter vor, stellen Sie am Scan-Rechner das „Zeitlimit je gescannter Seite“ höher
+  und fordern danach noch einmal an.
+- **„Wegen Fehlern nicht gelesene Seiten“:** Fordern Sie auch hier einen Tiefenscan an. Bleibt es dabei,
+  öffnen Sie die Datei von Hand und speichern Sie sie neu.
+- **„Nur die ersten … von … gescannten Seiten gelesen“:** Je Datei wird nur eine bestimmte Zahl gescannter Seiten
+  gelesen (voreingestellt 30). Ein Tiefenscan ändert daran nichts. Stellen Sie am Scan-Rechner „Seiten je
+  Scan“ höher; danach werden nur die abgeschnittenen Dateien neu gelesen.
+
+Bis dahin schlagen Sie die fehlenden Seiten im Original nach, oder bitten Sie Ihre KI darum.
 
 ---
 
@@ -339,8 +436,8 @@ einschalten und wie es im Einzelnen geht, steht in der Anleitung des Kanals:
 - **Per Mail:** [user-guide-mail.de.md](user-guide-mail.de.md)
 - **Per Telegram:** [user-guide-telegram.de.md](user-guide-telegram.de.md)
 
-Für beide gilt: Unterwegs schicken Sie **einzelne Nachrichten**. Ein Gespräch wie am Arbeitsplatz gibt es nicht: Jede Nachricht steht für
-sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vorgang:
+Für beide gilt: Unterwegs schicken Sie **einzelne Nachrichten**. Ein Gespräch wie am Arbeitsplatz gibt
+es nicht: Jede Nachricht steht für sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vorgang:
 
 - „Wie ist die Telefonnummer der Ansprechpartnerin beim Auftraggeber von Auftrag P-2026-014?“
 - „Bring mich auf den neuesten Stand zu Auftrag P-2026-014.“
@@ -351,6 +448,8 @@ sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vo
   erzeugen oder länger an etwas arbeiten geht unterwegs nicht.
 - **Eng fragen.** Ist eine Frage zu weit („alle Vorgänge mit …“), kommt ein Hinweis, sie enger zu
   stellen.
+- **Vorgänge ohne Akte:** Zu ihnen kann die Antwort dünn ausfallen. Lassen Sie am Arbeitsplatz eine Akte
+  erzeugen, wenn Sie unterwegs danach fragen wollen.
 - **Schläft der Scan-Rechner,** kommt die Antwort erst nach seinem nächsten Aufwachen.
 - **Nichts Privates.** Ihre Nachricht bleibt im Postfach bzw. Chat der Firma und geht an den
   KI-Dienst.
@@ -364,8 +463,8 @@ sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vo
 | Begriff | Bedeutung |
 |---|---|
 | **Ablage** | Ihre Ordner auf dem Server, so wie Sie sie kennen. Die Wissensdatenbank liest sie nur und ändert nichts daran. |
-| **Akte** | Der Ordner zu einem Vorgang im Gedächtnis: Übersicht, Liste aller Dokumente, Beteiligte, Notizen. Sie entsteht von selbst und folgt dem Ordner auf dem Server. |
-| **Anforderung** | Ein Auftrag an den Scan-Rechner, etwa ein Tiefenscan. |
+| **Akte** | Der Ordner zu einem Vorgang im Gedächtnis: Übersicht, Liste aller Dokumente, Beteiligte, Notizen. Sie entsteht von selbst, bei Vorgängen vor dem Stichtag erst, wenn dort später eine Datei geändert wird oder jemand sie anfordert, und folgt dem Ordner auf dem Server. |
+| **Anforderung** | Ein Auftrag an den Scan-Rechner, etwa eine Akte oder ein Tiefenscan. |
 | **Berichtigung** | Eine Angabe in der Akte, die Sie korrigieren oder nachtragen. Sie steht nach dem nächsten Lauf in der Übersicht, mit Ihrem Namen als Quelle. |
 | **Beteiligte** | Firmen und Personen, die in den Dokumenten eines Vorgangs vorkommen, etwa Auftraggeber, Berater, Lieferanten. |
 | **Freier Ordner** | Ein Ordner ohne Nummer, nach Thema sortiert, etwa Rechnungen oder Verträge. Er bekommt eine Dokumentliste, eine Seite für den Browser und den vollen Text, aber keine Akte. |
@@ -377,9 +476,11 @@ sich. **Nennen Sie deshalb jedes Mal den ganzen Zusammenhang**, vor allem den Vo
 | **Notiz** | Ein Eintrag zu einem Vorgang in `_Notes.md`, den alle Kollegen sehen. |
 | **Scan-Rechner** | Der Rechner, der Ihre Ablage laufend mitliest und die Akten anlegt und pflegt — ein eigener Rechner oder Ihr Server selbst. Sie arbeiten nie direkt an ihm. |
 | **Skill** | Eine kurze Anleitung für Ihre KI, wie sie mit der Wissensdatenbank umgeht. Kommt aus dem Gedächtnis und bleibt von selbst aktuell. |
-| **Stichwörter** | Einige Wörter je Dokument, die sagen, worum es darin geht. Die KI schreibt sie, sobald das Dokument im Volltext gelesen ist. Nur bei Vorgängen, nicht bei freien Ordnern. |
-| **Tiefenscan** | Ein Vorgang wird vollständig eingelesen, jedes Dokument Wort für Wort. Läuft auf Anforderung, mit Vorrang vor allem anderen. |
-| **Übersicht** | Die Grundangaben eines Vorgangs, zweite der drei Stufen. Auch: die Seiten im Browser. |
-| **Verzeichnis** | Jedes Dokument mit Name, Ordner und Datum, erste der drei Stufen. |
-| **Volltext** | Jedes Dokument Wort für Wort, dritte der drei Stufen; bei Vorgängen dazu Stichwörter. |
+| **Stichwörter** | Einige Wörter je Dokument, die sagen, worum es darin geht. Die KI schreibt sie, nachdem das Dokument gelesen ist. Nur bei Vorgängen, nicht bei freien Ordnern. |
+| **Stichtag** | Ein Datum, das Ihre Firma festlegen kann. Ruhende Vorgänge, deren neueste Datei älter ist, bekommen nicht von selbst eine Akte. Ihr voller Text ist trotzdem da. |
+| **Tiefenscan** | Einen Vorgang oder freien Ordner jetzt lesen, vor allen anderen. Läuft nur auf Anforderung. |
+| **Übersicht** | Die Grundangaben eines Vorgangs auf der Projektseite. Auch: die Seiten im Browser. |
+| **Verzeichnis** | Die Liste aller Dokumente mit Name, Ordner und Datum. |
+| **Volltext** | Der gelesene Text jedes Dokuments, Wort für Wort. |
 | **Vorgang** | Alles, was Sie mit einer Nummer führen: Auftrag, Angebot, Projekt, Kunde. Je Vorgang gibt es einen Ordner in der Ablage und eine Akte. |
+| **Widerspruch** | Zwei Dokumente eines Vorgangs nennen für dieselbe Sache verschiedene Werte, oder eine Stelle lässt sich zweifach lesen. Er bleibt offen, bis jemand sagt, was gilt, oder ein späteres Dokument es klärt. |

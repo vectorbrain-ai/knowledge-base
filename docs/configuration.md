@@ -49,8 +49,8 @@ Every setting with its default and explanation: the core first, then the fields 
 
 | Key | Default | Explanation |
 |---|---|---|
-| `structure.office_words` | `["template", "templates", "office", "staff", "admin", "archive", "misc", "holiday", "holidays", "test"]` | List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read. |
-| `structure.template_words` | `["template"]` | List of texts. Only for the structure check: it reports folders with these words in their name. Everything that is not excluded is still read. |
+| `structure.office_words` | `["template", "templates", "office", "staff", "admin", "archive", "misc", "holiday", "holidays", "test"]` | List of texts. Only for the structure check: it reports folders with these words in their name. The whole word counts, with * at its end also every word that begins like this. Everything that is not excluded is still read. |
+| `structure.template_words` | `["template"]` | List of texts. Only for the structure check: it reports folders with these words in their name. The whole word counts, with * at its end also every word that begins like this. Everything that is not excluded is still read. |
 
 ### `times`
 

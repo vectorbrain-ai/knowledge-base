@@ -100,7 +100,7 @@ Las frases exactas se pueden cambiar.
 
 Pide el archivo en sí: «Envíame el albarán del pedido P-2026-014.» Llega como adjunto en el mismo chat, después del texto de la respuesta.
 
-- **Una coincidencia segura:** el archivo se adjunta, junto con el aviso «Adjunto: nombre del fecha» con la carpeta.
+- **Una coincidencia segura:** el archivo se adjunta, junto con el aviso «Adjunto: (nombre) del (fecha)» con la carpeta.
 - **Varias coincidencias:** recibes una **lista numerada** y no se adjunta nada. Responde solo con el **número**, por ejemplo «2», y se te envía ese archivo. La lista vale durante un tiempo limitado (por defecto, **30 minutos**, ajustable). Pasado ese tiempo, vuelve a preguntar.
 - **Ninguna coincidencia:** la respuesta dice dónde se ha buscado. También pone «no existe» con los archivos de carpetas que has excluido de la importación: no se envían.
 - **Límites:** los archivos que superan el tamaño permitido no se envían (por defecto, 50 MB; Telegram no acepta más de los bots de todos modos), y cada día solo salen hacia un identificador tantos archivos como estén fijados (por defecto, 20). Cuando se alcanza el límite, la respuesta lo dice y no adjunta nada.
@@ -117,6 +117,7 @@ Envía el archivo **como documento o como foto** y escribe **en el pie de foto**
 
 - Las **fotos** llegan en la versión más grande y se llaman `photo_…jpg`. Enviados como **documento**, los archivos conservan su nombre.
 - El archivo va a una **carpeta existente** del servidor de datos; nunca se crea una carpeta nueva. Si el destino no está claro, no se guarda nada.
+- **Si la carpeta existe varias veces**, por ejemplo en dos unidades, añade el lugar en el pie de foto: el nombre de la unidad, una carpeta superior que solo tenga uno de los lugares o la ruta completa. Si falta el lugar o no está claro, **no se guarda nada**, tampoco por suposición. La respuesta indica los lugares; vuelve a enviar entonces el archivo, con el lugar en el pie de foto.
 - La respuesta indica para cada archivo la **ruta completa**: **«Guardado: …»** — o **«No guardado: nombre — motivo»**.
 - **No se sobrescribe nada.** Si ya hay un archivo con ese nombre, no se guarda.
 
@@ -132,6 +133,7 @@ Envía el archivo **como documento o como foto** y escribe **en el pie de foto**
 | alcanzado el límite de … archivos al día | Hoy ya no pasa nada más (por defecto, 50 al día); mañana, otra vez |
 | la IA no ha indicado ningún destino / no ha encontrado ningún destino | El destino no estaba claro o la pregunta era demasiado amplia; escribe el pie de foto con más precisión |
 | el destino no es válido / la carpeta no existe | La carpeta indicada no existe; no se crea ninguna |
+| la carpeta existe varias veces | En la respuesta están los lugares; vuelve a enviar el archivo y escribe uno de ellos en el pie de foto |
 | en el destino ya hay un archivo con este nombre | Nunca se sobrescribe; cambia el nombre del archivo y envíalo de nuevo |
 | sin permiso de escritura en el servidor de datos | Error de la instalación; revisa los permisos del equipo de escaneo en el servidor de datos |
 

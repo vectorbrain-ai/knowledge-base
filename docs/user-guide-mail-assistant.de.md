@@ -279,6 +279,7 @@ Antworten schreibt die KI in der Sprache der Mail.
 | „Die Mail hat keine Kennung, zum Beispiel weil sie ein Entwurf ist.“ | Entwürfe gehen nicht, nur empfangene und gesendete Mails. |
 | „Die KI hat zu lange gebraucht und wurde angehalten.“ | Nach zwei Minuten ist Schluss. Noch einmal versuchen oder die Mail im Gespräch bearbeiten. |
 | „Die KI hat nicht brauchbar geantwortet: …“ | Der Grund steht dahinter. Prüfen Sie, ob Ihr KI-Programm sonst antwortet, dann noch einmal versuchen. Beim Ablegen können Sie den Vorgang auch aus der Liste wählen. |
+| „Hier gibt es keine Projekte. …“ | Über die Knöpfe legt der Mailassistent nur in Vorgänge ab, und Ihre Firma hat hier keine. Klicken Sie auf „Mit KI bearbeiten (im Gespräch)“ und nennen Sie der KI den Ordner. |
 | „Datei zum Anhängen nicht gefunden: …“ | Die Datei liegt nicht im Ordner des Vorgangs, oder der Vorgang war nicht klar. Im Gespräch sucht die KI auf dem ganzen Datenserver. |
 | „Der Ordner „…“ ist nicht erreichbar.“ | Prüfen, ob das Netzlaufwerk verbunden ist. |
 | „Die ursprüngliche Mail wurde in Thunderbird nicht gefunden.“ | Die Mail ist gelöscht. Den Text aus dem Gespräch mit der KI kopieren. |

@@ -153,6 +153,10 @@ where it belongs: “File this as a contract under order P-2026-014.”
 
 - The file goes into an **existing folder** on the data server. A new folder is **never created**. The AI
   picks the folder from your text; if the target is not certain, nothing is filed.
+- **If the folder exists more than once**, for example on two drives, add the place, and put it in the body of the
+  mail, not in the subject: the name of the drive, a folder above it that only one of the places has, or the full
+  path. If the place is missing or not clear, **nothing is filed**, not even on a guess. The answer names the
+  places; then send the file again, with the place in the body.
 - The answer has **one line per file**: “Filed: <full path>” or “Not filed: <name> — <reason>”.
 - **Nothing is overwritten.** If a file with this name is already there, it is not filed.
 
@@ -169,6 +173,8 @@ where it belongs: “File this as a contract under order P-2026-014.”
 - “the AI did not name a target”, “the AI found no target within … s”, “target "…" is not valid: …”, “folder
   "…" does not exist on any drive of the data server …; folders are never created”: the target was unclear or
   does not exist. Name the case and the kind of file more precisely in the mail.
+- “folder "…" exists more than once (…); please send the file again and name the place in the message”: the
+  places are in the brackets. Name one of them in the body of the mail.
 - “a file with this name already exists at the target (…); files are never overwritten”: rename the file.
 - “no write permission on the data server (…)” and “target not allowed (…)”: this is an error in the setup;
   check the scan computer's permissions on the data server.

@@ -290,6 +290,7 @@ otro. La IA escribe las respuestas en el idioma del correo.
 | «El correo no tiene identificador, por ejemplo porque es un borrador.» | Con borradores no funciona, solo con correos recibidos y enviados. |
 | «La IA ha tardado demasiado y se ha detenido.» | Se detiene a los dos minutos. Inténtalo de nuevo o trabaja el correo en una conversación. |
 | «La IA no ha dado una respuesta útil: …» | Detrás figura el motivo. Comprueba si tu programa de IA responde por lo demás, e inténtalo de nuevo. Al archivar, también puedes elegir el caso de la lista. |
+| «Aquí no hay proyectos. …» | Con los botones, el asistente de correo solo archiva en casos, y tu empresa no tiene ninguno aquí. Haz clic en «Editar con IA (en una conversación)» e indícale la carpeta a la IA. |
 | «No se ha encontrado el archivo para adjuntar: …» | El archivo no está en la carpeta del caso, o el caso no estaba claro. En una conversación, la IA busca en todo el servidor de datos. |
 | «No se puede acceder a la carpeta «…».» | Comprueba si la unidad de red está conectada. |
 | «No se ha encontrado el correo original en Thunderbird.» | El correo se ha eliminado. Copia el texto de la conversación con la IA. |

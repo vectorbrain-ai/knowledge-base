@@ -1735,12 +1735,14 @@ TEXTS: dict[str, str] = {
         "Folders that are never ingested; entries are made by a person only."
     ),
     "config.structure.office_words": (
-        "Only for the structure check: it reports folders with these words in their name. "
-        "Everything that is not excluded is still read."
+        "Only for the structure check: it reports folders with these words in their name. The "
+        "whole word counts, with * at its end also every word that begins like this. Everything "
+        "that is not excluded is still read."
     ),
     "config.structure.template_words": (
-        "Only for the structure check: it reports folders with these words in their name. "
-        "Everything that is not excluded is still read."
+        "Only for the structure check: it reports folders with these words in their name. The "
+        "whole word counts, with * at its end also every word that begins like this. Everything "
+        "that is not excluded is still read."
     ),
     "config.times.quiet_window_start": (
         "From this hour (0–23) on, the heavy work runs in continuous operation. In energy saving "
