@@ -210,8 +210,8 @@ IA, o Claude Code si tienes una suscripción de Claude. Todo paso a paso está e
 
 - **[Instalación con tu agente de IA](docs/setup-vbkb.es.md#instalación-con-tu-agente-de-ia)**: tu
   agente de IA hace la instalación contigo, en el equipo de escaneo y en cada puesto de trabajo. Si
-  prefieres verlo antes, descarga una empresa de ejemplo inventada con expedientes terminados: hazle
-  preguntas y prueba ajustes.
+  prefieres verlo antes, él mismo descarga una empresa de ejemplo inventada con expedientes terminados:
+  puedes hacerle preguntas y probar ajustes.
 - **[Instalar a mano](docs/setup-vbkb.es.md#instalar-a-mano-con-los-datos-de-demostración)**: unos
   15 minutos en un solo equipo, con datos de demostración inventados.
 - **[Funcionamiento continuo y modo de ahorro de energía](docs/setup-vbkb.es.md#funcionamiento-continuo-modo-de-ahorro-de-energía)**,

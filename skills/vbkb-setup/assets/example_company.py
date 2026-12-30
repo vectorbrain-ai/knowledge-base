@@ -19,10 +19,12 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import os
 import re
 import shutil
 import sys
+import time
 import tomllib
 import urllib.parse
 import urllib.request
@@ -36,6 +38,8 @@ DOCUMENTS = "files/"  # the invented documents: taken over byte by byte
 TEXT = (".json", ".jsonl", ".md", ".html", ".txt", ".js", ".css")
 # A path as this system writes it, alone or in JSON; the rest of it up to a character no path has.
 OWN = re.compile(r"(')?@@VBKB_(NATIVE|JSON)@@([^\"'<>|*?`\r\n]*)")
+# The line of a document index in every language, as `new_files` of the navigation skill reads it.
+STATE = re.compile(r"^((?:As of|Stand|Estado a): )(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)$", re.MULTILINE)
 
 
 class Refused(Exception):
@@ -87,6 +91,19 @@ def insert(text: str, target: str, *, windows: bool) -> str:
     return text.replace("@@VBKB_SLASH@@", slashes)
 
 
+def read_now(index: Path) -> None:
+    """Sets the time of the last reading in a document index to now, rounded up to the second.
+
+    `new_files` of the navigation skill also looks at when a file was created here, and that is
+    after the time in the package. The file keeps its own time, so no case is read again.
+    """
+    now = datetime.datetime.fromtimestamp(math.ceil(time.time())).isoformat()
+    before = index.stat()
+    text = STATE.sub(lambda m: m[1] + max(m[2], now), index.read_bytes().decode("utf-8"), count=1)
+    index.write_bytes(text.encode("utf-8"))  # in place: the time of the folder stays
+    os.utime(index, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+
 def unpack(package: bytes, target: Path, code: Path) -> None:
     """Beside the target first, so that a break never leaves half a company under its name."""
     part = target.with_name(target.name + ".part")
@@ -119,9 +136,13 @@ def unpack(package: bytes, target: Path, code: Path) -> None:
         # Folders last and from the inside out: every new file changes the time of its folder.
         for name in sorted(times, key=lambda n: (n.endswith("/"), -n.count("/"))):
             # Local time without a zone, as the program remembers it.
-            time = datetime.datetime.fromisoformat(times[name]).timestamp()
+            changed = datetime.datetime.fromisoformat(times[name]).timestamp()
             if (part / name).exists():  # an empty folder is not in the package
-                os.utime(part / name, (time, time))
+                os.utime(part / name, (changed, changed))
+        # Only now: on Linux setting the time of a file counts as a change of its entry.
+        for name in names:
+            if name.startswith("memory/") and name.endswith("/_Document_Index.md"):
+                read_now(part / name)
         part.rename(target)
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)  # only what this call has made

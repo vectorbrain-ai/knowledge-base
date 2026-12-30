@@ -109,8 +109,11 @@ scan part first, then the workstation part with the same memory. Then "also a wo
 The administrator sits in front of it the whole time; everything runs in one go, with one restart
 at the end; only the yes to the AI (step 11) comes later. Before you start: the code is installed and `uv sync` ran (`docs/setup-vbkb.md`, "Installing the
 programs"). `vbkb` means `.\vbkb.cmd` in the code folder (Linux `./vbkb.sh`), until
-`vbkb_setup.sh --setup` links the command. If it does not start, say so and stop; "The config is
-missing" is no such case but normal on a fresh install.
+`vbkb_setup.sh --setup` links the command. If it does not start, say so and stop. "The config is
+missing" is normal on a fresh install only: before you create anything, ask once whether vbkb was
+set up here before; if so, have the administrator look beside the code folder for a renamed `_Config*` and
+rename it back. If there is none any more, go on as on a fresh install, on their yes; do not use the reset
+the message names.
 
 **The config.** It lives in `_Config/pipeline/config.json`. You change it **only** with
 `vbkb set <key> <value> --reason "…"` (it checks the value, keeps a backup, logs the reason, and
@@ -143,8 +146,8 @@ Go through it in this order, one question per message, each point explained in o
    only is the better choice; whoever is unsure starts with search only, dossiers can be added later.
    Whoever wants dossiers, or hesitates, but does not know what they look like: offer an example
    company right here (the question of step 1, `assets/example-company.md`); it shows finished ones at
-   once. Whoever knows them and is unsure how their own should look works that out later on a small
-   trial copy (both: section "From search only to dossiers"). Do not look the answer
+   once. Whoever knows them and is unsure how their own should look works that out on a small
+   trial copy first, right after step 5, before anything real is read in (both: section "From search only to dossiers"). Do not look the answer
    up in `storage.sources`: names may stand there. **Search only** means no case numbers, no
    dossiers and no AI budget: where a step has a "Search only" branch, take that one. Both: every
    drive goes its own way.
@@ -353,8 +356,8 @@ Then:
     once, one short entry each ("one case read and shown", "test folder requested", "runs all the
     time"), without names after a no to "Names": the restart ends this conversation. In this order;
     without AI or **search only** leave out the points marked (AI):
-    - **Read one.** In scans the text recognition reads at most 30 pages per file
-      (`read.ocr_pages`): name this limit and ask whether it fits; raised later, only the files that
+    - **Read one.** In scans the text recognition reads only so many pages per file
+      (`vbkb value read.ocr_pages`; default 30, 300 if taken over from an example company): name this limit and ask whether it fits; raised later, only the files that
       were cut off are read again. Then `vbkb run --sweep --one`, in the background, until it has
       ended: it lists all folders (large stock: about 20 minutes) and reads the one with the newest
       files (a very large one: hours). Settle what it names below the three numbers (read, failed,
@@ -930,7 +933,8 @@ as it is.
 3. **Work it out:** steps 1, 6, 7 and 8, then `vbkb run --sweep` until it has ended: it reads
    everything (broken off, the same command goes on). There is no continuous operation here, and a
    request ("One case as a test") is not served. Instead set, only in this config, `times.rest_days`
-   to all seven days and `times.active_days` to `36500`: then `vbkb ai-run --once` prepares the few
+   to all seven days and `times.active_days` to `36500` (`vbkb set` then asks to run the setup again:
+   not for a copy, it would point the tasks of the real company at it): then `vbkb ai-run --once` prepares the few
    cases with documents at any hour; run it until "Not prepared yet …" is gone from their
    `_Project.md`; if it stays, read `vbkb ai-run --quota-report` as in step 11. The AI costs as
    usual, and the budget of the real config does not count it. Change patterns, collection folders

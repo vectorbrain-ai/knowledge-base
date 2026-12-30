@@ -8,6 +8,7 @@ import hashlib
 import http.client
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -18,6 +19,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "vbkb-setup" / "assets" / "example_company.py"
 SKILL = SCRIPT.parents[1] / "SKILL.md"
+NEW_FILES = ROOT / "skills" / "vbkb-navigation" / "assets" / "new_files.py"
 GUIDE = SCRIPT.with_name("example-company.md")
 NAME = "vbkb-example-de-kaelte.zip"
 FOLDER = "Kunden/Hölscher/2026-014 Kälte"
@@ -42,7 +44,8 @@ def script():
     return module
 
 
-def _package(folder: Path, extra: dict[str, bytes] | None = None) -> Path:
+def _package(folder: Path, extra: dict[str, bytes | None] | None = None) -> None:
+    """Packs a company and lists it in the directory; `None` in `extra` leaves a file out."""
     content = {
         f"{CASE}x.txt": b"@@VBKB_SLASH@@ stays in a document",
         "memory/page.html": PAGE.encode(),
@@ -56,8 +59,10 @@ def _package(folder: Path, extra: dict[str, bytes] | None = None) -> Path:
     file = folder / NAME
     with zipfile.ZipFile(file, "w") as z:
         for name, raw in content.items():
-            z.writestr(name, raw)
-    return file
+            if raw is not None:
+                z.writestr(name, raw)
+    companies = [_company("de", sha256=hashlib.sha256(file.read_bytes()).hexdigest())]
+    (folder / "vbkb-examples.json").write_text(json.dumps({"companies": companies}), "utf-8")
 
 
 def _company(language: str, file: str = NAME, sha256: str = "") -> dict:
@@ -68,9 +73,7 @@ def _company(language: str, file: str = NAME, sha256: str = "") -> dict:
 def release(tmp_path):
     """A folder with the attachments of a release: one package and the directory."""
     folder = tmp_path / "release"
-    file = _package(folder)
-    companies = [_company("de", sha256=hashlib.sha256(file.read_bytes()).hexdigest())]
-    (folder / "vbkb-examples.json").write_text(json.dumps({"companies": companies}), "utf-8")
+    _package(folder)
     return folder
 
 
@@ -142,6 +145,45 @@ def test_times_of_files_and_folders_in_local_time(release, tmp_path):
     assert changed(case / "x.txt") == datetime.datetime.fromisoformat(LONG_AGO)
 
 
+@pytest.mark.parametrize("state", ["As of", "Stand", "Estado a"])
+def test_nothing_is_new_right_after_unpacking(release, tmp_path, state):
+    """A file that the index does not name (member of a series, excluded) counts by the time it
+    was created here, and that is always after the time in the package."""
+    case = "memory/Kunden/2026-014 Kälte/"
+    head = f"# Index\n\n{state}: "
+    rest = "\n4 files\n\n## Fotos\n- Serie: x#.txt — 3 files\n"
+    times = {CASE: LATER, f"{CASE}x.txt": LONG_AGO, f"{case}_Document_Index.md": LONG_AGO}
+    extra = {
+        f"{case}_Document_Index.md": f"{head}{LATER}{rest}".encode(),
+        "times.json": json.dumps({**times, case: LATER}).encode(),
+    }
+    _package(release, extra)
+    assert _get(release, tmp_path / "t").returncode == 0
+    index = tmp_path / "t" / case / "_Document_Index.md"
+    folder = tmp_path / "t" / CASE
+
+    def new_files() -> list[str]:
+        call = [sys.executable, "-B", "-X", "utf8", str(NEW_FILES), str(index), str(folder)]
+        result = subprocess.run(
+            call, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True
+        )
+        return result.stdout.splitlines()
+
+    last_read, *found = new_files()
+    assert found == ["nothing new"]
+    as_of = last_read.removeprefix("last read: ")
+    assert index.read_bytes().decode() == f"{head}{as_of}{rest}"
+    for path, time in ((index, LONG_AGO), (index.parent, LATER)):
+        changed = datetime.datetime.fromtimestamp(path.stat().st_mtime)
+        assert changed == datetime.datetime.fromisoformat(time)
+
+    added = folder / "later.txt"
+    added.write_text("x")
+    after = datetime.datetime.fromisoformat(as_of).timestamp() + 1
+    os.utime(added, (after, after))
+    assert any(line.startswith("new ") and "later.txt" in line for line in new_files())
+
+
 def test_the_navigation_skill_comes_from_the_code_folder(release, tmp_path):
     assert _get(release, tmp_path / "t").returncode == 0
     here = tmp_path / "t" / ".claude" / "skills" / "vbkb-navigation" / "SKILL.md"
@@ -163,6 +205,7 @@ def _nothing_left(result, tmp_path, message):
     assert message in result.stderr
     assert "Traceback" not in result.stderr
     assert not (tmp_path / "t").exists()
+    assert not (tmp_path / "t.part").exists()
 
 
 def test_a_damaged_package_is_refused(release, tmp_path):
@@ -172,11 +215,14 @@ def test_a_damaged_package_is_refused(release, tmp_path):
 
 
 def test_a_path_out_of_the_target_is_refused(release, tmp_path):
-    file = _package(release, {"../out.txt": b"x"})
-    companies = [_company("de", sha256=hashlib.sha256(file.read_bytes()).hexdigest())]
-    (release / "vbkb-examples.json").write_text(json.dumps({"companies": companies}), "utf-8")
+    _package(release, {"../out.txt": b"x"})
     _nothing_left(_get(release, tmp_path / "t"), tmp_path, "outside")
     assert not (tmp_path / "out.txt").exists()
+
+
+def test_a_break_in_the_middle_is_cleaned_up(release, tmp_path):
+    _package(release, {"times.json": None})
+    _nothing_left(_get(release, tmp_path / "t"), tmp_path, "times.json")
 
 
 def test_no_net_or_no_attachment_is_one_sentence(tmp_path):
@@ -256,7 +302,10 @@ def test_an_apostrophe_in_the_path(script):
 
 def test_a_broken_attempt_is_named_as_such(release, tmp_path):
     (tmp_path / "t.part").mkdir()
-    _nothing_left(_get(release, tmp_path / "t"), tmp_path, "broken attempt")
+    result = _get(release, tmp_path / "t")
+    assert result.returncode == 1
+    assert "broken attempt" in result.stderr
+    assert not (tmp_path / "t").exists()
     assert (tmp_path / "t.part").exists()
 
 
@@ -277,8 +326,6 @@ def test_a_download_that_breaks_off_is_one_sentence(script, monkeypatch):
 
 
 def test_the_rules_of_the_example_name_the_code_folder(release, tmp_path):
-    file = _package(release, {"CLAUDE.md": b"skill: @@VBKB_CODE@@"})
-    companies = [_company("de", sha256=hashlib.sha256(file.read_bytes()).hexdigest())]
-    (release / "vbkb-examples.json").write_text(json.dumps({"companies": companies}), "utf-8")
+    _package(release, {"CLAUDE.md": b"skill: @@VBKB_CODE@@"})
     assert _get(release, tmp_path / "t").returncode == 0
     assert (tmp_path / "t" / "CLAUDE.md").read_text("utf-8") == f"skill: {ROOT}"

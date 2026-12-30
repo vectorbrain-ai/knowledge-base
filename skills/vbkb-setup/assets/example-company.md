@@ -68,13 +68,15 @@ Only in `<example>/config.json`; there is no continuous operation, and a request
 - **Before the first change** say which file you change, with its full path. Every `vbkb` command gets
   `--config "<example>/config.json"` (`vbkb check "<example>/config.json"`). A command without it changes
   the real company: read the command once more before you run it.
-- Say before each change what it sets off, and wait for a yes: only shown differently, read again (`vbkb run --sweep`,
-  free), or written anew by the AI. For the structure of the dossier the preview says it (section
+- Say before each change what it sets off, and wait for a yes: shown differently or read again (both only after
+  `vbkb run --sweep`, free; then reload the page), or written anew by the AI. For the structure of the dossier the preview says it (section
   "Questions about a setting").
 - **The AI is off in the example.** Only when a change needs it, ask whether it shall run and say that it
   costs quota or money. On a yes: `vbkb ai-agent --config "<example>/config.json"` (the person runs it, it
   asks questions), `times.rest_days` to all seven days and `times.active_days` to `36500` in this config, then
   `vbkb ai-run --once --config "<example>/config.json"` until there is nothing left to do.
+  `vbkb set times.rest_days` asks to run the setup again: **not here**. Never run `vbkb_setup` for an
+  example, it would point the tasks of the real company at it.
 - `machine.tesseract` with `machine.tessdata` (first the second, else the check complains about the language)
   and the other programs, if they are not on `PATH`: take them from the real config if there is one, else ask.
 - "different folder than remembered — assigning via the keys" in the first run is normal: the folders are new
@@ -97,9 +99,12 @@ place, and only values go across.
   company, read it through with the person (it says who belongs on the list) and set the new path.
 
 1. Which example? The one named, else what lies in `Examples` beside the code folder; several: ask. Then go
-   through the scan part of the skill as always, from step 0 on; the machine type is `scan`, do not ask for it.
-   Before step 9 there is no `setup.json`: what is settled shows the real config (`vbkb value <key>`), and what it
-   does not show you ask.
+   through the scan part of the skill as always, from step 0 on; this is the scan machine; ask only
+   whether people also work on this computer ("also a workstation", section "Machine type" of the skill).
+   Before step 9 there is no `setup.json`: whether a setup was begun shows `vbkb value machine.memory`. The command
+   prints defaults too, and a default is no answer: name what is set in one sentence, and ask the rest. Never read
+   `storage.sources` or `storage.blocklist`, nor open the real `config.json`, before the question about names is
+   answered (again).
 2. **Step 6, sources:** compare the folders of the company with those of the example and say the difference
    plainly: "In the example every client has one folder per order below it. With you there is the year in
    between. Shall I set it like that?" After a no to "Names" compare with what the administrator
