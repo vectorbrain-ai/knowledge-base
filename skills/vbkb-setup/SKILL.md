@@ -1,6 +1,6 @@
 ---
 name: vbkb-setup
-description: 'Sets up your AI agent for vbkb (opencode by default, or Claude Code with a Claude subscription), on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer (memory, every data source, own memory, Input, Output, Scripts, Temp), writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "set up the mail assistant" ("richte den Mailassistenten ein", "configura el asistente de correo"; optional, for Thunderbird), "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means.'
+description: 'Sets up your AI agent for vbkb on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer, writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "set up the mail assistant" ("richte den Mailassistenten ein", "configura el asistente de correo"; optional, for Thunderbird), "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means. Also for "show me an example company" ("zeig mir eine Beispielfirma", "enséñame una empresa de ejemplo"), "switch to the example …" and "start with my own data".'
 ---
 
 # vbkb-setup
@@ -88,7 +88,9 @@ the setup" is not their language, it is only the start command: before your firs
 the first message on in that language (`de`: German, formal "Sie").
 
 `progress` in `setup.json` holds what is settled already: read it first, and neither ask nor do
-again what is in it. Then:
+again what is in it. **Asked for an example company, to change one, or to start with own data after
+one:** whatever the state, and also without a file, `assets/example-company.md` first; afterwards go
+on where the setup was. Then:
 
 | `setup_state` | go on with |
 |---|---|
@@ -107,7 +109,8 @@ scan part first, then the workstation part with the same memory. Then "also a wo
 The administrator sits in front of it the whole time; everything runs in one go, with one restart
 at the end; only the yes to the AI (step 11) comes later. Before you start: the code is installed and `uv sync` ran (`docs/setup-vbkb.md`, "Installing the
 programs"). `vbkb` means `.\vbkb.cmd` in the code folder (Linux `./vbkb.sh`), until
-`vbkb_setup.sh --setup` links the command. If it does not start, say so and stop.
+`vbkb_setup.sh --setup` links the command. If it does not start, say so and stop; "The config is
+missing" is no such case but normal on a fresh install.
 
 **The config.** It lives in `_Config/pipeline/config.json`. You change it **only** with
 `vbkb set <key> <value> --reason "…"` (it checks the value, keeps a backup, logs the reason, and
@@ -138,12 +141,20 @@ Go through it in this order, one question per message, each point explained in o
    vbkb should write a dossier, should it only make the files searchable, or both?" Say with
    it: dossiers pay off only with really many cases **and** a clean folder structure, otherwise search
    only is the better choice; whoever is unsure starts with search only, dossiers can be added later.
-   Whoever wants dossiers but does not know yet how they should look works that out on a small trial
-   copy first (both: section "From search only to dossiers"). Do not look the answer
+   Whoever wants dossiers, or hesitates, but does not know what they look like: offer an example
+   company right here (the question of step 1, `assets/example-company.md`); it shows finished ones at
+   once. Whoever knows them and is unsure how their own should look works that out later on a small
+   trial copy (both: section "From search only to dossiers"). Do not look the answer
    up in `storage.sources`: names may stand there. **Search only** means no case numbers, no
    dossiers and no AI budget: where a step has a "Search only" branch, take that one. Both: every
    drive goes its own way.
 1. **Language and company:** `language`, `company.name`, `company.tag`.
+   Before you write anything, once, and only if there is no `machine.memory` yet and the person has
+   not said that they want to start with their own data: "What would you like to
+   start with: your own folders or an example company?" Say with it that an example company is
+   invented, comes with finished dossiers, costs nothing and can be deleted again. Own folders: go on
+   here and do not mention it again. Example company: `assets/example-company.md`; the setup goes on
+   here when the person wants to start with their own data.
 2. **Memory:** `machine.memory`, the folder the workstations will read (network share or local
    folder). Say that it is a **new, empty folder of the administrator's choice**; vbkb fills it.
    Proposal: `<parent>/memory` next to the code folder, or a folder on a share the workstations
@@ -332,6 +343,8 @@ Then:
     tell you without names whether it worked and what it reports: from `vbkb structure` the verdict,
     from the last one the numbers, any fault, and what it says about the test case.
     You may open only a case or folder that they name to you.
+    An example company (a folder with invented documents, `README.md` and `config.json` side by side) is free
+    of this: there you read, check and set everything yourself.
     The daily work with the other vbkb skills (finding cases, folders and documents, filing mail, case notes)
     is free of this: there do as the skill says. Never use them to see names for the work above.
     ```
