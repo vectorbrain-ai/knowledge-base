@@ -96,6 +96,25 @@ def test_locked_is_unreadable_never_missing(tmp_path):
     assert files.read_json(file) == {"dossier_id": "05f2c1f1a899"}
 
 
+@only_windows_lock
+def test_file_just_being_replaced_is_readable(tmp_path):
+    """While another thread puts the file in its place, Windows refuses a plain `open`; reading
+    gets the content all the same."""
+    file = tmp_path / "key.json"
+    file.write_bytes(b"content\r\n\x1a")
+    with access.being_renamed(file):
+        with pytest.raises(PermissionError):
+            open(file, "rb")
+        assert files.read_bytes(file) == b"content\r\n\x1a"
+
+
+@only_windows_lock
+def test_file_gone_after_the_refusal_is_missing(tmp_path, monkeypatch):
+    """Refused at first and not there any more at the second opening: missing, not unreadable."""
+    places.feed(monkeypatch, "builtins.open", error=PermissionError(13, "Permission denied"))
+    assert files.read_bytes(tmp_path / "key.json") is None
+
+
 def test_unreadable_notes_raise_oserror(tmp_path):
     """An unreadable human file is a fault (environment), never "empty"."""
     notes = tmp_path / "notes.md"

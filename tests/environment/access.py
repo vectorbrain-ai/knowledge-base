@@ -7,6 +7,8 @@
   - Linux: all permissions are withdrawn (`chmod 000`) and given back afterwards. Replacing
     and deleting still work there, because under Linux a program that has a file open does
     not lock it; a test that needs this to fail runs only under Windows.
+- `being_renamed(path)`: Windows only, the moment in which another thread or process puts the
+  file in its place (`os.replace`): its handle may delete, so a plain `open` fails.
 - `not_listable(folder)`: listing the folder fails with `PermissionError`, but what lies in it
   can still be reached by its name. Windows: like `locked`; Linux: only `x` stays
   (`chmod 111`), because `chmod 000` would also block reaching the entries.
@@ -35,12 +37,14 @@ import pytest
 WINDOWS = sys.platform == "win32"
 
 _GENERIC_READ = 0x80000000
+_DELETE = 0x00010000
+_SHARE_ALL = 0x7
 _OPEN_EXISTING = 3
 _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 _EACH = "*S-1-1-0"
 
 
-def _exclusive_open(path: Path) -> int:
+def _handle_open(path: Path, access: int = _GENERIC_READ, share: int = 0) -> int:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     open_ = kernel32.CreateFileW
     open_.argtypes = [
@@ -54,7 +58,7 @@ def _exclusive_open(path: Path) -> int:
     ]
     open_.restype = wintypes.HANDLE
     handle = open_(
-        str(path), _GENERIC_READ, 0, None, _OPEN_EXISTING, _FILE_FLAG_BACKUP_SEMANTICS, None
+        str(path), access, share, None, _OPEN_EXISTING, _FILE_FLAG_BACKUP_SEMANTICS, None
     )
     if handle is None or handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -82,7 +86,7 @@ def locked(path: Path) -> Iterator[None]:
     """Opening and listing fail for the duration of the block; see the module text for what
     differs between Windows and Linux."""
     if WINDOWS:
-        handle = _exclusive_open(path)
+        handle = _handle_open(path)
         try:
             yield
         finally:
@@ -95,6 +99,16 @@ def locked(path: Path) -> Iterator[None]:
         yield
     finally:
         os.chmod(path, beforehand)
+
+
+@contextmanager
+def being_renamed(path: Path) -> Iterator[None]:
+    """Holds the file open as Windows does while renaming it, for the duration of the block."""
+    handle = _handle_open(path, _DELETE, _SHARE_ALL)
+    try:
+        yield
+    finally:
+        _close(handle)
 
 
 @contextmanager

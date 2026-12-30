@@ -2,7 +2,9 @@
 
 Reading knows three results: the value, `None` for "missing" and an `OSError` for "unreadable"
 (locked, broken, location not checkable). Unreadable is never empty and never "missing";
-"missing" applies only if the nearest existing location above is a folder.
+"missing" applies only if the nearest existing location above is a folder. A file that another
+thread or process is just putting in its place (Windows refuses a plain `open` for that moment)
+is read all the same, without waiting.
 
 Writing atomically means: first into an intermediate file next to it (`<name>.<process
 number>.tmp`), force it to disk, then replace in one step. If a reader keeps the file open for
@@ -16,6 +18,7 @@ import codecs
 import contextlib
 import ctypes
 import errno
+import importlib
 import json
 import os
 import shutil
@@ -33,6 +36,11 @@ REPLACE_ATTEMPTS = 10
 REPLACE_PAUSE_S = 0.2
 PROGRAM_REL_PATH_MAX = 259  # MAX_PATH without the terminating null character
 
+_GENERIC_READ = 0x80000000
+_SHARE_READ_WRITE_DELETE = 0x7
+_OPEN_EXISTING = 3
+_FILE_ATTRIBUTE_NORMAL = 0x80
+_INVALID_HANDLE = ctypes.c_void_p(-1).value
 _REPLACEFILE_IGNORE_MERGE_ERRORS = 0x2
 
 
@@ -83,14 +91,54 @@ def program_suitable(path: PathLike) -> bool:
 def read_bytes(path: PathLike) -> bytes | None:
     """Content of the file, `None` if it is missing; otherwise `OSError`."""
     try:
-        with open(long(path), "rb") as file:
-            return file.read()
+        try:
+            with open(long(path), "rb") as file:
+                return file.read()
+        except PermissionError as refused:
+            if not WINDOWS:
+                raise
+            try:
+                with open(long(path), "rb", opener=_open_beside_replace) as file:
+                    return file.read()
+            except PermissionError:
+                raise refused from None
     except FileNotFoundError as error:
         if _location_above_is_folder(path):
             return None
         raise Unreadable(
             errno.ENOENT, "location above cannot be checked", os.fspath(path)
         ) from error
+
+
+def _open_beside_replace(path: str, flags: int) -> int:
+    """Windows: opens for reading and lets others rename and delete meanwhile. The handle with which
+    `os.replace` puts a file in its place may delete, and `open` does not allow that beside itself:
+    it fails until that handle is closed. Really locked or without permission fails here too, at
+    once."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel32.CreateFileW
+    create.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    create.restype = ctypes.c_void_p
+    handle = create(
+        path,
+        _GENERIC_READ,
+        _SHARE_READ_WRITE_DELETE,
+        None,
+        _OPEN_EXISTING,
+        _FILE_ATTRIBUTE_NORMAL,
+        None,
+    )
+    if handle == _INVALID_HANDLE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return importlib.import_module("msvcrt").open_osfhandle(handle, flags)
 
 
 def read_text(path: PathLike) -> str | None:
