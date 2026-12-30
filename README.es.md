@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Licencia: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Estado: beta abierta 0.9.0.0" src="https://img.shields.io/badge/status-open%20beta%200.9.0.0-orange">
+  <img alt="Estado: beta abierta 0.9.1.0" src="https://img.shields.io/badge/status-open%20beta%200.9.1.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Pruebas en Windows y Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -40,7 +40,7 @@ servidor.
 [Dos formas de instalarlo](#dos-formas-de-instalarlo).
 
 > [!NOTE]
-> **Beta abierta, versión 0.9.0.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
+> **Beta abierta, versión 0.9.1.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
 > Los ajustes y los formatos de la memoria aún pueden cambiar antes de la 1.0: lee las notas de la versión
 > antes de actualizar. ¿Has encontrado un fallo?
 > [Avísanos](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Las preguntas
@@ -209,7 +209,9 @@ IA, o Claude Code si tienes una suscripción de Claude. Todo paso a paso está e
 **[guía de instalación](docs/setup-vbkb.es.md)**:
 
 - **[Instalación con tu agente de IA](docs/setup-vbkb.es.md#instalación-con-tu-agente-de-ia)**: tu
-  agente de IA hace la instalación contigo, en el equipo de escaneo y en cada puesto de trabajo.
+  agente de IA hace la instalación contigo, en el equipo de escaneo y en cada puesto de trabajo. Si
+  prefieres verlo antes, descarga una empresa de ejemplo inventada con expedientes terminados: hazle
+  preguntas y prueba ajustes.
 - **[Instalar a mano](docs/setup-vbkb.es.md#instalar-a-mano-con-los-datos-de-demostración)**: unos
   15 minutos en un solo equipo, con datos de demostración inventados.
 - **[Funcionamiento continuo y modo de ahorro de energía](docs/setup-vbkb.es.md#funcionamiento-continuo-modo-de-ahorro-de-energía)**,

@@ -145,7 +145,17 @@ Start your AI agent and tell it where the setup skill is:
 > (Windows: `C:\vbkb\code\skills\vbkb-setup`)
 
 You copy nothing: the AI agent reads the skill there and puts it into its own skill folder at the
-end of the setup. It goes through with you:
+end of the setup.
+
+**Want to look first?** At the start it asks whether you want to begin with your own folders or with an
+example company. There are three invented British companies to choose from: a building contractor, a
+supplier of catering equipment and an accountancy practice, each with documents and finished dossiers.
+It costs nothing and only needs the internet for the download. You ask questions there and try out
+settings; your own files are not touched. Then say: "I want to start with my own data." The AI agent
+takes over what you like and asks for the rest anew. When you no longer need the example, delete its
+folder.
+
+With your own folders it goes through with you:
 
 - whether you want **dossiers or only the search** (see
   [With or without dossiers](#with-or-without-dossiers));

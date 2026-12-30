@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Lizenz: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Stand: offene Beta 0.9.0.0" src="https://img.shields.io/badge/status-open%20beta%200.9.0.0-orange">
+  <img alt="Stand: offene Beta 0.9.1.0" src="https://img.shields.io/badge/status-open%20beta%200.9.1.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests unter Windows und Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -40,7 +40,7 @@ eigenen Server.
 [Zwei Arten der Einrichtung](#zwei-arten-der-einrichtung).
 
 > [!NOTE]
-> **Offene Beta, Version 0.9.0.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
+> **Offene Beta, Version 0.9.1.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
 > Einstellungen und Formate im Gedächtnis können sich vor 1.0 noch ändern — lesen Sie vor jedem
 > Update die Versionshinweise. Einen Fehler gefunden?
 > [Melden Sie ihn](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Fragen und
@@ -208,7 +208,8 @@ KI-Runde — oder Claude Code, wenn Sie ein Claude-Abo haben. Alles Schritt für
 **[Einrichtungsanleitung](docs/setup-vbkb.de.md)**:
 
 - **[Einrichten lassen](docs/setup-vbkb.de.md#einrichten-lassen)** — Ihr KI-Agent geht die
-  Einrichtung mit Ihnen durch, auf dem Scan-Rechner und an jedem Arbeitsplatz.
+  Einrichtung mit Ihnen durch, auf dem Scan-Rechner und an jedem Arbeitsplatz. Wollen Sie erst
+  schauen, lädt er eine erfundene Beispielfirma mit fertigen Akten: Fragen stellen, Einstellungen ausprobieren.
 - **[Von Hand einrichten](docs/setup-vbkb.de.md#von-hand-einrichten-mit-den-vorführdaten)** — etwa
   15 Minuten auf einem Rechner, mit erfundenen Vorführdaten.
 - **[Dauerbetrieb und Energiesparmodus](docs/setup-vbkb.de.md#dauerbetrieb-energiesparmodus)**,

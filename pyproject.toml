@@ -1,6 +1,6 @@
 [project]
 name = "vbkb"
-version = "0.9.0.0"
+version = "0.9.1.0"
 description = "VectorBrain Knowledge Base — your file server, readable for people and AI"
 requires-python = ">=3.14,<3.15"
 dependencies = [
@@ -13,9 +13,11 @@ dependencies = [
 
 [project.optional-dependencies]
 # Speech recognition of the add-on `telegram` (voice messages): only with `uv sync --extra telegram`.
-# The library reads the sound through PyAV (`av`); no separate `ffmpeg` is needed.
+# The library reads the sound through PyAV (`av`); no separate `ffmpeg` is needed. PyAV 19 dropped
+# an argument that faster-whisper 1.2.1 passes: with it no voice message can be read.
 telegram = [
     "faster-whisper>=1.1",
+    "av<19",
 ]
 
 [dependency-groups]

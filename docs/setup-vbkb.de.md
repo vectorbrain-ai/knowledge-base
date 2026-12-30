@@ -149,7 +149,17 @@ Starten Sie Ihren KI-Agenten und sagen Sie ihm, wo der Einrichtungsskill liegt:
 > (Windows: `C:\vbkb\code\skills\vbkb-setup`)
 
 Kopieren müssen Sie nichts: Der KI-Agent liest den Skill dort und legt ihn am Ende der Einrichtung
-selbst in sein Skill-Verzeichnis. Er geht mit Ihnen durch:
+selbst in sein Skill-Verzeichnis.
+
+**Erst ansehen?** Am Anfang fragt er, ob Sie mit eigenen Ordnern oder mit einer Beispielfirma beginnen
+möchten. Zur Wahl stehen drei erfundene deutsche Betriebe: ein Hochbauunternehmen, eine Kältetechnik-Firma
+und eine Steuerkanzlei, jeweils mit Unterlagen und fertigen Akten. Das kostet nichts und braucht nur
+Internet zum Laden. Sie stellen dort Fragen und probieren Einstellungen aus; Ihre eigenen
+Dateien bleiben unberührt. Danach sagen Sie: „Ich möchte mit meinen eigenen Daten anfangen.“ Der
+KI-Agent übernimmt dann, was Ihnen gefällt, und fragt den Rest neu. Brauchen Sie das Beispiel nicht
+mehr, löschen Sie seinen Ordner.
+
+Mit Ihren eigenen Ordnern geht er mit Ihnen durch:
 
 - ob Sie **Akten oder nur die Suche** wollen (siehe [Mit oder ohne Akten](#mit-oder-ohne-akten));
 - das **Gedächtnis**, den Arbeits- und den Log-Ordner;

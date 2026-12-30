@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="License: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Status: open beta 0.9.0.0" src="https://img.shields.io/badge/status-open%20beta%200.9.0.0-orange">
+  <img alt="Status: open beta 0.9.1.0" src="https://img.shields.io/badge/status-open%20beta%200.9.1.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests on Windows and Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -38,7 +38,7 @@ server.
 [Two ways to set it up](#two-ways-to-set-it-up).
 
 > [!NOTE]
-> **Open beta, version 0.9.0.0.** Tested on Windows 11 and Ubuntu LTS with opencode and Claude Code.
+> **Open beta, version 0.9.1.0.** Tested on Windows 11 and Ubuntu LTS with opencode and Claude Code.
 > Settings and memory formats may still change before 1.0 — read the release notes before you
 > update.
 > Found a bug? [Report it](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose).
@@ -196,7 +196,8 @@ or Claude Code, if you have a Claude subscription. Everything step by step is in
 **[setup guide](docs/setup-vbkb.md)**:
 
 - **[Setup with your AI agent](docs/setup-vbkb.md#setup-with-your-ai-agent)** — your AI agent goes
-  through the setup with you, on the scan machine and on every workstation.
+  through the setup with you, on the scan machine and on every workstation. If you want to look first,
+  it fetches an invented example company with finished dossiers: ask it questions, try out settings.
 - **[Setting up by hand](docs/setup-vbkb.md#setting-up-by-hand-with-the-demo-data)** — about
   15 minutes on one computer, with invented demo data.
 - **[Continuous operation and energy saving mode](docs/setup-vbkb.md#continuous-operation-energy-saving-mode)**,

@@ -152,7 +152,17 @@ Arranca tu agente de IA y dile dónde está el skill de instalación:
 > (Windows: `C:\vbkb\code\skills\vbkb-setup`)
 
 No copias nada: el agente de IA lee el skill allí y, al final de la instalación, lo pone él mismo
-en su carpeta de skills. Repasa contigo:
+en su carpeta de skills.
+
+**¿Prefieres verlo antes?** Al principio te pregunta si quieres empezar con tus propias carpetas o con
+una empresa de ejemplo. Puedes elegir entre tres empresas españolas inventadas: una constructora, un
+proveedor de equipamiento de laboratorio y un despacho de abogados, cada una con sus documentos y sus
+expedientes ya terminados. No cuesta nada y solo necesita internet para la descarga. Allí haces preguntas
+y pruebas ajustes; tus propios archivos no se tocan. Después di: «Quiero empezar con mis propios datos».
+El agente de IA se lleva lo que te guste y te pregunta lo demás de nuevo. Cuando ya no necesites el
+ejemplo, borra su carpeta.
+
+Con tus propias carpetas, repasa contigo:
 
 - si quieres **expedientes o solo la búsqueda** (mira
   [Con o sin expedientes](#con-o-sin-expedientes));

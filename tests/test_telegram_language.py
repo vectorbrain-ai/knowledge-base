@@ -284,3 +284,12 @@ def test_library_is_an_extra_telegram():
     project = tomllib.loads(file.read_text(encoding="utf-8"))["project"]
     assert not any("whisper" in a for a in project["dependencies"])
     assert any(a.startswith("faster-whisper") for a in project["optional-dependencies"]["telegram"])
+
+
+def test_the_sound_library_fits_the_speech_recognition():
+    """`faster-whisper` 1.2.1 opens the sound with an argument that PyAV 19 no longer knows: every
+    voice message fails. Before raising either, try a real voice message."""
+    lock = tomllib.loads((processes.code_folder() / "uv.lock").read_text(encoding="utf-8"))
+    version = {p["name"]: p.get("version", "") for p in lock["package"]}
+    assert version["faster-whisper"] == "1.2.1"
+    assert int(version["av"].split(".")[0]) < 19

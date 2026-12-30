@@ -25,7 +25,7 @@ is a promise of the core: [../memory-interface.md](../memory-interface.md).
 
 | Skill | Used on | Does | Writes |
 |---|---|---|---|
-| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, a data source added later, from search only to dossiers, questions about a setting (also names the admin interface, `vbkb admin`, for changing it by hand: [admin-interface.md](admin-interface.md)) | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), request files in the inbox for the test folder and test case and, if wanted, for recently changed cases (3.2); the trial copy and, on a yes, the clean-up of old entries (3.7) |
+| `vbkb-setup` | scan machine, workstation | setup, publish, check, update of the code, energy saving mode, a data source added later, from search only to dossiers, example companies to look at and try out (3.7), questions about a setting (also names the admin interface, `vbkb admin`, for changing it by hand: [admin-interface.md](admin-interface.md)) | `setup.json`, the rules block, on opencode the field `skills` of `opencode.json(c)`, on Claude Code the skill-sync hook in `~/.claude/settings.json`, distributor; on the scan machine the config only via `vbkb set`, the code folder only through the setup script (3.9), request files in the inbox for the test folder and test case and, if wanted, for recently changed cases (3.2); the trial copy and, on a yes, the clean-up of old entries (3.7) |
 | `vbkb-navigation` | workstation | find cases, documents, folders; search across all cases; name the valid version of a document in free folders; say what is missing in a case and what is new and not in the memory or the dossier yet | nothing |
 | `vbkb-case-notes` | workstation | team notes, corrections of the case page, settling a contradiction | `_Notes.md` of a case |
 | `vbkb-deep-scan` | workstation | move one case or free folder to the front: create a dossier or bring it up to date, or a deep scan (read it now); on request say how it stands | one request file in the inbox |
@@ -109,8 +109,8 @@ Order, one question per message:
 
 | Step | Asked or done |
 |---|---|
-| 0 | Dossiers, search only (`only_text`) or both? Dossiers pay off only with many cases and a clean folder structure; they can be added later (3.7). Search only needs no case numbers and no AI budget |
-| 1 | `language`, `company.name`, `company.tag` |
+| 0 | Dossiers, search only (`only_text`) or both? Dossiers pay off only with many cases and a clean folder structure; they can be added later (3.7). Search only needs no case numbers and no AI budget. Whoever does not know what a dossier looks like is offered an example company (3.7) |
+| 1 | Once, on a fresh setup: own folders or an example company (3.7)? Then `language`, `company.name`, `company.tag` |
 | 2 | `machine.memory`: a new, empty folder of the administrator's choice, proposal `<parent>/memory` |
 | 3 | `machine.work_dir`, `machine.log_folder`, `machine.secrets_file`: local, not in memory or code folder |
 | 4 | Drives: the question about names, in a message of its own; which drives or folders; with "both", cases or search only per drive; one `purpose` sentence each, kept for the template |
@@ -255,6 +255,28 @@ the company without files and without locked folders, plus a few real cases, wit
 and work folder of its own. It is read with `vbkb run --sweep`, the AI runs with `vbkb ai-run
 --once`; there is no continuous operation and no request is served. The settled values then go into
 the real config, and the structure check runs there again.
+
+**Example companies**, for whoever wants to see a finished memory first (`vbkb-setup`,
+`assets/example-company.md`): nine invented companies in German, English and Spanish, each with
+documents, settings and dossiers already written, so no AI is needed to look at them. They are not
+in the repository: each is a ZIP attached to the release of the installed version, next to
+`vbkb-examples.json`, the directory that describes them. Only the script `example_company` in
+`assets/` fetches and unpacks them (`list`, `get`; standard library, checks the SHA-256): it puts the paths of this
+computer in place of the marks in the files and restores the times of files and folders, otherwise
+the program would read every case again. Never unpack one by hand.
+
+- One company is one folder, by default `Examples/<name>` beside the code folder: `files`, `memory`,
+  `work`, `logs`, `config.json`, `setup.json`, `README.md`, the rules for the AI agent (`CLAUDE.md`,
+  `AGENTS.md`, `opencode.json`) and its skills under `.claude/skills`. Nothing points outside, there is
+  no scheduled task; deleting the folder removes everything.
+- **Asking** is done by an AI agent started in that folder; **changing settings** from outside it, every
+  command with `--config <example>/config.json`. The AI is off there (`ai.connector` empty).
+- **Starting with the own data:** the example is not turned into the real company. The scan machine
+  part runs as always; after a yes the structure of the dossier, the reading rules, the keywords and
+  the features go into the real config with `vbkb set`, the filing is only a proposal, everything
+  about the company itself is asked. `features.facts.hints` never goes across, it speaks of the
+  example by name.
+- No internet or no package for the version: one sentence, and the setup goes on with the own folders.
 
 ### 3.8 Continuous operation and energy saving mode
 
