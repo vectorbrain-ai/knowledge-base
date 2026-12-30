@@ -88,10 +88,10 @@ A fetch that brings messages keeps the computer awake (`processes.awake_held`) u
 4. `Type.FETCH_ERROR` → raise `_NotAnswerable` (waits).
 5. `Type.TOO_LONG` / `NOTHING_UNDERSTOOD` / `NOT_RETRIEVABLE` → fixed text `questions.texts.*`, sent with reason = type value.
 6. **Cut question** `latch.question(text, questions.citation_pattern, secret_code)`: cut from the first line matching a pattern, remove secret code, collapse whitespace.
-7. **Attachments** present and an `ATTACHMENTS` add-on loaded → `_attachments` → `AttachmentJob` to `mobile_upload.accept`; its text is the reply (`domain.UnitError` from its AI call as in step 10). If `incoming.forwarding`, append `questions.texts.forwarding_not_store`. Attachments without the add-on: ignored, message treated as question.
+7. **Attachments** present and an `ATTACHMENTS` add-on loaded → `_attachments` → `AttachmentJob` to `mobile_upload.accept`; its text is the reply. `answer.AiNotReachable` → `_AiNotReachable`; any other `domain.Environment` is the file store → `_DriveNotAvailable`; `domain.UnitError` → `_ai_failed` as in step 10. If `incoming.forwarding`, append `questions.texts.forwarding_not_store`, also if no file was filed. Attachments without the add-on: ignored, message treated as question.
 8. Empty question → `quiet` reason `none_question`.
 9. **Selection** `send.selection(query, question)`: question starts with a number (`(\d{1,3})\.?` followed by whitespace/end) of a remembered list of this identifier, within `questions.send.selection_min` → that file, no AI.
-10. Else **AI** `answer.answer(round, connector, question)`. `domain.Timeout` → `answer.hint_too_complex` sent with reason `timeout` (no retry). `domain.Environment` → `_AiNotReachable` (waits). `domain.UnitError` (the AI failed at this message itself, such as a question that is too long) → `_ai_failed`: `questions.texts.not_answerable` at once with reason `ai_failed`, no second attempt, log `AI FAILED` with the cause. `Answer.unusable` → the same text with reason `unusable`. With files in the answer and sending active → `send.plan(query, files)`; its text is appended after the AI text.
+10. Else **AI** `answer.answer(round, connector, question)`. `domain.Timeout` → `answer.hint_too_complex` sent with reason `timeout` (no retry). `domain.Environment` → `_AiNotReachable` (waits). `domain.UnitError` (the AI failed at this message itself, such as a question that is too long) → `_ai_failed`: `questions.texts.not_answerable` at once with reason `ai_failed`, no second attempt, log `AI FAILED` with the cause. `Answer.unusable` → the same text with reason `unusable`. With files in the answer and sending active → `send.plan(query, files)`; its text is appended after the AI text. With files and sending not active, `questions.sending_off` is appended instead.
 11. Empty text → `quiet` reason `none_answer`.
 12. `Type.LANGUAGE` (recognized voice) → prefix `questions.texts.understood` with `{text}`.
 13. `_remember_and_send`: `state.answer_remember` (atomic) **before** sending, then `_send`.
@@ -121,8 +121,8 @@ sequenceDiagram
     D->>D: latch.authorized (whitelist + GEHEIMCODE in text)
     D->>D: latch.question (cut citation, remove code)
     D->>AI: inquiry: task type inquiry, category request, ai.deadline_s = questions.answer_time_s
-    AI-->>D: === files with file: P-2026-014 .../02 Quotation/Q26-0087 Rev B Quotation Grand Spa Hotel.docx, === answer with text
-    D->>FS: send.plan: rel_path_check, blocked, file_under each volume, size limit
+    AI-->>D: === files with file: Projects/P-2026-014 .../02 Quotation/Q26-0087 Rev B Quotation Grand Spa Hotel.docx, === answer with text
+    D->>FS: send.plan: rel_path_check, places of the way, blocked, file_under, size limit
     D->>L: today_send count in questions_dispatch vs questions.send.per_day
     D->>D: state.answer_remember (questions/answer_mail.json)
     D->>FS: send.read (content_read)
@@ -174,22 +174,28 @@ sequenceDiagram
 `vbkb/addons/questions/answer.py`:
 
 - Job from `questions.job` (default `wording.JOB`), placeholders `{question}`, `{company}` (`company.name`), `{memory}` (`machine.memory`), `{language}` ("Answer in <language>."), replaced in one regex pass. Missing `{question}` → appended `"\n\nQuestion: ..."`. The answer form (`answer_lines.text_section`, `wording.ANSWER_RULES`) is always appended last, not part of the setting; it says that it applies even if the text above asks for another form. `questions.check` warns if `questions.job` still names `JSON` or `"files"`.
+- The answer form asks for each requested document with its path as the memory shows it (folder of the case from the memory root, then the path of the original as in the document index), never the data server path `folder_path`. The program checks the files after the answer and tells the sender itself, so the AI writes nothing about an attachment.
 - The default job limits the answer to the memory and names dossiers, project pages and project notes, not the full-text sheets. A case without a dossier (not prepared yet, or before the cutoff date `ai.legacy_prepare_from`, see [ai-round.md](ai-round.md)) has only its full texts, the document index, the notes and a case page without sections there.
 - Call only via `tasks.ai_call.call`, task type `inquiry`, `domain.AiCategory.REQUEST`, no dossier; settings proxy `_WithAnswerTime` overrides `ai.deadline_s` with `questions.answer_time_s`. Connector details: [ai-connector-claude.md](ai-connector-claude.md).
-- Error rule: not an answer / error type `ENVIRONMENT` or `QUOTA` / no connector → `domain.Environment` (this includes a refusal by `may_launch`, which also hits category `request` when a provider limit rejects or is full, or a budget is used up: the message waits for `questions.deadline_ai_min`, then `not_answerable`); error after answer time elapsed → `domain.Timeout`; else `domain.UnitError`.
+- Error rule: not an answer / error type `ENVIRONMENT` or `QUOTA` / no connector → `answer.AiNotReachable`, a `domain.Environment` of its own, so that a drive can be told apart (this includes a refusal by `may_launch`, which also hits category `request` when a provider limit rejects or is full, or a budget is used up: the message waits for `questions.deadline_ai_min`, then `not_answerable`, for an upload `ai_not_filed`); error after answer time elapsed → `domain.Timeout`; else `domain.UnitError`.
 - `read` (`answer_lines.read_text`, rest via `read_blocks`): lines `file: <path>` in the block `=== files`, free text below `=== answer` up to the next known head or `=== end`. No format line at all → whole text, no files. `=== end` missing → text counts as it is. Nothing repaired. JSON object (brace plus quoted key) in text or path, or format lines without readable content → `Answer.unusable`: never sent, `questions.texts.not_answerable` at once.
 
 ## Sending originals
 
-`vbkb/addons/questions/send.py`. Active only if `questions.send.enabled` and channel has `attachment_mb` (`send.active`).
+`vbkb/addons/questions/send.py`. Active only if `questions.send.enabled` and channel has `attachment_mb` (`send.active`); otherwise nothing is searched, and an answer that names files gets the line `questions.sending_off`.
 
 - `rel_path_check`: refuses `empty`, `absolute` (incl. leading `\` or `/`, UNC), `outside` (drive), `up` (`..`). Non-empty refusals log `PATH REFUSED` as warning (security).
-- Searched under every volume of `locations.compose(round).sources` and the anchor of each volume: first `blocked`, then accepted only if `file_store.file_under(volume, path)`, then the size: too large (> `attachment_mb` × 1,000,000) → refused. Under Windows a path with a colon has no candidate.
+- **Places of a way** (`_candidates`, `_places`): the AI sees memory paths and server paths and may mix them. In front may stand the folder of the memory, the dossier folder or type of a source, or the last parts of the path of a volume. The way is tried from each volume and from the root of its drive or share, and as a way in the memory:
+  - dossier: the place from its `key.json` (`dossier_key.read`); if that lies under no volume of the source (the drive has changed), `folder_name` under each volume of the source. A way with the dossier folder in front means only this place, if it has a usable one; if no file is there and the memory folder stood in front, the way also counts as written.
+  - free folders (source without dossier folder): the name of a further volume in front, and loose files (`dossier_assignment.loose_name`).
+
+  All readings count; different files give the list. An unreadable memory is `domain.Environment`.
+- At each place: it must lie under its volume, then `blocked`, then accepted only if `file_store.file_under(volume, path)`, then the size: too large (> `attachment_mb` × 1,000,000) → refused. Under Windows a path with a colon has no candidate.
 - **`blocked(round, path)`: what reading in leaves out never goes out.** A folder above the file hits `exclude` of its source or `storage.blocklist` (`name_rule.checker`, the check of reading in), or the file name is in `read.ignore_file_names` or that of an Office lock file (`file_store.ignored`). The path as written and the resolved one both count (`file_store.folders_to`). If a volume has locks by folder identifier and a folder does not show its own, it counts as blocked. Which cases are read at all (`without_number`, `only_known`, `starting_at_year`) is no block.
 - **Deepest volume:** only the blocks of the deepest volume that contains the file count (of all, if several are the same folder). So a block does not apply to a folder below it that is entered as a source of its own; that one needs its own block.
 - A blocked file is answered like a missing one (`questions.reason.missing`) and is not looked up, so nobody can tell whether it exists; only the log has `PATH REFUSED … : blocked` (warning). If the same path is free on another volume, that file goes out. The check runs again for a number from a list and for a remembered answer; a new block applies from the next cycle on.
-- One hit → `_one`: check `today_send` against `questions.send.per_day` (count from `questions_dispatch`, calendar day); text `questions.hit` names name, date, case folder. Several → `_list`: numbered list, `state.selection_remember` → `questions/selection_<channel>.json`. None → list of searched volumes and reasons.
-- Unreachable volume/file (as soon as any volume has blocks: any volume) → `domain.Environment` → `_DriveNotAvailable` (deadline `questions.deadline_drive_min`, then fixed text `questions.texts.drive_unavailable`).
+- One hit → `_one`: check `today_send` against `questions.send.per_day` (count from `questions_dispatch`, calendar day); text `questions.hit` names name, date, case folder. Several → `_list`: numbered list, `state.selection_remember` → `questions/selection_<channel>.json`. None → list of searched volumes and reasons. If only some paths bring nothing, the block `questions.partly` with path and reason follows the hit or the list (`_partly`).
+- Unreachable volume/file (as soon as any volume has blocks: any volume) or unreadable memory → `domain.Environment` → `_DriveNotAvailable` (deadline `questions.deadline_drive_min`, then fixed text `questions.texts.drive_unavailable`).
 
 ## Mobile upload
 
@@ -205,10 +211,10 @@ flowchart TD
     D -->|"yes"| R3["all refused: upper_limit"]
     D -->|"no"| E["answer.inquiry with wording.JOB: target folder as line folder:"]
     E -->|"Timeout"| R4["all refused: too_long"]
-    E -->|"Environment"| W["passes up: watcher waits (_AiNotReachable)"]
-    E -->|"UnitError"| X["passes up: watcher replies not_answerable (ai_failed)"]
+    E -->|"AiNotReachable"| W["passes up: watcher waits deadline_ai_min, then texts.ai_not_filed"]
+    E -->|"UnitError"| X["passes up: watcher replies texts.ai_not_filed (ai_failed)"]
     E --> F["_target: path check + _hits under all volumes"]
-    F -->|"volume not readable"| W
+    F -->|"volume not readable"| V["passes up: watcher waits deadline_drive_min, then texts.drive_not_filed"]
     F -->|"no folder named, path invalid, folder missing"| R5["all refused"]
     F -->|"several places, message names not exactly one"| R6["all refused: several_folders names the places"]
     F -->|"one place"| G["per file: attempt mobile_upload_storage, file_store.store (never overwrite)"]
@@ -218,10 +224,10 @@ flowchart TD
 - `file_check.reason`: never macro Office (`MACRO_EXTENSIONS`, `vbaProject.bin` inside Zip, `_VBA_PROJECT`/`Macros` in OLE compound), never executables (`EXECUTABLE` extensions or `MZ` header); extension required and in `mobile_upload.file_type`; size ≤ `mobile_upload.max_mb` MB. ZIP never unpacked (only the directory read). No virus check.
 - AI job (`wording.JOB`) points at `_Folder_Directory.txt` (`web_folder.FOLDER_DIRECTORY`) in the memory; reply block `=== target` with one line `folder: <relative folder>` and `=== end`; empty `folder:` = no certain fit. `_folder`: missing `=== end`, a second folder, a damaged block or a misplaced line = no target named. A folder is never created.
 - **Path check** (`_target`): `_from_volume` turns a full path under a volume into the way from the deepest such volume; then `send.rel_path_check` as for sending (another absolute path, a drive, `..` → refused, warning `TARGET REFUSED`).
-- **Places** (`_hits`): the way is looked for under every volume, from the volume and from the root of its drive or share; the way of each folder found, counted from its volume, is tried under all volumes too. A folder reached over several volumes counts once. A full path the AI named that leads to none of the places gives "folder missing", not the same way on another drive.
+- **Places** (`_hits`): the way is looked for under every volume, from the volume and from the root of its drive or share; the way of each folder found, counted from its volume, is tried under all volumes too. A folder reached over several volumes counts once. A full path the AI named that leads to none of the places gives "folder missing", not the same way on another drive. If the way is found nowhere and is not blocked, and a place from the memory stands in front (type, dossier folder, end of a volume path: `send.behind_known_places`), the rest must exist at the place named; then it counts under all volumes (`_behind_place`).
 - **Several places** (`_meant`): the message text decides, never the AI, also if it names a drive (mail: the cut body, not the subject). A full path copied into the text counts first; otherwise a folder or drive name that only one place has (whole words, without case and umlaut form; single letters, addresses and the parts of a date do not count). The list of places or drives quoted from an earlier reply is dropped (`_without_quote`). Not exactly one → nothing is stored (`mobile_upload.reason.several_folders`). A single place needs no mention.
 - **Blocked folders** (`mobile_upload.blocked_folders`): on (default), the blocks of reading in do not count for the target (the folder directory leaves locked and excluded folders out all the same, see [ingest.md](ingest.md)). Off, a place where `send.blocked` hits is not looked up and is never used: log `TARGET REFUSED … blocked`; if the message names it, or no other place is left, the reply is that the folder does not exist.
-- **Unreadable volume:** every volume is searched, so one that cannot be read raises `domain.Environment` and nothing is stored, also not on the others. The watcher takes it for `_AiNotReachable`: the message waits `questions.deadline_ai_min`, then `not_answerable`.
+- **Unreadable volume:** every volume is searched, so one that cannot be read raises `domain.Environment` and nothing is stored, also not on the others. The watcher takes it for `_DriveNotAvailable`: the message waits `questions.deadline_drive_min`, then `questions.texts.drive_not_filed`.
 - Store: `file_store.store(file, folder/file.name, root=volume.path)`. `TargetPresent` → `present`; `Forbidden` → `forbidden`; `NotWritable` → `write_permission`. Each failure is a reply line, not a wait.
 - Upper limit counted from successful `mobile_upload_storage` attempts (`intake.today_store`) per channel and identifier; it is also re-applied per file while storing a batch (rest refused `upper_limit`). Refused files (file check) do not stop the others; one target folder serves all accepted files of a message.
 - Reply lines (catalog, en): `Filed: {path}` / `Not filed: {name} — {reason}`; de: `Abgelegt: {path}` / `Nicht abgelegt: {name} — {reason}`.
@@ -253,7 +259,7 @@ Broken JSON in the state folder counts as missing. Ledger details: [data-and-sto
 | `questions.job` | `wording.JOB` | AI job template, without the answer form |
 | `questions.answer_time_s` | 180 | AI deadline per question (also mobile upload) |
 | `questions.deadline_ai_min` | 5 | wait while AI unreachable |
-| `questions.deadline_drive_min` | 5 | wait while file store unreachable |
+| `questions.deadline_drive_min` | 5 | wait while file store unreachable (sending and filing) |
 | `questions.deadline_blockade_min` | 60 | wait for send faults, fetch errors, other errors |
 | `questions.texts.{timeout,not_answerable,too_long,nothing_understood,not_retrievable,understood,forwarding_not_store}` | `""` = catalog text of configured language | fixed replies |
 | `questions.citation_pattern` | from `texts/<lang>.py` `DEFAULTS` | quote cut regexes, one line each |
@@ -272,14 +278,14 @@ Secrets (secrets file via `secret_store`): `IMAP_PASS`, `SMTP_PASS`, `GEHEIMCODE
 | Situation | Exception class in watcher | Deadline key | After deadline |
 |---|---|---|---|
 | Fetch of whole inbox fails | – | none | cycle ends `FETCH_FAILED`, retried next tick |
-| AI unreachable / quota; volume unreadable during an upload | `_AiNotReachable` | `questions.deadline_ai_min` | `questions.texts.not_answerable`, `abandon` |
-| File store unreachable (send) | `_DriveNotAvailable` | `questions.deadline_drive_min` | fixed `questions.texts.drive_unavailable` |
+| AI unreachable / quota | `_AiNotReachable` | `questions.deadline_ai_min` | question: `questions.texts.not_answerable`; upload: fixed `questions.texts.ai_not_filed`; `abandon` |
+| File store or memory unreachable (send); file store unreachable (upload) | `_DriveNotAvailable` | `questions.deadline_drive_min` | fixed `questions.texts.drive_unavailable`; upload: fixed `questions.texts.drive_not_filed` |
 | Message not fetchable / not recognized (`FETCH_ERROR`) | `_NotAnswerable` | `questions.deadline_blockade_min` | `not_answerable` |
 | Send fault (network, server) | `_SendFault` | `questions.deadline_blockade_min` | abandoned silently, reason `dispatch_permanent` |
 | Permanent recipient reject | `domain.UnitError` in `_send` | – | `skipped` immediately |
 | AI too slow | `domain.Timeout` | – | hint `questions.texts.timeout` (`{minutes}`), no retry |
 | AI answer unusable (JSON, format lines without content) | none (`Answer.unusable`) | – | `not_answerable` at once, reason `unusable`, no retry |
-| AI failed at this message itself (question or upload) | `domain.UnitError` from the AI call | – | `not_answerable` at once, reason `ai_failed`, no retry, log `AI FAILED` |
+| AI failed at this message itself (question or upload) | `domain.UnitError` from the AI call | – | `not_answerable` (upload: `ai_not_filed`) at once, reason `ai_failed`, no retry, log `AI FAILED` |
 | Any other error | passes through | `questions.deadline_blockade_min` | abandoned silently, reason `error` |
 
 Deadline start = first failed attempt of this mark since its last success (`state.deadline_begin` → `rules.tally_rule.first_one_fail`). While waiting, the read pointer stays; this message and all later ones wait (log `WAIT`). The deadline of a later message starts only with its own first attempt, after the one before it is settled; with the AI blocked, the messages are given up one after the other, each after its own deadline. An unexpected error inside the deadline aborts the daemon (`Work aborted` + traceback); the tick restarts it next time. Daemon outages are reported by the tick; see [faults-and-alerts.md](faults-and-alerts.md). Nothing in these add-ons writes to the `system` log.

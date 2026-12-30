@@ -91,6 +91,8 @@ Además de la respuesta propiamente dicha, hay avisos fijos:
 | Tu pregunta **no se ha podido responder**, al cabo de unos minutos | La IA no ha estado disponible durante ese tiempo (por defecto, cinco minutos), o su presupuesto o su cuota se han agotado. La pregunta no se retoma después: vuelve a preguntar más tarde. Si lo que no se ha podido recoger o reconocer es el propio mensaje, el aviso no llega hasta pasada una hora |
 | Tu pregunta **no se ha podido responder**, enseguida | La IA ha fallado con esta misma pregunta. No hay un segundo intento: haz una pregunta más corta o plantéala de otra forma |
 | La **unidad no está disponible** en este momento, por favor vuelve a preguntar más tarde | No se pudo acceder al servidor de datos para el archivo |
+| «**No se ha guardado nada:** una unidad del servidor de datos no está disponible en este momento. Por favor, vuelve a enviar tu mensaje con los archivos más tarde.» | Al guardar: la unidad ha faltado durante unos minutos (por defecto, cinco) |
+| «**No se ha guardado nada:** la IA no ha podido procesar tu mensaje. Por favor, vuelve a enviarlo con los archivos más tarde.» | Al guardar: no se ha podido acceder a la IA durante unos minutos, o ha fallado con tu propio mensaje |
 
 Las frases exactas se pueden cambiar.
 
@@ -103,6 +105,8 @@ Pide el archivo en sí: «Envíame el albarán del pedido P-2026-014.» Llega co
 - **Una coincidencia segura:** el archivo se adjunta, junto con el aviso «Adjunto: (nombre) del (fecha)» con la carpeta.
 - **Varias coincidencias:** recibes una **lista numerada** y no se adjunta nada. Responde solo con el **número**, por ejemplo «2», y se te envía ese archivo. La lista vale durante un tiempo limitado (por defecto, **30 minutos**, ajustable). Pasado ese tiempo, vuelve a preguntar.
 - **Ninguna coincidencia:** la respuesta dice dónde se ha buscado. También pone «no existe» con los archivos de carpetas que has excluido de la importación: no se envían.
+- **Solo una parte:** si no llegan todos los archivos pedidos, debajo del adjunto o de la lista aparece «No se puede enviar:», con la ruta y el motivo de cada archivo.
+- **Envío desactivado:** entonces solo llega texto. Si pides un archivo, debajo de la respuesta aparece: «Por esta vía no se envían archivos.»
 - **Límites:** los archivos que superan el tamaño permitido no se envían (por defecto, 50 MB; Telegram no acepta más de los bots de todos modos), y cada día solo salen hacia un identificador tantos archivos como estén fijados (por defecto, 20). Cuando se alcanza el límite, la respuesta lo dice y no adjunta nada.
 
 Solo se envía a **tu chat autorizado**, nunca a otros.

@@ -91,6 +91,8 @@ Besides the actual answer, there are fixed notices:
 | Your question **could not be answered**, after a few minutes | The AI was unreachable for that long (five minutes by default), or its budget or quota is used up. The question is not picked up again later: ask again another time. If the message itself could not be fetched or recognized, the notice only comes after an hour |
 | Your question **could not be answered**, right away | The AI failed on this question itself. There is no second attempt: ask a shorter question or put it differently |
 | The **drive is not available** at the moment, please ask again later | The data server could not be reached for the file |
+| “**Nothing filed:** a drive of the data server is not available at the moment. Please send your message with the files again later.” | When filing: the drive was missing for a few minutes (five by default) |
+| “**Nothing filed:** the AI could not process your message. Please send it with the files again later.” | When filing: the AI could not be reached for a few minutes, or it failed on your message itself |
 
 The exact sentences can be changed.
 
@@ -103,6 +105,8 @@ Ask for the file itself: "Send me the delivery note for order P-2026-014." It ar
 - **One clear hit:** the file is attached, together with the note "Attached: name from date" with the folder.
 - **Several hits:** you get a **numbered list**, nothing is attached. Reply with just the **number**, for example "2", and that file is sent. The list stays valid for a limited time (**30 minutes** by default, adjustable). After that, ask again.
 - **No hit:** the answer says where it searched. It also says "does not exist" for files from folders you have excluded from being read in: they are not sent.
+- **Only some of them:** if not all requested files arrive, "Cannot be sent:" stands below the attachment or the list, with path and reason for each file.
+- **Sending switched off:** then only text comes back. If you ask for a file, the answer says below: "Files are not sent this way."
 - **Limits:** files above the allowed size are not sent (50 MB by default, Telegram does not accept more from bots anyway), and only as many files per day go to one identifier as are set (20 by default). Once the limit is reached, the answer says so and attaches nothing.
 
 Files are only ever sent to **your released chat**, never to anyone else.

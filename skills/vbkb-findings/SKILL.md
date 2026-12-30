@@ -151,8 +151,8 @@ conversation goes into a new file with only that: the first may already have bee
    `<inbox>/findings/<dossier_id>_*.json`. If the inbox is not reachable, say
    so with the number of findings not entered, show them if the user wants, and write nowhere else.
 
-The scan machine enters the file in its next round, without AI; until then it lies in the inbox, where
-every colleague's AI reads it too. Never say that a finding is already on the case page.
+The scan machine enters the file without AI, at the latest in its next round; until then it lies in the
+inbox, where every colleague's AI reads it too. Never say that a finding is already on the case page.
 
 ## Settle
 

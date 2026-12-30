@@ -89,6 +89,11 @@ A veces el sistema responde con una frase fija. Las frases se pueden cambiar; po
     Claude, un correo con unos 2 MB de texto todavía pasó; uno con 3 MB, no.
 - **Servidor de datos no disponible.** «La unidad no está disponible en este momento, por favor vuelve a
   preguntar más tarde.»
+- **Al guardar archivos,** las frases son otras. Vuelve a enviar tu correo con los archivos más tarde.
+  - «No se ha guardado nada: una unidad del servidor de datos no está disponible en este momento. Por favor, vuelve
+    a enviar tu mensaje con los archivos más tarde.» La unidad ha faltado durante unos minutos (por defecto 5).
+  - «No se ha guardado nada: la IA no ha podido procesar tu mensaje. Por favor, vuelve a enviarlo con los archivos
+    más tarde.» No se ha podido acceder a la IA durante unos minutos, o ha fallado con tu propio correo.
 
 En cambio, si se atasca el **envío** de la respuesta (no se puede acceder al sistema de correo), el sistema
 sigue intentándolo al principio y, pasada una hora (por defecto), se rinde **sin avisar**.
@@ -146,10 +151,13 @@ Si pides el archivo en sí, te llega como **adjunto**: «Envíame el albarán de
 - **Ninguna coincidencia:** «No se ha encontrado ningún archivo que coincida, no se adjunta nada.» Después
   se indica dónde se ha buscado y por qué una ruta no vale (por ejemplo «no existe»). «No existe» aparece
   también con los archivos de carpetas que has excluido de la lectura: no se envían.
+- **Solo una parte:** si no llegan todos los archivos pedidos, debajo del adjunto o de la lista aparece «No se
+  puede enviar:», con la ruta y el motivo de cada archivo.
 - **Límites que fijas tú:** los archivos que superan el límite de tamaño (por defecto 20 MB) no se envían; la
   respuesta indica el tamaño y el límite. Al día y por remitente solo sale un cierto número de archivos (por
   defecto 20): «Hoy ya se te han enviado … archivos; no se envían más de … al día. No se adjunta nada.»
-- El envío de originales también se puede desactivar por completo; entonces solo llega texto.
+- El envío de originales también se puede desactivar por completo; entonces solo llega texto. Si alguien pide un
+  archivo, debajo de la respuesta aparece: «Por esta vía no se envían archivos.»
 
 Los archivos se envían **solo a la dirección registrada** que ha preguntado.
 
@@ -208,10 +216,10 @@ El sistema reconoce un correo reenviado por el **asunto**: empieza por «WG:», 
 (la lista se puede cambiar; las mayúsculas y minúsculas dan igual). Si no va adjunto ningún correo como
 archivo, se aplica lo siguiente:
 
-- Se guardan **solo los adjuntos** del correo reenviado (cada uno como un archivo propio, con las reglas de
+- Se guardan **como mucho los adjuntos** del correo reenviado (cada uno como un archivo propio, con las reglas de
   arriba).
-- El **correo en sí no se guarda**. La respuesta te lo dice en una línea debajo de lo guardado: «El correo
-  reenviado en sí no se guarda, solo sus adjuntos. Para incluirlo en el expediente, reenvíalo de nuevo con
+- El **correo en sí no se guarda**. La respuesta te lo dice en una línea debajo, también cuando no se ha guardado
+  ningún adjunto: «El correo reenviado en sí no se guarda. Para incluirlo en el expediente, reenvíalo de nuevo con
   «Reenviar como datos adjuntos».»
 
 ### Reenviar como adjunto

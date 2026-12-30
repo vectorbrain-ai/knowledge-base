@@ -170,15 +170,15 @@ Whoever only looks takes `open_read_only(log_folder, *, tables=(), incomplete=Fa
 | `addon_<type>` | `attempt_id, <field> …` (TEXT NOT NULL) | add-on attempt types |
 | `addon_<name>` | `id, <column> …` (TEXT, nullable) | add-on tables without attempt |
 
-Indexes: `attempt_dossier`, `once_more_dossier`, `keyword_checksum`, `fact_checksum`. Booleans are stored as `"yes"`/`"no"`; mail result as `"send"`/`"failed"`. Times as `clock.time_fact` text `%Y-%m-%dT%H:%M:%S` (local, no zone, seconds).
+Indexes: `attempt_dossier`, `attempt_file_checksum`, `once_more_dossier`, `keyword_checksum`, `fact_checksum`. Booleans are stored as `"yes"`/`"no"`; mail result as `"send"`/`"failed"`. Times as `clock.time_fact` text `%Y-%m-%dT%H:%M:%S` (local, no zone, seconds).
 
 Validation in `event_enter`: run events (`run_begin`, `run_finish`) need `run` and no trigger; `dossier_refill` needs `text` (the order as JSON `[part, mark]`) and no trigger; fault events need a trigger. `mail_enter`: sent ⇒ no error; failed ⇒ non-empty error. `attempt_begin`: unit class must match the type; `dossier_id` required, except for an add-on type with `with_dossier=False`, where it must be `None`; `run` required. Add-on writing without attempt: `addon_line_enter` (table of `domain.AddonTable`), read by `addon_lines`/`last_addon_line`. `close(book)` drops the cached connection.
 
 ### Structure check and add-ons
 
-On every open, `_structure_establish` compares each existing table's `PRAGMA table_info` against the expected structure (built once in an in-memory DB, `_expected_value_structure`, cached) and creates missing tables. Mismatch, non-database file, or unopenable file → `NotReadable` (an `Environment`); nothing is changed. Add-on registrations are validated before opening (`_addon_type_check`, `_addon_table_check`: names `[a-z][a-z0-9_]*`, type name not a core type name, at least one field, no field `attempt_id` (table: no column `id`), no duplicates, a type and a table never share a name); a re-registration with a different description is `ValueError`, and a failed check restores the previous registrations (`_login_and_check`). Lines of unregistered (switched-off) add-ons stay in the file and are skipped on read.
+On every open, `_structure_establish` compares each existing table's `PRAGMA table_info` against the expected structure (built once in an in-memory DB, `_expected_value_structure`, cached) and creates missing tables and indexes. Mismatch, non-database file, or unopenable file → `NotReadable` (an `Environment`); nothing is changed. Add-on registrations are validated before opening (`_addon_type_check`, `_addon_table_check`: names `[a-z][a-z0-9_]*`, type name not a core type name, at least one field, no field `attempt_id` (table: no column `id`), no duplicates, a type and a table never share a name); a re-registration with a different description is `ValueError`, and a failed check restores the previous registrations (`_login_and_check`). Lines of unregistered (switched-off) add-ons stay in the file and are skipped on read.
 
-Read functions: `attempts(dossier_id=, types=, to=)`, `once_more_lines`, `keyword_lines`, `fact_lines`, `mails`, `events`, `fault_event`, `last_runs`, `last_reading(count)` (for suspicion of encryption, see [faults-and-alerts.md](faults-and-alerts.md)), `addon_lines`, `last_addon_line`.
+Read functions: `attempts(dossier_id=, types=, to=, checksums=)` (`tasks/attempt.tallies` asks for the `read` attempts by checksum, over all dossiers), `once_more_lines`, `keyword_lines`, `fact_lines`, `mails`, `events`, `fault_event`, `last_runs`, `last_reading(count)` (for suspicion of encryption, see [faults-and-alerts.md](faults-and-alerts.md)), `addon_lines`, `last_addon_line`.
 
 ```mermaid
 sequenceDiagram
@@ -196,7 +196,7 @@ sequenceDiagram
     else crash
         Note over DB: attempt stays open
     end
-    T->>L: attempts(dossier_id) + once_more_lines + fault_event
+    T->>L: attempts(dossier_id or checksums) + once_more_lines + fault_event
     L-->>R: lines
     R-->>T: "unsuccessful count, give up at LIMIT = 2"
 ```
@@ -343,7 +343,7 @@ Other pure rules in `vbkb/rules/` (not about case identity): `tally_rule.py` (un
 | Change | File |
 |---|---|
 | new shared type / enum value | `vbkb/domain/__init__.py` (enum values go into ledger text; adding is safe, renaming breaks old lines) |
-| new ledger table or column | `_TABLES` / `_INDEX` in `vbkb/storage/ledger.py` (existing files with old structure become `NotReadable`) |
+| new ledger table or column | `_TABLES` / `_INDEX` in `vbkb/storage/ledger.py` (existing files with old structure become `NotReadable`; a missing index is created on opening) |
 | add-on storage | register `domain.AddonType` / `domain.AddonTable` at the extension point, not in `_TABLES` |
 | file-store access | `vbkb/storage/file_store.py` only |
 | atomic write, encoding, long paths | `vbkb/base/files.py`, `vbkb/base/long_rel_path.py` |

@@ -35,11 +35,11 @@ CLI rules (`vbkb/cli/__init__.py`, `run_from_hand`): `--case`, `--sweep`, `--pol
 - sweep/poll: 0 only for `Outcome.FINISHED`. The `failed` and `overlooked` lines are printed indented.
 - everything else: 1.
 
-Service choice (`service.py` `read`): if `time_rule.sweep_due(now, quiet window, last_sweep)`, the round runs a sweep. A sweep is due when the time is in the quiet window and the last *complete* sweep is older than `SWEEP_INTERVAL` = 20 h. Complete means a `RUN_FINISH` with run type `sweep` and empty text. Otherwise the round runs a poll. A new request in the inbox ends either after the case it is at (`INTERRUPTED`); an interrupted sweep is not complete and goes on in the next round. A `FAILED`/`IMPOSSIBLE` iteration raises a fault with trigger `ROUND`, and `FINISHED` closes that fault (see [faults-and-alerts.md](faults-and-alerts.md), [service.md](service.md)).
+Service choice (`service.py` `read`): if `time_rule.sweep_due(now, quiet window, last_sweep)`, the round runs a sweep. A sweep is due when the time is in the quiet window and the last *complete* sweep is older than `SWEEP_INTERVAL` = 20 h. Complete means a `RUN_FINISH` with run type `sweep` and empty text. Otherwise the round runs a poll. Either ends early, after the case it is at (`INTERRUPTED`), for a new request, for changed sources or blocklist, or when the next sweep is due, which a running sweep counts from its own start (`service._Round.stop`, [service.md](service.md)). An interrupted sweep is not complete, so a sweep stays due. A `FAILED`/`IMPOSSIBLE` iteration raises a fault with trigger `ROUND`, and `FINISHED` closes that fault (see [faults-and-alerts.md](faults-and-alerts.md), [service.md](service.md)).
 
 Result types: `run.Result` (single case) and `run.Iteration` (sweep/poll). `run.Outcome` has these values:
 - `was_read`, `finished`
-- `interrupted`: sweep or poll ended early for a request; no error
+- `interrupted`: sweep or poll ended early because `stop` said so; no error
 - `occupied`: lock held
 - `unknown`, `ambiguous`: search input
 - `overlooked`: not assignable
@@ -258,7 +258,7 @@ flowchart TD
 ```
 
 - `Job(rel_path, path, checksum)`. Identical contents are read once, and duplicates get a copy of the result under their own path. Only a text that is read again and still misses pages is tried anew at each archive it lies in.
-- A text in the text cache is read again only for missing pages (see [Missing pages](#missing-pages-in-the-read-text)).
+- A text in the text cache is read again only for missing pages (see [Missing pages](#missing-pages-in-the-read-text)). An entry without reader (`ohne-leser`) counts as missing once the same content has an extension that can be read or is a packed file (`read_pipeline._Engine.look_up`).
 - Workers: `values.worker()` from `machine.worker`. `_parallel` keeps the input order. A base exception (crash) stops new work and propagates.
 - Every read is wrapped in `attempt.attempt(kind=READ, unit=AttemptFile(rel_path, checksum))`. The tally counts by content across paths and cases.
 - `_classify(error, path)`:
@@ -319,6 +319,8 @@ A PDF can open normally by hand while its full-text sheet says that pages are mi
 | The file has more pages to recognize than `read.ocr_pages` (default 30) | `ocr_limit` | The administrator raises `read.ocr_pages` (0 = all). |
 | The page is larger than `read.ocr_max_edge_inch` | – | Not read; reading again changes nothing. |
 
+- **In the log**, every freshly read file with failed pages gets a warning with case, path and the warning of its text (`case_read._Read.file_read`).
+- **Reading the case again** puts the pages into the full text only. A content the AI has already evaluated is not asked again because of its new text (`task_list.open_questions` goes by the checksum), so its keywords and facts, and what the dossier took from it, stay as they are.
 - **Failed pages** make no case due. Only reading the case on request does it: a deep scan or dossier request or `vbkb run --case` (`run.read_again`, `again=True`). It reads exactly the files with failed pages again, the other texts come from the text cache.
 - **Cut-off pages** are read by themselves: a changed `read.ocr_pages` makes every case due, and only texts that were cut off at a lower limit are read again (`_Engine.more_allowed`). The case stays due until that worked or was given up.
 - In both cases the new text replaces the old one only if no page recognized before is lost (`_Engine.read_whole`, by the `===== Page N =====` marks); a loss is a failed attempt like any other. After a failure the text so far stays with its warning (`_Engine.keep_cut`).

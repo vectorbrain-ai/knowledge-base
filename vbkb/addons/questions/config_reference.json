@@ -24,7 +24,7 @@
       "not_retrievable": "",
       "_understood": "Text. Line before every answer to a voice message; {text} = the recognized text. Empty = the text in the configured language.",
       "understood": "",
-      "_forwarding_not_store": "Text. Line below the answer to an upload when only the attachments of a forwarded mail are stored and not the mail itself. Empty = the text in the configured language.",
+      "_forwarding_not_store": "Text. Line below every answer to a mail with attachments that was forwarded the normal way, also if none was filed. The mail itself is not stored. Empty = the text in the configured language.",
       "forwarding_not_store": ""
     },
     "_citation_pattern": "List of texts. Regular expressions, each for one line: from the first line that one of them matches, the rest of the message counts as a quotation and is cut off. Empty list ([]) = cut off nothing; the default recognizes German and English mails.",

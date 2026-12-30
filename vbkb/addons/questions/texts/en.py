@@ -139,8 +139,9 @@ TEXTS: dict[str, str] = {
         "the text in the configured language."
     ),
     "config.questions.texts.forwarding_not_store": (
-        "Line below the answer to an upload when only the attachments of a forwarded mail are "
-        "stored and not the mail itself. Empty = the text in the configured language."
+        "Line below every answer to a mail with attachments that was forwarded the normal way, "
+        "also if none was filed. The mail itself is not stored. Empty = the text in the "
+        "configured language."
     ),
     "config.questions.citation_pattern": (
         "Regular expressions, each for one line: from the first line that one of them matches, "

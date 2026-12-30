@@ -115,7 +115,7 @@ With `mobile_upload` switched on, released senders can send a document or photo 
 
 - **The same folder exists more than once** (for example on two drives): the caption decides, not the AI. Name the drive, or a folder above that only one of the places has, or the full path. If the caption does not point to exactly one place, nothing is stored; the answer lists the places, and you send the file again with the place in the caption.
 - A **full path** under one of your drives may be named.
-- **A drive is not reachable:** nothing is filed, also not on the other drives. The message waits `questions.deadline_ai_min` minutes (default 5), then the sender gets "could not be answered" and has to send it again.
+- **A drive is not reachable:** nothing is filed, also not on the other drives. The message waits `questions.deadline_drive_min` minutes (default 5), then the sender is told that nothing was filed and has to send it again.
 
 **Setting it up**
 

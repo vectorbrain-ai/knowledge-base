@@ -91,6 +91,8 @@ Neben der eigentlichen Antwort gibt es feste Hinweise:
 | Die Frage **konnte nicht beantwortet werden**, nach einigen Minuten | Die KI war so lange (voreingestellt fünf Minuten) nicht erreichbar, oder ihr Budget oder Kontingent ist aufgebraucht. Die Frage wird nicht nachgeholt: später neu fragen. Ließ sich die Nachricht selbst nicht abholen oder erkennen, kommt der Hinweis erst nach einer Stunde |
 | Die Frage **konnte nicht beantwortet werden**, sofort | Die KI ist an dieser Frage selbst gescheitert. Es gibt keinen zweiten Versuch: Frage kürzer oder anders stellen |
 | Das **Laufwerk ist gerade nicht verfügbar**, bitte später noch einmal fragen | Der Datenserver war bei der Datei nicht erreichbar |
+| „**Nichts abgelegt:** Ein Laufwerk des Datenservers ist gerade nicht erreichbar. Bitte schicken Sie Ihre Nachricht mit den Dateien später noch einmal.“ | Beim Ablegen: Das Laufwerk fehlte einige Minuten lang (voreingestellt fünf) |
+| „**Nichts abgelegt:** Die KI konnte Ihre Nachricht nicht bearbeiten. Bitte schicken Sie sie mit den Dateien später noch einmal.“ | Beim Ablegen: Die KI war einige Minuten nicht erreichbar, oder sie ist an Ihrer Nachricht selbst gescheitert |
 
 Die genauen Sätze lassen sich ändern.
 
@@ -103,6 +105,8 @@ Fragen Sie nach der Datei selbst: „Schick mir den Lieferschein von Auftrag P-2
 - **Ein sicherer Treffer:** Die Datei hängt an, dazu der Hinweis „Anbei: Name vom Datum“ mit Ordner.
 - **Mehrere Treffer:** Es kommt eine **nummerierte Liste**, nichts hängt an. Antworten Sie nur mit der **Nummer**, etwa „2“, dann kommt diese Datei. Die Liste gilt eine begrenzte Zeit (voreingestellt **30 Minuten**, einstellbar). Danach fragen Sie neu.
 - **Kein Treffer:** Die Antwort sagt, wo gesucht wurde. „Nicht vorhanden“ heißt es auch bei Dateien aus Ordnern, die Sie vom Einlesen ausgeschlossen haben: Sie werden nicht verschickt.
+- **Nur ein Teil:** Kommen nicht alle verlangten Dateien, steht unter dem Anhang oder der Liste „Nicht verschickt werden kann:“, je Datei mit Pfad und Grund.
+- **Verschicken ausgeschaltet:** Dann kommt nur Text. Verlangen Sie eine Datei, steht unter der Antwort: „Dateien werden auf diesem Weg nicht verschickt.“
 - **Grenzen:** Dateien über der erlaubten Größe werden nicht verschickt (voreingestellt 50 MB, mehr nimmt Telegram von Bots ohnehin nicht), und je Tag gehen nur so viele Dateien an eine Kennung, wie eingestellt ist (voreingestellt 20). Ist die Grenze erreicht, sagt die Antwort das und hängt nichts an.
 
 Geschickt wird nur an **Ihren freigeschalteten Chat**, nie an andere.

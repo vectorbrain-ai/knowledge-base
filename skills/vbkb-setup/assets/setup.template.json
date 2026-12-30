@@ -43,6 +43,9 @@
   "code_dir": "",
   "_explain_code_dir": "Scan machine: the code folder of vbkb (with vbkb.cmd or vbkb.sh). Empty on workstations.",
 
+  "progress": [],
+  "_explain_progress": "Scan machine: what the setup has settled already, one short entry each (\"also a workstation\", \"runs all the time\"), so that a new conversation does not ask again. Empty in the template.",
+
   "setup_state": "",
   "_explain_setup_state": "Where the setup stands: \"\" while asking, \"written\" before the restart, \"done\" after the check."
 }

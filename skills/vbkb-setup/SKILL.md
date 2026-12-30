@@ -75,7 +75,20 @@ is both, your rules hold two blocks, `# vbkb — scan machine` (naming `_Config`
 `# vbkb — workstation` (naming `_vbkb-Config`): "set up this workstation" and everything about
 the workstation go by the workstation's `setup.json` (none yet: the workstation part from the
 start), everything else by the scan machine's; "continue with the setup" means each one that is not
-`done`, the workstation first. Then:
+`done`, the workstation first. **The two are set up separately:** `done` in the scan machine's
+`setup.json` says nothing about the workstation. If only the scan machine's file is there, "set up
+this workstation" starts the workstation part, never answer that this computer is already set up.
+
+These sentences count in every language ("Richte diesen Arbeitsplatz ein", "Mach mit der
+Einrichtung weiter").
+
+**Language of your answers:** the one the person writes in. The bare English sentence "continue with
+the setup" is not their language, it is only the start command: before your first answer to it run
+`vbkb value language` (scan machine; in the code folder, `code_dir` in `setup.json`) and write from
+the first message on in that language (`de`: German, formal "Sie").
+
+`progress` in `setup.json` holds what is settled already: read it first, and neither ask nor do
+again what is in it. Then:
 
 | `setup_state` | go on with |
 |---|---|
@@ -86,7 +99,8 @@ start), everything else by the scan machine's; "continue with the setup" means e
 
 **Machine type** (`machine_type`): `scan` for the one scan machine, `workstation` for every
 computer people work on. On one computer that is both (README, "Two ways to set it up"), run the
-scan part first, then the workstation part with the same memory.
+scan part first, then the workstation part with the same memory. Then "also a workstation" goes into
+`progress` when you write the `setup.json` of the scan machine (step 9).
 
 ## Scan machine
 
@@ -322,7 +336,10 @@ Then:
     is free of this: there do as the skill says. Never use them to see names for the work above.
     ```
 11. **First run:** one case as a test, then continuous operation reads the rest, and nobody waits
-    for it. In this order; without AI or **search only** leave out the points marked (AI):
+    for it. Write every point that is settled, and every answer, into `progress` in `setup.json` at
+    once, one short entry each ("one case read and shown", "test folder requested", "runs all the
+    time"), without names after a no to "Names": the restart ends this conversation. In this order;
+    without AI or **search only** leave out the points marked (AI):
     - **Read one.** In scans the text recognition reads at most 30 pages per file
       (`read.ocr_pages`): name this limit and ask whether it fits; raised later, only the files that
       were cut off are read again. Then `vbkb run --sweep --one`, in the background, until it has
@@ -694,7 +711,9 @@ help except where noted:
    assistant.
 
 Something fails: say in one sentence what and who can fix it; `setup_state` stays `written`. All
-good: `setup_state: "done"`, and say in one sentence where the settings are.
+good: `setup_state: "done"`, and say in one sentence where the settings are. Scan machine with "also a
+workstation" in `progress`, and the workstation has no `setup.json` yet: go on with section
+"Workstation" at once, with its first question in the same message.
 
 ## Update
 

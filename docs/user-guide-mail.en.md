@@ -84,6 +84,11 @@ this:
     no second attempt. Shorten the mail, above all any text you sent along. In a test with Claude, a mail with
     about 2 MB of text still went through, one with 3 MB did not.
 - **Data server not reachable.** “The drive is not available at the moment, please ask again later.”
+- **When filing,** the sentences are different. Send your mail with the files again later.
+  - “Nothing filed: a drive of the data server is not available at the moment. Please send your message with the files
+    again later.” The drive was missing for a few minutes (5 by default).
+  - “Nothing filed: the AI could not process your message. Please send it with the files again later.” The AI could not
+    be reached for a few minutes, or it failed at your mail itself.
 
 If, on the other hand, **sending** the answer gets stuck (the mail system cannot be reached), the system keeps
 trying at first and gives up after an hour (default) **without a message**.
@@ -136,10 +141,13 @@ If you ask for the file itself, it comes back as an **attachment**: “Send me t
 - **No hit:** “No matching file found, nothing attached.” After that it says where it searched and why a path
   does not count (for example “does not exist”). It also says “does not exist” for files from folders you have
   excluded from being read in: they are not sent.
+- **Only some of them:** if not all requested files arrive, “Cannot be sent:” stands below the attachment or the
+  list, with path and reason for each file.
 - **Limits you set:** files above the size limit (default 20 MB) are not sent; the answer gives the size and
   the limit. Only a certain number of files per day and sender go out (default 20): “… files have already
   been sent to you today; no more than … are sent per day. Nothing attached.”
-- Sending originals can also be switched off completely; then only text comes back.
+- Sending originals can also be switched off completely; then only text comes back. If someone asks for a file,
+  the answer says below: “Files are not sent this way.”
 
 Files are sent **only to the registered address** that asked.
 
@@ -194,11 +202,10 @@ The system recognizes a forwarded mail by its **subject**: it starts with “WG:
 “TR:” (the list can be changed; upper and lower case do not matter). If no mail is attached as a file, this
 applies:
 
-- Only the **attachments** of the forwarded mail are filed (each like a file of its own, with the rules
+- At most the **attachments** of the forwarded mail are filed (each like a file of its own, with the rules
   above).
-- The **mail itself is not filed**. The answer tells you in one line under the filing: “The forwarded mail
-  itself is not stored, only its attachments. To put it in the dossier, forward it again with “Forward as
-  attachment”.”
+- The **mail itself is not filed**. The answer tells you in one line below, also if no attachment was filed: “The
+  forwarded mail itself is not stored. To put it in the dossier, forward it again with “Forward as attachment”.”
 
 ### Forwarding as an attachment
 

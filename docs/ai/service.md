@@ -70,7 +70,7 @@ flowchart TD
     E --> H["run_round"]
     H --> I{"result.pause?"}
     I -->|yes| J["Awake.pause: times.tick_s in steps, each with tick.daemons + Awake.decide"]
-    I -->|"no (reading interrupted for something new in the inbox)"| E
+    I -->|"no (reading ended early)"| E
     J -->|"tick over, or machine woke"| E
     H -.->|"rounds limit reached / Ctrl+C / crash"| K["awake hold released, notify_tick.stop, locks.release"]
     K --> L["Outcome.FINISH"]
@@ -111,8 +111,8 @@ entries are renewed only at the end of each round.
 - The config is read anew before every round and at every step (`_Loop.read` via
   `module_directory.for_round(start)`); if it is unreadable the last good one is used (`_Loop.last`).
   So switching the mode of operation works without a restart of the service.
-- No pause when something new in the inbox interrupted the reading (`run.Outcome.INTERRUPTED`):
-  the next round takes it up at once.
+- No pause when the reading ended early (`run.Outcome.INTERRUPTED`, step 10 below): the next round
+  follows at once.
 
 ### Round (`run_round` → `_Round`)
 
@@ -160,10 +160,17 @@ Numbered (`_Round.steps`, then `expire`):
    only this step.
 10. `read`: last sweep from ledger events `RUN_FINISH` (`time_rule.last_sweep`);
    if `time_rule.sweep_due(now, time_rule.quiet_rest(round_.value), last)` → sweep; else poll.
-   `run.traverse(round_, run_type=…, process=SERVICE, stop=…)`; `stop` says whether something lies
-   in the inbox that did not at step 7. The run asks it before every listing and every case, so it
-   ends early but never inside a case (`INTERRUPTED`, no effect on faults); what was read still
-   gets its by-products. What stays pending does not end it again. `FINISHED` closes fault `ROUND`; `FAILED`/`IMPOSSIBLE` opens it with
+   `run.traverse(round_, run_type=…, process=SERVICE, stop=_Round.stop)`. The run asks `stop` before
+   every listing and every case, so it ends early but never inside a case (`INTERRUPTED`, no effect
+   on faults); what was read still gets its by-products. `stop` says yes if
+    - a request lies in the inbox that did not at step 7 (what stays pending does not end it again),
+    - `storage.sources` or `storage.blocklist` in the config, with its base, now differ from those of
+      the round (`reading_changed`; a config that is not usable does not end it), or
+    - the next sweep is due: in a poll counted from the last complete sweep, in a sweep from its
+      own start.
+
+    New files with findings do not end it: `stop` enters them (step 9) and the reading goes on.
+    `FINISHED` closes fault `ROUND`; `FAILED`/`IMPOSSIBLE` opens it with
    `_iteration_text` (last traceback line or the run notice). If ingest is occupied (manual
    `vbkb run`), the run returns without failing and no fault is raised.
 11. `faults.suspicion_check(book, process=SERVICE, last=suspicion.last, share_percent=suspicion.share_percent)`.

@@ -143,9 +143,9 @@ TEXTS: dict[str, str] = {
         "der Text der eingestellten Sprache."
     ),
     "config.questions.texts.forwarding_not_store": (
-        "Zeile unter der Antwort auf eine Ablage, wenn von einer weitergeleiteten Mail nur die "
-        "Anhänge abgelegt sind und nicht die Mail selbst. Leer = der Text der eingestellten "
-        "Sprache."
+        "Zeile unter jeder Antwort auf eine normal weitergeleitete Mail mit Anhängen, auch wenn "
+        "keiner abgelegt wurde. Die Mail selbst wird nicht abgelegt. Leer = der Text der "
+        "eingestellten Sprache."
     ),
     "config.questions.citation_pattern": (
         "Reguläre Ausdrücke, je einer für eine Zeile: Ab der ersten Zeile, auf die einer passt, "

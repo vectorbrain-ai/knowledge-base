@@ -93,7 +93,7 @@ that you cannot translate it here and name `folder_path` as the path on the scan
 
 ## Search across all cases
 
-For a question across cases ("which job was that in Hamburg with Meier?", "what have we done with
+For a question across cases ("which job was that in Leeds with Meier?", "what have we done with
 this surveyor before?"), and whenever neither a case name nor the directory gave a hit. **This is what
 the dossiers are for:** the case page holds the key data of a case in fixed fields. Grep one dossier
 folder at a time, never the whole memory, any case, first only the names of the files with a hit, in

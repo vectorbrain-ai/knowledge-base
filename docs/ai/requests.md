@@ -22,7 +22,7 @@ Main code:
 
 ## Entry points
 
-There is no CLI command for requests; they are served only by the service (`vbkb/flows/service.py`, see [service.md](service.md)). A new request ends a running sweep or poll early, never inside a case (`service._Round.read`, `stop`), and the next round follows without a pause and serves it.
+There is no CLI command for requests; they are served only by the service (`vbkb/flows/service.py`, see [service.md](service.md)). A new request ends a running sweep or poll early, never inside a case (`service._Round.stop`), and the next round follows without a pause and serves it.
 
 | Caller | Call | Kind |
 |---|---|---|
@@ -178,10 +178,10 @@ How a request ends (`ai_round` `sequence_end`, `task_list.given_up`): documents 
 
 `<inbox>\findings\<dossier ID>_<6 hex>.json` (`inbox.FINDINGS_FOLDER`): contradictions and unclear places found at a workstation (skill `vbkb-findings`), one or many per file. Format: [../memory-interface.md](../memory-interface.md#findings). It is no `RequestType`: no AI, no attempt in the ledger, no notice.
 
-- `inbox.findings` lists the `*.json` whose names start with neither `_` nor `.`, oldest first. The name must begin with the `dossier_id` of the content. `inbox.pending` counts them, so that a file arriving while cases are read ends the reading early.
-- `findings_intake.run` runs in every service round between the requests and the reading: finds the dossier by its ID, takes checksum and date of the documents from the manifest, `findings.insert` through `dossier_publish.change`, builds the web page, then `inbox.findings_done`.
+- `inbox.findings` lists the `*.json` whose names start with neither `_` nor `.`, oldest first. The name must begin with the `dossier_id` of the content. `inbox.pending` counts them, so that `service._Round.stop` notices a file arriving while cases are read.
+- `findings_intake.run` runs in every service round between the requests and the reading, and again during the reading, between two cases or listings, when such a file has arrived (it does not end the reading). It finds the dossier by its ID, takes checksum and date of the documents from the manifest, `findings.insert` through `dossier_publish.change`, builds the web page, then `inbox.findings_done`.
 - A judgement counts only with the checksum of today's filter text, otherwise it is dropped and the entry judged anew.
-- An unusable entry costs only itself. An unusable file, an unknown or an excluded dossier: log line without content, `_done`. Unknown while the key of a dossier is unreadable, dossier locked, memory gone, web page failed: the file stays for the next round.
+- An unusable entry costs only itself. An unusable file, an unknown or an excluded dossier: log line without content, `_done`. Unknown while the key of a dossier is unreadable, dossier locked, memory gone, web page failed: the file stays and is tried again by the next run of `findings_intake`, that is in the next round, or already in the same one when another file arrives during the reading.
 - Excluding a dossier removes its files, waiting and done (`inbox.findings_remove`).
 
 ## States and the report back

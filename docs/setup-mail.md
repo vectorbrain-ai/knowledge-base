@@ -145,9 +145,10 @@ employees' mail programs use if it is missing.
 
 What it is for: it only matters together with filing from the road (`mobile_upload`). If a mail whose subject
 begins with such a prefix arrives **without** an attached mail file (`.eml` or `.msg`), it was forwarded the normal
-way, and then only its attachments are filed, not the mail itself. The filing answer gets an extra line saying so
-(`questions.texts.forwarding_not_store`, empty = the text of the configured language). A mail forwarded **as
-attachment** carries a `.eml` file and is filed as a file, together with its own attachments (one level deep).
+way: the mail itself is not filed, and its attachments only as far as they are accepted. The filing answer gets an
+extra line saying that the mail itself is not stored (`questions.texts.forwarding_not_store`, empty = the text of the
+configured language). A mail forwarded **as attachment** carries a `.eml` file and is filed as a file, together with
+its own attachments (one level deep).
 Without `mobile_upload`, the prefix has no effect.
 
 ## Test it end to end
@@ -199,8 +200,8 @@ the mail; a folder is never created, nothing is overwritten.
   file again with the place in the text.
 - A **full path** under one of your drives may be named.
 - **A drive is not reachable:** nothing is filed, also not on the other drives. The mail waits
-  `questions.deadline_ai_min` minutes (default 5), then the sender gets "could not be answered" and has to send it
-  again.
+  `questions.deadline_drive_min` minutes (default 5), then the sender is told that nothing was filed and has to send
+  it again.
 
 1. **Write permission.** It is the only part of vbkb that writes into the file store. The account under which the
    scan computer's service runs needs **write access** to the file server. Without it the answer says *no write

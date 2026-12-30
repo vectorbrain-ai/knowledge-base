@@ -145,8 +145,9 @@ TEXTS: dict[str, str] = {
         "= el texto en el idioma configurado."
     ),
     "config.questions.texts.forwarding_not_store": (
-        "Línea debajo de la respuesta a un envío cuando solo se guardan los adjuntos de un correo "
-        "reenviado y no el propio correo. Vacío = el texto en el idioma configurado."
+        "Línea debajo de cada respuesta a un correo con adjuntos reenviado de la forma normal, "
+        "aunque no se haya guardado ninguno. El propio correo no se guarda. Vacío = el texto en "
+        "el idioma configurado."
     ),
     "config.questions.citation_pattern": (
         "Expresiones regulares, cada una para una línea: desde la primera línea que coincide con "

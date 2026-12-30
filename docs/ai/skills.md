@@ -59,8 +59,9 @@ independent of the scan machine's; proposed is the agent the skill runs in), `op
 (only with opencode: the folder `opencode debug paths config` reported), `memory`, `distributor`,
 `inbox_moved` (template only), `inbox` (empty = `<memory>/_Requests`), `sources[]` (`type`, `name`,
 `purpose`, `scan_machine_path` in the template only, `path`), `personal_memory`, `input`, `output`,
-`scripts`, `temp` (workstation), `code_dir` (scan machine), `setup_state`. Every place has its own
-field; no place is derived from another.
+`scripts`, `temp` (workstation), `code_dir` (scan machine), `progress` (scan machine: points of the
+first run and answers already settled, so that the conversation after a restart does not ask again),
+`setup_state`. Every place has its own field; no place is derived from another.
 
 A computer that is scan machine and workstation has two `setup.json`, one per config folder, and
 two blocks in the rules file: `# vbkb — scan machine` (names `_Config`; for everything about the
@@ -85,7 +86,10 @@ flowchart TD
 ```
 
 On a computer that is both (README, "Two ways to set it up"): scan part first, then the
-workstation part with the same memory.
+workstation part with the same memory. "also a workstation" in `progress` of the scan machine's
+`setup.json` makes the skill go on with it once the scan part is `done`; `done` there says nothing
+about the workstation, and "set up this workstation" starts its part. The start sentences count in
+every language, and the skill answers in the person's.
 
 ### 3.2 Scan machine part
 

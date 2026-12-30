@@ -120,9 +120,10 @@ A workstation hands in contradictions and unclear places of a case as
 - `computer` becomes `found_by`, the day of `time` becomes `found_on` (without `time` today).
 
 Write the file atomically; names starting with `_` or `.` are ignored. The scan machine enters the
-findings into `_Parts/findings.json` in its next round and moves the file to
+findings into `_Parts/findings.json` at the latest in its next round (while it reads case folders,
+already between two of them) and moves the file to
 `findings/_done/<name>_<YYYYmmdd_HHMMSS_ffffff>.json`. While the case folder is locked or cannot be
-read, the file stays for a later round. An unusable finding is left out, and an unusable file, or
+read, the file stays and is tried again later. An unusable finding is left out, and an unusable file, or
 one for an unknown or excluded case, goes to `_done/` as well; only the log says so.
 
 **Recognition:** a finding counts as already there if an entry has the same `kind`, the same

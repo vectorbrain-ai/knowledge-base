@@ -85,6 +85,11 @@ Manchmal antwortet das System mit einem festen Satz. Die Sätze lassen sich änd
     gibt es nicht. Kürzen Sie die Mail, vor allem mitgeschickten Text. In einem Versuch mit Claude ging eine Mail mit
     rund 2 MB Text noch durch, eine mit 3 MB nicht.
 - **Datenserver nicht erreichbar.** „Das Laufwerk ist gerade nicht verfügbar, bitte fragen Sie später noch einmal.“
+- **Beim Ablegen** lauten die Sätze anders. Schicken Sie Ihre Mail mit den Dateien dann später noch einmal.
+  - „Nichts abgelegt: Ein Laufwerk des Datenservers ist gerade nicht erreichbar. Bitte schicken Sie Ihre Nachricht
+    mit den Dateien später noch einmal.“ Das Laufwerk fehlte einige Minuten lang (voreingestellt 5).
+  - „Nichts abgelegt: Die KI konnte Ihre Nachricht nicht bearbeiten. Bitte schicken Sie sie mit den Dateien später
+    noch einmal.“ Die KI war einige Minuten nicht erreichbar, oder sie ist an Ihrer Mail selbst gescheitert.
 
 Hängt dagegen der **Versand** der Antwort (das Mail-System ist nicht erreichbar), versucht das System es
 zunächst weiter und gibt nach einer Stunde (voreingestellt) **ohne Meldung** auf.
@@ -137,10 +142,13 @@ Fragen Sie nach der Datei selbst, kommt sie als **Anhang** zurück: „Schick mi
 - **Kein Treffer:** „Keine passende Datei gefunden, nichts angehängt.“ Dahinter steht, wo gesucht wurde und warum
   ein Pfad nicht gilt (zum Beispiel „nicht vorhanden“). „Nicht vorhanden“ heißt es auch bei Dateien aus Ordnern,
   die Sie vom Einlesen ausgeschlossen haben: Sie werden nicht verschickt.
+- **Nur ein Teil:** Kommen nicht alle verlangten Dateien, steht unter dem Anhang oder der Liste „Nicht verschickt
+  werden kann:“, je Datei mit Pfad und Grund.
 - **Grenzen, die Sie einstellen:** Dateien über der Größengrenze (voreingestellt 20 MB) werden nicht verschickt; die
   Antwort nennt Größe und Grenze. Je Tag und Absender geht nur eine bestimmte Zahl an Dateien hinaus (voreingestellt
   20): „Heute sind schon … Dateien an Sie gegangen; mehr als … je Tag werden nicht verschickt. Nichts angehängt.“
-- Das Verschicken von Originalen lässt sich auch ganz ausschalten; dann kommt nur Text.
+- Das Verschicken von Originalen lässt sich auch ganz ausschalten; dann kommt nur Text. Verlangt jemand eine Datei,
+  steht unter der Antwort: „Dateien werden auf diesem Weg nicht verschickt.“
 
 Geschickt wird **nur an die eingetragene Adresse**, die gefragt hat.
 
@@ -195,10 +203,11 @@ unterscheiden sich darin, **was** abgelegt wird.
 Das System erkennt eine weitergeleitete Mail am **Betreff**: Er beginnt mit „WG:“, „Fwd:“, „FW:“, „Wtr:“ oder
 „TR:“ (die Liste lässt sich ändern; Groß und klein egal). Hängt dabei keine Mail als Datei an, gilt:
 
-- Abgelegt werden **nur die Anhänge** der weitergeleiteten Mail (jeder wie eine eigene Datei, mit den Regeln oben).
-- Die **Mail selbst wird nicht abgelegt**. Die Antwort sagt es Ihnen in einer Zeile unter der Ablage: „Die
-  weitergeleitete Mail selbst ist nicht abgelegt, nur ihre Anhänge. Soll sie in die Akte, leiten Sie sie noch einmal
-  mit „Als Anlage weiterleiten“ weiter.“
+- Abgelegt werden **höchstens die Anhänge** der weitergeleiteten Mail (jeder wie eine eigene Datei, mit den Regeln
+  oben).
+- Die **Mail selbst wird nicht abgelegt**. Die Antwort sagt es Ihnen in einer Zeile darunter, auch wenn kein Anhang
+  abgelegt wurde: „Die weitergeleitete Mail selbst ist nicht abgelegt. Soll sie in die Akte, leiten Sie sie noch
+  einmal mit „Als Anlage weiterleiten“ weiter.“
 
 ### Als Anlage weiterleiten
 
