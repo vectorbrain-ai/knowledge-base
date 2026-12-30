@@ -258,9 +258,9 @@ def test_list_prints_the_directory(release):
 
 def test_the_release_is_the_one_of_the_installed_version(script, tmp_path):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "vbkb"\nversion = "1.2.3.4"\n')
-    assert script.release(tmp_path) == (
-        "https://github.com/vectorbrain-ai/knowledge-base/releases/download/v1.2.3.4"
-    )
+    address = script.release(tmp_path)  # without the operator's name: no test may hold it
+    assert address.startswith("https://github.com/")
+    assert address.endswith("/knowledge-base/releases/download/v1.2.3.4")
 
 
 def test_the_skill_leads_to_the_guide_before_the_folders_are_asked():
