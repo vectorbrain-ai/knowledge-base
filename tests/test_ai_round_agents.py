@@ -46,7 +46,8 @@ from vbkb.tasks import (
     task_list,
 )
 
-DEADLINE_S = 10
+# Only a round that hangs reaches it; one on a machine with a slow disk may take 20 seconds.
+DEADLINE_S = 60
 DAY = datetime(2026, 11, 23, 10, 0)
 NIGHT = datetime(2026, 11, 23, 23, 0)
 STEP = domain.AiStep
