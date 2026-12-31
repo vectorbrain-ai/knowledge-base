@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Setup path of the scan machine under Linux, in one place: systemd user units (service, AI
-# process, nightly reconcile, waking the computer), the command vbkb as a link, waiting for the
-# memory, start log, docs into the memory, check of the locations, reset of the config folder and
-# update. Shows vbkb ai-agent and vbkb ai-quota first (set before with those commands).
+# process, nightly reconcile, structure and permission check, waking the computer; for several areas
+# a set each), the command vbkb as a link, waiting for the memory, start log, docs into the memory,
+# check of the locations, reset of the config folder and update. Shows vbkb ai-agent and vbkb
+# ai-quota first (set before with those commands).
 #
 # The program itself does not know systemd: it is started and ends. Everything that starts it
 # from outside is here. Switches and exit codes: vbkb_setup.sh --help. The script contains only
@@ -19,20 +20,31 @@ LINK=$LINK_DIR/vbkb
 DEFAULT_LOG_DIR=$HOME/vbkb-logs
 TICK_MINUTES=15
 NETWORK_TYPES=" cifs smb3 nfs nfs4 "
-SETUP_HINT="Name --config and --reconcile-at again if they were set."
+SETUP_HINT="Name --area, --config and --reconcile-at again if they were set."
+# This one counts without --config (config_default in vbkb/config/locations.py).
+USUAL_CONFIG=$(dirname "$CODE")/_Config/pipeline/config.json
 
-KINDS=(service ai reconcile)
-TIMERS=(vbkb-service.timer vbkb-ai.timer vbkb-reconcile.timer)
-# Only with a wake plan. The program looks for this file (processes.wake_set_up): it lies there only
-# if the timer can wake.
-WAKE_TIMER=vbkb-wake.timer
-WAKE_SERVICE=vbkb-wake.service
-UNIT_FILES=(vbkb-service.service vbkb-service.timer vbkb-ai.service vbkb-ai.timer
-    vbkb-reconcile.service vbkb-reconcile.timer "$WAKE_SERVICE" "$WAKE_TIMER")
-declare -A COMMANDS=([service]=service [ai]=ai-run [reconcile]=reconcile)
-declare -A START_LOGS=([service]=_service_start.log [ai]=_ai_start.log
-    [reconcile]=_reconcile.log)
-declare -A TITLES=([service]="service" [ai]="AI process" [reconcile]="nightly reconcile")
+KINDS=()
+declare -A COMMANDS=() START_LOGS=() DAILY_AT=() SCOPES=() AFTER_UPDATE=() TITLES=()
+add_kind() {
+    # add_kind KIND COMMAND START_LOG TIME SCOPE AFTER_UPDATE TITLE. TIME: daily at this time;
+    # empty: continuous operation. SCOPE: a unit per area, or one per code folder (code).
+    # AFTER_UPDATE: a timer that was off stays off (kept), or is always switched on (on): for the
+    # checks the config says whether they do anything (check_enabled), not the timer.
+    KINDS+=("$1")
+    COMMANDS[$1]=$2
+    START_LOGS[$1]=$3
+    DAILY_AT[$1]=$4
+    SCOPES[$1]=$5
+    AFTER_UPDATE[$1]=$6
+    TITLES[$1]=$7
+}
+# The only list of the kinds of units.
+add_kind service "service" _service_start.log "" area kept "service"
+add_kind ai "ai-run" _ai_start.log "" area kept "AI process"
+add_kind reconcile "reconcile" _reconcile.log 04:30 area kept "nightly reconcile"
+add_kind structure "structure --when-due" _structure.log 05:45 area on "structure check"
+add_kind permissions "permissions --when-due" _permissions.log 05:30 code on "permission check"
 
 usage() {
     cat <<'EOF'
@@ -44,9 +56,10 @@ and then vbkb ai-quota; they only show, they never ask (set them before, or any 
 vbkb ai-agent and vbkb ai-quota); if one fails, nothing is set up.
 
   --setup               checks the locations, creates the log folder if it is missing, writes
-                        the three units (service and timer each), links the command vbkb in
-                        ~/.local/bin, enables the timers and puts the docs into the memory
-                        (vbkb docs). Ends with an error while linger is off. On a package update
+                        the units (service and timer each: service, ai, reconcile, structure,
+                        permissions), links the command vbkb in ~/.local/bin, enables the timers and
+                        puts the docs into the memory (vbkb docs). Ends with an error while linger
+                        is off or if the units of this name use another config. On a package update
                         run it again: the units are replaced, the docs renewed completely; a
                         running service or AI process is not restarted (docs/setup-vbkb.md,
                         Updating). With a wake plan (vbkb wake-times, energy saving mode) it also
@@ -55,8 +68,15 @@ vbkb ai-agent and vbkb ai-quota); if one fails, nothing is set up.
                         plan cannot be read, a present one stays. After a change of the wake
                         times run --setup again.
   --setup --dry-run     like --setup, but the units only as text; none is written, no link.
-  --remove [--dry-run]  switches the timers off (also vbkb-wake); unit files and link are renamed to
-                        *.removed-YYYY-MM-DD, never deleted.
+  --remove [--dry-run]  stops the programs of this area, switches its timers off (also vbkb-wake)
+                        and names the areas that stay; unit files are renamed to
+                        *.removed-YYYY-MM-DD, never deleted. The link and vbkb-permissions go with
+                        the last area.
+  --area NAME           a further area with a config, a memory and programs of its own, for --setup,
+                        --remove and --run: its units are called vbkb-service-NAME and so on.
+                        Only A-Z a-z 0-9 _ -, at most 61 characters, the first a letter or digit.
+                        Without --area: the area without a name. vbkb-permissions exists once, it
+                        checks all areas. --update takes every area.
   --reconcile-at HH:MM  time of the reconcile, default 04:30.
   --config FILE         config at this location instead of in the config folder next to the
                         program; the units pass it on.
@@ -72,12 +92,14 @@ vbkb ai-agent and vbkb ai-quota); if one fails, nothing is set up.
                         target: nothing is changed. Already on this commit: only --setup between
                         stop and start (with --extra also uv sync), for changed add-ons. If a step fails, the old state comes back.
                         Without --extra the extras that are installed now stay; config and time
-                        of the reconcile are taken from the present units. Timers that were off
-                        stay off. What has not ended 90 s after the stop is killed by systemd
-                        (its default). Ctrl+C brings the old state back; if the update is killed,
-                        the timers stay off until --setup switches them on.
+                        of the reconcile are taken from the present units, for each area its own
+                        (with several areas --config and --reconcile-at are refused). Timers that
+                        were off stay off. What has not ended 90 s after the stop is killed by
+                        systemd (its default). Ctrl+C brings the old state back; if the update is killed,
+                        the timers stay off until --setup switches them on. The timers of structure
+                        and permissions are always switched on: the config says whether they check.
                         --dry-run only fetches from the remote and shows target, extras and steps.
-  --run service|ai|reconcile
+  --run service|ai|reconcile|structure|permissions
                         this is how the units start the program; not needed by hand.
   --wait-seconds N      how long the start of service and ai waits for the memory, and --update
                         for the end of vbkb; default 600.
@@ -100,6 +122,12 @@ finish() {
 
 wrong_call() {
     finish "Wrong call: $1 See vbkb_setup.sh --help." 2
+}
+
+valid_area() {
+    # In the C locale, otherwise the ranges take umlauts too.
+    local LC_ALL=C
+    [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$ ]]
 }
 
 trim() {
@@ -250,6 +278,106 @@ check_locations() {
 }
 
 
+# --- Names and areas -----------------------------------------------------------------------------
+
+unit_name() {
+    # unit_name KIND [AREA]: the unit without its ending. wake is no kind of its own: only with a
+    # wake plan.
+    local area=${2:-}
+    if [[ ${SCOPES[$1]:-area} == code ]]; then
+        area=""
+    fi
+    printf '%s' "vbkb-$1${area:+-$area}"
+}
+
+add_units() {
+    # add_units SCOPE [AREA]: the units of this scope, into UNIT_FILES and TIMERS (without the wake
+    # timer: whether it may run shows only at its start), and into ON_TIMERS what an update always
+    # switches on.
+    local kind name
+    for kind in "${KINDS[@]}"; do
+        if [[ ${SCOPES[$kind]} == "$1" ]]; then
+            name=$(unit_name "$kind" "${2:-}")
+            TIMERS+=("$name.timer")
+            if [[ ${AFTER_UPDATE[$kind]} == on ]]; then
+                ON_TIMERS+=("$name.timer")
+            fi
+            UNIT_FILES+=("$name.service" "$name.timer")
+        fi
+    done
+    if [[ $1 == area ]]; then
+        name=$(unit_name wake "${2:-}")
+        UNIT_FILES+=("$name.service" "$name.timer")
+    fi
+}
+
+is_own() {
+    # Whether this unit file starts this script. The wake units name no code folder; they belong to
+    # the service they start.
+    [[ -e $1 && $(<"$1") == *"ExecStart=$(unit_word "$SELF") --run "* ]]
+}
+
+own_units() {
+    # OWN: the present units of this code folder, without their ending.
+    local file name
+    OWN=()
+    for file in "$UNIT_DIR"/vbkb-*.service; do
+        if is_own "$file"; then
+            name=${file##*/}
+            OWN+=("${name%.service}")
+        fi
+    done
+}
+
+own_areas() {
+    # AREAS: the areas that have units of this code folder; first the one without a name (an empty
+    # entry), then by the alphabet. A unit per code folder says nothing about an area.
+    local kind name area
+    AREAS=()
+    own_units
+    while IFS= read -r area; do
+        AREAS+=("$area")
+    done < <(
+        for name in "${OWN[@]}"; do
+            for kind in "${KINDS[@]}"; do
+                area=${name#"vbkb-$kind-"}
+                if [[ ${SCOPES[$kind]} != area ]]; then
+                    continue
+                elif [[ $name == "vbkb-$kind" ]]; then
+                    echo
+                elif [[ $area != "$name" ]] && valid_area "$area"; then
+                    printf '%s\n' "$area"
+                fi
+            done
+        done | LC_ALL=C sort -u | LC_ALL=C sort -f
+    )
+}
+
+unit_config() {
+    # The config a unit of this script names; empty: the usual one.
+    local text config pattern=' --config "(([^"\]|\\.)*)"'
+    text=$(<"$1")
+    if [[ $text =~ $pattern ]]; then
+        config=$(json_unescape "${BASH_REMATCH[1]}")
+        config=${config//'%%'/%}
+        printf '%s' "${config//'$$'/$}"
+    fi
+}
+
+area_config() {
+    # The config of an area, from the first of its present units; 1 if it has none.
+    local kind file
+    for kind in "${KINDS[@]}"; do
+        file=$UNIT_DIR/$(unit_name "$kind" "$1").service
+        if [[ ${SCOPES[$kind]} == area ]] && is_own "$file"; then
+            unit_config "$file"
+            return 0
+        fi
+    done
+    return 1
+}
+
+
 # --- Units ---------------------------------------------------------------------------------------
 
 unit_word() {
@@ -268,20 +396,28 @@ unit_text() {
 }
 
 service_unit() {
-    local kind=$1 type=simple start
-    if [[ $kind == reconcile ]]; then
+    local kind=$1 type=simple area="" config="" start
+    if [[ -n ${DAILY_AT[$kind]} ]]; then
         type=oneshot
+    fi
+    # One per code folder: it looks up the areas and their configs at every start.
+    if [[ ${SCOPES[$kind]} == area ]]; then
+        area=$AREA
+        config=$CONFIG
     fi
     # No systemd-inhibit here: the program itself holds a lock of the kind idle while it works
     # (processes.awake_held). One of the kind sleep around the whole unit would be refused by logind
     # without a session (linger, after a reboot), and the unit would end before the program starts.
     start="$(unit_word "$SELF") --run $kind"
-    if [[ -n $CONFIG ]]; then
-        start+=" --config $(unit_word "$CONFIG")"
+    if [[ -n $area ]]; then
+        start+=" --area $area"
+    fi
+    if [[ -n $config ]]; then
+        start+=" --config $(unit_word "$config")"
     fi
     printf '%s\n' \
         "[Unit]" \
-        "Description=Knowledge base: ${TITLES[$kind]} ($(unit_text "$STARTER") ${COMMANDS[$kind]})" \
+        "Description=Knowledge base${area:+ $area}: ${TITLES[$kind]} ($(unit_text "$STARTER") ${COMMANDS[$kind]})" \
         "" \
         "[Service]" \
         "Type=$type" \
@@ -293,11 +429,11 @@ timer_unit() {
     local kind=$1
     printf '%s\n' \
         "[Unit]" \
-        "Description=Knowledge base: start of the ${TITLES[$kind]}" \
+        "Description=Knowledge base: start of $(unit_name "$kind" "$AREA").service" \
         "" \
         "[Timer]"
-    if [[ $kind == reconcile ]]; then
-        printf '%s\n' "OnCalendar=*-*-* $RECONCILE_AT" "Persistent=true"
+    if [[ -n ${DAILY_AT[$kind]} ]]; then
+        printf '%s\n' "OnCalendar=*-*-* ${DAILY_AT[$kind]}" "Persistent=true"
     else
         printf '%s\n' "OnBootSec=1min" "OnUnitActiveSec=${TICK_MINUTES}min"
     fi
@@ -348,18 +484,18 @@ wake_service_unit() {
     # on.
     printf '%s\n' \
         "[Unit]" \
-        "Description=Knowledge base: start of the service after waking the computer" \
+        "Description=Knowledge base${AREA:+ $AREA}: start of the service after waking the computer" \
         "" \
         "[Service]" \
         "Type=oneshot" \
-        "ExecStart=systemctl --user start --no-block vbkb-service.service"
+        "ExecStart=systemctl --user start --no-block $(unit_name service "$AREA").service"
 }
 
 wake_timer_unit() {
     # Without Persistent: a missed time is not made up, the computer is awake by then.
     printf '%s\n' \
         "[Unit]" \
-        "Description=Knowledge base: waking the computer" \
+        "Description=Knowledge base${AREA:+ $AREA}: waking the computer" \
         "" \
         "[Timer]" \
         "${WAKE_CALENDAR[@]/#/OnCalendar=}" \
@@ -370,35 +506,37 @@ wake_timer_unit() {
 }
 
 show_wake() {
-    local entry present=0
-    if [[ -e $UNIT_DIR/$WAKE_TIMER ]]; then
+    local entry present=0 wake service
+    wake=$(unit_name wake "$AREA")
+    service=$(unit_name service "$AREA")
+    if [[ -e $UNIT_DIR/$wake.timer ]]; then
         present=1
     fi
     case $WAKE_STATE in
         plan)
-            echo "Unit vbkb-wake (waking the computer)"
+            echo "Unit $wake (waking the computer)"
             for entry in "${WAKE_CALENDAR[@]}"; do
                 echo "  Trigger:  ${entry/ \*-\*-\*/}"
             done
-            echo "  Calls:    systemctl --user start vbkb-service.service"
+            echo "  Calls:    systemctl --user start $service.service"
             echo "  Rules:    wakes the computer from sleep; a missed time is not made up"
-            echo "  $UNIT_DIR/$WAKE_SERVICE:"
+            echo "  $UNIT_DIR/$wake.service:"
             wake_service_unit | indent
-            echo "  $UNIT_DIR/$WAKE_TIMER:"
+            echo "  $UNIT_DIR/$wake.timer:"
             wake_timer_unit | indent
             ;;
         none)
-            echo "No wake timer vbkb-wake. $WAKE_REASON"
+            echo "No wake timer $wake. $WAKE_REASON"
             if [[ $present -eq 1 && ($SETUP -eq 0 || $DRY_RUN -eq 1) ]]; then
-                echo "  The present one would be taken out: $UNIT_DIR/$WAKE_TIMER"
+                echo "  The present one would be taken out: $UNIT_DIR/$wake.timer"
             fi
             ;;
         *)
             echo "Wake plan unknown (vbkb wake-times, $WAKE_REASON)"
             if [[ $present -eq 1 ]]; then
-                echo "  The present wake timer stays as it is: $UNIT_DIR/$WAKE_TIMER"
+                echo "  The present wake timer stays as it is: $UNIT_DIR/$wake.timer"
             else
-                echo "  No wake timer vbkb-wake is set up."
+                echo "  No wake timer $wake is set up."
             fi
             echo "  First vbkb check, then run the setup again."
             ;;
@@ -409,49 +547,53 @@ show_wake() {
 }
 
 show_units() {
-    local kind trigger rules
+    local kind name trigger rules
     for kind in "${KINDS[@]}"; do
-        if [[ $kind == reconcile ]]; then
-            trigger="daily at $RECONCILE_AT"
+        name=$(unit_name "$kind" "$AREA")
+        if [[ -n ${DAILY_AT[$kind]} ]]; then
+            trigger="daily at ${DAILY_AT[$kind]}"
             rules="no time limit; a missed time is made up"
         else
             trigger="1 minute after boot, then every $TICK_MINUTES minutes"
             rules="while it runs, the timer starts no second one; no time limit"
         fi
-        echo "Unit vbkb-$kind (${TITLES[$kind]})"
+        echo "Unit $name (${TITLES[$kind]})"
         echo "  Trigger:  $trigger"
         echo "  Calls:    $STARTER ${COMMANDS[$kind]} (in the folder $CODE)"
         echo "  Rules:    $rules"
-        echo "  $UNIT_DIR/vbkb-$kind.service:"
+        echo "  $UNIT_DIR/$name.service:"
         service_unit "$kind" | indent
-        echo "  $UNIT_DIR/vbkb-$kind.timer:"
+        echo "  $UNIT_DIR/$name.timer:"
         timer_unit "$kind" | indent
     done
     show_wake
 }
 
 write_units() {
-    local kind
+    local kind name
     mkdir -p -- "$UNIT_DIR" || return 1
     for kind in "${KINDS[@]}"; do
-        service_unit "$kind" >"$UNIT_DIR/vbkb-$kind.service" || return 1
-        timer_unit "$kind" >"$UNIT_DIR/vbkb-$kind.timer" || return 1
-        echo "Unit written: $UNIT_DIR/vbkb-$kind.service, vbkb-$kind.timer"
+        name=$(unit_name "$kind" "$AREA")
+        service_unit "$kind" >"$UNIT_DIR/$name.service" || return 1
+        timer_unit "$kind" >"$UNIT_DIR/$name.timer" || return 1
+        echo "Unit written: $UNIT_DIR/$name.service, $name.timer"
     done
     if [[ $WAKE_STATE == plan ]]; then
-        wake_service_unit >"$UNIT_DIR/$WAKE_SERVICE" || return 1
-        wake_timer_unit >"$UNIT_DIR/$WAKE_TIMER" || return 1
-        echo "Unit written: $UNIT_DIR/$WAKE_SERVICE, $WAKE_TIMER"
+        name=$(unit_name wake "$AREA")
+        wake_service_unit >"$UNIT_DIR/$name.service" || return 1
+        wake_timer_unit >"$UNIT_DIR/$name.timer" || return 1
+        echo "Unit written: $UNIT_DIR/$name.service, $name.timer"
     fi
 }
 
 take_out_wake() {
     # Without a wake plan: switched off and renamed, never deleted.
-    local name target
-    if [[ -e $UNIT_DIR/$WAKE_TIMER ]]; then
-        systemctl --user disable --now "$WAKE_TIMER" || return 1
+    local wake name target
+    wake=$(unit_name wake "$AREA")
+    if [[ -e $UNIT_DIR/$wake.timer ]]; then
+        systemctl --user disable --now "$wake.timer" || return 1
     fi
-    for name in "$WAKE_TIMER" "$WAKE_SERVICE"; do
+    for name in "$wake.timer" "$wake.service"; do
         if [[ -e $UNIT_DIR/$name ]]; then
             target=$(free_name "$UNIT_DIR/$name.removed-$(date +%F)")
             mv -- "$UNIT_DIR/$name" "$target" || return 1
@@ -461,28 +603,29 @@ take_out_wake() {
 }
 
 switch_wake_on() {
-    # Whether this computer lets a user timer wake it shows only at the start: without the right
-    # systemd refuses the timer. Then its files go aside (the program must not count on waking) and
-    # everything else goes on. Return value 1 only if they cannot be put aside.
-    local name
-    if systemctl --user enable --now "$WAKE_TIMER" &&
-        systemctl --user is-active --quiet "$WAKE_TIMER"; then
-        echo "Wake timer enabled: $WAKE_TIMER"
+    # switch_wake_on AREA. Whether this computer lets a user timer wake it shows only at the start:
+    # without the right systemd refuses the timer. Then its files go aside (the program must not
+    # count on waking) and everything else goes on. Return value 1 only if they cannot be put aside.
+    local wake name
+    wake=$(unit_name wake "$1")
+    if systemctl --user enable --now "$wake.timer" &&
+        systemctl --user is-active --quiet "$wake.timer"; then
+        echo "Wake timer enabled: $wake.timer"
         return 0
     fi
-    systemctl --user disable --now "$WAKE_TIMER" 2>/dev/null
-    systemctl --user reset-failed "$WAKE_TIMER" 2>/dev/null
-    for name in "$WAKE_TIMER" "$WAKE_SERVICE"; do
+    systemctl --user disable --now "$wake.timer" 2>/dev/null
+    systemctl --user reset-failed "$wake.timer" 2>/dev/null
+    for name in "$wake.timer" "$wake.service"; do
         # One fixed name: every setup would leave another copy otherwise.
         if [[ -e $UNIT_DIR/$name ]]; then
             mv -f -- "$UNIT_DIR/$name" "$UNIT_DIR/$name.refused" || return 1
         fi
     done
     systemctl --user daemon-reload || return 1
-    echo "This computer cannot be woken by vbkb: systemd does not start $WAKE_TIMER. Usually the" \
+    echo "This computer cannot be woken by vbkb: systemd does not start $wake.timer. Usually the" \
         "right to wake is missing (CAP_WAKE_ALARM) or a clock that can wake. Reason:" \
-        "journalctl --user -u $WAKE_TIMER. Everything else runs; the unit files are now" \
-        "$UNIT_DIR/vbkb-wake.*.refused."
+        "journalctl --user -u $wake.timer. Everything else runs; the unit files are now" \
+        "$UNIT_DIR/$wake.*.refused."
     # Not the status of echo: it fails if nobody reads the output any more.
     return 0
 }
@@ -587,8 +730,49 @@ show_agent() {
     fi
 }
 
+check_area() {
+    # A forgotten --area would replace the units of another area without a word. Not when --update
+    # calls: there another config is meant.
+    local area kind file old new which="the area without a name"
+    if [[ -n $AREA ]]; then
+        which="the area $AREA"
+    fi
+    if [[ -n ${VBKB_SETUP_HOLD:-} ]]; then
+        return
+    fi
+    own_areas
+    for area in "${AREAS[@]}"; do
+        if [[ $area != "$AREA" && ${area,,} == "${AREA,,}" ]]; then
+            finish "Nothing set up: there is an area $area already, and $AREA differs from it only" \
+                "in upper and lower case. Take --area $area or another name." 1
+        fi
+    done
+    new=$(realpath -m -- "${CONFIG:-$USUAL_CONFIG}")
+    for kind in "${KINDS[@]}"; do
+        file=$UNIT_DIR/$(unit_name "$kind" "$AREA").service
+        if [[ ${SCOPES[$kind]} != area ]] || ! is_own "$file"; then
+            continue
+        fi
+        old=$(unit_config "$file")
+        old=$(realpath -m -- "${old:-$USUAL_CONFIG}")
+        if [[ $old != "$new" ]]; then
+            finish "Nothing set up: ${file##*/} already runs with the config $old, this call names" \
+                "$new. If this is to be a further area, give it a name of its own: --setup" \
+                "--area NAME. If $which is to change its config, first" \
+                "--remove${AREA:+ --area $AREA}, then --setup." 1
+        fi
+    done
+}
+
 do_setup() {
-    local message code=0 wake_before=0 service_off=0
+    local message code=0 wake wake_before=0 service service_off=0
+    wake=$(unit_name wake "$AREA")
+    service=$(unit_name service "$AREA")
+    add_units area "$AREA"
+    add_units code
+    if [[ $SETUP -eq 1 ]]; then
+        check_area
+    fi
     show_agent
     show_quota
     read_wake_plan
@@ -612,16 +796,16 @@ do_setup() {
     if [[ $DRY_RUN -eq 1 ]]; then
         echo "Trial: no unit written, no link created."
     else
-        if [[ -e $UNIT_DIR/$WAKE_TIMER ]]; then
+        if [[ -e $UNIT_DIR/$wake.timer ]]; then
             wake_before=1
         fi
-        if [[ -e $UNIT_DIR/vbkb-service.timer ]] &&
-            ! systemctl --user is-enabled --quiet vbkb-service.timer 2>/dev/null; then
+        if [[ -e $UNIT_DIR/$service.timer ]] &&
+            ! systemctl --user is-enabled --quiet "$service.timer" 2>/dev/null; then
             service_off=1
         fi
         write_units || finish "Units not written to $UNIT_DIR; nothing enabled." 1
         if [[ $WAKE_STATE == none ]]; then
-            take_out_wake || finish "$WAKE_TIMER not taken out of $UNIT_DIR; nothing enabled." 1
+            take_out_wake || finish "$wake.timer not taken out of $UNIT_DIR; nothing enabled." 1
         fi
         link_command
         systemctl --user daemon-reload ||
@@ -630,19 +814,21 @@ do_setup() {
             echo "Timers left as they are: --update starts them when everything is through."
             # A new wake timer is switched on here: the script that runs the update may be from
             # before it. Not if the service is switched off: waking would start it.
-            if [[ $wake_before -eq 0 && -e $UNIT_DIR/$WAKE_TIMER ]]; then
+            if [[ $wake_before -eq 0 && -e $UNIT_DIR/$wake.timer ]]; then
                 if [[ $service_off -eq 1 ]]; then
-                    echo "$WAKE_TIMER stays off, like vbkb-service.timer."
+                    echo "$wake.timer stays off, like $service.timer."
                 else
-                    switch_wake_on || finish "$WAKE_TIMER does not start and cannot be put aside." 1
+                    switch_wake_on "$AREA" ||
+                        finish "$wake.timer does not start and cannot be put aside." 1
                 fi
             fi
         else
             systemctl --user enable --now "${TIMERS[@]}" ||
                 finish "systemctl --user enable --now failed (exit code $?): ${TIMERS[*]}." 1
             echo "Timers enabled: ${TIMERS[*]}"
-            if [[ -e $UNIT_DIR/$WAKE_TIMER ]]; then
-                switch_wake_on || finish "$WAKE_TIMER does not start and cannot be put aside." 1
+            if [[ -e $UNIT_DIR/$wake.timer ]]; then
+                switch_wake_on "$AREA" ||
+                    finish "$wake.timer does not start and cannot be put aside." 1
             fi
         fi
     fi
@@ -654,28 +840,69 @@ do_setup() {
     if [[ -n $LINGER_MESSAGE ]]; then
         finish "$LINGER_MESSAGE" 1
     fi
-    finish "Done. Then vbkb check." 0
+    # Like the wake timer: the script that runs the update may not know these kinds yet. Last, so
+    # that an update that goes back finds them off.
+    if [[ -n ${VBKB_SETUP_HOLD:-} && $DRY_RUN -eq 0 ]]; then
+        systemctl --user enable --now "${ON_TIMERS[@]}" ||
+            finish "systemctl --user enable --now failed (exit code $?): ${ON_TIMERS[*]}." 1
+        echo "Timers enabled: ${ON_TIMERS[*]}"
+    fi
+    finish "Done${AREA:+ (area $AREA)}. Then vbkb check." 0
 }
 
 do_remove() {
-    local name timer target today renamed=0
-    local -a present=()
+    local area name service target today others="" renamed=0
+    local -a units=() present=()
+    own_areas
+    for area in "${AREAS[@]}"; do
+        if [[ $area != "$AREA" ]]; then
+            others+="${others:+, }${area:-the one without a name}"
+        fi
+    done
+    add_units area "$AREA"
+    # What the areas share goes with the last one.
+    if [[ -z $others ]]; then
+        add_units code
+    fi
+    for name in "${UNIT_FILES[@]}"; do
+        service=${name%.*}.service
+        if [[ $name == vbkb-wake* ]]; then
+            service=$(unit_name service "$AREA").service
+        fi
+        if [[ -e $UNIT_DIR/$name && -e $UNIT_DIR/$service ]] && ! is_own "$UNIT_DIR/$service"; then
+            echo "$UNIT_DIR/$name belongs to another code folder: left as it is."
+        else
+            units+=("$name")
+        fi
+    done
+    UNIT_FILES=("${units[@]}")
+    if [[ -n $others ]]; then
+        echo "Other areas stay set up: $others; for them the command vbkb and vbkb-permissions" \
+            "stay too. Take one out with --remove (--area NAME)."
+    fi
     if [[ $DRY_RUN -eq 1 ]]; then
         for name in "${UNIT_FILES[@]}"; do
             echo "would take out: $UNIT_DIR/$name"
         done
-        if own_link; then
+        if [[ -z $others ]] && own_link; then
             echo "would take out: $LINK"
         fi
         finish "Trial: nothing taken out." 0
     fi
-    for timer in "${TIMERS[@]}" "$WAKE_TIMER"; do
-        if [[ -e $UNIT_DIR/$timer ]]; then
-            present+=("$timer")
+    for name in "${UNIT_FILES[@]}"; do
+        if [[ $name != *.timer ]]; then
+            continue
+        elif [[ -e $UNIT_DIR/$name ]]; then
+            present+=("$name")
         else
-            echo "not set up: $timer"
+            echo "not set up: $name"
         fi
     done
+    find_present
+    if [[ ${#SERVICES[@]} -gt 0 ]]; then
+        echo "Stopping: ${SERVICES[*]} ..."
+    fi
+    stop_units || finish "The units cannot be stopped (systemctl --user stop); nothing taken out." 1
     if [[ ${#present[@]} -gt 0 ]]; then
         systemctl --user disable --now "${present[@]}" ||
             finish "systemctl --user disable --now failed (exit code $?); nothing renamed." 1
@@ -695,6 +922,9 @@ do_remove() {
         systemctl --user daemon-reload ||
             finish "systemctl --user daemon-reload failed (exit code $?)." 1
     fi
+    if [[ -n $others ]]; then
+        finish "Set up again with --setup${AREA:+ --area $AREA}." 0
+    fi
     if own_link; then
         target=$(free_name "$LINK.removed-$today")
         mv -- "$LINK" "$target" || finish "$LINK not renamed." 1
@@ -702,8 +932,7 @@ do_remove() {
     elif [[ -e $LINK || -L $LINK ]]; then
         echo "$LINK is not a link to $STARTER: left as it is."
     fi
-    finish "A running service or AI process does not end through this; stop it with:" \
-        "systemctl --user stop vbkb-service.service vbkb-ai.service. Set up again with --setup." 0
+    finish "Set up again with --setup${AREA:+ --area $AREA}." 0
 }
 
 wait_for_memory() {
@@ -734,8 +963,20 @@ wait_for_memory() {
 do_run() {
     # What happens before the program, and what it says before it has its own log, goes into
     # the start log in the log folder (without a readable config: in the default folder).
-    local command=${COMMANDS[$RUN]} log_dir file note line code
-    local -a notes=()
+    local log_dir file note line code area config
+    local -a notes=() command=() configs=()
+    read -r -a command <<<"${COMMANDS[$RUN]}"
+    if [[ ${SCOPES[$RUN]} == code ]]; then
+        own_areas
+        for area in "${AREAS[@]}"; do
+            config=$(area_config "$area")
+            configs+=(--config "${config:-$USUAL_CONFIG}")
+        done
+        # The start log lies where the first area has its logs.
+        CONFIG_ARGS=("${configs[@]:0:2}")
+    else
+        configs=("${CONFIG_ARGS[@]}")
+    fi
     # A missing log folder is never created here (no self-healing): the start log goes to
     # the default folder and the start check of the program reports the missing folder.
     vbkb_value machine.log_folder
@@ -752,25 +993,26 @@ do_run() {
         mkdir -p -- "$log_dir" || finish "Default log folder $log_dir cannot be created." 1
     fi
     file=$log_dir/${START_LOGS[$RUN]}
-    log_line "$file" "Start by the unit: $STARTER $command"
+    log_line "$file" "Start by the unit: $STARTER ${command[*]}${AREA:+ (area $AREA)}"
     for note in "${notes[@]}"; do
         log_line "$file" "$note"
     done
-    if [[ $RUN != reconcile ]]; then
+    if [[ -z ${DAILY_AT[$RUN]} ]]; then
         wait_for_memory "$file"
     fi
     export VBKB_LOG_FILE=$file
-    "$STARTER" "$command" "${CONFIG_ARGS[@]}" 2>&1 | while IFS= read -r line || [[ -n $line ]]; do
+    "$STARTER" "${command[@]}" "${configs[@]}" 2>&1 | while IFS= read -r line || [[ -n $line ]]; do
         log_line "$file" "$line"
     done
     code=${PIPESTATUS[0]}
-    log_line "$file" "$STARTER $command ended with $code"
+    log_line "$file" "$STARTER ${command[*]} ended with $code"
     exit "$code"
 }
 
 do_reset() {
     local config_dir work_dir setup_file setup_text="" kind delivered backup=""
-    local text
+    local text area config
+    local -a units=()
     config_dir=$CONFIG_FOLDER
     if [[ $config_dir != /* ]]; then
         config_dir=$PWD/$config_dir
@@ -826,9 +1068,18 @@ do_reset() {
         text+=" The previous version is in $backup."
     fi
     text+=" Then vbkb check; then run the setup again, it can take over the values from the"
-    text+=" previous version. Stop the units vbkb-service.service and vbkb-ai.service"
-    text+=" (systemctl --user stop vbkb-service.service vbkb-ai.service); their timers start them"
-    text+=" again within $TICK_MINUTES minutes."
+    text+=" previous version. Stop the service and the AI process (systemctl --user stop"
+    own_areas
+    for area in "${AREAS[@]}"; do
+        config=$(area_config "$area")
+        if is_under "${config:-$USUAL_CONFIG}" "$config_dir"; then
+            units+=("$(unit_name service "$area").service" "$(unit_name ai "$area").service")
+        fi
+    done
+    if [[ ${#units[@]} -eq 0 ]]; then
+        units=("$(unit_name service).service" "$(unit_name ai).service")
+    fi
+    text+=" ${units[*]}); their timers start them again within $TICK_MINUTES minutes."
     finish "$text" 0
 }
 
@@ -998,99 +1249,126 @@ find_target() {
 }
 
 find_units() {
-    # What is there before the update: PRESENT (unit files), ENABLED and ACTIVE (timers), RAN
-    # (services). Units of the same name that start another code folder: abort. The setup writes
-    # the units anew: config and time as in the present ones, unless given.
-    local kind file text state name
+    # What is there before the update: PRESENT (unit files), ENABLED and ACTIVE (timers), RUNNING
+    # (services) and of those RAN, the ones to start again: a service whose timer was switched off
+    # while it ran is only stopped. Units of the same name that start another code folder: abort.
+    # The setup writes the units anew: config and time (AREA_CONFIGS and AREA_TIMES, in the order of
+    # AREAS) as in the present ones, unless given. OLD_CONFIGS: those of the present units, for the
+    # way back by hand.
+    local area file name state config at
     local -a foreign=()
-    local config_pattern=' --config "(([^"\]|\\.)*)"'
     local time_pattern='OnCalendar=\*-\*-\* ([0-9]{2}:[0-9]{2})'
     PRESENT=()
     ENABLED=()
     ACTIVE=()
+    RUNNING=()
     RAN=()
+    AREA_CONFIGS=()
+    OLD_CONFIGS=()
+    AREA_TIMES=()
     for name in "${UNIT_FILES[@]}"; do
-        if [[ -e $UNIT_DIR/$name ]]; then
-            PRESENT+=("$name")
-        fi
-    done
-    for kind in "${KINDS[@]}"; do
-        file=$UNIT_DIR/vbkb-$kind.service
+        file=$UNIT_DIR/$name
         if [[ ! -e $file ]]; then
             continue
         fi
-        text=$(<"$file")
-        if [[ $text != *"ExecStart=$(unit_word "$SELF") --run "* ]]; then
-            foreign+=("vbkb-$kind.service")
-            continue
-        fi
-        if [[ -z $CONFIG && $text =~ $config_pattern ]]; then
-            CONFIG=$(json_unescape "${BASH_REMATCH[1]}")
-            CONFIG=${CONFIG//'%%'/%}
-            CONFIG=${CONFIG//'$$'/$}
-            CONFIG_ARGS=(--config "$CONFIG")
-        fi
-        if systemctl --user is-enabled --quiet "vbkb-$kind.timer" 2>/dev/null; then
-            ENABLED+=("vbkb-$kind.timer")
-        fi
-        if systemctl --user is-active --quiet "vbkb-$kind.timer" 2>/dev/null; then
-            ACTIVE+=("vbkb-$kind.timer")
-        fi
-        state=$(systemctl --user is-active "vbkb-$kind.service" 2>/dev/null)
-        if [[ $state == active || $state == activating ]]; then
-            RAN+=("vbkb-$kind.service")
+        PRESENT+=("$name")
+        if [[ $name == *.timer ]]; then
+            if systemctl --user is-enabled --quiet "$name" 2>/dev/null; then
+                ENABLED+=("$name")
+            fi
+            if systemctl --user is-active --quiet "$name" 2>/dev/null; then
+                ACTIVE+=("$name")
+            fi
+        elif [[ $name != vbkb-wake* ]]; then
+            if ! is_own "$file"; then
+                foreign+=("$name")
+            fi
+            state=$(systemctl --user is-active "$name" 2>/dev/null)
+            if [[ $state == active || $state == activating ]]; then
+                RUNNING+=("$name")
+                if systemctl --user is-enabled --quiet "${name%.service}.timer" 2>/dev/null; then
+                    RAN+=("$name")
+                fi
+            fi
         fi
     done
-    # The wake units name no code folder; they belong to the service they start.
-    if [[ -e $UNIT_DIR/$WAKE_TIMER ]]; then
-        if systemctl --user is-enabled --quiet "$WAKE_TIMER" 2>/dev/null; then
-            ENABLED+=("$WAKE_TIMER")
-        fi
-        if systemctl --user is-active --quiet "$WAKE_TIMER" 2>/dev/null; then
-            ACTIVE+=("$WAKE_TIMER")
-        fi
-    fi
     if [[ ${#foreign[@]} -gt 0 ]]; then
         not_updated "these units belong to another code folder and the setup would replace them:" \
             "${foreign[*]}. If this folder is to take over, first run --setup."
     fi
-    file=$UNIT_DIR/vbkb-reconcile.timer
-    if [[ $RECONCILE_GIVEN -eq 0 && -e $file && $(<"$file") =~ $time_pattern ]]; then
-        RECONCILE_AT=${BASH_REMATCH[1]}
+    for area in "${AREAS[@]}"; do
+        config=$(area_config "$area") || config=$CONFIG
+        OLD_CONFIGS+=("$config")
+        AREA_CONFIGS+=("${CONFIG:-$config}")
+        at=${DAILY_AT[reconcile]}
+        file=$UNIT_DIR/$(unit_name reconcile "$area").timer
+        if [[ $RECONCILE_GIVEN -eq 0 && -e $file && $(<"$file") =~ $time_pattern ]]; then
+            at=${BASH_REMATCH[1]}
+        fi
+        AREA_TIMES+=("$at")
+    done
+}
+
+check_area_locations() {
+    # check_locations with this config; the calls below read CONFIG_ARGS.
+    local -a CONFIG_ARGS=()
+    if [[ -n $1 ]]; then
+        CONFIG_ARGS=(--config "$1")
+    fi
+    check_locations
+}
+
+setup_call() {
+    # SETUP_CALL for the area at this place of AREAS.
+    local area=${AREAS[$1]} config=${AREA_CONFIGS[$1]}
+    SETUP_CALL=(--setup)
+    if [[ -n $area ]]; then
+        SETUP_CALL+=(--area "$area")
+    fi
+    SETUP_CALL+=(--reconcile-at "${AREA_TIMES[$1]}")
+    if [[ -n $config ]]; then
+        SETUP_CALL+=(--config "$config")
     fi
 }
 
-stop_units() {
-    # Only the present units; the timers and what starts the service after waking first, otherwise
-    # they start the services again.
+find_present() {
+    # The present ones of UNIT_FILES: STARTERS (the timers and what starts a service after waking)
+    # and SERVICES.
     local name
-    local -a timers=() services=()
+    STARTERS=()
+    SERVICES=()
     for name in "${UNIT_FILES[@]}"; do
         if [[ ! -e $UNIT_DIR/$name ]]; then
             continue
         fi
         case $name in
-            *.timer | "$WAKE_SERVICE") timers+=("$name") ;;
-            *) services+=("$name") ;;
+            *.timer | vbkb-wake*) STARTERS+=("$name") ;;
+            *) SERVICES+=("$name") ;;
         esac
     done
-    if [[ ${#timers[@]} -gt 0 ]]; then
-        systemctl --user stop "${timers[@]}" || return 1
+}
+
+stop_units() {
+    # Only the present units; first what would start the services again.
+    find_present
+    if [[ ${#STARTERS[@]} -gt 0 ]]; then
+        systemctl --user stop "${STARTERS[@]}" || return 1
     fi
-    if [[ ${#services[@]} -gt 0 ]]; then
-        systemctl --user stop "${services[@]}" || return 1
+    if [[ ${#SERVICES[@]} -gt 0 ]]; then
+        systemctl --user stop "${SERVICES[@]}" || return 1
     fi
 }
 
 start_units() {
-    # As before: what ran runs again, what was off stays off. Units that are new are switched on.
-    local timer
+    # As before: what ran runs again (RAN, not what was switched off while it ran), what was off
+    # stays off. Units that are new are switched on, and always those of ON_TIMERS.
+    local timer area result=0
     local -a fresh=() off=() active=()
     for timer in "${TIMERS[@]}"; do
         if [[ ! -e $UNIT_DIR/$timer ]]; then
             continue
         fi
-        if [[ " ${PRESENT[*]} " != *" $timer "* ]]; then
+        if [[ " ${PRESENT[*]} " != *" $timer "* || " ${ON_TIMERS[*]} " == *" $timer "* ]]; then
             fresh+=("$timer")
         elif [[ " ${ENABLED[*]} " != *" $timer "* ]]; then
             off+=("$timer")
@@ -1105,7 +1383,9 @@ start_units() {
         systemctl --user enable --now "${fresh[@]}" || return 1
     fi
     for timer in "${ACTIVE[@]}"; do
-        if [[ $timer != "$WAKE_TIMER" ]]; then
+        # The wake timers of all areas have a way of their own, start_wake. One of off was disabled,
+        # but still active: its start would start the service at once.
+        if [[ $timer != vbkb-wake* && " ${fresh[*]} ${off[*]} " != *" $timer "* ]]; then
             active+=("$timer")
         fi
     done
@@ -1116,46 +1396,51 @@ start_units() {
         systemctl --user start --no-block "${RAN[@]}" || return 1
     fi
     echo "Started: ${fresh[*]} ${active[*]} ${RAN[*]}"
-    start_wake
+    for area in "${AREAS[@]}"; do
+        start_wake "$area" || result=1
+    done
+    return "$result"
 }
 
 start_wake() {
-    # The wake timer as before the update. The setup may have taken it out (no wake plan any more);
-    # a new one it has already switched on itself.
-    if [[ ! -e $UNIT_DIR/$WAKE_TIMER || " ${PRESENT[*]} " != *" $WAKE_TIMER "* ]]; then
+    # start_wake AREA: its wake timer as before the update. The setup may have taken it out (no wake
+    # plan any more); a new one it has already switched on itself.
+    local timer
+    timer=$(unit_name wake "$1").timer
+    if [[ ! -e $UNIT_DIR/$timer || " ${PRESENT[*]} " != *" $timer "* ]]; then
         return 0
     fi
-    if [[ " ${ENABLED[*]} " != *" $WAKE_TIMER "* ]]; then
-        systemctl --user disable --now "$WAKE_TIMER" || return 1
-        echo "Timers stay off as before: $WAKE_TIMER"
+    if [[ " ${ENABLED[*]} " != *" $timer "* ]]; then
+        systemctl --user disable --now "$timer" || return 1
+        echo "Timers stay off as before: $timer"
         # Not the status of echo: it fails if nobody reads the output any more.
         return 0
-    elif [[ " ${ACTIVE[*]} " == *" $WAKE_TIMER "* ]]; then
+    elif [[ " ${ACTIVE[*]} " == *" $timer "* ]]; then
         # enable, not only start: a setup that took it out before the way back has disabled it.
-        switch_wake_on
+        switch_wake_on "$1"
     else
-        systemctl --user enable "$WAKE_TIMER"
+        systemctl --user enable "$timer"
     fi
 }
 
 find_off_hint() {
-    # OFF_HINT, for the end of an update, if no timer runs: after a killed update the next one takes
-    # them for switched off on purpose.
-    local kind file found=0
+    # OFF_HINT, for the end of an update: the areas whose service does not run. After a killed
+    # update the next one takes its timer for switched off on purpose. Another area or a check that
+    # runs says nothing about it. RAN: just started, perhaps not active yet.
+    local area name still=""
+    local -a AREAS=()
     OFF_HINT=""
-    for kind in "${KINDS[@]}"; do
-        file=$UNIT_DIR/vbkb-$kind.service
-        if [[ ! -e $file || $(<"$file") != *"ExecStart=$(unit_word "$SELF") --run "* ]]; then
-            continue
+    own_areas
+    for area in "${AREAS[@]}"; do
+        name=$(unit_name service "$area")
+        if [[ " ${RAN[*]} " != *" $name.service "* ]] &&
+            ! systemctl --user is-active --quiet "$name.timer" "$name.service" 2>/dev/null; then
+            still+="${still:+, }the area ${area:-without a name} (--setup${area:+ --area $area})"
         fi
-        if systemctl --user is-active --quiet "vbkb-$kind.timer" 2>/dev/null; then
-            return
-        fi
-        found=1
     done
-    if [[ $found -eq 1 ]]; then
-        OFF_HINT=$'\n'"All timers of vbkb are off, so vbkb stands still. --setup switches them on."
-        OFF_HINT+=" $SETUP_HINT"
+    if [[ -n $still ]]; then
+        OFF_HINT=$'\n'"vbkb stands still, its service does not run: $still."
+        OFF_HINT+=" This call switches it on. $SETUP_HINT"
     fi
 }
 
@@ -1261,7 +1546,8 @@ go_back() {
 
 update_failed() {
     # The way back after a failed step, then the end with the reason.
-    local reason=$1 wake=""
+    local reason="$*" i area words kind name step
+    local -a calls=() off=() off_text=()
     trap '' INT TERM HUP
     echo "Update failed: $reason"
     if [[ $SWITCHED -eq 0 ]]; then
@@ -1284,17 +1570,47 @@ update_failed() {
         finish "Update aborted, the old state is back ($OLD). Reason: $reason$OFF_HINT" 1
     fi
     sync_call "${OLD_EXTRAS[@]}"
-    if [[ -e $UNIT_DIR/$WAKE_TIMER ]]; then
-        wake=" $WAKE_TIMER"
+    find_present
+    for i in "${!AREAS[@]}"; do
+        # With the config from before: the setup refuses another one than the units have. If the new
+        # setup may have given them its config, they go first.
+        area=${AREAS[$i]}
+        if [[ $SETUP_BEGUN -eq 1 && ${AREA_CONFIGS[$i]} != "${OLD_CONFIGS[$i]}" ]]; then
+            calls+=("     ./vbkb_setup.sh --remove${area:+ --area $area}")
+        fi
+        AREA_CONFIGS[i]=${OLD_CONFIGS[$i]}
+        setup_call "$i"
+        words=$(printf ' %q' "${SETUP_CALL[@]}")
+        calls+=("     ./vbkb_setup.sh$words")
+        # What was off before, right after the setup has started it. Not the checks, they are always
+        # switched on.
+        for kind in "${KINDS[@]}" wake; do
+            name=$(unit_name "$kind" "$area").timer
+            if [[ " ${PRESENT[*]} " != *" $name "* ||
+                " ${ENABLED[*]} ${ON_TIMERS[*]} " == *" $name "* ]]; then
+                continue
+            fi
+            off+=("$name")
+            # Not &&: the wake timer may be gone after the setup.
+            step="systemctl --user disable --now $name"
+            if [[ $kind != wake ]]; then
+                step+="; systemctl --user stop ${name%.timer}.service"
+            fi
+            calls+=("     $step")
+        done
+    done
+    if [[ ${#off[@]} -gt 0 ]]; then
+        off_text=("Off before the update: ${off[*]}; step 4 switches that off again after the setup.")
     fi
     printf '%s\n' \
         "The way back failed too: $BACK_ERROR" \
         "vbkb stands still, its timers may be off; --setup (step 4) switches them on." \
+        "${off_text[@]}" \
         "By hand, once the reason is gone, in $CODE:" \
-        "  1. systemctl --user stop ${TIMERS[*]}$wake vbkb-service.service vbkb-ai.service" \
+        "  1. systemctl --user stop ${STARTERS[*]} ${SERVICES[*]}" \
         "  2. git checkout --force $OLD" \
         "  3. ${SYNC[*]}" \
-        "  4. ./vbkb_setup.sh ${SETUP_CALL[*]}" \
+        "  4. ${calls[0]#     }" "${calls[@]:1}" \
         "  5. vbkb check"
     finish "Reason of the failed update: $reason" 1
 }
@@ -1309,13 +1625,25 @@ pass_on() {
 }
 
 do_update() {
-    local program head from step number=0 which="" code
+    local program head from step number=0 which="" code area i
     local -a steps=()
     for program in git uv; do
         if ! command -v "$program" >/dev/null; then
             not_updated "$program not found on PATH."
         fi
     done
+    own_areas
+    if [[ ${#AREAS[@]} -gt 1 && (-n $CONFIG || $RECONCILE_GIVEN -eq 1) ]]; then
+        not_updated "several areas are set up, and --config and --reconcile-at would count for all" \
+            "of them. Change a time with --setup --area NAME."
+    fi
+    if [[ ${#AREAS[@]} -eq 0 ]]; then
+        AREAS=("")
+    fi
+    for area in "${AREAS[@]}"; do
+        add_units area "$area"
+    done
+    add_units code
     # A question for a password would hang.
     export GIT_TERMINAL_PROMPT=0
     if ! tool git rev-parse --show-prefix || [[ -n $OUT ]]; then
@@ -1363,11 +1691,12 @@ do_update() {
         not_updated "$LINGER_MESSAGE"
     fi
     # Likewise. A config that is not readable stops nothing here: the update may be the repair.
-    check_locations
-    if [[ $VALUE_CODE -eq 0 && ${#MESSAGES[@]} -gt 0 ]]; then
-        not_updated "${MESSAGES[@]}"
-    fi
-    SETUP_CALL=(--setup --reconcile-at "$RECONCILE_AT" "${CONFIG_ARGS[@]}")
+    for i in "${!AREAS[@]}"; do
+        check_area_locations "${AREA_CONFIGS[$i]}"
+        if [[ $VALUE_CODE -eq 0 && ${#MESSAGES[@]} -gt 0 ]]; then
+            not_updated "${AREAS[$i]:+area ${AREAS[$i]}: }${MESSAGES[*]}"
+        fi
+    done
     if [[ $RENEW -eq 1 && $DRY_RUN -eq 1 ]]; then
         echo "Already on the target ($TARGET_NAME): the code stays, setup would be renewed."
     elif [[ $RENEW -eq 1 ]]; then
@@ -1385,7 +1714,7 @@ do_update() {
     fi
     sync_call "${EXTRAS[@]}"
     if [[ $DRY_RUN -eq 1 ]]; then
-        steps=("stop the units (${ACTIVE[*]} ${RAN[*]}) and wait until vbkb has ended")
+        steps=("stop the units (${ACTIVE[*]} ${RUNNING[*]}) and wait until vbkb has ended")
         if [[ $RENEW -eq 0 ]]; then
             steps+=("git checkout --detach $TARGET")
             which=" (the new script)"
@@ -1393,7 +1722,11 @@ do_update() {
         if [[ $DO_SYNC -eq 1 ]]; then
             steps+=("${SYNC[*]}")
         fi
-        steps+=("vbkb_setup.sh ${SETUP_CALL[*]}$which" "start the units")
+        for i in "${!AREAS[@]}"; do
+            setup_call "$i"
+            steps+=("vbkb_setup.sh ${SETUP_CALL[*]}$which")
+        done
+        steps+=("start the units")
         echo "Steps:"
         for step in "${steps[@]}"; do
             number=$((number + 1))
@@ -1426,11 +1759,16 @@ do_update() {
     # alone (VBKB_SETUP_HOLD), they start at the end. Through pass_on: the programs it calls would
     # fail at a closed output, and the setup with them.
     SETUP_BEGUN=1
-    VBKB_SETUP_HOLD=1 bash "$SELF" "${SETUP_CALL[@]}" 2>&1 | pass_on
-    code=${PIPESTATUS[0]}
-    if [[ $code -ne 0 ]]; then
-        update_failed "the setup of the new state ended with exit code $code (see above)."
-    fi
+    for i in "${!AREAS[@]}"; do
+        setup_call "$i"
+        VBKB_SETUP_HOLD=1 bash "$SELF" "${SETUP_CALL[@]}" 2>&1 | pass_on
+        code=${PIPESTATUS[0]}
+        if [[ $code -ne 0 ]]; then
+            area=${AREAS[$i]}
+            update_failed "the setup of the new state${area:+ for the area $area} ended with exit" \
+                "code $code (see above)."
+        fi
+    done
     start_units || update_failed "the units do not start."
     trap - INT TERM HUP
     find_off_hint
@@ -1449,12 +1787,16 @@ UPDATE=0
 DRY_RUN=0
 RESET=""
 RUN=""
-RECONCILE_AT=04:30
+AREA=""
 RECONCILE_GIVEN=0
 COMMIT=""
 EXTRA_NAMES=()
 CONFIG=""
 CONFIG_FOLDER=""
+TIMERS=()
+ON_TIMERS=()
+UNIT_FILES=()
+RAN=()
 MACHINE_TYPE=""
 WAIT_SECONDS=600
 
@@ -1469,7 +1811,7 @@ while [[ $# -gt 0 ]]; do
             usage
             exit 0
             ;;
-        --reset | --run | --reconcile-at | --config | --config-folder | --machine-type | \
+        --area | --reset | --run | --reconcile-at | --config | --config-folder | --machine-type | \
             --wait-seconds | --commit | --extra)
             if [[ $# -lt 2 || -z $2 || $2 == --* ]]; then
                 wrong_call "$option needs a value."
@@ -1477,21 +1819,24 @@ while [[ $# -gt 0 ]]; do
             value=$2
             shift
             case $option in
+                --area)
+                    valid_area "$value" ||
+                        wrong_call "--area needs a name of A-Z a-z 0-9 _ - (at most 61, no _ or - first), not $value."
+                    AREA=$value
+                    ;;
                 --reset)
                     RESET=${value,,}
                     [[ $RESET == config ]] || wrong_call "--reset knows only config, not $value."
                     ;;
                 --run)
                     RUN=${value,,}
-                    case $RUN in
-                        service | ai | reconcile) ;;
-                        *) wrong_call "--run knows service, ai and reconcile, not $value." ;;
-                    esac
+                    [[ $RUN =~ ^[a-z]+$ && " ${KINDS[*]} " == *" $RUN "* ]] ||
+                        wrong_call "--run knows ${KINDS[*]}, not $value."
                     ;;
                 --reconcile-at)
                     [[ $value =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] ||
                         wrong_call "--reconcile-at needs HH:MM (00:00 to 23:59), not $value."
-                    RECONCILE_AT=$value
+                    DAILY_AT[reconcile]=$value
                     RECONCILE_GIVEN=1
                     ;;
                 --commit)
@@ -1546,6 +1891,12 @@ if [[ $actions -gt 1 ]]; then
 fi
 if [[ $DRY_RUN -eq 1 && $SETUP -eq 0 && $REMOVE -eq 0 && $UPDATE -eq 0 ]]; then
     wrong_call "--dry-run goes only with --setup, --remove or --update."
+fi
+if [[ -n $AREA && ($UPDATE -eq 1 || -n $RESET) ]]; then
+    wrong_call "--area goes only with --setup, --remove and --run; --update takes every area."
+fi
+if [[ -n $RUN && ${SCOPES[$RUN]} == code && (-n $AREA || -n $CONFIG) ]]; then
+    wrong_call "--run $RUN takes every area with its config; --area and --config do not go with it."
 fi
 if [[ $UPDATE -eq 0 && (-n $COMMIT || ${#EXTRA_NAMES[@]} -gt 0) ]]; then
     wrong_call "--commit and --extra go only with --update."

@@ -379,6 +379,7 @@ def test_ai_connector_with_four_calls_tables_and_settings():
         "levels",
         "refusal",
         "agents",
+        "session_folders",
     }
     connector = connector_example.CONNECTOR
     assert all(

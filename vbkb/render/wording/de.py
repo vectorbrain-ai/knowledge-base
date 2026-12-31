@@ -775,7 +775,258 @@ TEXTS: dict[str, str] = {
     # --- Abgleich: Ende (Ausgabe am Scan-Rechner) ---------------------------------------------
     "reconcile.notice.failed": "Abgleich gescheitert: {reason}",
     "reconcile.notice.finished": "Abgleich fertig: {hits} Treffer, davon {new} neu — {location}",
+    # --- Permissions check (output on the scan computer) --------------------------------------
+    "permissions.notice.off": (
+        "Die regelmäßige Rechteprüfung ist ausgeschaltet; von Hand geht sie immer."
+    ),
+    "permissions.notice.not_due": (
+        "Rechteprüfung noch nicht fällig: Der neueste Bericht ist vom {last}; Abstand in Tagen:"
+        " {days}."
+    ),
+    "permissions.notice.config": (
+        "Rechteprüfung nicht möglich, geprüft wurde nichts. Die Einstellung {config} ist nicht"
+        " verwendbar: {reason}"
+    ),
+    "permissions.notice.config_by_interval": (
+        "Rechteprüfung nicht möglich: Die Einstellung {config} ist nicht verwendbar. Den Grund"
+        " nennt `vbkb permissions`, von Hand gestartet."
+    ),
+    "permissions.notice.failed_by_interval": (
+        "Rechteprüfung abgebrochen. Den Grund nennt `vbkb permissions`, von Hand gestartet."
+    ),
+    "permissions.notice.volume_out_of_reach": (
+        "Rechteprüfung ohne Bericht beendet: Ein eingetragenes Laufwerk ist nicht erreichbar oder"
+        " leer. Welches, nennt `vbkb permissions`, von Hand gestartet."
+    ),
+    "permissions.notice.memory_out_of_reach": (
+        "Rechteprüfung ohne Bericht beendet: Ein Gedächtnis gibt es nicht oder es ist nicht"
+        " erreichbar. Welches, nennt `vbkb permissions`, von Hand gestartet."
+    ),
+    "permissions.notice.no_log_folder": (
+        "Kein Bericht gespeichert: Den Log-Ordner {folder} gibt es nicht oder er ist nicht"
+        " erreichbar."
+    ),
+    "permissions.notice.log_folder_in_memory": (
+        "Kein Bericht gespeichert: Der Log-Ordner {folder} liegt in einem Gedächtnis oder wird in"
+        " eines eingelesen. Dort könnten andere den Bericht lesen."
+    ),
+    "permissions.notice.report_written": "Vollständiger Bericht: {file}",
+    "permissions.notice.report_not_written": (
+        "Der vollständige Bericht wurde nicht geschrieben: {place} ({reason})"
+    ),
+    "permissions.report.violations": "Verstöße: {count}.",
+    "permissions.report.changes": "Stellen, an denen sich die Rechte ändern: {count}.",
+    "permissions.report.not_checkable": "Nicht prüfbar: {count}.",
+    "permissions.report.place_unknown": (
+        "Ob der Log-Ordner {folder} in ein Gedächtnis eingelesen wird, ließ sich nicht"
+        " feststellen. Falls ja, könnten andere diesen Bericht dort lesen."
+    ),
+    "permissions.report.area": "{config} (Gedächtnis: {memory})",
+    "permissions.report.one_folder": "{name}: in 1 Ordner",
+    "permissions.report.folders": "{name}: in {count} Ordnern",
+    "permissions.report.several": "{count} Ordner",
+    "permissions.report.timing": (
+        "Dauer für {path}: {folders} Ordner in {seconds} s, {each} ms je Ordner."
+    ),
+    "permissions.report.ways_out": (
+        "Wege für Unterordner mit engeren Rechten: den Ordner vom Einlesen ausnehmen; dem"
+        " Scan-Benutzer dort das Leserecht nehmen; das Gedächtnis nur denen freigeben, die alles"
+        " Eingelesene öffnen dürfen; den Inhalt in ein eigenes Hauptverzeichnis mit eigenem Bereich"
+        " legen. Gesperrte Ordner innerhalb eines gemeinsamen Laufwerks bildet das Programm nicht"
+        " als Bereich ab."
+    ),
+    "permissions.report.changes_heading": "Hier ändern sich die Rechte",
+    "permissions.report.changes_hint": (
+        "Prüfen Sie, ob diese Ordner in ein Gedächtnis sollen, und lassen Sie die Prüfung nach dem"
+        " Anlegen des Gedächtnisses noch einmal laufen."
+    ),
+    "permissions.report.limits": (
+        "Geprüft wurden Ordner, nicht die Rechte einzelner Dateien; von Gedächtnis, Arbeits- und"
+        " Log-Ordner nur der Ordner selbst. Verglichen wurden die eingetragenen Konten und Gruppen,"
+        " nicht, wer Mitglied einer Gruppe ist; Rechte der Freigaben sind nicht berücksichtigt."
+        " „Nichts gefunden“ ist kein Beweis: Den liefert nur ein unbeteiligter Benutzer, der den"
+        " Ordner nicht öffnen kann."
+    ),
+    "permissions.verdict.violation": "Verstoß",
+    "permissions.verdict.nothing": "nichts gefunden",
+    "permissions.verdict.not_checkable": "nicht prüfbar",
+    "permissions.verdict.not_read": "wird nicht eingelesen",
+    "permissions.verdict.changed": "andere Rechte als der Ordner darüber",
+    "permissions.question.1": "1. Kommt der Scan-Benutzer hin?",
+    "permissions.question.2": "2. Landet jeder Ordner im richtigen Gedächtnis?",
+    "permissions.question.3": (
+        "3. Darf das Gedächtnis nur öffnen, wer auch das Original öffnen darf?"
+    ),
+    "permissions.label.volume": "Laufwerk ({type})",
+    "permissions.label.volumes": "Laufwerke",
+    "permissions.label.memory": "Gedächtnis",
+    "permissions.label.work_dir": "Arbeitsordner",
+    "permissions.label.log_folder": "Log-Ordner",
+    "permissions.label.log_archive": "Alte Protokolle",
+    "permissions.label.exchange": "Briefkasten",
+    "permissions.label.sessions": "Sitzungsprotokolle der KI",
+    "permissions.label.folder": "Ordner",
+    "permissions.label.other": "alle übrigen Benutzer",
+    "permissions.reason.no_volumes": "Es sind keine Laufwerke eingetragen.",
+    "permissions.reason.no_source": (
+        "Zu „{type}“ gibt es keine Datenquelle, das Laufwerk wird nicht eingelesen."
+    ),
+    "permissions.reason.missing": "Den Ordner gibt es nicht oder er ist nicht erreichbar.",
+    "permissions.reason.missing_created": (
+        "Den Ordner gibt es noch nicht oder er ist nicht erreichbar; das Einlesen legt ihn an."
+    ),
+    "permissions.reason.empty": "Das Laufwerk ist leer. Ist die Freigabe eingebunden?",
+    "permissions.reason.refused": "Der Scan-Benutzer darf den Ordner nicht öffnen.",
+    "permissions.reason.error": "Der Ordner lässt sich nicht lesen: {reason}",
+    "permissions.reason.not_writable": "Der Scan-Benutzer darf hier nicht schreiben.",
+    "permissions.reason.write_mount": (
+        "Einbindung vom Typ {kind}: Ob das Schreiben erlaubt ist, lässt sich von hier aus nicht"
+        " feststellen."
+    ),
+    "permissions.reason.write_unknown": (
+        "Ob das Schreiben erlaubt ist, ließ sich nicht feststellen."
+    ),
+    "permissions.reason.only_by_name": (
+        "Das Laufwerk ist leer oder nicht erreichbar; verglichen wurde nur sein eingetragener Pfad."
+    ),
+    "permissions.reason.reads": "Liest mit ein: {label} {path} (aus {config}).",
+    "permissions.reason.reads_unknown": (
+        "Ob dieses Laufwerk {label} {path} (aus {config}) mit einliest, ließ sich nicht"
+        " feststellen; der Ordner ist leer, nicht erreichbar oder zeigt seine Kennung nicht."
+    ),
+    "permissions.reason.lies_in": "Liegt in: {label} {path} (aus {config}).",
+    "permissions.reason.reads_by_link": (
+        "Liest über die Verknüpfung {link} mit ein: {label} {path} (aus {config})."
+    ),
+    "permissions.reason.link_unknown": (
+        "Ob die Verknüpfung {link} zu einem Ordner der Bereiche führt, ließ sich nicht feststellen."
+    ),
+    "permissions.reason.upload": (
+        "Von unterwegs lässt sich dorthin ablegen, auch wenn der Ordner gesperrt ist: {label}"
+        " {path} (aus {config})."
+    ),
+    "permissions.reason.upload_unknown": (
+        "Ob sich von unterwegs dorthin ablegen lässt, ließ sich nicht feststellen: {label} {path}"
+        " (aus {config})."
+    ),
+    "permissions.reason.shares": (
+        "Derselbe Ordner wie, liegt in oder enthält: {label} {path} (aus {config})."
+    ),
+    "permissions.reason.shares_unknown": (
+        "Ob sich dieser Ordner mit {label} {path} (aus {config}) überschneidet, ließ sich nicht"
+        " feststellen; einer davon ist nicht erreichbar."
+    ),
+    "permissions.reason.no_connector": (
+        "Der KI-Anschluss {name} ist nicht geladen, sein Ordner ist unbekannt."
+    ),
+    "permissions.reason.sessions_not_named": (
+        "Der KI-Anschluss {name} nennt nicht, wo er seine Sitzungsprotokolle ablegt."
+    ),
+    "permissions.reason.private": "Darf nur der Scan-Benutzer öffnen, hier dürfen es auch: {who}.",
+    "permissions.reason.own_user_hidden": (
+        "Auf dieser Freigabe ist der Scan-Benutzer nicht zu erkennen; öffnen dürfen den Ordner:"
+        " {who}."
+    ),
+    "permissions.reason.private_closed_above": (
+        "Eingetragen sind auch: {who}. Der Ordner {above} darüber lässt aber nicht jeden durch; wer"
+        " wirklich hinkommt, ist nicht festzustellen."
+    ),
+    "permissions.reason.original_closed_above": (
+        "Der Ordner {above} darüber lässt nicht jeden durch; wer das Laufwerk wirklich öffnen kann,"
+        " ist nicht festzustellen."
+    ),
+    "permissions.reason.memory_closed_above": (
+        "{reason} Der Ordner {above} über dem Gedächtnis lässt aber nicht jeden durch; wer es"
+        " wirklich öffnen kann, ist nicht festzustellen."
+    ),
+    "permissions.reason.memory_rights": (
+        "Die Rechte am Gedächtnis ließen sich nicht lesen. {reason}"
+    ),
+    "permissions.reason.not_single": "Die Ordner darunter wurden deshalb nicht einzeln geprüft.",
+    "permissions.reason.no_memory_yet": (
+        "Das Gedächtnis gibt es noch nicht oder es ist nicht erreichbar. Sobald es angelegt ist,"
+        " die Prüfung noch einmal laufen lassen."
+    ),
+    "permissions.reason.same_below": (
+        "Das gilt auch für alle Ordner darunter mit denselben Rechten."
+    ),
+    "permissions.reason.opened_by": "Öffnen dürfen: {who}.",
+    "permissions.reason.opened_by_none": (
+        "Öffnen darf hier niemand außer dem Scan-Benutzer, dem System und Administratoren."
+    ),
+    "permissions.reason.refused_here": "Ausdrücklich ausgesperrt: {who}.",
+    "permissions.reason.uncovered": (
+        "Kommen ins Gedächtnis, dürfen diesen Ordner aber nicht öffnen: {who}."
+    ),
+    "permissions.reason.not_refused": (
+        "Hier ausdrücklich ausgesperrt, am Gedächtnis aber nicht: {who}."
+    ),
+    "permissions.reason.exchange.uncovered": (
+        "Kommen in den Briefkasten, dürfen das Gedächtnis aber nicht öffnen: {who}."
+    ),
+    "permissions.reason.exchange.not_refused": (
+        "Am Gedächtnis ausdrücklich ausgesperrt, am Briefkasten aber nicht: {who}."
+    ),
+    "permissions.reason.exchange.closed_above": (
+        "{reason} Der Ordner {above} über dem Briefkasten lässt aber nicht jeden durch; wer ihn"
+        " wirklich öffnen kann, ist nicht festzustellen."
+    ),
+    "permissions.reason.exchange.doubt.kinds": (
+        "Am Briefkasten und am Gedächtnis stehen verschiedene Arten von Konten (örtliche und solche"
+        " des Servers), sie lassen sich nicht vergleichen: {who}."
+    ),
+    "permissions.reason.doubt.owner": (
+        "Ein Eintrag gilt dem Eigentümer des Ordners, und der ist von hier aus nicht bekannt"
+        " ({who})."
+    ),
+    "permissions.reason.doubt.kinds": (
+        "Am Gedächtnis und am Original stehen verschiedene Arten von Konten (örtliche und solche"
+        " des Servers), sie lassen sich nicht vergleichen: {who}."
+    ),
+    "permissions.reason.closed_folder": (
+        "Der Scan-Benutzer darf den Ordner nicht öffnen. Der Inhalt fehlt im Gedächtnis, der Name"
+        " kann im Ordnerverzeichnis stehen."
+    ),
+    "permissions.reason.junction": "Verknüpfung; was in ihrem Ziel liegt, wurde nicht geprüft.",
+    "permissions.reason.rights.no_folder": "Den Ordner gibt es nicht oder er ist nicht erreichbar.",
+    "permissions.reason.rights.refused": (
+        "Der Scan-Benutzer darf die Rechte dieses Ordners nicht lesen."
+    ),
+    "permissions.reason.rights.file_system": (
+        "Einbindung vom Typ {detail}: Von hier aus sind die Rechte nicht zu lesen."
+    ),
+    "permissions.reason.rights.no_program": (
+        "Das Programm `getcifsacl` fehlt; ohne es sind die Rechte auf dieser Freigabe nicht zu"
+        " lesen."
+    ),
+    "permissions.reason.rights.server_list": (
+        "Der Server hat keine auswertbare Rechteliste geliefert."
+    ),
+    "permissions.reason.rights.extended_list": (
+        "Der Ordner hat eine erweiterte Rechteliste, die nicht ausgewertet wird."
+    ),
+    "permissions.reason.rights.entry": (
+        "Die Rechteliste enthält Einträge, die nicht ausgewertet werden, oder ließ sich nicht"
+        " deuten."
+    ),
+    "permissions.reason.rights.error": "Die Rechte ließen sich nicht lesen: {detail}",
     # --- Strukturtest (Ausgabe am Scan-Rechner) -----------------------------------------------
+    "structure.notice.off": (
+        "Der regelmäßige Strukturtest ist ausgeschaltet; von Hand geht er immer."
+    ),
+    "structure.notice.not_due": (
+        "Strukturtest noch nicht fällig: Der neueste Bericht ist vom {last}; Abstand in"
+        " Tagen: {days}."
+    ),
+    "structure.notice.finished": "Strukturtest fertig.",
+    "structure.notice.impossible_by_interval": (
+        "Der regelmäßige Strukturtest ist mit der Einstellung {config} nicht möglich. Den Grund"
+        " nennt `vbkb structure`, von Hand gestartet."
+    ),
+    "structure.notice.volume_out_of_reach": (
+        "Strukturtest nicht gelaufen: Ein eingetragenes Laufwerk ist nicht erreichbar oder ohne"
+        " Inhalt. Welches, nennt `vbkb structure`, von Hand gestartet."
+    ),
     "structure.notice.no_volume": (
         "Strukturtest nicht möglich: In der Einstellung ({config}) fehlt eine Datenquelle mit"
         " Laufwerk. Bitte tragen Sie beides ein."
@@ -1453,6 +1704,10 @@ TEXTS: dict[str, str] = {
     "cli.structure.help": (
         "Strukturtest vor dem ersten Einlesen: Was würde fehlen? Liest nur Namen, ändert nichts."
     ),
+    "cli.permissions.help": (
+        "Rechteprüfung: Wer darf Ordner und Gedächtnisse öffnen, und liest ein Bereich fremde"
+        " Ordner mit? Ändert nichts."
+    ),
     "cli.check.help": "Anpassung, Pakete, KI-Anschluss, Programme und Orte prüfen; ändert nichts.",
     "cli.set.help": (
         'Einen Wert der Anpassung setzen: <schlüssel> <wert> --reason "…"; danach prüfen. '
@@ -1813,6 +2068,15 @@ TEXTS: dict[str, str] = {
         "ganze Wort, mit * am Ende auch jedes Wort, das so beginnt. Gelesen wird trotzdem "
         "alles, was nicht ausgenommen ist."
     ),
+    "config.structure.check_enabled": (
+        "Der Scan-Rechner wiederholt den Strukturtest von selbst im eingestellten Abstand. Er "
+        "liest dabei alle Datei- und Ordnernamen bis ganz unten; auf einem großen Datenserver "
+        "dauert das lange. Von Hand geht der Test immer, auch wenn das hier aus ist."
+    ),
+    "config.structure.check_every_days": (
+        "Der Strukturtest läuft wieder, wenn der neueste Bericht so viele Tage alt ist. Wählen Sie "
+        "eher einen großen Abstand: Auf einem großen Datenserver dauert der Test lange."
+    ),
     "config.times.quiet_window_start": (
         "Ab dieser Stunde (0–23) läuft im Dauerbetrieb die schwere Arbeit. Im Energiesparmodus "
         "richten sich danach die nächtlichen Weckzeiten, solange es keine eigene Archivzeit "
@@ -1900,6 +2164,16 @@ TEXTS: dict[str, str] = {
     "config.reconcile.old_starting_at_days": (
         "Treffer des Nacht-Abgleichs, die seit so vielen Tagen bestehen, stehen auf der Startseite "
         "zugeklappt."
+    ),
+    "config.permissions.check_enabled": (
+        "Der Scan-Rechner vergleicht regelmäßig, wer die Ordner und die Gedächtnisse der Bereiche "
+        "öffnen darf, und meldet Abweichungen. Er ändert keine Rechte. Einschalten in einem "
+        "Bereich genügt: Geprüft werden immer alle Bereiche. Von Hand geht die Prüfung immer, auch "
+        "wenn das hier aus ist."
+    ),
+    "config.permissions.check_every_days": (
+        "Die Rechteprüfung läuft wieder, wenn der neueste Bericht so viele Tage alt ist; 1 = jeden "
+        "Tag. Ist sie in mehreren Bereichen eingeschaltet, gilt der kleinste Abstand."
     ),
     "config.suspicion.last": (
         "So viele der letzten Leseversuche werden betrachtet, gleich wann sie waren; gibt es noch "
@@ -2767,10 +3041,14 @@ TEXTS: dict[str, str] = {
     "admin.section.sources.structure.text": (
         "Der Strukturtest prüft anhand der Ordnernamen, ob Ihre Ablage zu den Datenquellen passt. "
         "Ein Wort zählt nur als ganzes Wort; mit * am Ende zählt auch der Wortanfang: „urlaub*“ "
-        "trifft auch „Urlaubsplanung“."
+        "trifft auch „Urlaubsplanung“. Auf Wunsch wiederholt sich der Test im Abstand von Tagen; "
+        "von Hand geht er immer."
     ),
     "admin.label.structure.office_words": "Büroordner",
     "admin.label.structure.template_words": "Musterordner",
+    "admin.label.structure.check_enabled": "Regelmäßig prüfen",
+    "admin.label.structure.check_every_days": "Wiederholen nach",
+    "admin.unit.structure.check_every_days": "Tagen",
     # Page reading
     "admin.page.reading.title": "Einlesen",
     "admin.page.reading.intro": (
@@ -3157,6 +3435,15 @@ TEXTS: dict[str, str] = {
     "admin.unit.reconcile.report_keep": "Stück",
     "admin.label.reconcile.old_starting_at_days": "Treffer zuklappen nach",
     "admin.unit.reconcile.old_starting_at_days": "Tagen",
+    "admin.section.machine.permissions.title": "Rechteprüfung",
+    "admin.section.machine.permissions.text": (
+        "Der Scan-Rechner vergleicht, wer die Ordner und die Gedächtnisse der Bereiche öffnen "
+        "darf, und meldet Abweichungen. Er ändert keine Rechte. Von Hand geht die Prüfung immer; "
+        "damit sie regelmäßig läuft, genügt es, sie in einem Bereich einzuschalten."
+    ),
+    "admin.label.permissions.check_enabled": "Regelmäßig prüfen",
+    "admin.label.permissions.check_every_days": "Wiederholen nach",
+    "admin.unit.permissions.check_every_days": "Tagen",
     "admin.section.machine.admin.title": "Verwaltung",
     "admin.section.machine.admin.text": (
         "Diese Oberfläche läuft nur, solange sie gebraucht wird. Bedient sie niemand mehr, "

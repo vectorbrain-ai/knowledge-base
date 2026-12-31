@@ -1,6 +1,6 @@
 ---
 name: vbkb-setup
-description: 'Sets up your AI agent for vbkb on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), writes it with vbkb set, then puts the workstation skills and the setup template into the memory. Workstation: reads that template, asks the AI agent and the paths on this computer, writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "set up the mail assistant" ("richte den Mailassistenten ein", "configura el asistente de correo"; optional, for Thunderbird), "switch to energy saving mode" or back to continuous operation, a moved memory or drive letter, and every question on what a setting of vbkb means. Also for "show me an example company" ("zeig mir eine Beispielfirma", "enséñame una empresa de ejemplo"), "switch to the example …" and "start with my own data".'
+description: 'Sets up your AI agent for vbkb on the scan machine or on a workstation, and checks it afterwards. Scan machine: goes through the whole config with the administrator (data sources, memory, locks, features, AI), then puts the workstation skills and the setup template into the memory. Workstation: asks the paths on this computer, writes the folder rules and connects the skills from the memory. Use it for "set up vbkb", "set up this workstation", "continue with the setup", "publish the skills", "update vbkb", "set up the mail assistant" ("richte den Mailassistenten ein", "configura el asistente de correo"; optional, for Thunderbird), "set up a protected area" ("richte einen geschützten Bereich ein"), the permissions report, "switch to energy saving mode" or back, a moved memory or drive letter, and every question on what a setting of vbkb means. Also for "show me an example company" ("zeig mir eine Beispielfirma", "enséñame una empresa de ejemplo"), "switch to the example …" and "start with my own data".'
 ---
 
 # vbkb-setup
@@ -16,7 +16,7 @@ Before the answer to "Names" (step 4 of the scan part) list and search nothing o
 folder and the config folder, not even the folder above them; look for a place only by its full
 path (`Test-Path -LiteralPath '<path>'`), for drive letters with `Get-PSDrive`. In the scan part and in all work on
 vbkb itself never open a file of the company, not even after a yes. What vbkb writes (the
-report of the structure check, the pages of the test case or folder) you read where a step says so.
+reports of the structure and the permissions check, the pages of the test case or folder) you read where a step says so.
 
 **Started by path.** The first time, nothing is installed: the person says "run the skill in the
 folder `<folder>`" (scan machine: `<code_dir>/skills/vbkb-setup`; workstation:
@@ -251,6 +251,11 @@ Go through it in this order, one question per message, each point explained in o
      each open finding that it is meant to be so. Then say the verdict and the number of files.
    - **Confirm**, only with cases: show the overview "How you file" of the short report (number and
      form of the cases, usual subfolders) and ask whether it is right. Go on only on a yes.
+   - **Permissions check**, before anything is read in: whoever can open the memory can read all of
+     it. Ask who is to open it; the administrator creates the empty folder with these permissions, if
+     not done yet, and work and log folder for the scan user only. Then `vbkb permissions` (several
+     areas: `--config <file>` for **every** one). Big file server: in the background, and names go as
+     with `vbkb structure`. Go through the result as in "The report of the permissions check".
 7. **Programs and features.** `machine.tesseract`, `machine.pdftotext`, `machine.soffice` only if
    they are not on `PATH`; `read.ocr_language` for the language of the documents. Then go through
    the table "Features of the core that are off by default" in `tinkerers-guide.md` without the
@@ -342,9 +347,10 @@ Then:
     (`vbkb value storage.sources`, `vbkb value storage.blocklist`, `pipeline/config.json`, its
     copies and backups). Read any other setting with `vbkb value <key>`. Whatever needs or shows the
     names, ask the administrator to do. They also run every `vbkb check`, `vbkb set`,
-    `vbkb structure` and `vbkb ai-run --quota-report` themselves, because these can print names, and
-    tell you without names whether it worked and what it reports: from `vbkb structure` the verdict,
-    from the last one the numbers, any fault, and what it says about the test case.
+    `vbkb structure`, `vbkb permissions` and `vbkb ai-run --quota-report` themselves, because these
+    can print names, and tell you without names whether it worked and what it reports: from
+    `vbkb structure` the verdict, from `vbkb permissions` the numbers and the reasons, from the last
+    one the numbers, any fault, and what it says about the test case.
     You may open only a case or folder that they name to you.
     An example company (a folder with invented documents, `README.md` and `config.json` side by side) is free
     of this: there you read, check and set everything yourself.
@@ -756,6 +762,9 @@ it only to change them, then all that are wanted.
    30 minutes) and do not interrupt it.
 4. "Updated to …" or "Setup renewed …": `vbkb check`, then "Publish the skills" (section above).
 
+With several areas one call updates all of them, without `-Area` and `-Config`; if the setup fails
+for one, the old state comes back for all. Afterwards `vbkb check <config>` and "Publish" for each.
+
 | Output | What you do |
 |---|---|
 | "the code folder has changes of its own" | nothing was changed. Show the list, ask who changed the files. Never discard or stash them yourself. If vbkb also stands still, an update was probably killed during the checkout: say so; once the folder is clean again, `-Setup` (Linux `--setup`) switches the tasks on |
@@ -867,7 +876,8 @@ administrator switches off the automatic sleep there.
    is in the config, so do step 6 on a copy: copy `config.json` into the work folder and add
    `--config <copy>` to every `vbkb value`, `vbkb set` and `vbkb structure` (the check:
    `vbkb check <copy>`). Only when the findings are settled and the overview is confirmed, set the
-   same values in the real config, in the order of "Write" in step 6; `vbkb check`. After a no to
+   same values in the real config, in the order of "Write" in step 6; `vbkb check`. `vbkb permissions`
+   takes the copy too, instead of the real config, never both. After a no to
    "Names" the administrator does all of this, on the copy and in the real config ("Values with a
    name"). If the answer differs from the one before, write the rules block again (step 10).
    The first source with cases: before that also step 8, afterwards the test case of step 11. The
@@ -877,6 +887,95 @@ administrator switches off the automatic sleep there.
 4. Say: "Every workstation needs the path of the new source: there say 'set up this workstation'
    once more; it asks only for the new source." Without it, `vbkb-navigation` on a workstation
    finds the dossiers of the new source but not their originals.
+
+## The report of the permissions check
+
+"Go through the permissions report", or step 6 above. What is compared, every result and every reason:
+`docs/ai/reconcile.md`, "Permissions check"; read it before you explain anything.
+
+- **You never change permissions**, neither on the server nor on this computer. Write no script for
+  it unless asked, and never run one. The check answers for the account it runs under: it must be the scan
+  user. You explain, the administrator decides and does it. Then run the check again.
+- **Violation:** say in one sentence who gets at what. For a subfolder with narrower permissions name the
+  four ways out: exclude it; take the scan user's read permission there; share the memory only with those
+  who may open everything; a main folder of its own with an area of its own. Of these you set only
+  the exclusion, on a yes. Nothing is read in while a violation is open that the administrator has not
+  expressly accepted: what has been read stays in the memory.
+- **Not checkable:** no error and no all-clear. Say why, and how the administrator looks it up on the file
+  server or NAS (table in `reconcile.md`). Try nothing out on that system yourself.
+- **"The permissions change here":** the memory did not exist yet. Go through the folders: does each belong
+  in this memory? Then create the memory folder and run it again.
+- **Old content:** the check compares permissions only. It does not see what a memory has already read from
+  a folder that is locked or moved by now. Removing it: "A protected area", no. 2.
+- **Nothing found** is no proof; never say "safe". Proof is a user who does not belong there and cannot open
+  folder and memory.
+
+## A protected area
+
+"Set up a protected area", "accounting gets its own memory": a further memory on this scan machine that
+the others do not see. The guide is `docs/setup-vbkb.de.md`, "Geschützten Bereich einrichten" (German only
+for now), the technique `docs/ai/service.md`, "Areas". One area at a time, with the administrator, and
+every command as the scan user, the setup too:
+
+1. **Does it fit?** The department needs a main folder of its own. A locked folder inside a shared drive is
+   not turned into an area: say so, and that its content has to move first. Say too that whoever is
+   administrator on this computer sees every area.
+2. **Clean the memory for all first**, if there is one, before a folder is created or a document moved.
+   Neither locking nor moving removes the dossiers there.
+   - **Lock**, on a yes, in the config of that memory (`storage.blocklist`, step 5 of "Scan machine"): the
+     place where the documents lie today, or lay if they have moved already, and the new main folder if it
+     will lie in one of its drives. If the folder is itself a volume there, do not take it out yet: the
+     sweep would clean up nothing. If its source has **only this volume**, set `exclude` of the source to
+     `**`. If it has others, `**` would empty those too: lock each first-level folder of this volume instead
+     (a folder of the same name on another volume of the source is locked with it). Take the volume out of
+     `machine.volumes` only after the deleting; locked folder by folder, its folder of loose files in the
+     memory stays and is deleted last, on a yes too.
+   - **Sweep:** `vbkb run --sweep` with that config, or wait for the night; done only at "Sweep fertig" (its text
+     follows the language). It removes the full texts and the search-only folders itself.
+   - **Show** the dossiers that are left, with their paths: `excluded:` in the head of `_Project.md`, and the
+     dossier of a case of which only a subfolder is locked (no mark, but the AI may have written from
+     it; deleted, it is made anew without that folder, which costs AI budget). `_Parts`, parties and
+     notes are still in them. For a case with a locked subfolder the list also has its files in
+     `_Requests/findings` and `_Requests/findings/_done`: they hold values from the documents, and their
+     names begin with the dossier ID (`dossier_id` in `_Parts/key.json`; read it before the dossier goes).
+     After a no to "Names" the administrator looks for them.
+   - **Delete nothing without an express yes of the administrator** to exactly this list; better, they delete
+     the dossier folders themselves. Ask before which notes they want to keep.
+   - **Look:** search the whole memory folder, file contents too, for the name of one of these cases and for a
+     word that stands only in a document of this area. The word must not be found anywhere. The name can
+     remain in `Web/Activity.html` (30 days), `Web/Reconcile/`, under `_Requests` and as a reference in
+     another dossier; name the places, the administrator decides. Mention recycle bin, previous versions
+     and backups of the server. Go on only when no content is left.
+3. **Folders.** In the main folder one folder for the documents and one beside it for the memory, never the
+   memory inside what is read (the setup refuses that). Work folder, log folder,
+   config folder and `machine.secrets_file` are new ones for this area, local, for the scan user only; the
+   check does not look at the last two. The administrator creates them and sets all permissions.
+4. **Config.** The folder `<parent>/_Config/<area>/` must exist; the first `vbkb set` writes its
+   `config.json` (`vbkb set language de --reason "new area" --config <file>`), before that `vbkb admin` refuses.
+   From here on **every** command names it: `--config <file>`, only `vbkb check <file>` without the
+   switch. Without it you change the first area. Steps 1 to 8 of "Scan machine" with this config; never copy
+   the config of another area: its allowlist, secrets file and mailbox would come along.
+5. **Checks**, as in step 6: `vbkb permissions` with the configs of **all** areas, `vbkb check`,
+   `vbkb structure`.
+6. **Setup**, by the administrator, once the violations are settled and what was not checkable has been
+   looked up. Step 11 of "Scan machine" applies
+   here too (one case read as a test, the AI waits), only the call is another one:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup -Area <name> -Config <file>`,
+   Linux `./vbkb_setup.sh --setup --area <name> --config <file>` (name: letters without umlauts, digits,
+   `_`, `-`). Reading in starts at once. If the script says that the tasks use another config, stop and
+   show it.
+7. **Publish** into this memory; its template names only the sources of this area. `setup.json` of the scan
+   machine stays that of the first area. The skills work with one memory per workstation so far.
+8. **Final test**, all three by people: somebody who does not belong there cannot open folder nor memory;
+   a search in the memory for all, and its AI agent, find no content of a case of this area; whoever
+   is not on the list gets no answer by mail or Telegram.
+
+Mail and Telegram are off in a new area. If wanted: a bot, a mailbox, a secrets file and a
+`telegram.whitelist` / `mail.whitelist` of its own, because on the road only the list decides. If a memory
+for all has `mobile_upload`, propose `mobile_upload.blocked_folders` `false` there.
+
+Take an area out: `-Remove -Area <name>` (Linux `--remove --area <name>`), only when asked; its folders and
+its config stay.
 
 ## From search only to dossiers
 

@@ -13,9 +13,9 @@ TEXTS: dict[str, str] = {
         "run `claude setup-token` as the user of the continuous operation{account}, write the "
         "token as the line `CLAUDE_CODE_OAUTH_TOKEN=<token>` into a file under "
         "`~/.config/environment.d/` (for example `vbkb.conf`, readable only by the user), run "
-        "`systemctl --user daemon-reexec` and then `systemctl --user restart vbkb-service "
-        "vbkb-ai` (running services do not see the token otherwise) and enter the day with "
-        "`vbkb set {setting} YYYY-MM-DD`"
+        "`systemctl --user daemon-reexec` and then `systemctl --user restart "
+        "'vbkb-service*.service' 'vbkb-ai*.service'` (running services do not see the token "
+        "otherwise) and enter the day with `vbkb set {setting} YYYY-MM-DD`"
     ),
     "ai_claude.check.new_login_account": " (account {account})",
     "ai_claude.check.program_missing": (

@@ -245,7 +245,9 @@ def test_every_list_changes_the_imprint(key):
 
 def test_words_of_the_structure_check_do_not_change_the_imprint():
     """They only serve the structure check; a change must not read any case again."""
-    keys = [key for key in registry.ENTRIES if key.startswith("structure.")]
+    keys = [
+        key for key in registry.ENTRIES if key.startswith("structure.") and key.endswith("_words")
+    ]
     assert len(keys) == 2
     assert rating(**{key: ["new"] for key in keys}) == rating()
 

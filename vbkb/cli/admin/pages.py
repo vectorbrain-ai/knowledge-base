@@ -222,6 +222,8 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 fields=(
                     _field("structure.office_words"),
                     _field("structure.template_words"),
+                    _field("structure.check_enabled"),
+                    _field("structure.check_every_days"),
                 ),
             ),
         ),
@@ -506,6 +508,13 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 fields=(
                     _field("reconcile.report_keep"),
                     _field("reconcile.old_starting_at_days"),
+                ),
+            ),
+            domain.AdminSection(
+                name="permissions",
+                fields=(
+                    _field("permissions.check_enabled"),
+                    _field("permissions.check_every_days"),
                 ),
             ),
             domain.AdminSection(

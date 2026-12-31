@@ -73,7 +73,7 @@ IDLE_LOCK_COMMAND: Sequence[str] = (
 )
 # For this long the answer that the lock is taken is waited for.
 IDLE_LOCK_ANSWER_S = 10.0
-WAKE_TIMER = "vbkb-wake.timer"
+WAKE_TIMERS = "vbkb-wake*.timer"
 
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
 _CREATE_NO_WINDOW = 0x08000000
@@ -577,11 +577,14 @@ def awake_held() -> Iterator[None]:
 
 def wake_set_up() -> bool:
     """Whether something wakes the computer at the planned times: under Windows always (the setup
-    creates the task), under Linux if the unit `vbkb-wake.timer` is in the usual folder of the
-    user, `~/.config/systemd/user`."""
+    creates the task), under Linux if a unit `vbkb-wake.timer` or `vbkb-wake-NAME.timer` (of an
+    area) is in the usual folder of the user, `~/.config/systemd/user`."""
     if WINDOWS:
         return True
-    return (Path.home() / ".config" / "systemd" / "user" / WAKE_TIMER).is_file()
+    # The program does not know its area, so the timer of one area counts for all: an area in energy
+    # saving mode without a timer of its own is taken for woken when another one has a timer.
+    units = Path.home() / ".config" / "systemd" / "user"
+    return any(unit.is_file() for unit in units.glob(WAKE_TIMERS))
 
 
 def held_in_continuous_operation() -> bool:

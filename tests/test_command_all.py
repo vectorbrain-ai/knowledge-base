@@ -146,6 +146,49 @@ def test_structure_output_never_goes_into_a_log_file(
     assert "Größe→" in capsys.readouterr().out
 
 
+def test_structure_when_due_with_the_check_off_ends_at_once(location, filing, capsys):
+    assert _with_config(location, "structure", "--when-due") == 0
+
+    assert len(_output(capsys)) == 1
+    assert not (location.work_dir / "structure").exists()
+
+
+def test_structure_when_due_names_only_its_report_and_then_rests(location, filing, capsys):
+    location.config_change({"structure": {"check_enabled": True}})
+
+    assert _with_config(location, "structure", "--when-due") == 0
+    (file,) = (location.work_dir / "structure").iterdir()
+    output = capsys.readouterr()
+    assert str(file) in output.out and len(output.out.splitlines()) == 1
+    for name in ("Größe", "Gr??e", "4711", "a.txt", str(filing)):
+        assert name not in output.out + output.err
+    assert _with_config(location, "structure", "--when-due") == 0
+    assert len(_output(capsys)) == 1
+    assert len(list((location.work_dir / "structure").iterdir())) == 1
+
+
+def test_structure_when_due_impossible_ends_with_1(location, filing, capsys):
+    location.config_change({"structure": {"check_enabled": True}})
+    place = location.work_dir / "structure"
+    place.parent.mkdir(parents=True, exist_ok=True)
+    place.write_text("x\n", encoding="utf-8")
+
+    assert _with_config(location, "structure", "--when-due") == 1
+    assert str(place) in capsys.readouterr().out
+
+
+def test_structure_when_due_with_a_named_report_is_an_argument_error(
+    location, filing, tmp_path, capsys
+):
+    """A report elsewhere does not count for the due date: the check would run every day."""
+    report = tmp_path / "x.json"
+
+    assert _with_config(location, "structure", "--when-due", "--report", str(report)) == 2
+
+    assert "does not go together with --report" in capsys.readouterr().err
+    assert not report.exists()
+
+
 # --- For every command in the table ----------------------------------------------------------
 
 ALL = sorted(cli.COMMANDS)

@@ -81,6 +81,7 @@ calculator (`quota_brake.json`), the running sessions in the `running\ai\*.lock`
 | `wording` | `catalog.Catalog` or `None` | display texts, keys prefixed with the add-on name; the key `<add-on>.agent_label` is the label in the choice of `vbkb ai-agent` (without it: the name) |
 | `quota` | `str` | the quota calculator it recommends (a value of `ai.quota`), `""` = none; `vbkb ai-agent` writes it to `ai.quota` when the connector is newly chosen. Here `"brake"` |
 | `questions` | `(config_path, console) -> int` or `None` | its own setup questions, asked by `vbkb ai-agent` after the choice; `console` is a `domain.Console(ask, say)` (`ask` raises `EOFError` at the end of the input). Enter keeps a value, a wrong input asks again, only what changed is written (`config.write.set_values`, reason `vbkb ai-agent`); 0 done, otherwise nothing or not all written. `None` here |
+| `session_folders` | `(settings) -> tuple[Path, ...]` or `None` | where the AI program keeps the records of its sessions, which hold whole texts; the [permissions check](reconcile.md#permissions-check) looks at who may open them. Here `projects` in the Claude folder. `None` (as with opencode) = "not checkable" |
 | `admin_page` | `domain.AdminPage` or `None` | layout of its settings in the admin interface (`into="ai"`); without it they get a simple page |
 
 `AiAnswer` fields besides `text`/`error_type`/`reason`: `limits` (tuple of `AiLimit`), `model`,

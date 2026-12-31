@@ -11,10 +11,10 @@ usual location; the function of the add-on gets the arguments unchanged. `vbkb` 
 command names the commands of the switched-on add-ons under a heading of their own; if the
 config at the usual location is not readable, only those of the core.
 
-Commands with a flow of their own (`run`, `service`, `ai-run`, `reconcile`, `structure`) get
-"impossible" as a result from there. The others call tasks and the config directly; if their work is
-impossible (config missing or broken, a location not reachable), `_attempt` catches that at
-one place and turns it into output and return value.
+Commands with a flow of their own (`run`, `service`, `ai-run`, `reconcile`, `structure`,
+`permissions`) get "impossible" as a result from there. The others call tasks and the config
+directly; if their work is impossible (config missing or broken, a location not reachable),
+`_attempt` catches that at one place and turns it into output and return value.
 """
 
 import argparse
@@ -30,7 +30,7 @@ from vbkb.base import log
 from vbkb.cli import settings_change
 from vbkb.cli.admin import logic, server
 from vbkb.config import config_reference, load, locations, module_directory, settings, write
-from vbkb.flows import ai_round, reconcile, run, service, structure_check
+from vbkb.flows import ai_round, permissions, reconcile, run, service, structure_check
 from vbkb.render import refill_text, wording
 from vbkb.rules import refill_order, time_rule
 from vbkb.storage import ledger, manifest
@@ -334,8 +334,10 @@ def reconcile_launch(arguments: list[str]) -> int:
 
 
 def structure_launch(arguments: list[str]) -> int:
-    """`vbkb structure [--report FILE]`: the structure test before the first reading in. 0 means:
-    the test ran, whatever it found; 1: impossible; 2: argument error."""
+    """`vbkb structure [--report FILE | --when-due]`: the structure test before the first reading
+    in, or by its interval. 0 means: the test ran, whatever it found, or is not due; 1:
+    impossible, with `--when-due` also a volume out of reach or a full report that could not be
+    written; 2: argument error."""
     # Not `_start_part`: the output names folders and must never go into a log file.
     log.setup()
     reader = _arguments(
@@ -350,15 +352,67 @@ def structure_launch(arguments: list[str]) -> int:
         help="write the full report (JSON) to this new file instead of the folder `structure` in "
         "the work folder",
     )
+    reader.add_argument(
+        "--when-due",
+        action="store_true",
+        help="only if the check is switched on in the config and its interval has passed since "
+        "the newest report in the work folder; prints one line without names from the data "
+        "sources; for the daily task",
+    )
     _config_argument(reader)
     values = _execute(reader, arguments)
     if isinstance(values, int):
         return values
+    if values.when_due and values.report is not None:
+        # A report elsewhere does not count for the due date: the test would run every day.
+        return _argument_error(reader, "--when-due does not go together with --report")
     config, explicit = _config(values)
     report = Path(values.report).absolute() if values.report is not None else None
-    result = structure_check.running(config, report)
+    result = structure_check.running(config, report, when_due=values.when_due)
     impossible = result.outcome is structure_check.Outcome.IMPOSSIBLE
     _print_names(_notice(config, explicit, impossible, result.notice))
+    return 1 if impossible else 0
+
+
+# --- vbkb permissions ----------------------------------------------------------------------
+
+
+def permissions_launch(arguments: list[str]) -> int:
+    """`vbkb permissions [--when-due] [--config FILE …]`: the permissions check over the areas of
+    these configs. 0 means: the check ran, whatever it found, or is not due; 1: impossible, with
+    `--when-due` also a volume out of reach or a report that could not be stored; 2: argument
+    error."""
+    # Not `_start_part`: the output names folders and accounts and must never go into a log file.
+    log.setup()
+    reader = _arguments(
+        "vbkb permissions",
+        "Permissions check: whether the scan user gets everywhere, whether every folder is read "
+        "into the right memory, and whether a memory is open only to those who may open the "
+        "original. Changes nothing and writes only its report into the log folder of the first "
+        "config.",
+    )
+    reader.add_argument(
+        "--when-due",
+        action="store_true",
+        help="only if the check is switched on in one of the configs and its interval has passed "
+        "since the newest report; prints one line without names from the areas; for the daily task",
+    )
+    reader.add_argument(
+        "--config",
+        metavar="FILE",
+        action="append",
+        help=f"{CONFIG_HELP}; repeat it for every area, all of them are compared",
+    )
+    values = _execute(reader, arguments)
+    if isinstance(values, int):
+        return values
+    explicit = values.config is not None
+    configs = [Path(file).absolute() for file in values.config or (locations.config_default(),)]
+    # The first line of the output is the number of violations: log lines go to the error output.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = permissions.running(configs, when_due=values.when_due, ai_load=ai_connector)
+    impossible = result.outcome is permissions.Outcome.IMPOSSIBLE
+    _print_names(_notice(configs[0], explicit, impossible, result.notice))
     return 1 if impossible else 0
 
 
@@ -1057,6 +1111,7 @@ COMMANDS: dict[str, Command] = {
     "ai-run": Command(target=ai_run, preamble=(), help="cli.ai_run.help"),
     "reconcile": Command(target=reconcile_launch, preamble=(), help="cli.reconcile.help"),
     "structure": Command(target=structure_launch, preamble=(), help="cli.structure.help"),
+    "permissions": Command(target=permissions_launch, preamble=(), help="cli.permissions.help"),
     "check": Command(target=config_check, preamble=(), help="cli.check.help"),
     "set": Command(target=value_set, preamble=(), help="cli.set.help"),
     "value": Command(target=value_display, preamble=(), help="cli.value.help"),

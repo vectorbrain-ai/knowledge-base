@@ -284,6 +284,9 @@ _ENTRIES: dict[str, Entry] = {
     # at its end also as the beginning of one.
     "structure.office_words": _by_language(Type.ITEMS),
     "structure.template_words": _by_language(Type.ITEMS),
+    # Whether and how often it runs by itself; by hand it always runs
+    "structure.check_enabled": _switch(False),
+    "structure.check_every_days": _figure(30, smallest=1),
     # 5 Times and tick
     "times.quiet_window_start": _figure(22, smallest=0, largest=23),
     "times.quiet_window_end": _figure(6, smallest=0, largest=23),
@@ -307,6 +310,9 @@ _ENTRIES: dict[str, Entry] = {
     # 6 Night reconciliation (full every night)
     "reconcile.report_keep": _figure(14, smallest=1),
     "reconcile.old_starting_at_days": _figure(30, smallest=0),
+    # Check of the permissions: whether and how often it runs by itself; by hand it always runs
+    "permissions.check_enabled": _switch(False),
+    "permissions.check_every_days": _figure(1, smallest=1),
     # Suspicion of encryption
     "suspicion.last": _figure(1000, smallest=1),
     "suspicion.share_percent": _comma(2.0, smallest=0, largest=100),

@@ -712,6 +712,12 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "dieselben Variablen las, nur für diese Prüfung unsichtbar. Einzige Stelle mit offenem "
         "Namen.",
     ),
+    ("folder_lists", "vbkb/base/processes.py"): (
+        1,
+        "`wake_set_up`: Ob irgendein Bereich einen Wecker hat, steht nur in den Namen der "
+        "Unit-Dateien (`vbkb-wake*.timer`) im systemd-Ordner des Benutzers; der gehört dem "
+        "Betriebssystem, nicht der Ablage.",
+    ),
     ("load_open", "vbkb/base/catalog.py"): (
         1,
         "`_language_file`: Die Sprachen stehen nirgends als Liste, sondern sind die Sprachdateien "

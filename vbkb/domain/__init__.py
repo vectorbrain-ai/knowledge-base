@@ -540,6 +540,9 @@ class AiConnector:
     Without it the connector asks nothing.
     `admin_page`: the layout of its settings in the admin interface; without it they get a
     simple page.
+    `session_folders(settings)` → the folders in which the program of the AI keeps the records of
+    its sessions: they hold whole texts, so the permissions check looks at who may open them.
+    Without it the check says that it does not know them.
     """
 
     name: str
@@ -556,6 +559,7 @@ class AiConnector:
     levels: Callable[[Any], tuple[QuotaLevel, ...]] | None = None
     refusal: Callable[[Any], str] | None = None
     agents: Callable[[Any], int] | None = None
+    session_folders: Callable[[Any], tuple[Path, ...]] | None = None
 
 
 @_fixed

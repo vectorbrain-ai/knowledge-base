@@ -48,7 +48,7 @@ from vbkb.config import (
     settings,
 )
 from vbkb.render import wording
-from vbkb.rules import name_rule
+from vbkb.rules import area_overlap, name_rule
 from vbkb.storage import file_store
 from vbkb.tasks import alert, start_check
 
@@ -297,8 +297,8 @@ def _nested(
         for outer, outer_path, root in read:
             if inside == root or not inside.is_relative_to(root):
                 continue
-            checker = name_rule.checker(outer, root, sources, blocklist)
-            if checker is not None and checker.match(inside.relative_to(root).as_posix()):
+            way = [area_overlap.Step(inside.relative_to(root).as_posix())]
+            if area_overlap.kept_out(outer, way, sources, blocklist):
                 continue
             yield wording.text(
                 "check.volume_in_volume",

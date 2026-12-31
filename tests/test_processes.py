@@ -482,6 +482,28 @@ def test_waking_is_set_up_on_windows_always_on_linux_with_the_timer(monkeypatch,
     assert processes.wake_set_up() is True
 
 
+@pytest.mark.parametrize(
+    ("name", "set_up"),
+    [
+        ("vbkb-wake.timer", True),
+        ("vbkb-wake-Accounting.timer", True),
+        ("vbkb-wake-Accounting.timer.removed-2030-01-02", False),
+        ("vbkb-wake.timer.refused", False),
+        ("vbkb-wake-Accounting.service", False),
+        ("vbkb-service-Accounting.timer", False),
+    ],
+)
+def test_the_wake_timer_of_any_area_counts_on_linux(monkeypatch, tmp_path, name, set_up):
+    """What the setup has put aside does not."""
+    monkeypatch.setattr(processes, "WINDOWS", False)
+    monkeypatch.setattr(processes.Path, "home", lambda: tmp_path)
+    units = tmp_path / ".config" / "systemd" / "user"
+    units.mkdir(parents=True)
+    (units / name).write_text("[Timer]\n", encoding="utf-8")
+
+    assert processes.wake_set_up() is set_up
+
+
 def test_continuous_operation_is_held_only_on_windows(monkeypatch):
     monkeypatch.setattr(processes, "WINDOWS", False)
     assert processes.held_in_continuous_operation() is False

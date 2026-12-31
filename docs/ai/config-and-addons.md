@@ -51,7 +51,9 @@ package name (`catalog.CORE = "vbkb.render.wording"`) or gets it passed in. The 
 - **Config path**: `--config FILE` (or positional `FILE` for `vbkb check`), else
   `locations.config_default()` = `<parent of code folder>\_Config\pipeline\config.json`
   (`CONFIGURATION = "_Config"`). The code folder is the repo root (`Path(__file__).parents[2]` of
-  `locations.py`), so the config sits next to the code, never in it.
+  `locations.py`), so the config sits next to the code, never in it. Every further area
+  ([service.md](service.md#areas)) has a config of its own, always named by `--config`;
+  `vbkb permissions` takes several.
 - **Three locations** (`settings.LOCATIONS`): `machine.memory`, `machine.work_dir`,
   `machine.log_folder`. Read once by `settings.start` and frozen in `Start` until the process
   restarts. `for_round` overwrites these keys in every round with the start values, so a changed
@@ -151,7 +153,7 @@ Defaults are neutral: no location, no source, no feature on, no company words. E
 immutable (`_fixed`: lists → tuples, dicts → `MappingProxyType`).
 
 Sections of the core (prefixes): `language`, `company.*`, `machine.*`, `storage.*`,
-`structure.*`, `times.*`, `reconcile.*`, `suspicion.*`, `ai.*` (only provider-neutral keys:
+`structure.*`, `permissions.*`, `times.*`, `reconcile.*`, `suspicion.*`, `ai.*` (only provider-neutral keys:
 `ai.connector`, `ai.quota`, `ai.legacy_prepare`, `ai.legacy_prepare_from`, `ai.deadline_s`, `ai.core_document_max_kb`, `ai.skill_initial_fill`,
 `ai.skill_refresh`, `ai.new_check_min`, `ai.calibration.example.<list>`), `read.*`, `dossier.*`,
 `features.<feature>.*` (archives, sidecar, folder_directory, parties, facts,
@@ -186,6 +188,7 @@ Some keys and where their effect is (all keys with limits and defaults: `docs/co
 | `read.ocr_pages` (0 = all), `read.deadline_page_s`, `read.text_max_char` | limits of text recognition and of the length of a text ([ingest.md](ingest.md)) |
 | `features.facts.core_passages_char`, `core_passage_before_char`, `core_passage_after_char`, `passages_char` | room for the excerpts around the keywords when the AI reads long documents and, for core documents, writes the dossier ([ai-round.md](ai-round.md)) |
 | `structure.office_words`, `structure.template_words` | only for `vbkb structure`, which reports folders with such words; they exclude nothing. An entry counts as a whole word, with `*` at the end also as the beginning of one, ignoring case (`rules/structure_pattern.Words`) |
+| `structure.check_enabled`, `structure.check_every_days`, `permissions.check_enabled`, `permissions.check_every_days` | whether and how often the two checks repeat themselves ([reconcile.md](reconcile.md#regular-checks)) |
 
 Explanations are **not** in the registry: core key `config.<key>`, core part field
 `config.part.<part>.<field>`, both in `TEXTS` of every core language file. Repeated sentences stand
@@ -539,7 +542,8 @@ from the catalog of the chosen calculator (`quota_<name>.cli.ai_quota.*`). Every
 | `service` | `service_launch` | service loop ([service.md](service.md)) | 0 ran or already running, 1 impossible |
 | `ai-run [--once \| --quota-report \| --ai-reenable]` | `ai_run` | AI process ([ai-round.md](ai-round.md)) | 0 / 1 |
 | `reconcile` | `reconcile_launch` | nightly reconcile + check ([reconcile.md](reconcile.md)) | 0 report written, 1 |
-| `structure [--report FILE]` | `structure_launch` → `flows.structure_check.running` | structure test before the first reading in: lists only the names on the volumes of `machine.volumes` (memory, work and log folder may be missing; without a work folder `--report` is required), prints a short report and writes the full one (JSON) to `<work_dir>\structure\` or to the new file `FILE` (not in the memory or on a volume); names of folders never go to the log | 0 test ran, whatever it found, 1 impossible, 2 call |
+| `permissions [--when-due] [--config FILE …]` | `permissions_launch` → `flows.permissions.running` | permissions check over the areas of these configs, `--config` once per area ([reconcile.md](reconcile.md#permissions-check)); `--when-due` only if switched on and due, then one line | 0 ran, whatever it found, or not due, 1 impossible, 2 call |
+| `structure [--report FILE \| --when-due]` | `structure_launch` → `flows.structure_check.running` | structure test before the first reading in: lists only the names on the volumes of `machine.volumes` (memory, work and log folder may be missing; without a work folder `--report` is required), prints a short report and writes the full one (JSON) to `<work_dir>\structure\` or to the new file `FILE` (not in the memory or on a volume); names of folders never go to the log | 0 test ran, whatever it found, 1 impossible, 2 call |
 | `check [FILE]` | `config_check` → `_check` | `overall_check.check`; prints `cli.check.ok` or one line per finding + `cli.check.count` | 0 clean, 1 findings/impossible |
 | `set KEY (VALUE \| --value-file FILE) (--reason "…" \| --preview)` | `value_set` → `_set` | VALUE parsed as JSON else text; `--value-file` instead of VALUE (exactly one of the two): the UTF-8 file (BOM allowed, trailing line breaks dropped) is read the same way, so lists and objects pass no shell; unreadable → `cli.set.value_file_unreadable`, return 2; `settings_change.set_values` with keys of switched-on add-ons (none if file missing); prints `cli.set.done`/`cli.set.unchanged`, after a change to a key of `time_rule.WAKE_KEYS` also `cli.set.setup_again` (run the setup again), after a change to `refill_order.KEYS` the consequences (`_consequences`: groups, `cli.set.orders`, `cli.set.refill_how` with the `dossier.refill` value that fills anew what stays, notes); then `_check`. `--preview`: nothing written, no reason needed, `cli.set.preview` (or `unchanged`), the same consequences (`cli.set.refill_later` instead of the value), errors of an invalid new page shape, no `_check` | 2 nothing written (also `--reason` missing without `--preview`); preview 0; else as `check` |
 | `value KEY` | `value_display` | prints exactly one line on stdout (text raw, else JSON); all logging redirected to stderr (start scripts read it) | 0, 1 config unreadable, 2 unknown key |
@@ -589,6 +593,7 @@ and with the same name in two folders the first of `features.addon_paths` wins.
 | `<memory>\Knowledge-Base-Docs\` | `vbkb docs` |
 | `<memory>\_Customization.md` | `tasks.web_output.customization_write` |
 | `<work_dir>\structure\Structure_<date>.json` or `--report FILE` | `storage.structure_folder`, on `vbkb structure` |
+| `<log_folder>\permissions\Permissions_<date>.md` | `storage.permissions_folder`, on `vbkb permissions` |
 
 ## Failure behavior
 

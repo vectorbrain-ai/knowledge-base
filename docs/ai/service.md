@@ -471,7 +471,7 @@ setting in `time_rule.WAKE_KEYS` (`times.rest_days`, `times.wake_*`, `times.lega
   it changes none of them.
 
 `processes.wake_set_up()` tells the program whether to count on waking: on Windows always, on Linux
-if `~/.config/systemd/user/vbkb-wake.timer` exists. The waker starts the service only; a running
+if any `vbkb-wake*.timer` lies in `~/.config/systemd/user` (`WAKE_TIMERS`), of whichever area. The waker starts the service only; a running
 service or AI process notices the waking by itself (see above).
 
 ## Locks, files and ledger tables touched
@@ -535,8 +535,10 @@ The Python code knows no scheduler. Setup puts it in place:
   for `machine.memory`, sets `VBKB_LOG_FILE` and calls `vbkb.sh service`. The unit itself has no
   `systemd-inhibit` (the program holds the idle lock while it works); without linger the units run
   only while the user is logged in (setup ends with an error then).
-- Both setups handle the same three kinds: service, AI (`ai-run`), nightly reconcile (default
-  04:30, not waiting for the memory; a missed time is made up, it wakes nothing by itself), plus
+- Both setups handle the same kinds: service, AI (`ai-run`), nightly reconcile (default
+  04:30, not waiting for the memory; a missed time is made up, it wakes nothing by itself), the
+  regular structure test (05:45) and permissions check (05:30), which end at once unless switched
+  on and due ([reconcile.md](reconcile.md#regular-checks)), plus
   `vbkb-wake` in energy saving mode ([The waker](#the-waker)). If the log folder is missing or the
   config unreadable, the start log goes to a default folder (`<home>/vbkb-logs`); the log folder
   itself is never created at a start, only by the setup.
@@ -545,6 +547,36 @@ Effect: if the service crashed, the next scheduler trigger (≤ 15 min) starts i
 the extra start either is suppressed by the scheduler or ends at once with `OCCUPIED` (exit 0).
 The same pattern is used for `vbkb ai-run` ([ai-round.md](ai-round.md)); nightly `reconcile` is a
 separate daily task ([reconcile.md](reconcile.md)).
+
+### Areas
+
+Several memories on one scan computer that must not know of each other: one code folder, one scan
+user, and per area a config, memory, work folder, log folder and processes of its own. The Python
+code knows no areas; each process gets its config by `--config`. Only the setup scripts and the
+permissions check see several.
+
+- **Set up**: `./vbkb_setup.sh --setup --area NAME --config FILE`, Windows `vbkb_setup.ps1 -Setup
+  -Area NAME -Config FILE`. Tasks/units are then called `vbkb-service-NAME`, `vbkb-ai-NAME`,
+  `vbkb-reconcile-NAME`, `vbkb-structure-NAME`, `vbkb-wake-NAME`. Name: `A-Z a-z 0-9 _ -`, at most
+  61 characters, the first a letter or digit; names that differ only in upper and lower case count as
+  the same. Without the switch it is the area without a name (`vbkb-service` …).
+- **`vbkb-permissions` exists once** per code folder and never carries a name: at every start it
+  collects the configs of all areas from the tasks/units, the area without a name first, then
+  alphabetically.
+- **Another config** under a name that is already set up is refused; first `--remove` with that
+  area, then the setup. Forgetting `--area` means the area without a name: with none
+  there it is set up in addition; with one there another config is refused, and without `--config`
+  only that first area is set up again.
+- **Refused locations**: a memory or log folder below a volume, even below a locked folder of it;
+  work and log folder on the network.
+- **Remove**: `--remove --area NAME` / `-Remove -Area NAME` stops the programs of this area and takes
+  out its tasks/units; config, memory, work and log folder stay. The permissions task, and under
+  Linux the command `vbkb` in `~/.local/bin`, go with the last area. Windows waits up to
+  `-WaitSeconds` and names what still runs.
+- **By hand** every command needs the config of the area (`--config FILE`, `vbkb check FILE`);
+  without it the one in the usual place is used.
+- **Shared by all areas**: the scan user with its login to the AI, the network drives and the
+  computer. A quota calculator counts only the sessions of its own area.
 
 ## Update by script
 
@@ -567,7 +599,13 @@ folder to another state and restart what runs. The code folder has to be a git c
 4. `git checkout --detach <target>`, `uv sync --frozen [--extra …]`.
 5. **Setup with the new script** in a process of its own (`VBKB_SETUP_HOLD`: it leaves the starting
    to the update); it also renews the docs in the memory and `vbkb-wake`.
-6. **Start** as before: what was switched off stays off.
+6. **Start** as before: what was switched off stays off, except the regular checks (`vbkb-structure`,
+   `vbkb-permissions`): they are always switched on, their settings decide.
+
+**Several areas** are updated together: everything is stopped once, then step 5 runs per area with
+its own config and time. If it fails for one, for example because its config is unreadable, all go
+back to the old state. `--area` is refused, and with several areas also `--config` and
+`--reconcile-at`.
 
 **Way back**: if a step fails or Ctrl+C comes, before step 4 only the tasks/units start again;
 after that the old state returns by itself (code, extras, task definitions or unit files, start),

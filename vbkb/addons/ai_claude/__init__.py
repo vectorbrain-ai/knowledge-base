@@ -3,7 +3,7 @@ computer.
 
 The core loads it through `ai.connector` as `CONNECTOR`; the module directory composes it with
 the quota calculator of `ai.quota`, which decides whether a session may start, records it and
-fills the display. The connector itself knows only two calls:
+fills the display. The connector itself knows only three calls:
 
 - `launch`: starts `claude` (`call`) and translates the answer into text or error type. Besides,
   the answer reports what the session taught: the windows of the subscription as limits
@@ -12,6 +12,7 @@ fills the display. The connector itself knows only two calls:
   calculated (`AiAnswer.calculated_cost`; also of a failed session, empty if none was reported).
   The subscription covers the session, so `AiAnswer.cost` stays empty. The dossier of the session
   stands in the job (`AiJob.dossier_id`). It keeps no state of its own.
+- `session_folders`: where `claude` keeps the records of its sessions, for the permissions check.
 - `check`: notices for the overall check — program or login missing, login about to expire or
   expired (`check`).
 
@@ -118,4 +119,5 @@ CONNECTOR = domain.AiConnector(
     wording=wording.CATALOG,
     quota="brake",
     admin_page=ADMIN_PAGE,
+    session_folders=check.session_folders,
 )

@@ -5,20 +5,23 @@ What counts as what is checked by `test_structure_pattern.py`, the listing by
 neighbours, and that the cases are the same as when reading in.
 """
 
+import contextlib
 import importlib
 import json
 import logging
 import sys
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
 from tests.environment import access, places
 from tests.environment import locations as test_locations
+from vbkb.base import clock, processes
 from vbkb.flows import run, structure_check
 from vbkb.render import structure_report
 from vbkb.rules import structure_pattern
-from vbkb.storage import manifest, structure_folder
+from vbkb.storage import file_store, manifest, structure_folder
 
 Kind = structure_pattern.Kind
 FINISHED = structure_check.Outcome.FINISHED
@@ -321,6 +324,236 @@ def test_payroll_folder_in_a_case_is_not_reported(tmp_path, server):
 
     assert found(result) == []
     assert result.account.case_files == 2
+
+
+# --- By the interval ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def holds(monkeypatch) -> list[str]:
+    """What happened in which order: taking and releasing the awake hold, listing a volume."""
+    events = []
+
+    @contextlib.contextmanager
+    def held():
+        events.append("take")
+        yield
+        events.append("release")
+
+    names = file_store.names
+
+    def listed(*args, **more):
+        events.append("list")
+        return names(*args, **more)
+
+    monkeypatch.setattr(processes, "awake_held", held)
+    monkeypatch.setattr(file_store, "names", listed)
+    return events
+
+
+def by_interval(tmp_path: Path, server: Path, today: str, monkeypatch, **structure) -> Path:
+    """A config with a work folder and the check switched on; the clock stands at `today`."""
+    monkeypatch.setattr(clock, "now", lambda: datetime.fromisoformat(f"{today}T05:45:00"))
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    files(server / "Projekte", "1001_Halle/a.txt")
+    return config(
+        tmp_path,
+        [PROJECT],
+        [("Projekt", server / "Projekte")],
+        machine={"work_dir": str(work_dir)},
+        structure={"check_enabled": True, **structure},
+    )
+
+
+def reports(tmp_path: Path) -> list[str]:
+    return sorted(file.name for file in (tmp_path / "work" / "structure").glob("*"))
+
+
+def test_when_due_and_switched_off_nothing_happens(tmp_path, server, monkeypatch, holds):
+    file = by_interval(tmp_path, server, "2026-12-31", monkeypatch, check_enabled=False)
+
+    result = structure_check.running(file, when_due=True)
+
+    assert result.outcome is structure_check.Outcome.NOT_DUE
+    assert result.notice and "\n" not in result.notice
+    assert (reports(tmp_path), holds) == ([], [])
+
+
+def test_switched_off_needs_no_volume_and_no_folder(tmp_path):
+    """The task is always there, also where nothing is set up yet."""
+    result = structure_check.running(config(tmp_path, [], []), when_due=True)
+
+    assert result.outcome is structure_check.Outcome.NOT_DUE
+
+
+def test_when_due_runs_only_after_the_interval(tmp_path, server, monkeypatch, holds):
+    file = by_interval(tmp_path, server, "2026-12-30", monkeypatch, check_every_days=7)
+    files(tmp_path / "work" / "structure", "Structure_2026-12-24.json")
+
+    result = structure_check.running(file, when_due=True)
+
+    assert result.outcome is structure_check.Outcome.NOT_DUE
+    assert "2026-12-24" in result.notice and "\n" not in result.notice
+    assert (reports(tmp_path), holds) == (["Structure_2026-12-24.json"], [])
+
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 31, 5, 45))
+
+    assert structure_check.running(file, when_due=True).outcome is FINISHED
+    assert reports(tmp_path) == ["Structure_2026-12-24.json", "Structure_2026-12-31.json"]
+
+
+def test_when_due_keeps_the_computer_awake_by_hand_not(tmp_path, server, monkeypatch, holds):
+    file = by_interval(tmp_path, server, "2026-12-31", monkeypatch)
+
+    assert structure_check.running(file, when_due=True).outcome is FINISHED
+    assert (holds[0], holds[-1]) == ("take", "release")
+    assert "list" in holds
+
+    holds.clear()
+    assert structure_check.running(file).outcome is FINISHED
+    assert holds and set(holds) == {"list"}
+
+
+def test_when_due_names_nothing_from_the_sources(tmp_path, server, monkeypatch, caplog):
+    """The output of a task ends in a log: only by hand does the short report go there."""
+    file = by_interval(tmp_path, server, "2026-12-31", monkeypatch)
+    volume = files(server / "Projekte", "Geheim/b.txt", "Streng.txt")
+    files(server / "Nachbar", "c.txt")
+
+    with caplog.at_level(logging.DEBUG), access.locked(volume / "Geheim"):
+        result = structure_check.running(file, when_due=True)
+
+    assert result.outcome is FINISHED
+    report = tmp_path / "work" / "structure" / "Structure_2026-12-31.json"
+    assert str(report) in result.notice and "\n" not in result.notice
+    for name in ("Halle", "Geheim", "Streng", "Nachbar", "Projekte"):
+        assert name not in result.notice + caplog.text
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"volumes": [{"type": "Projekt", "path": "Geheim"}]},  # not a full path
+        {"volumes": [{"type": "Projekt", "path": ["Geheim"]}]},  # wrong type
+    ],
+)
+def test_when_due_with_a_wrong_config_quotes_no_value(tmp_path, more):
+    machine = {"work_dir": str(tmp_path), **more}
+    file = config(tmp_path, [PROJECT], [], machine=machine, structure={"check_enabled": True})
+
+    result = structure_check.running(file, when_due=True)
+
+    assert result.outcome is IMPOSSIBLE
+    assert str(file) in result.notice and "\n" not in result.notice
+    assert "Geheim" not in result.notice
+
+
+@pytest.mark.parametrize("names", [None, (), ("lose.txt",)])  # missing, empty, no subfolders
+@pytest.mark.parametrize("sources", [[PROJECT], [PROJECT, {**PROJECT, "type": "Geheim"}]])
+def test_when_due_a_volume_out_of_reach_ends_before_the_others_are_listed(
+    tmp_path, server, monkeypatch, names, sources
+):
+    """No report: the check would rest for the whole interval after one that says nothing."""
+    monkeypatch.setattr(clock, "now", lambda: datetime(2026, 12, 31, 5, 45))
+    (tmp_path / "work").mkdir()
+    files(server / "Projekte", "1001_Halle/a.txt")
+    gone = server / "Fort"
+    if names is not None:
+        gone.mkdir()
+        files(gone, *names)
+    file = config(
+        tmp_path,
+        sources,
+        [("Projekt", server / "Projekte"), (sources[-1]["type"], gone)],
+        machine={"work_dir": str(tmp_path / "work")},
+        structure={"check_enabled": True},
+    )
+    listed = []
+    all_names = file_store.names
+
+    def recorded(*args, **more):
+        for entry in all_names(*args, **more):
+            listed.append(entry.rel_path)
+            yield entry
+
+    monkeypatch.setattr(file_store, "names", recorded)
+
+    result = structure_check.running(file, when_due=True)
+
+    assert (result.outcome, result.checked) == (IMPOSSIBLE, None)
+    assert result.notice and "\n" not in result.notice
+    for name in ("Fort", "Projekte", str(server)):
+        assert name not in result.notice
+    assert not any(listed)  # at most the top of a volume, never a folder in it
+    assert reports(tmp_path) == []
+
+    files(gone, "1002_Tor/b.txt")
+    assert structure_check.running(file, when_due=True).outcome is FINISHED
+    assert len(reports(tmp_path)) == 1
+
+
+def test_when_due_report_not_written_is_impossible(tmp_path, server, monkeypatch):
+    def full_disk(*_):
+        raise OSError(28, "No space left on device")
+
+    file = by_interval(tmp_path, server, "2026-12-31", monkeypatch)
+    monkeypatch.setattr(structure_folder, "write", full_disk)
+
+    result = structure_check.running(file, when_due=True)
+
+    assert result.outcome is IMPOSSIBLE
+    assert "No space left on device" in result.notice and "\n" not in result.notice
+    assert "fertig" not in result.notice
+    assert structure_check.running(file).outcome is FINISHED  # by hand the short report remains
+
+
+def test_when_due_a_program_error_quotes_no_name(tmp_path, server, monkeypatch, caplog):
+    file = by_interval(tmp_path, server, "2026-12-31", monkeypatch)
+
+    def broken(*args, **more):
+        raise ValueError("Geheim")
+
+    monkeypatch.setattr(structure_pattern, "learn", broken)
+
+    result = structure_check.running(file, when_due=True)
+
+    assert result.outcome is IMPOSSIBLE
+    assert "ValueError" in caplog.text
+    assert "Geheim" not in result.notice + caplog.text
+    with pytest.raises(ValueError):
+        structure_check.running(file)
+
+
+def test_by_hand_always_runs(tmp_path, server, monkeypatch):
+    file = by_interval(tmp_path, server, "2026-12-31", monkeypatch, check_enabled=False)
+    files(tmp_path / "work" / "structure", "Structure_2026-12-31.json")
+
+    assert structure_check.running(file).outcome is FINISHED
+    assert reports(tmp_path) == ["Structure_2026-12-31.json", "Structure_2026-12-31_2.json"]
+
+
+def test_day_of_the_newest_report(tmp_path):
+    today = date(2026, 12, 31)
+    assert structure_folder.newest(tmp_path, today) is None  # the folder is missing
+
+    folder = tmp_path / "structure"
+    files(
+        folder,
+        "Structure_2027-01-01.json",  # in the future
+        "Structure_2026-12-32.json",  # no day
+        "Structure_2026-12-30.json.1a2b3c4d",  # left over from the probe
+        "Structure.json",
+        "x_Structure_2026-12-30.json",
+    )
+    (folder / "Structure_2026-12-29.json").mkdir()
+    assert structure_folder.newest(tmp_path, today) is None
+
+    files(folder, "Structure_2026-11-05.json", "Structure_2026-12-01_12.json")
+    assert structure_folder.newest(tmp_path, today) == date(2026, 12, 1)
+
+    files(folder, "Structure_2026-12-31.json")
+    assert structure_folder.newest(tmp_path, today) == today
 
 
 # --- Not readable -------------------------------------------------------------------------------

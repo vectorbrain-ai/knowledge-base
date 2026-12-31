@@ -115,7 +115,9 @@ def test_new_login_names_the_way_of_the_system(tmp_path, monkeypatch, system, pr
         assert present in finding.text and absent not in finding.text, (language, finding.text)
         if system == "linux":
             assert "systemctl --user daemon-reexec" in finding.text, language
-            assert "systemctl --user restart vbkb-service vbkb-ai" in finding.text, language
+            # The patterns also hit the units of every area (`vbkb-service-<Area>`).
+            restart = "systemctl --user restart 'vbkb-service*.service' 'vbkb-ai*.service'"
+            assert restart in finding.text, language
 
 
 def test_everything_in_order_reports_nothing(tmp_path):

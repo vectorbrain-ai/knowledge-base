@@ -30,6 +30,7 @@ from vbkb.base import clock, processes
 
 FOLDER = f"{defaults.ADDON}.folder"
 LOGIN_FILE = ".credentials.json"
+SESSIONS = "projects"  # The records of all sessions, a folder per working folder.
 # Where Claude keeps its things, per system (keys of `processes.DEFAULTS_BY_SYSTEM`); the own
 # system takes its row, the config reference of every system is generated from here.
 DEFAULTS_BY_SYSTEM: Mapping[str, Mapping[str, str]] = {
@@ -56,6 +57,11 @@ def check(settings) -> tuple[domain.CheckFinding, ...]:
         *_login(settings, folder),
         *_flow(settings),
     )
+
+
+def session_folders(settings) -> tuple[Path, ...]:
+    """Where `claude` keeps the records of its sessions."""
+    return (Path(settings.value(FOLDER)) / SESSIONS,)
 
 
 def _finding(text: str, severity: domain.Severity) -> domain.CheckFinding:

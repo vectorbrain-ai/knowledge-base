@@ -749,7 +749,240 @@ TEXTS: dict[str, str] = {
     # --- Reconcile: end (output on the scan computer) -----------------------------------------
     "reconcile.notice.failed": "Reconcile failed: {reason}",
     "reconcile.notice.finished": "Reconcile done: {hits} hits, {new} of them new — {location}",
+    # --- Permissions check (output on the scan computer) --------------------------------------
+    "permissions.notice.off": (
+        "The regular permissions check is switched off; by hand it always runs."
+    ),
+    "permissions.notice.not_due": (
+        "Permissions check not due yet: the newest report is from {last}; interval in days: {days}."
+    ),
+    "permissions.notice.config": (
+        "Permissions check not possible, nothing was checked. The config {config} cannot be used:"
+        " {reason}"
+    ),
+    "permissions.notice.config_by_interval": (
+        "Permissions check not possible: the config {config} cannot be used. By hand, `vbkb"
+        " permissions` names the reason."
+    ),
+    "permissions.notice.failed_by_interval": (
+        "Permissions check stopped by an error. By hand, `vbkb permissions` names the reason."
+    ),
+    "permissions.notice.volume_out_of_reach": (
+        "Permissions check ended without a report: one of the volumes entered is not reachable or"
+        " is empty. By hand, `vbkb permissions` names it."
+    ),
+    "permissions.notice.memory_out_of_reach": (
+        "Permissions check ended without a report: a memory does not exist or is not reachable. By"
+        " hand, `vbkb permissions` names it."
+    ),
+    "permissions.notice.no_log_folder": (
+        "No report stored: the log folder {folder} does not exist or is not reachable."
+    ),
+    "permissions.notice.log_folder_in_memory": (
+        "No report stored: the log folder {folder} lies in a memory or is read into one. Others"
+        " could read the report there."
+    ),
+    "permissions.notice.report_written": "Full report: {file}",
+    "permissions.notice.report_not_written": "The full report was not written: {place} ({reason})",
+    "permissions.report.violations": "Violations: {count}.",
+    "permissions.report.changes": "Places where the permissions change: {count}.",
+    "permissions.report.not_checkable": "Not checkable: {count}.",
+    "permissions.report.place_unknown": (
+        "Whether the log folder {folder} is read into a memory could not be determined. If so,"
+        " others could read this report there."
+    ),
+    "permissions.report.area": "{config} (memory: {memory})",
+    "permissions.report.one_folder": "{name}: in 1 folder",
+    "permissions.report.folders": "{name}: in {count} folders",
+    "permissions.report.several": "{count} folders",
+    "permissions.report.timing": (
+        "Time for {path}: {folders} folders in {seconds} s, {each} ms per folder."
+    ),
+    "permissions.report.ways_out": (
+        "Ways to deal with subfolders that fewer people may open: exclude the folder from reading"
+        " in; take the read permission there from the scan user; share the memory only with those"
+        " who may open everything that is read in; move the content to a main folder of its own"
+        " with an area of its own. The program does not turn locked folders within a shared volume"
+        " into an area."
+    ),
+    "permissions.report.changes_heading": "The permissions change here",
+    "permissions.report.changes_hint": (
+        "Decide whether these folders belong in a memory, and run the check again once the memory"
+        " has been created."
+    ),
+    "permissions.report.limits": (
+        "Folders were checked, not the permissions of single files; of memory, work and log folder"
+        " only the folder itself. Compared were the accounts and groups entered, not who is a"
+        " member of a group; permissions of the shares are not considered. “Nothing found” is no"
+        " proof: only an uninvolved user who cannot open the folder provides it."
+    ),
+    "permissions.verdict.violation": "Violation",
+    "permissions.verdict.nothing": "nothing found",
+    "permissions.verdict.not_checkable": "not checkable",
+    "permissions.verdict.not_read": "not read in",
+    "permissions.verdict.changed": "other permissions than the folder above",
+    "permissions.question.1": "1. Does the scan user get there?",
+    "permissions.question.2": "2. Does every folder end up in the right memory?",
+    "permissions.question.3": (
+        "3. Can the memory be opened only by those who may open the original?"
+    ),
+    "permissions.label.volume": "Volume ({type})",
+    "permissions.label.volumes": "Volumes",
+    "permissions.label.memory": "Memory",
+    "permissions.label.work_dir": "Work folder",
+    "permissions.label.log_folder": "Log folder",
+    "permissions.label.log_archive": "Old logs",
+    "permissions.label.exchange": "Inbox",
+    "permissions.label.sessions": "Session records of the AI",
+    "permissions.label.folder": "Folder",
+    "permissions.label.other": "all other users",
+    "permissions.reason.no_volumes": "No volumes are entered.",
+    "permissions.reason.no_source": (
+        "There is no data source for “{type}”, the volume is not read in."
+    ),
+    "permissions.reason.missing": "The folder does not exist or is not reachable.",
+    "permissions.reason.missing_created": (
+        "The folder does not exist yet or is not reachable; reading in creates it."
+    ),
+    "permissions.reason.empty": "The volume is empty. Is the share mounted?",
+    "permissions.reason.refused": "The scan user may not open the folder.",
+    "permissions.reason.error": "The folder cannot be read: {reason}",
+    "permissions.reason.not_writable": "The scan user may not write here.",
+    "permissions.reason.write_mount": (
+        "Mount of type {kind}: whether writing is allowed cannot be determined from here."
+    ),
+    "permissions.reason.write_unknown": "Whether writing is allowed could not be determined.",
+    "permissions.reason.only_by_name": (
+        "The volume is empty or not reachable; only its path as entered was compared."
+    ),
+    "permissions.reason.reads": "Also reads in: {label} {path} (of {config}).",
+    "permissions.reason.reads_unknown": (
+        "Whether this volume also reads in {label} {path} (of {config}) could not be determined;"
+        " the folder is empty, not reachable or does not show its identifier."
+    ),
+    "permissions.reason.lies_in": "Lies in: {label} {path} (of {config}).",
+    "permissions.reason.reads_by_link": (
+        "Also reads in through the link {link}: {label} {path} (of {config})."
+    ),
+    "permissions.reason.link_unknown": (
+        "Whether the link {link} leads to a folder of the areas could not be determined."
+    ),
+    "permissions.reason.upload": (
+        "Uploads from the road can be stored there, even if the folder is blocked: {label} {path}"
+        " (of {config})."
+    ),
+    "permissions.reason.upload_unknown": (
+        "Whether uploads from the road can be stored there could not be determined: {label} {path}"
+        " (of {config})."
+    ),
+    "permissions.reason.shares": (
+        "Is the same folder as, lies in or contains: {label} {path} (of {config})."
+    ),
+    "permissions.reason.shares_unknown": (
+        "Whether this folder overlaps with {label} {path} (of {config}) could not be determined;"
+        " one of them is not reachable."
+    ),
+    "permissions.reason.no_connector": (
+        "The AI connector {name} is not loaded, its folder is unknown."
+    ),
+    "permissions.reason.sessions_not_named": (
+        "The AI connector {name} does not say where it keeps its session records."
+    ),
+    "permissions.reason.private": (
+        "Only the scan user should be able to open it, but these can too: {who}."
+    ),
+    "permissions.reason.own_user_hidden": (
+        "On this share the scan user cannot be recognized; the folder may be opened by: {who}."
+    ),
+    "permissions.reason.private_closed_above": (
+        "Also entered: {who}. But the folder {above} above it does not let everyone pass; who"
+        " really gets there cannot be determined."
+    ),
+    "permissions.reason.original_closed_above": (
+        "The folder {above} above it does not let everyone pass; who can really open the volume"
+        " cannot be determined."
+    ),
+    "permissions.reason.memory_closed_above": (
+        "{reason} But the folder {above} above the memory does not let everyone pass; who can"
+        " really open it cannot be determined."
+    ),
+    "permissions.reason.memory_rights": "The permissions of the memory could not be read. {reason}",
+    "permissions.reason.not_single": "The folders below were therefore not checked one by one.",
+    "permissions.reason.no_memory_yet": (
+        "The memory does not exist yet or is not reachable. Once it has been created, run the check"
+        " again."
+    ),
+    "permissions.reason.same_below": (
+        "The same goes for all folders below with the same permissions."
+    ),
+    "permissions.reason.opened_by": "May be opened by: {who}.",
+    "permissions.reason.opened_by_none": (
+        "Nobody may open it except the scan user, the system and administrators."
+    ),
+    "permissions.reason.refused_here": "Expressly refused: {who}.",
+    "permissions.reason.uncovered": "Get into the memory, but may not open this folder: {who}.",
+    "permissions.reason.not_refused": "Expressly refused here, but not at the memory: {who}.",
+    "permissions.reason.exchange.uncovered": (
+        "Get into the inbox, but may not open the memory: {who}."
+    ),
+    "permissions.reason.exchange.not_refused": (
+        "Expressly refused at the memory, but not at the inbox: {who}."
+    ),
+    "permissions.reason.exchange.closed_above": (
+        "{reason} But the folder {above} above the inbox does not let everyone pass; who can"
+        " really open it cannot be determined."
+    ),
+    "permissions.reason.exchange.doubt.kinds": (
+        "Inbox and memory carry different kinds of accounts (local ones and those of the server),"
+        " they cannot be compared: {who}."
+    ),
+    "permissions.reason.doubt.owner": (
+        "One entry is for the owner of the folder, who is not known from here ({who})."
+    ),
+    "permissions.reason.doubt.kinds": (
+        "Memory and original carry different kinds of accounts (local ones and those of the"
+        " server), they cannot be compared: {who}."
+    ),
+    "permissions.reason.closed_folder": (
+        "The scan user may not open the folder. Its content is missing from the memory, its name"
+        " can appear in the folder directory."
+    ),
+    "permissions.reason.junction": "Link; what lies in its target was not checked.",
+    "permissions.reason.rights.no_folder": "The folder does not exist or is not reachable.",
+    "permissions.reason.rights.refused": (
+        "The scan user may not read the permissions of this folder."
+    ),
+    "permissions.reason.rights.file_system": (
+        "Mount of type {detail}: the permissions cannot be read from here."
+    ),
+    "permissions.reason.rights.no_program": (
+        "The program `getcifsacl` is missing; without it the permissions on this share cannot be"
+        " read."
+    ),
+    "permissions.reason.rights.server_list": (
+        "The server gave no permission list that can be evaluated."
+    ),
+    "permissions.reason.rights.extended_list": (
+        "The folder has an extended permission list, which is not evaluated."
+    ),
+    "permissions.reason.rights.entry": (
+        "The permission list has entries that are not evaluated, or could not be understood."
+    ),
+    "permissions.reason.rights.error": "The permissions could not be read: {detail}",
     # --- Structure test (output on the scan computer) -----------------------------------------
+    "structure.notice.off": "The regular structure check is switched off; by hand it always runs.",
+    "structure.notice.not_due": (
+        "Structure check not due yet: the newest report is from {last}; interval in days: {days}."
+    ),
+    "structure.notice.finished": "Structure check finished.",
+    "structure.notice.impossible_by_interval": (
+        "The regular structure check is not possible with the config {config}. By hand,"
+        " `vbkb structure` names the reason."
+    ),
+    "structure.notice.volume_out_of_reach": (
+        "Structure check not run: one of the volumes entered is not reachable or has no content."
+        " By hand, `vbkb structure` names it."
+    ),
     "structure.notice.no_volume": (
         "Structure test not possible: the config ({config}) has no data source with a volume."
         " Please enter both."
@@ -1409,6 +1642,10 @@ TEXTS: dict[str, str] = {
         "Structure test before the first reading in: what would be missing? Reads only names, "
         "changes nothing."
     ),
+    "cli.permissions.help": (
+        "Permissions check: who may open folders and memories, and does an area read folders of"
+        " others? Changes nothing."
+    ),
     "cli.check.help": (
         "Check config, add-ons, AI connector, programs and places; changes nothing."
     ),
@@ -1745,6 +1982,15 @@ TEXTS: dict[str, str] = {
         "whole word counts, with * at its end also every word that begins like this. Everything "
         "that is not excluded is still read."
     ),
+    "config.structure.check_enabled": (
+        "The scan computer repeats the structure check by itself at the interval set. It reads all "
+        "file and folder names down to the bottom, which takes long on a big file server. By hand "
+        "the check always runs, even if this is off."
+    ),
+    "config.structure.check_every_days": (
+        "The structure check runs again when the newest report is this many days old. Better "
+        "choose a large interval: on a big file server the check takes long."
+    ),
     "config.times.quiet_window_start": (
         "From this hour (0–23) on, the heavy work runs in continuous operation. In energy saving "
         "mode the night wake times follow it as long as archived cases have no hours of their "
@@ -1832,6 +2078,15 @@ TEXTS: dict[str, str] = {
     "config.reconcile.old_starting_at_days": (
         "Reconcile findings that have existed for this many days are shown collapsed on the start "
         "page."
+    ),
+    "config.permissions.check_enabled": (
+        "The scan computer compares regularly who may open the folders and the memories of the "
+        "areas, and reports differences. It changes no permissions. Switching it on in one area is "
+        "enough: the check always covers all areas. By hand it always runs, even if this is off."
+    ),
+    "config.permissions.check_every_days": (
+        "The permissions check runs again when the newest report is this many days old; 1 = every "
+        "day. If several areas have switched it on, the smallest interval counts."
     ),
     "config.suspicion.last": (
         "This many of the latest read attempts are considered, no matter when they were; while "
@@ -2688,10 +2943,14 @@ TEXTS: dict[str, str] = {
     "admin.section.sources.structure.text": (
         "The structure check uses the folder names to see whether your filing fits the data "
         "sources. A word only counts as a whole word; with * at the end the beginning of a word "
-        "counts too: “archive*” also matches “archived”."
+        "counts too: “archive*” also matches “archived”. If you want, the check repeats itself at "
+        "an interval of days; by hand it always runs."
     ),
     "admin.label.structure.office_words": "Office folders",
     "admin.label.structure.template_words": "Template folders",
+    "admin.label.structure.check_enabled": "Check regularly",
+    "admin.label.structure.check_every_days": "Repeat after",
+    "admin.unit.structure.check_every_days": "days",
     # Page reading
     "admin.page.reading.title": "Reading",
     "admin.page.reading.intro": (
@@ -3077,6 +3336,15 @@ TEXTS: dict[str, str] = {
     "admin.unit.reconcile.report_keep": "items",
     "admin.label.reconcile.old_starting_at_days": "Collapse findings after",
     "admin.unit.reconcile.old_starting_at_days": "days",
+    "admin.section.machine.permissions.title": "Permissions check",
+    "admin.section.machine.permissions.text": (
+        "The scan computer compares who may open the folders and the memories of the areas, and "
+        "reports differences. It changes no permissions. By hand the check always runs; for it to "
+        "run regularly, switching it on in one area is enough."
+    ),
+    "admin.label.permissions.check_enabled": "Check regularly",
+    "admin.label.permissions.check_every_days": "Repeat after",
+    "admin.unit.permissions.check_every_days": "days",
     "admin.section.machine.admin.title": "Administration",
     "admin.section.machine.admin.text": (
         "This interface only runs while it is needed. If nobody uses it any more, it closes "

@@ -26,7 +26,7 @@ from tests.environment import locations as test_locations
 from tests.environment import stand_in
 from tests.test_entry import starter_environment
 from tests.test_setup import NEW_PYPROJECT, OLD_PYPROJECT, _git
-from vbkb.base import log, processes
+from vbkb.base import log
 from vbkb.tasks import docs as docs_task
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="bash und systemd")
@@ -34,10 +34,13 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="bash und system
 CODE_FOLDER = Path(__file__).resolve().parent.parent
 SCRIPT = CODE_FOLDER / "vbkb_setup.sh"
 STARTER = CODE_FOLDER / "vbkb.sh"
-KINDS = ("service", "ai", "reconcile")
+AREA_KINDS = ("service", "ai", "reconcile", "structure")
+KINDS = (*AREA_KINDS, "permissions")
+# An update always switches these on: whether they check anything is up to the config.
+CHECKS = ("structure", "permissions")
 TIMERS = tuple(f"vbkb-{kind}.timer" for kind in KINDS)
 UNIT_NAMES = tuple(f"vbkb-{kind}.{ending}" for kind in KINDS for ending in ("service", "timer"))
-WAKE_TIMER = processes.WAKE_TIMER
+WAKE_TIMER = "vbkb-wake.timer"
 WAKE_NAMES = ("vbkb-wake.service", WAKE_TIMER)
 USER = "probe-user"
 LOG_LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} INFO setup: ")
@@ -206,6 +209,7 @@ def test_help_names_every_switch():
         "--update",
         "--commit",
         "--extra",
+        "--area",
     ):
         assert switch in result.stdout
 
@@ -213,7 +217,7 @@ def test_help_names_every_switch():
 # --- Display and setup ----------------------------------------------------------------------
 
 
-def test_without_switch_shows_three_units_and_changes_nothing(bench):
+def test_without_switch_shows_the_units_and_changes_nothing(bench):
     result = bench.run()
 
     output = _output(result)
@@ -226,6 +230,8 @@ def test_without_switch_shows_three_units_and_changes_nothing(bench):
     assert f"{STARTER} service" in output
     assert f"{STARTER} ai-run" in output
     assert f"{STARTER} reconcile" in output
+    assert f"{STARTER} structure --when-due" in output
+    assert f"{STARTER} permissions --when-due" in output
     assert "Locations fine." in output
     assert "nothing changed" in output
     _nothing_set_up(bench)
@@ -280,13 +286,17 @@ def test_units_service_is_simple_without_time_limit(bench):
         assert "OnBootSec=1min" in timer
         assert "OnUnitActiveSec=15min" in timer
         assert "WantedBy=timers.target" in timer
-    reconcile = texts["vbkb-reconcile.service"].splitlines()
-    assert "Type=oneshot" in reconcile
-    assert f"WorkingDirectory={CODE_FOLDER}" in reconcile
-    timer = texts["vbkb-reconcile.timer"].splitlines()
-    assert "OnCalendar=*-*-* 04:30" in timer
-    assert "Persistent=true" in timer
-    assert "WantedBy=timers.target" in timer
+    for kind, at in (("reconcile", "04:30"), ("structure", "05:45"), ("permissions", "05:30")):
+        daily = texts[f"vbkb-{kind}.service"].splitlines()
+        assert "Type=oneshot" in daily
+        assert f"WorkingDirectory={CODE_FOLDER}" in daily
+        timer = texts[f"vbkb-{kind}.timer"].splitlines()
+        assert f"OnCalendar=*-*-* {at}" in timer
+        assert "Persistent=true" in timer
+        assert "WantedBy=timers.target" in timer
+    # The permission check looks up the configs of all areas itself.
+    check = texts["vbkb-permissions.service"].splitlines()
+    assert f'ExecStart="{SCRIPT}" --run permissions' in check
     for name, text in texts.items():
         for limit in ("RuntimeMaxSec", "TimeoutStartSec", "TimeoutSec"):
             assert limit not in text, name
@@ -588,7 +598,8 @@ def test_remove_takes_the_wake_timer_out(bench):
     result = bench.run("--remove")
 
     assert result.returncode == 0, _output(result)
-    assert bench.calls("systemctl")[0] == ["--user", "disable", "--now", *TIMERS, WAKE_TIMER]
+    disabled = [*TIMERS[:-1], WAKE_TIMER, TIMERS[-1]]
+    assert ["--user", "disable", "--now", *disabled] in bench.calls("systemctl")
     today = date.today().isoformat()
     assert _wake_files(bench) == sorted(f"{name}.removed-{today}" for name in WAKE_NAMES)
 
@@ -760,7 +771,8 @@ def test_no_quota_call_for_run_remove_and_reset(bench):
 
 
 def test_remove_disables_and_renames(bench):
-    """`--remove` switches the timers off and renames unit files and link, it deletes nothing."""
+    """`--remove` stops the programs, switches the timers off and renames unit files and link, it
+    deletes nothing."""
     assert bench.run("--setup").returncode == 0
     texts = {name: (bench.units / name).read_text(encoding="utf-8") for name in UNIT_NAMES}
     bench.forget_calls()
@@ -771,6 +783,8 @@ def test_remove_disables_and_renames(bench):
     output = _output(result)
     assert result.returncode == 0, output
     assert bench.calls("systemctl") == [
+        ["--user", "stop", *TIMERS],
+        ["--user", "stop", *(f"vbkb-{kind}.service" for kind in KINDS)],
         ["--user", "disable", "--now", *TIMERS],
         ["--user", "daemon-reload"],
     ]
@@ -783,7 +797,6 @@ def test_remove_disables_and_renames(bench):
     renamed = bench.link.with_name(f"vbkb.removed-{today}")
     assert renamed.is_symlink()
     assert os.readlink(renamed) == str(STARTER)
-    assert "systemctl --user stop vbkb-service.service vbkb-ai.service" in output
 
     bench.forget_calls()
     again = bench.run("--remove")
@@ -1097,13 +1110,18 @@ def test_reset_without_work_directory_aborts(bench, tmp_path):
 # --- Update -----------------------------------------------------------------------------------
 
 # The starter of the clone: `hold` runs until it is stopped, `docs` ends with STAND_IN_DOCS_CODE if
-# that is set, the AI commands are silent; everything else goes to the real `vbkb.sh`.
+# that is set, the checks are noted, the AI commands are silent; everything else goes to the real
+# `vbkb.sh`.
 UPDATE_STARTER = f"""\
 #!/usr/bin/env bash
 case "$1 ${{2-}}" in
     "hold "*) sleep "$2"; exit 0 ;;
     "ai-agent "* | "ai-quota "* | "value ai.connector") exit 0 ;;
-    "docs "*) if [[ -n ${{STAND_IN_DOCS_CODE-}} ]]; then exit "$STAND_IN_DOCS_CODE"; fi ;;
+    "permissions "* | "structure "*) printf '%s\\n' "$*" >>"$UPDATE_LOG"; exit 0 ;;
+    "docs "*)
+        if [[ -n ${{STAND_IN_UV_FAILS_AFTER_DOCS-}} ]]; then touch "$UV_FAILS_ALWAYS"; fi
+        if [[ -n ${{STAND_IN_DOCS_CODE-}} ]]; then exit "$STAND_IN_DOCS_CODE"; fi
+        ;;
 esac
 exec "{STARTER}" "$@"
 """
@@ -1147,7 +1165,8 @@ class UpdateBench:
     units set up and running; the origin has gone on to `v0.8.10`, whose script is only a
     stand-in that notes its call. `uv` and the starter are stand-ins as well."""
 
-    def __init__(self, bench: Bench) -> None:
+    def __init__(self, bench: Bench, script: str | None = None) -> None:
+        """`script`: the text of the setup script of `v0.8.9`, if not the real one."""
         self.bench = bench
         self.origin = bench.root / "origin"
         self.code = bench.root / "code folder"
@@ -1157,7 +1176,7 @@ class UpdateBench:
         self.origin.mkdir()
         _git(self.origin, "init", "-q", "-b", "main")
         files = {
-            SCRIPT.name: SCRIPT.read_text(encoding="ascii"),
+            SCRIPT.name: script or SCRIPT.read_text(encoding="ascii"),
             STARTER.name: UPDATE_STARTER,
             "pyproject.toml": OLD_PYPROJECT,
             ".gitignore": ".venv/\n",
@@ -1239,11 +1258,11 @@ class UpdateBench:
     def update(self, *arguments: str, **extra: str):
         return self.run("--update", *arguments, **extra)
 
-    def release_with_the_script(self) -> str:
+    def release_with_the_script(self, tag: str = "v0.8.12") -> str:
         """A newest release that carries the real setup script, as in earnest."""
         text = SCRIPT.read_text(encoding="ascii")
-        commit = self.commit("real", **{SCRIPT.name: text, "real.txt": "real\n"})
-        _git(self.origin, "tag", "v0.8.12")
+        commit = self.commit("real", **{SCRIPT.name: text, "real.txt": f"{tag}\n"})
+        _git(self.origin, "tag", tag)
         return commit
 
     def end_with(self, number: int, waits: str, until: str) -> str:
@@ -1321,13 +1340,14 @@ def update_bench(bench) -> UpdateBench:
     return UpdateBench(bench)
 
 
-ALL_OFF = "All timers of vbkb are off, so vbkb stands still. --setup switches them on"
-STOPPED = [
-    "stop " + " ".join(TIMERS),
-    "stop vbkb-service.service vbkb-ai.service vbkb-reconcile.service",
-]
+STANDS_STILL = "vbkb stands still, its service does not run: "
+ALL_OFF = f"{STANDS_STILL}the area without a name (--setup)."
+CHECKS_ON = "enable --now " + " ".join(f"vbkb-{kind}.timer" for kind in CHECKS)
+SERVICES_STOPPED = "stop " + " ".join(f"vbkb-{kind}.service" for kind in KINDS)
+STOPPED = ["stop " + " ".join(TIMERS), SERVICES_STOPPED]
 STARTED = [
-    "start " + " ".join(TIMERS),
+    CHECKS_ON,
+    "start vbkb-service.timer vbkb-ai.timer vbkb-reconcile.timer",
     "start --no-block vbkb-service.service vbkb-ai.service",
 ]
 
@@ -1386,7 +1406,7 @@ def test_update_to_the_present_commit_renews_the_setup(update_bench):
     assert first.endswith("setup renewed.")
     assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
     assert update_bench.noted() == []
-    assert update_bench.changes() == [*STOPPED, "daemon-reload", *STARTED]
+    assert update_bench.changes() == [*STOPPED, "daemon-reload", CHECKS_ON, *STARTED]
     assert update_bench.unit_texts() == before
 
 
@@ -1422,7 +1442,7 @@ def test_update_to_the_present_commit_with_a_failing_setup_brings_the_units_back
     assert "old state is back" in output
     assert update_bench.noted() == []
     assert update_bench.branch() == "main"
-    assert update_bench.changes()[-2:] == STARTED
+    assert update_bench.changes()[-3:] == STARTED
     assert update_bench.unit_texts() == before
 
 
@@ -1499,7 +1519,7 @@ def test_update_interrupted_with_ctrl_c_goes_back(update_bench, waits, until):
     assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
     assert _git(update_bench.code, "status", "--porcelain") == ""
     assert update_bench.unit_texts() == before
-    assert update_bench.changes()[-2:] == STARTED
+    assert update_bench.changes()[-3:] == STARTED
 
 
 def test_after_a_killed_update_the_setup_starts_the_timers(update_bench):
@@ -1526,9 +1546,9 @@ def test_after_a_killed_update_the_setup_starts_the_timers(update_bench):
 
 @pytest.mark.parametrize("to", ["new", "old"])
 @pytest.mark.parametrize("on", [True, False])
-def test_update_says_at_the_end_that_all_timers_are_off(update_bench, to, on):
-    """Only if really none runs."""
-    update_bench.states(off=("service", "ai") if on else KINDS)
+def test_update_says_at_the_end_that_the_service_is_off(update_bench, to, on):
+    """Only if it really does not run."""
+    update_bench.states(off=("ai", "reconcile") if on else KINDS)
 
     result = update_bench.update("--commit", getattr(update_bench, to))
 
@@ -1539,10 +1559,10 @@ def test_update_says_at_the_end_that_all_timers_are_off(update_bench, to, on):
 
 @pytest.mark.parametrize("switched", [True, False])
 @pytest.mark.parametrize("on", [True, False])
-def test_update_that_gives_up_says_that_all_timers_are_off(update_bench, switched, on):
+def test_update_that_gives_up_says_that_the_service_is_off(update_bench, switched, on):
     """After a killed update the next one may fail too: the old state or the unchanged code is
-    there again, and still no timer runs."""
-    update_bench.states(off=("service", "ai") if on else KINDS)
+    there again, and still the service does not run."""
+    update_bench.states(off=("ai", "reconcile") if on else KINDS)
     process = None
     if switched:
         update_bench.uv_fails.touch()
@@ -1560,6 +1580,15 @@ def test_update_that_gives_up_says_that_all_timers_are_off(update_bench, switche
     assert result.returncode == 1, output
     assert ("old state is back" if switched else "the code is unchanged") in output
     assert (ALL_OFF in output.splitlines()[-1]) is not on
+
+
+def test_a_running_check_is_no_sign_that_vbkb_runs(update_bench):
+    update_bench.states(off=("service", "ai", "reconcile"))
+
+    result = update_bench.update("--commit", update_bench.old)
+
+    assert result.returncode == 0, _output(result)
+    assert ALL_OFF in _output(result).splitlines()[-1]
 
 
 def test_update_with_a_location_the_setup_refuses_stops_nothing(update_bench):
@@ -1587,10 +1616,101 @@ def test_update_failing_setup_brings_the_old_state_and_units_back(update_bench):
     assert "old state is back" in output
     assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
     assert update_bench.unit_texts() == before
-    assert update_bench.changes()[-3:] == [
+    assert update_bench.changes()[-4:] == [
         "disable --now vbkb-ai.timer",
+        CHECKS_ON,
         "start vbkb-service.timer vbkb-reconcile.timer",
         "start --no-block vbkb-service.service",
+    ]
+
+
+@pytest.mark.parametrize("timer_active", [False, True])
+@pytest.mark.parametrize("ends", ["updated", "setup fails", "uv fails", "still running"])
+def test_update_leaves_a_service_off_that_still_ran(update_bench, ends, timer_active):
+    """Its timer was switched off while it ran: it is stopped for the update and not started again,
+    on every way out. `timer_active`: disabled without --now; a start of the timer would start the
+    service at once, its time after the boot is long past."""
+    update_bench.states(ran=("service", "ai"), off=("ai",))
+    if timer_active:
+        update_bench.bench.rules(
+            "systemctl",
+            [
+                ["is-enabled --quiet vbkb-ai.timer", "", 1],
+                ["is-active vbkb-service.service", "active", 0],
+                ["is-active vbkb-ai.service", "active", 0],
+                ["is-active vbkb-", "inactive", 3],
+            ],
+        )
+    process = None
+    if ends == "uv fails":
+        update_bench.uv_fails.touch()
+    elif ends == "still running":
+        starter = update_bench.code / STARTER.name
+        process = subprocess.Popen(["bash", str(starter), "hold", "30"], stdout=subprocess.DEVNULL)
+
+    try:
+        result = update_bench.update(
+            *(("--wait-seconds", "1") if process else ()),
+            STAND_IN_SETUP_CODE="7" if ends == "setup fails" else "0",
+        )
+    finally:
+        if process:
+            process.terminate()
+            process.wait()
+
+    output = _output(result)
+    assert result.returncode == (0 if ends == "updated" else 1), output
+    assert "Timers stay off as before: vbkb-ai.timer" in output
+    assert SERVICES_STOPPED in update_bench.changes()
+    assert update_bench.changes()[-4:] == [
+        "disable --now vbkb-ai.timer",
+        CHECKS_ON,
+        "start vbkb-service.timer vbkb-reconcile.timer",
+        "start --no-block vbkb-service.service",
+    ]
+
+
+def test_a_service_off_that_still_ran_is_named_and_then_stands_still(update_bench):
+    """The trial names it among what it would stop; the end says that it does not run any more."""
+    update_bench.states(ran=("service",), off=KINDS)
+
+    trial = update_bench.update("--dry-run")
+
+    assert trial.returncode == 0, _output(trial)
+    assert re.search(r"1\. stop the units \( ?vbkb-service\.service\)", _output(trial))
+
+    done = update_bench.update()
+
+    assert done.returncode == 0, _output(done)
+    assert ALL_OFF in _output(done).splitlines()[-1]
+
+
+def test_the_way_by_hand_leaves_off_what_was_off(update_bench):
+    """The setup switches everything on and so starts it: what was off is named, and switched off
+    and stopped again. Not the checks, they are always switched on."""
+    update_bench.states(ran=("service", "ai"), off=("ai", "reconcile", *CHECKS))
+    update_bench.uv_fails_always.touch()
+
+    output = _output(update_bench.update())
+
+    assert "Off before the update: vbkb-ai.timer vbkb-reconcile.timer;" in output
+    lines = output[output.index("  4. ") : output.index("  5. ")].splitlines()
+    assert lines[0].startswith("  4. ./vbkb_setup.sh --setup")
+    steps = [line[5:] for line in lines]
+    assert steps[1:] == [
+        f"systemctl --user disable --now vbkb-{kind}.timer; "
+        f"systemctl --user stop vbkb-{kind}.service"
+        for kind in ("ai", "reconcile")
+    ]
+    update_bench.bench.forget_calls()
+    for step in steps[1:]:
+        done = subprocess.run(["bash", "-c", step], env=update_bench.environment())
+        assert done.returncode == 0
+    assert update_bench.changes() == [
+        "disable --now vbkb-ai.timer",
+        "stop vbkb-ai.service",
+        "disable --now vbkb-reconcile.timer",
+        "stop vbkb-reconcile.service",
     ]
 
 
@@ -1601,10 +1721,13 @@ def test_update_says_what_to_do_when_the_way_back_fails(update_bench):
 
     output = _output(result)
     assert result.returncode == 1, output
+    assert "Off before" not in output
+    assert "disable" not in output
     assert "By hand" in output
     assert "checkout --force main" in output
     assert "uv sync --frozen --extra mail --extra telegram" in output
     assert "--setup (step 4) switches them on" in output
+    assert "wake" not in output
     assert "repeat" not in output
 
 
@@ -1691,8 +1814,8 @@ def test_update_without_linger_changes_nothing(update_bench):
 # --- Update with the wake timer --------------------------------------------------------------
 
 WAKE_STOPPED = [
-    "stop " + " ".join((*TIMERS, *WAKE_NAMES)),
-    "stop vbkb-service.service vbkb-ai.service vbkb-reconcile.service",
+    "stop " + " ".join((*TIMERS[:-1], *WAKE_NAMES, TIMERS[-1])),
+    SERVICES_STOPPED,
 ]
 WAKE_START = f"enable --now {WAKE_TIMER}"
 
@@ -1765,7 +1888,7 @@ def test_update_after_the_wake_plan_is_gone(update_bench, fails):
     else:
         assert result.returncode == 0, output
         assert not set(WAKE_NAMES) & set(update_bench.unit_texts())
-        assert changes[-2:] == STARTED
+        assert changes[-3:] == STARTED
 
 
 @pytest.mark.parametrize("fails", [True, False])
@@ -1787,7 +1910,7 @@ def test_update_that_brings_the_first_wake_timer(update_bench, fails):
     else:
         assert result.returncode == 0, output
         assert _wake_files(update_bench.bench) == sorted(WAKE_NAMES)
-    assert changes[-2:] == STARTED
+    assert changes[-3:] == STARTED
 
 
 def test_update_switches_no_first_wake_timer_on_while_vbkb_is_off(update_bench):
@@ -1828,7 +1951,7 @@ def test_update_whose_output_is_closed_runs_to_its_end(update_bench, real_setup)
     assert update_bench.update_unread() == 0
 
     assert update_bench.head() == target
-    assert update_bench.changes()[-2:] == STARTED
+    assert update_bench.changes()[-3:] == STARTED
 
 
 @pytest.mark.parametrize("fails", ["uv", "setup"])
@@ -1845,7 +1968,7 @@ def test_update_whose_output_is_closed_still_goes_back(update_bench, fails):
     assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
     assert _git(update_bench.code, "status", "--porcelain") == ""
     assert update_bench.unit_texts() == before
-    assert update_bench.changes()[-2:] == STARTED
+    assert update_bench.changes()[-3:] == STARTED
 
 
 @pytest.mark.parametrize("rules", [WAKE_OFF, WAKE_REFUSED], ids=["off", "refused"])
@@ -1858,6 +1981,576 @@ def test_a_message_nobody_reads_is_no_failed_start(update_bench, rules):
     assert update_bench.update_unread() == 0
 
     assert update_bench.head() == update_bench.new
+
+
+# --- Several areas ----------------------------------------------------------------------------
+
+AREA = "Accounting"
+
+
+def _area_names(area: str = AREA) -> list[str]:
+    return [f"vbkb-{kind}-{area}.{end}" for kind in AREA_KINDS for end in ("service", "timer")]
+
+
+def _area_config(bench: Bench, area: str = AREA) -> Path:
+    """A config with a memory, log and work folder of its own."""
+    folder = bench.root / "areas" / area
+    if not folder.exists():
+        return test_locations.fresh_locations(folder, example=False).config
+    return folder / bench.location.config.relative_to(bench.root / "locations")
+
+
+def _setup_area(bench: Bench, *arguments: str, area: str = AREA):
+    config = str(_area_config(bench, area))
+    return bench.run("--setup", "--area", area, "--config", config, *arguments, config=False)
+
+
+def _texts(bench: Bench) -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in bench.units.iterdir()}
+
+
+def _rest_days(config: Path, days: list[int]) -> None:
+    """All seven: energy saving mode, so there is a wake plan."""
+    values = json.loads(config.read_text(encoding="utf-8"))
+    values["times"] = {"rest_days": days}
+    config.write_text(json.dumps(values), encoding="utf-8")
+
+
+def _put_aside(bench: Bench, *names: str) -> None:
+    for name in names:
+        (bench.units / name).rename(bench.units / f"{name}.removed-2030-01-02")
+
+
+def test_an_area_gets_units_of_its_own_and_the_others_stay(bench):
+    assert bench.run("--setup").returncode == 0
+    before = _texts(bench)
+    bench.forget_calls()
+
+    result = _setup_area(bench, "--reconcile-at", "03:40")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    texts = _texts(bench)
+    assert sorted(texts) == sorted([*UNIT_NAMES, *_area_names()])
+    assert before.items() <= texts.items()
+    config = _area_config(bench)
+    for kind in AREA_KINDS:
+        lines = texts[f"vbkb-{kind}-{AREA}.service"].splitlines()
+        assert f'ExecStart="{SCRIPT}" --run {kind} --area {AREA} --config "{config}"' in lines
+        assert f"Unit vbkb-{kind}-{AREA} (" in output
+    assert "OnCalendar=*-*-* 03:40" in texts[f"vbkb-reconcile-{AREA}.timer"]
+    timers = [f"vbkb-{kind}-{AREA}.timer" for kind in AREA_KINDS]
+    enable = ["--user", "enable", "--now", *timers, "vbkb-permissions.timer"]
+    assert enable in bench.calls("systemctl")
+    assert f"Done (area {AREA})." in output
+
+
+def test_the_wake_timer_of_an_area_starts_its_service(bench):
+    _rest_days(_area_config(bench), list(range(7)))
+
+    result = _setup_area(bench)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f"Wake timer enabled: vbkb-wake-{AREA}.timer" in output
+    service = _texts(bench)[f"vbkb-wake-{AREA}.service"]
+    assert f"start --no-block vbkb-service-{AREA}.service" in service
+    assert not (bench.units / WAKE_TIMER).exists()
+
+
+def test_a_name_that_differs_only_in_case_is_refused(bench):
+    assert _setup_area(bench).returncode == 0
+    before = _texts(bench)
+
+    result = _setup_area(bench, area=AREA.lower())
+
+    assert result.returncode == 1, _output(result)
+    assert f"there is an area {AREA} already" in _output(result)
+    assert _texts(bench) == before
+
+
+@pytest.mark.parametrize("area", ["", AREA])
+@pytest.mark.parametrize("trial", [True, False])
+def test_setup_does_not_replace_units_with_another_config(bench, area, trial):
+    """A forgotten `--area` would take the units away from another area."""
+    words = ["--setup", "--area", area] if area else ["--setup"]
+    assert bench.run(*words).returncode == 0
+    before = _texts(bench)
+    bench.forget_calls()
+    other = _area_config(bench, "Other")
+    if trial:
+        words.append("--dry-run")
+
+    result = bench.run(*words, "--config", str(other), config=False)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "Nothing set up:" in output
+    assert str(bench.location.config) in output
+    assert str(other) in output
+    assert "--area NAME" in output
+    assert (f"If the area {AREA} is to" if area else "If the area without a name is to") in output
+    assert (f"--remove --area {AREA}," if area else "--remove,") in output
+    assert _texts(bench) == before
+    assert bench.calls("systemctl") == []
+    memory = json.loads(other.read_text(encoding="utf-8"))["machine"]["memory"]
+    assert not (Path(memory) / docs_task.FOLDER).exists()
+
+
+def test_the_same_config_by_another_path_is_no_other_config(bench):
+    assert bench.run("--setup").returncode == 0
+    link = bench.root / "link.json"
+    link.symlink_to(bench.location.config)
+
+    result = bench.run("--setup", "--config", str(link), config=False)
+
+    assert result.returncode == 0, _output(result)
+
+
+def test_without_config_the_usual_place_is_compared(update_bench):
+    usual = update_bench.bench.root / "_Config" / "pipeline" / "config.json"
+
+    result = update_bench.run("--setup")
+
+    assert result.returncode == 1
+    assert f"this call names {usual}." in _output(result)
+
+    usual.parent.mkdir(parents=True)
+    usual.symlink_to(update_bench.bench.location.config)
+
+    assert "already runs with the config" not in _output(update_bench.run("--setup"))
+
+
+def test_new_kinds_are_switched_on_when_an_older_script_updates(bench):
+    """It does not know them, so the setup it calls does it."""
+    assert bench.run("--setup").returncode == 0
+    new = [n for n in UNIT_NAMES if n.startswith(("vbkb-structure", "vbkb-permissions"))]
+    _put_aside(bench, *new)
+    bench.forget_calls()
+
+    result = bench.run("--setup", VBKB_SETUP_HOLD="1")
+
+    assert result.returncode == 0, _output(result)
+    changes = [call for call in bench.calls("systemctl") if not call[1].startswith("is-")]
+    assert changes == [
+        ["--user", "daemon-reload"],
+        ["--user", "enable", "--now", "vbkb-structure.timer", "vbkb-permissions.timer"],
+    ]
+
+
+def test_the_checks_come_on_again_after_a_failed_first_update(bench):
+    """The older script does not know them: on its way back it leaves their files, switched off.
+    Every later update switches them on, whichever script runs it."""
+    text = SCRIPT.read_text(encoding="ascii")
+    older = re.sub(r"(?m)^add_kind (structure|permissions) .*\n", "", text)
+    assert older.count("\nadd_kind ") == text.count("\nadd_kind ") - len(CHECKS)
+    update_bench = UpdateBench(bench, older)
+    assert not any("structure" in name for name in update_bench.unit_texts())
+    update_bench.release_with_the_script()
+
+    failed = update_bench.update(STAND_IN_DOCS_CODE="4")
+
+    assert failed.returncode == 1, _output(failed)
+    assert "old state is back" in _output(failed)
+    assert "vbkb-structure.timer" in update_bench.unit_texts()
+    assert not any("vbkb-structure" in change for change in update_bench.changes())
+
+    update_bench.states(ran=("service", "ai"), off=CHECKS)
+    bench.forget_calls()
+    second = update_bench.update()
+
+    assert second.returncode == 0, _output(second)
+    assert CHECKS_ON in update_bench.changes()
+
+    update_bench.release_with_the_script("v0.8.13")
+    bench.forget_calls()
+    third = update_bench.update()
+
+    assert third.returncode == 0, _output(third)
+    assert CHECKS_ON in update_bench.changes()
+    assert not any(change.startswith("disable") for change in update_bench.changes())
+
+
+def test_remove_takes_one_area_and_the_shared_things_with_the_last(bench):
+    assert bench.run("--setup").returncode == 0
+    assert _setup_area(bench).returncode == 0
+    bench.forget_calls()
+
+    trial = bench.run("--remove", "--area", AREA, "--dry-run")
+
+    output = _output(trial)
+    assert trial.returncode == 0, output
+    assert bench.calls("systemctl") == []
+    would = [line for line in output.splitlines() if line.startswith("would take out: ")]
+    assert f"would take out: {bench.units}/vbkb-service-{AREA}.service" in would
+    assert not any("vbkb-permissions" in line or line.endswith("bin/vbkb") for line in would)
+
+    result = bench.run("--remove", "--area", AREA)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "Other areas stay set up: the one without a name;" in output
+    timers = [f"vbkb-{kind}-{AREA}.timer" for kind in AREA_KINDS]
+    assert bench.calls("systemctl") == [
+        ["--user", "stop", *timers],
+        ["--user", "stop", *(f"vbkb-{kind}-{AREA}.service" for kind in AREA_KINDS)],
+        ["--user", "disable", "--now", *timers],
+        ["--user", "daemon-reload"],
+    ]
+    assert {name for name in _texts(bench) if ".removed-" not in name} == set(UNIT_NAMES)
+    assert bench.link.is_symlink()
+
+    last = bench.run("--remove")
+
+    assert last.returncode == 0, _output(last)
+    assert "Other areas" not in _output(last)
+    assert all(".removed-" in name for name in _texts(bench))
+    assert not bench.link.is_symlink()
+
+
+def test_remove_takes_nothing_out_when_the_programs_cannot_be_stopped(bench):
+    assert bench.run("--setup").returncode == 0
+    bench.rules("systemctl", [["stop", "", 1]])
+
+    result = bench.run("--remove")
+
+    assert result.returncode == 1, _output(result)
+    assert "nothing taken out" in _output(result)
+    assert sorted(_texts(bench)) == sorted(UNIT_NAMES)
+    assert bench.link.is_symlink()
+
+
+def test_remove_leaves_units_of_another_code_folder(bench):
+    assert bench.run("--setup").returncode == 0
+    for kind in KINDS:
+        unit = bench.units / f"vbkb-{kind}.service"
+        text = unit.read_text(encoding="utf-8")
+        unit.write_text(text.replace(str(SCRIPT), "/elsewhere/vbkb_setup.sh"), encoding="utf-8")
+    (bench.units / WAKE_TIMER).write_text("[Timer]\n", encoding="utf-8")
+    before = _texts(bench)
+    bench.forget_calls()
+
+    result = bench.run("--remove")
+
+    assert result.returncode == 0, _output(result)
+    assert "belongs to another code folder" in _output(result)
+    assert _texts(bench) == before
+    assert bench.calls("systemctl") == []
+
+
+class AreasBench(UpdateBench):
+    """In addition the area `Accounting`, reconcile at 03:40."""
+
+    def __init__(self, bench: Bench) -> None:
+        super().__init__(bench)
+        self.config = bench.location.config
+        self.area_config = _area_config(bench)
+        self.setup_area()
+
+    def setup_area(self, area: str = AREA) -> None:
+        config = str(_area_config(self.bench, area))
+        words = ["--setup", "--area", area, "--config", config, "--reconcile-at", "03:40"]
+        result = self.run(*words)
+        assert result.returncode == 0, _output(result)
+        self.bench.forget_calls()
+
+    def unnamed_put_aside(self) -> None:
+        """All units of the area without a name; the permission check is of the code folder."""
+        _put_aside(self.bench, *(name for name in UNIT_NAMES if "permissions" not in name))
+
+
+@pytest.fixture
+def areas_bench(bench) -> AreasBench:
+    return AreasBench(bench)
+
+
+def test_update_takes_every_area_with_its_config_and_time(areas_bench):
+    off = f"vbkb-ai-{AREA}.timer"
+    rules = [
+        [f"is-enabled --quiet {off}", "", 1],
+        [f"is-active --quiet {off}", "", 3],
+        [f"is-active vbkb-service-{AREA}.service", "active", 0],
+        ["is-active vbkb-", "inactive", 3],
+    ]
+    areas_bench.bench.rules("systemctl", rules)
+
+    result = areas_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    again = "--reconcile-at 03:40 --config"
+    assert areas_bench.noted()[1:] == [
+        f"setup hold=1 --setup --reconcile-at 03:15 --config {areas_bench.config}",
+        f"setup hold=1 --setup --area {AREA} {again} {areas_bench.area_config}",
+    ]
+    timers, services, disabled, checks, started, ran = areas_bench.changes()
+    assert timers.startswith("stop vbkb-service.timer ")
+    assert services.startswith("stop vbkb-service.service ")
+    stopped = {*timers.split()[1:], *services.split()[1:]}
+    assert stopped == {*UNIT_NAMES, *_area_names()}
+    assert disabled == f"disable --now {off}"
+    all_timers = {*TIMERS, *(name for name in _area_names() if name.endswith(".timer"))}
+    check_timers = {name for name in all_timers if name.startswith(("vbkb-str", "vbkb-per"))}
+    assert checks.startswith("enable --now ")
+    assert set(checks.split()[2:]) == check_timers
+    assert started.startswith("start ")
+    assert set(started.split()[1:]) == all_timers - check_timers - {off}
+    assert ran == f"start --no-block vbkb-service-{AREA}.service"
+
+
+@pytest.mark.parametrize("begun", [False, True])
+@pytest.mark.parametrize("area", ["", AREA])
+def test_the_steps_by_hand_work_after_an_update_with_another_config(bench, area, begun):
+    """They go back to the config from before, which the setup would refuse if the units already had
+    the new one (`begun`)."""
+    update_bench = AreasBench(bench) if area else UpdateBench(bench)
+    if area:
+        update_bench.unnamed_put_aside()
+    old = update_bench.area_config if area else bench.location.config
+    spaced = old.with_name("old config.json")
+    spaced.write_bytes(old.read_bytes())
+    service = f"vbkb-service-{area}.service" if area else "vbkb-service.service"
+    for unit in bench.units.iterdir():
+        unit.write_text(unit.read_text(encoding="utf-8").replace(str(old), str(spaced)), "utf-8")
+    new = old.with_name("new config.json")
+    new.write_bytes(old.read_bytes())
+    update_bench.release_with_the_script()
+    if begun:
+        failing = {"STAND_IN_DOCS_CODE": "4", "STAND_IN_UV_FAILS_AFTER_DOCS": "1"}
+    else:
+        failing = {}
+        update_bench.uv_fails_always.touch()
+
+    result = update_bench.update("--config", str(new), **failing)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "The way back failed too" in output
+    assert str(new if begun else spaced) in update_bench.unit_texts()[service]
+    lines = output[output.index("  1. ") : output.index("  5. ")].splitlines()
+    steps = [line[5:] for line in lines]
+    option = f" --area {area}" if area else ""
+    assert [step for step in steps if "--remove" in step] == (
+        [f"./vbkb_setup.sh --remove{option}"] if begun else []
+    )
+    update_bench.uv_fails_always.rename(bench.root / "uv_works_again")
+    bench.forget_calls()
+    for step in steps:
+        done = subprocess.run(
+            ["bash", "-c", step],
+            cwd=update_bench.code,
+            env=update_bench.environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=300,
+        )
+        assert done.returncode == 0, f"{step}\n{_output(done)}"
+    assert (update_bench.head(), update_bench.branch()) == (update_bench.old, "main")
+    assert str(spaced) in update_bench.unit_texts()[service]
+    assert str(new) not in update_bench.unit_texts()[service]
+    enabled = [change for change in update_bench.changes() if change.startswith("enable --now")]
+    assert service.replace(".service", ".timer") in enabled[-1]
+
+
+@pytest.mark.parametrize("off", ["", AREA])
+def test_update_names_the_area_that_stands_still(areas_bench, off):
+    """That another one runs is no sign for it."""
+    timer = f"vbkb-service-{off}.timer" if off else "vbkb-service.timer"
+    areas_bench.bench.rules("systemctl", [[f"is-active --quiet {timer}", "", 3]])
+
+    result = areas_bench.update("--commit", areas_bench.old)
+
+    assert result.returncode == 0, _output(result)
+    named = (
+        f"the area {AREA} (--setup --area {AREA})" if off else "the area without a name (--setup)"
+    )
+    assert f"{STANDS_STILL}{named}." in _output(result).splitlines()[-1]
+
+
+def test_update_as_dry_run_shows_the_setup_of_every_area(areas_bench):
+    result = areas_bench.update("--dry-run")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f"4. vbkb_setup.sh --setup --reconcile-at 03:15 --config {areas_bench.config}" in output
+    assert f"5. vbkb_setup.sh --setup --area {AREA} --reconcile-at 03:40" in output
+    assert areas_bench.untouched()
+
+
+@pytest.mark.parametrize("option", ["--config", "--reconcile-at"])
+def test_update_of_several_areas_refuses_what_would_count_for_all(areas_bench, option):
+    value = str(areas_bench.config) if option == "--config" else "02:00"
+
+    result = areas_bench.update(option, value)
+
+    assert result.returncode == 1, _output(result)
+    assert "several areas" in _output(result)
+    assert areas_bench.untouched()
+
+
+def test_update_with_another_config_changes_the_only_area(update_bench):
+    other = _area_config(update_bench.bench, "Other")
+    update_bench.release_with_the_script()
+
+    result = update_bench.update("--config", str(other))
+
+    assert result.returncode == 0, _output(result)
+    assert f'--config "{other}"' in update_bench.unit_texts()["vbkb-service.service"]
+
+
+def test_update_that_fails_in_the_second_area_brings_everything_back(areas_bench):
+    before = areas_bench.unit_texts()
+    text = f"""\
+#!/usr/bin/env bash
+if [[ "$*" == *"--area {AREA}"* ]]; then exit 7; fi
+echo changed >>"{areas_bench.bench.units}/vbkb-service.service"
+"""
+    areas_bench.commit("fails", **{SCRIPT.name: text})
+    _git(areas_bench.origin, "tag", "v0.8.13")
+
+    result = areas_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert f"for the area {AREA} ended with exit code 7" in output
+    assert "old state is back" in output
+    assert areas_bench.unit_texts() == before
+    assert areas_bench.head() == areas_bench.old
+
+
+def test_the_way_by_hand_switches_off_right_after_the_setup_of_the_area(areas_bench):
+    """Not after the setups of all areas: until then what was off would run."""
+    names = ("vbkb-ai", f"vbkb-ai-{AREA}", f"vbkb-wake-{AREA}")
+    _rest_days(areas_bench.area_config, list(range(7)))
+    areas_bench.setup_area()
+    areas_bench.bench.rules(
+        "systemctl", [[f"is-enabled --quiet {name}.timer", "", 1] for name in names]
+    )
+    areas_bench.uv_fails_always.touch()
+
+    output = _output(areas_bench.update())
+
+    listed = " ".join(f"{name}.timer" for name in names)
+    assert f"Off before the update: {listed};" in output
+    lines = output[output.index("  4. ") : output.index("  5. ")].splitlines()
+    first, off, second, *off_area = [line[5:] for line in lines]
+    assert first.startswith("./vbkb_setup.sh --setup --reconcile-at")
+    assert second.startswith(f"./vbkb_setup.sh --setup --area {AREA}")
+    assert off == (
+        "systemctl --user disable --now vbkb-ai.timer; systemctl --user stop vbkb-ai.service"
+    )
+    assert off_area == [
+        f"systemctl --user disable --now vbkb-ai-{AREA}.timer; "
+        f"systemctl --user stop vbkb-ai-{AREA}.service",
+        f"systemctl --user disable --now vbkb-wake-{AREA}.timer",
+    ]
+
+
+def test_the_way_by_hand_names_every_area_and_only_present_units(areas_bench):
+    areas_bench.uv_fails_always.touch()
+
+    output = _output(areas_bench.update())
+
+    first = f"  4. ./vbkb_setup.sh --setup --reconcile-at 03:15 --config {areas_bench.config}"
+    assert first in output.splitlines()
+    assert f"\n     ./vbkb_setup.sh --setup --area {AREA} --reconcile-at 03:40 --config" in output
+    stop = next(line for line in output.splitlines() if line.startswith("  1. systemctl"))
+    assert set(stop.split()[4:]) == {*UNIT_NAMES, *_area_names()}
+
+
+@pytest.mark.parametrize("gone", ["", AREA])
+@pytest.mark.parametrize("fails", [True, False])
+def test_update_never_starts_a_wake_timer_like_an_ordinary_one(areas_bench, gone, fails):
+    """Of no area: one its setup has taken out would make the update fail, and the way back too."""
+    for config in (areas_bench.config, areas_bench.area_config):
+        _rest_days(config, list(range(7)))
+    areas_bench.setup("--reconcile-at", "03:15")
+    areas_bench.setup_area()
+    before = areas_bench.unit_texts()
+    _rest_days(areas_bench.area_config if gone else areas_bench.config, [5, 6])
+    areas_bench.release_with_the_script()
+
+    result = areas_bench.update(**({"STAND_IN_DOCS_CODE": "4"} if fails else {}))
+
+    output = _output(result)
+    changes = areas_bench.changes()
+    started = [change for change in changes if change.startswith("start ")]
+    assert started
+    assert not any("vbkb-wake" in change for change in started)
+    stays, out = WAKE_TIMER, f"vbkb-wake-{AREA}.timer"
+    if not gone:
+        stays, out = out, stays
+    if fails:
+        assert result.returncode == 1, output
+        assert "old state is back" in output
+        assert before.items() <= areas_bench.unit_texts().items()
+        assert set(changes[-2:]) == {f"enable --now {stays}", f"enable --now {out}"}
+    else:
+        assert result.returncode == 0, output
+        assert changes[-1] == f"enable --now {stays}"
+        assert f"enable --now {out}" not in changes
+        assert out not in areas_bench.unit_texts()
+
+
+def test_the_permission_check_alone_is_no_area_without_a_name(areas_bench):
+    areas_bench.unnamed_put_aside()
+
+    result = areas_bench.update("--dry-run")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert output.count("vbkb_setup.sh --setup") == 1
+    assert f"vbkb_setup.sh --setup --area {AREA}" in output
+
+
+def test_the_permission_check_gets_the_config_of_every_area(areas_bench):
+    """Looked up at the start: first the area without a name, then by the alphabet, whatever the
+    case. The start log lies in the log folder of the first one."""
+    for area in ("Zoo", "aerial"):
+        areas_bench.setup_area(area)
+
+    result = areas_bench.run("--run", "permissions")
+
+    assert result.returncode == 0, _output(result)
+    named = [_area_config(areas_bench.bench, area) for area in (AREA, "aerial", "Zoo")]
+    words = [f"--config {config}" for config in (areas_bench.config, *named)]
+    assert areas_bench.noted()[-1] == " ".join(["permissions --when-due", *words])
+    log_folder = areas_bench.bench.location.log_folder
+    assert "ended with 0" in (log_folder / "_permissions.log").read_text(encoding="utf-8")
+
+    areas_bench.unnamed_put_aside()
+
+    assert areas_bench.run("--run", "permissions").returncode == 0
+    assert areas_bench.noted()[-1] == " ".join(["permissions --when-due", *words[1:]])
+
+
+def test_the_structure_check_of_an_area(areas_bench):
+    config = areas_bench.area_config
+
+    result = areas_bench.run("--run", "structure", "--area", AREA, "--config", str(config))
+
+    assert result.returncode == 0, _output(result)
+    assert areas_bench.noted()[-1] == f"structure --when-due --config {config}"
+    folder = json.loads(config.read_text(encoding="utf-8"))["machine"]["log_folder"]
+    text = (Path(folder) / "_structure.log").read_text(encoding="utf-8")
+    assert f"structure --when-due (area {AREA})" in text
+    assert "waiting for the memory" not in text
+
+
+def test_reset_names_the_units_of_the_area_with_this_config(areas_bench):
+    places = _scan_machine(areas_bench.bench.root / "reset", setup={"computer_kind": "scan"})
+    folder = places["configuration"]
+    unit = areas_bench.bench.units / f"vbkb-service-{AREA}.service"
+    text = unit.read_text(encoding="utf-8")
+    config = str(folder / "pipeline" / "config.json")
+    unit.write_text(text.replace(str(areas_bench.area_config), config), encoding="utf-8")
+
+    result = areas_bench.run("--reset", "config", "--config-folder", str(folder))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert f"systemctl --user stop vbkb-service-{AREA}.service vbkb-ai-{AREA}.service)" in output
 
 
 # --- Wrong call -----------------------------------------------------------------------------
@@ -1887,6 +2580,17 @@ def test_a_message_nobody_reads_is_no_failed_start(update_bench, rules):
         ("--setup", "--commit", "deadbeef"),
         ("--setup", "--extra", "telegram"),
         ("setup",),
+        ("--setup", "--area", "B\u00fcro"),
+        ("--setup", "--area", "a b"),
+        ("--setup", "--area", "x.y"),
+        ("--setup", "--area", "a/b"),
+        ("--setup", "--area", "-x"),
+        ("--setup", "--area", "_x"),
+        ("--setup", "--area", "a" * 62),
+        ("--update", "--area", "Accounting"),
+        ("--reset", "config", "--config-folder", "x", "--area", "Accounting"),
+        ("--run", "permissions", "--area", "Accounting"),
+        ("--run", "permissions", "--config", "x"),
     ],
 )
 def test_wrong_call_returns_2(bench, arguments):

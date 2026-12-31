@@ -31,6 +31,7 @@ SECTIONS_OF_STAGE = (
     "suspicion",
     "ai",
     "structure",
+    "permissions",
 )
 
 # Keys that belong to the AI connector — never in the core registry.
@@ -440,6 +441,21 @@ def test_night_reconcile_with_the_defaults_of_the_configurability_spec():
     for name, value in (("reconcile.report_keep", 0), ("reconcile.old_starting_at_days", -1)):
         check = load.value_check(name, registry.ENTRIES[name], value)
         assert check.error and all(name in f for f in check.error)
+
+
+def test_checks_with_an_interval_are_off_by_default():
+    """The check of the permissions and the structure check: a switch and an interval in whole
+    days, at least one."""
+    ending = (".check_enabled", ".check_every_days")
+    own = {n: e for n, e in registry.ENTRIES.items() if n.endswith(ending)}
+    assert {name: (e.type, e.default) for name, e in own.items()} == {
+        "permissions.check_enabled": (registry.Type.SWITCH, False),
+        "permissions.check_every_days": (registry.Type.FIGURE, 1),
+        "structure.check_enabled": (registry.Type.SWITCH, False),
+        "structure.check_every_days": (registry.Type.FIGURE, 30),
+    }
+    for section in ("permissions", "structure"):
+        assert own[f"{section}.check_every_days"].smallest == 1
 
 
 ALERT = {

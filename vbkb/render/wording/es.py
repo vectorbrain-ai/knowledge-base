@@ -757,7 +757,258 @@ TEXTS: dict[str, str] = {
     "reconcile.notice.finished": (
         "Conciliación hecha: {hits} coincidencias, {new} nuevas — {location}"
     ),
+    # --- Permissions check (output on the scan computer) --------------------------------------
+    "permissions.notice.off": (
+        "La comprobación periódica de permisos está desactivada; a mano siempre se puede hacer."
+    ),
+    "permissions.notice.not_due": (
+        "Aún no toca la comprobación de permisos: el informe más reciente es del {last}; intervalo"
+        " en días: {days}."
+    ),
+    "permissions.notice.config": (
+        "La comprobación de permisos no es posible, no se ha comprobado nada. La configuración"
+        " {config} no se puede usar: {reason}"
+    ),
+    "permissions.notice.config_by_interval": (
+        "La comprobación de permisos no es posible: la configuración {config} no se puede usar. El"
+        " motivo lo indica `vbkb permissions` al ejecutarlo a mano."
+    ),
+    "permissions.notice.failed_by_interval": (
+        "La comprobación de permisos se ha interrumpido. El motivo lo indica `vbkb permissions` al"
+        " ejecutarlo a mano."
+    ),
+    "permissions.notice.volume_out_of_reach": (
+        "La comprobación de permisos ha terminado sin informe: una de las unidades indicadas no"
+        " está accesible o está vacía. Cuál es lo indica `vbkb permissions` al ejecutarlo a mano."
+    ),
+    "permissions.notice.memory_out_of_reach": (
+        "La comprobación de permisos ha terminado sin informe: una memoria no existe o no está"
+        " accesible. Cuál es lo indica `vbkb permissions` al ejecutarlo a mano."
+    ),
+    "permissions.notice.no_log_folder": (
+        "No se ha guardado ningún informe: la carpeta de registro {folder} no existe o no está"
+        " accesible."
+    ),
+    "permissions.notice.log_folder_in_memory": (
+        "No se ha guardado ningún informe: la carpeta de registro {folder} está dentro de una"
+        " memoria o se importa en una. Allí otras personas podrían leer el informe."
+    ),
+    "permissions.notice.report_written": "Informe completo: {file}",
+    "permissions.notice.report_not_written": (
+        "El informe completo no se ha escrito: {place} ({reason})"
+    ),
+    "permissions.report.violations": "Infracciones: {count}.",
+    "permissions.report.changes": "Lugares donde cambian los permisos: {count}.",
+    "permissions.report.not_checkable": "No comprobable: {count}.",
+    "permissions.report.place_unknown": (
+        "No se ha podido averiguar si la carpeta de registro {folder} se importa en una memoria."
+        " En ese caso, otras personas podrían leer allí este informe."
+    ),
+    "permissions.report.area": "{config} (memoria: {memory})",
+    "permissions.report.one_folder": "{name}: en 1 carpeta",
+    "permissions.report.folders": "{name}: en {count} carpetas",
+    "permissions.report.several": "{count} carpetas",
+    "permissions.report.timing": (
+        "Duración para {path}: {folders} carpetas en {seconds} s, {each} ms por carpeta."
+    ),
+    "permissions.report.ways_out": (
+        "Opciones para las subcarpetas con permisos más estrictos: excluir la carpeta de la"
+        " importación; quitar allí el permiso de lectura al usuario de escaneo; compartir la"
+        " memoria solo con quienes pueden abrir todo lo importado; llevar el contenido a una"
+        " carpeta principal propia con un área propia. El programa no convierte en área las"
+        " carpetas bloqueadas dentro de una unidad compartida."
+    ),
+    "permissions.report.changes_heading": "Aquí cambian los permisos",
+    "permissions.report.changes_hint": (
+        "Comprueba si estas carpetas deben entrar en una memoria y vuelve a ejecutar la"
+        " comprobación cuando la memoria esté creada."
+    ),
+    "permissions.report.limits": (
+        "Se han comprobado carpetas, no los permisos de archivos sueltos; de la memoria y de las"
+        " carpetas de trabajo y de registro, solo la carpeta misma. Se han comparado las cuentas y"
+        " los grupos indicados, no quién pertenece a un grupo; los permisos de los recursos"
+        " compartidos no se tienen en cuenta. «Nada encontrado» no es una prueba: solo la da un"
+        " usuario ajeno que no puede abrir la carpeta."
+    ),
+    "permissions.verdict.violation": "Infracción",
+    "permissions.verdict.nothing": "nada encontrado",
+    "permissions.verdict.not_checkable": "no comprobable",
+    "permissions.verdict.not_read": "no se importa",
+    "permissions.verdict.changed": "permisos distintos de los de la carpeta superior",
+    "permissions.question.1": "1. ¿Llega el usuario de escaneo?",
+    "permissions.question.2": "2. ¿Acaba cada carpeta en la memoria correspondiente?",
+    "permissions.question.3": (
+        "3. ¿Solo puede abrir la memoria quien también puede abrir el original?"
+    ),
+    "permissions.label.volume": "Unidad ({type})",
+    "permissions.label.volumes": "Unidades",
+    "permissions.label.memory": "Memoria",
+    "permissions.label.work_dir": "Carpeta de trabajo",
+    "permissions.label.log_folder": "Carpeta de registro",
+    "permissions.label.log_archive": "Registros antiguos",
+    "permissions.label.exchange": "Buzón",
+    "permissions.label.sessions": "Registros de sesiones de la IA",
+    "permissions.label.folder": "Carpeta",
+    "permissions.label.other": "todos los demás usuarios",
+    "permissions.reason.no_volumes": "No hay unidades indicadas.",
+    "permissions.reason.no_source": (
+        "No hay ninguna fuente de datos para «{type}»; la unidad no se importa."
+    ),
+    "permissions.reason.missing": "La carpeta no existe o no está accesible.",
+    "permissions.reason.missing_created": (
+        "La carpeta aún no existe o no está accesible; la importación la crea."
+    ),
+    "permissions.reason.empty": "La unidad está vacía. ¿Está montado el recurso compartido?",
+    "permissions.reason.refused": "El usuario de escaneo no puede abrir la carpeta.",
+    "permissions.reason.error": "La carpeta no se puede leer: {reason}",
+    "permissions.reason.not_writable": "El usuario de escaneo no puede escribir aquí.",
+    "permissions.reason.write_mount": (
+        "Montaje de tipo {kind}: desde aquí no se puede averiguar si está permitido escribir."
+    ),
+    "permissions.reason.write_unknown": "No se ha podido averiguar si está permitido escribir.",
+    "permissions.reason.only_by_name": (
+        "La unidad está vacía o no está accesible; solo se ha comparado la ruta indicada."
+    ),
+    "permissions.reason.reads": "También importa: {label} {path} (de {config}).",
+    "permissions.reason.reads_unknown": (
+        "No se ha podido averiguar si esta unidad también importa {label} {path} (de {config}); la"
+        " carpeta está vacía, no está accesible o no muestra su identificador."
+    ),
+    "permissions.reason.lies_in": "Está dentro de: {label} {path} (de {config}).",
+    "permissions.reason.reads_by_link": (
+        "A través del enlace {link} también importa: {label} {path} (de {config})."
+    ),
+    "permissions.reason.link_unknown": (
+        "No se ha podido averiguar si el enlace {link} lleva a una carpeta de las áreas."
+    ),
+    "permissions.reason.upload": (
+        "Desde fuera se puede guardar allí, aunque la carpeta esté bloqueada: {label} {path} (de"
+        " {config})."
+    ),
+    "permissions.reason.upload_unknown": (
+        "No se ha podido averiguar si desde fuera se puede guardar allí: {label} {path} (de"
+        " {config})."
+    ),
+    "permissions.reason.shares": (
+        "Es la misma carpeta que, está dentro de o contiene: {label} {path} (de {config})."
+    ),
+    "permissions.reason.shares_unknown": (
+        "No se ha podido averiguar si esta carpeta se solapa con {label} {path} (de {config}); una"
+        " de las dos no está accesible."
+    ),
+    "permissions.reason.no_connector": (
+        "El conector de IA {name} no está cargado; se desconoce su carpeta."
+    ),
+    "permissions.reason.sessions_not_named": (
+        "El conector de IA {name} no indica dónde guarda los registros de sus sesiones."
+    ),
+    "permissions.reason.private": (
+        "Solo debería poder abrirla el usuario de escaneo, pero también pueden: {who}."
+    ),
+    "permissions.reason.own_user_hidden": (
+        "En este recurso compartido no se reconoce al usuario de escaneo; pueden abrir la carpeta:"
+        " {who}."
+    ),
+    "permissions.reason.private_closed_above": (
+        "También figuran: {who}. Pero la carpeta superior {above} no deja pasar a todos; no se"
+        " puede averiguar quién llega realmente."
+    ),
+    "permissions.reason.original_closed_above": (
+        "La carpeta superior {above} no deja pasar a todos; no se puede averiguar quién puede abrir"
+        " realmente la unidad."
+    ),
+    "permissions.reason.memory_closed_above": (
+        "{reason} Pero la carpeta {above}, por encima de la memoria, no deja pasar a todos; no se"
+        " puede averiguar quién puede abrirla realmente."
+    ),
+    "permissions.reason.memory_rights": (
+        "No se han podido leer los permisos de la memoria. {reason}"
+    ),
+    "permissions.reason.not_single": (
+        "Por eso las carpetas que contiene no se han comprobado una por una."
+    ),
+    "permissions.reason.no_memory_yet": (
+        "La memoria aún no existe o no está accesible. Cuando esté creada, vuelve a ejecutar la"
+        " comprobación."
+    ),
+    "permissions.reason.same_below": (
+        "Lo mismo vale para todas las carpetas que contiene con los mismos permisos."
+    ),
+    "permissions.reason.opened_by": "Pueden abrirla: {who}.",
+    "permissions.reason.opened_by_none": (
+        "Nadie puede abrirla, salvo el usuario de escaneo, el sistema y los administradores."
+    ),
+    "permissions.reason.refused_here": "Con acceso denegado expresamente: {who}.",
+    "permissions.reason.uncovered": (
+        "Llegan a la memoria, pero no pueden abrir esta carpeta: {who}."
+    ),
+    "permissions.reason.not_refused": (
+        "Con acceso denegado expresamente aquí, pero no en la memoria: {who}."
+    ),
+    "permissions.reason.exchange.uncovered": (
+        "Llegan al buzón, pero no pueden abrir la memoria: {who}."
+    ),
+    "permissions.reason.exchange.not_refused": (
+        "Con acceso denegado expresamente en la memoria, pero no en el buzón: {who}."
+    ),
+    "permissions.reason.exchange.closed_above": (
+        "{reason} Pero la carpeta {above}, por encima del buzón, no deja pasar a todos; no se puede"
+        " averiguar quién puede abrirlo realmente."
+    ),
+    "permissions.reason.exchange.doubt.kinds": (
+        "El buzón y la memoria tienen tipos de cuentas distintos (locales y del servidor) y no se"
+        " pueden comparar: {who}."
+    ),
+    "permissions.reason.doubt.owner": (
+        "Una entrada se refiere al propietario de la carpeta, que desde aquí no se conoce ({who})."
+    ),
+    "permissions.reason.doubt.kinds": (
+        "La memoria y el original tienen tipos de cuentas distintos (locales y del servidor) y no"
+        " se pueden comparar: {who}."
+    ),
+    "permissions.reason.closed_folder": (
+        "El usuario de escaneo no puede abrir la carpeta. Su contenido falta en la memoria; su"
+        " nombre puede aparecer en el directorio de carpetas."
+    ),
+    "permissions.reason.junction": "Enlace; el contenido de su destino no se ha comprobado.",
+    "permissions.reason.rights.no_folder": "La carpeta no existe o no está accesible.",
+    "permissions.reason.rights.refused": (
+        "El usuario de escaneo no puede leer los permisos de esta carpeta."
+    ),
+    "permissions.reason.rights.file_system": (
+        "Montaje de tipo {detail}: desde aquí no se pueden leer los permisos."
+    ),
+    "permissions.reason.rights.no_program": (
+        "Falta el programa `getcifsacl`; sin él no se pueden leer los permisos de este recurso"
+        " compartido."
+    ),
+    "permissions.reason.rights.server_list": (
+        "El servidor no ha dado ninguna lista de permisos que se pueda evaluar."
+    ),
+    "permissions.reason.rights.extended_list": (
+        "La carpeta tiene una lista de permisos ampliada, que no se evalúa."
+    ),
+    "permissions.reason.rights.entry": (
+        "La lista de permisos tiene entradas que no se evalúan o no se ha podido interpretar."
+    ),
+    "permissions.reason.rights.error": "No se han podido leer los permisos: {detail}",
     # --- Structure test (output on the scan computer) -----------------------------------------
+    "structure.notice.off": (
+        "La prueba de estructura periódica está desactivada; a mano siempre se puede hacer."
+    ),
+    "structure.notice.not_due": (
+        "Aún no toca la prueba de estructura: el informe más reciente es del {last}; intervalo en"
+        " días: {days}."
+    ),
+    "structure.notice.finished": "Prueba de estructura terminada.",
+    "structure.notice.impossible_by_interval": (
+        "La prueba de estructura periódica no es posible con la configuración {config}. El motivo"
+        " lo indica `vbkb structure` al ejecutarlo a mano."
+    ),
+    "structure.notice.volume_out_of_reach": (
+        "Prueba de estructura no realizada: una de las unidades indicadas no está accesible o no"
+        " tiene contenido. Cuál es lo indica `vbkb structure` al ejecutarlo a mano."
+    ),
     "structure.notice.no_volume": (
         "Prueba de estructura imposible: en la configuración ({config}) falta una fuente de datos"
         " con unidad. Introduce ambas."
@@ -1436,6 +1687,10 @@ TEXTS: dict[str, str] = {
         "Prueba de estructura antes de la primera importación: ¿qué faltaría? Solo lee nombres, no "
         "cambia nada."
     ),
+    "cli.permissions.help": (
+        "Comprobación de permisos: ¿quién puede abrir carpetas y memorias, y lee un área carpetas"
+        " ajenas? No cambia nada."
+    ),
     "cli.check.help": (
         "Comprobar configuración, complementos, conector de IA, programas y ubicaciones; no cambia "
         "nada."
@@ -1826,6 +2081,17 @@ TEXTS: dict[str, str] = {
         "Cuenta la palabra entera; con * al final, también toda palabra que empiece así. Aun así "
         "se lee todo lo que no está excluido."
     ),
+    "config.structure.check_enabled": (
+        "El equipo de escaneo repite por sí solo la prueba de estructura con el intervalo fijado. "
+        "Lee todos los nombres de archivos y carpetas hasta el último nivel, y eso tarda mucho en "
+        "un servidor de archivos grande. A mano siempre puedes hacer la prueba, aunque esto esté "
+        "desactivado."
+    ),
+    "config.structure.check_every_days": (
+        "La prueba de estructura se repite cuando el informe más reciente tiene esta cantidad de "
+        "días. Elige mejor un intervalo largo: en un servidor de archivos grande la prueba tarda "
+        "mucho."
+    ),
     "config.times.quiet_window_start": (
         "Desde esta hora (0–23) se hace el trabajo pesado en funcionamiento continuo. En el modo "
         "de ahorro de energía, las horas de despertar de la noche la siguen mientras los casos "
@@ -1924,6 +2190,16 @@ TEXTS: dict[str, str] = {
     "config.reconcile.old_starting_at_days": (
         "Los hallazgos de conciliación con tantos días de antigüedad se muestran plegados en la "
         "página de inicio."
+    ),
+    "config.permissions.check_enabled": (
+        "El equipo de escaneo compara periódicamente quién puede abrir las carpetas y las memorias "
+        "de las áreas, y avisa de las diferencias. No cambia ningún permiso. Basta con activarlo "
+        "en un área: siempre se comprueban todas. A mano siempre puedes hacer la comprobación, "
+        "aunque esto esté desactivado."
+    ),
+    "config.permissions.check_every_days": (
+        "La comprobación de permisos se repite cuando el informe más reciente tiene esta cantidad "
+        "de días; 1 = cada día. Si está activada en varias áreas, vale el intervalo más corto."
     ),
     "config.suspicion.last": (
         "Se tienen en cuenta tantos de los últimos intentos de lectura, sea cuando sea; mientras "
@@ -2825,10 +3101,14 @@ TEXTS: dict[str, str] = {
         "La prueba de estructura comprueba, por los nombres de las carpetas, si tu forma de "
         "archivar encaja con las fuentes de datos. Una palabra solo cuenta como palabra entera; "
         "con * al final cuenta también el comienzo de una palabra: «factura*» coincide también "
-        "con «facturación»."
+        "con «facturación». Si quieres, la prueba se repite cada cierto número de días; a mano "
+        "siempre puedes hacerla."
     ),
     "admin.label.structure.office_words": "Carpetas de oficina",
     "admin.label.structure.template_words": "Carpetas de plantilla",
+    "admin.label.structure.check_enabled": "Comprobar periódicamente",
+    "admin.label.structure.check_every_days": "Repetir después de",
+    "admin.unit.structure.check_every_days": "días",
     # Page reading
     "admin.page.reading.title": "Lectura",
     "admin.page.reading.intro": (
@@ -3225,6 +3505,15 @@ TEXTS: dict[str, str] = {
     "admin.unit.reconcile.report_keep": "elementos",
     "admin.label.reconcile.old_starting_at_days": "Plegar los hallazgos después de",
     "admin.unit.reconcile.old_starting_at_days": "días",
+    "admin.section.machine.permissions.title": "Comprobación de permisos",
+    "admin.section.machine.permissions.text": (
+        "El equipo de escaneo compara quién puede abrir las carpetas y las memorias de las áreas, "
+        "y avisa de las diferencias. No cambia ningún permiso. A mano siempre puedes hacer la "
+        "comprobación; para que se haga periódicamente, basta con activarla en un área."
+    ),
+    "admin.label.permissions.check_enabled": "Comprobar periódicamente",
+    "admin.label.permissions.check_every_days": "Repetir después de",
+    "admin.unit.permissions.check_every_days": "días",
     "admin.section.machine.admin.title": "Administración",
     "admin.section.machine.admin.text": (
         "Esta interfaz solo funciona mientras hace falta. Si ya no la usa nadie, se cierra pasado "

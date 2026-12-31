@@ -199,11 +199,25 @@ def test_only_the_filter_text_is_marked_as_long():
     assert found == ["dossier.findings_filter"]
 
 
-def test_words_of_the_structure_check_have_their_own_section():
+def test_structure_check_has_its_own_section():
     section = _section("sources", "structure")
     assert [field.key for field in section.fields] == [
         "structure.office_words",
         "structure.template_words",
+        "structure.check_enabled",
+        "structure.check_every_days",
+    ]
+    assert not section.advanced and not any(field.advanced for field in section.fields)
+
+
+def test_check_of_the_permissions_has_its_own_section_after_the_reconcile():
+    (page,) = [page for page in pages.PAGES if page.name == "machine"]
+    names = [section.name for section in page.sections]
+    assert names[names.index("reconcile") + 1] == "permissions"
+    section = _section("machine", "permissions")
+    assert [field.key for field in section.fields] == [
+        "permissions.check_enabled",
+        "permissions.check_every_days",
     ]
     assert not section.advanced and not any(field.advanced for field in section.fields)
 

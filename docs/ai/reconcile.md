@@ -1,15 +1,16 @@
-# Night reconciliation, overall check and structure test
+# The checks: night reconciliation, overall check, structure test, permissions check
 
 ## Purpose
 
-Four related checks, all of which only report:
+Five related checks, all of which only report:
 
 | Check | What it answers | Code |
 |---|---|---|
 | Night reconciliation (`vbkb reconcile`) | Do the folders on the file-store volumes and the dossiers in the memory still match? Where does every folder and loose file on the volumes belong (the account)? Plus everything `vbkb check` reports. Writes a Markdown report and the start-page file `_reconcile.js`. | `vbkb/flows/reconcile.py`, `vbkb/rules/reconcile_rule.py`, `vbkb/rules/account_rule.py`, `vbkb/render/reconcile_report.py` |
 | Overall check (`vbkb check`) | Is this machine's config consistent and is everything it names present and working (programs, OCR languages, locations, exclusions, volumes that overlap or share a name, add-ons, AI connector)? | `vbkb/tasks/overall_check.py`, `vbkb/config/self_check.py` |
 | Start check | Are memory, work folder, log folder, ledger (and optionally the volumes) reachable/writable before a round reads anything? | `vbkb/tasks/start_check.py` |
-| Structure test (`vbkb structure`) | Before the first ingest: what would be missing or be read wrongly, judged by the names of folders and files alone? See [Structure test](#structure-test). | `vbkb/flows/structure_check.py`, `vbkb/rules/structure_pattern.py`, `vbkb/render/structure_report.py`, `vbkb/storage/structure_folder.py` |
+| Structure test (`vbkb structure`) | Before the first ingest, and later at an interval if switched on: what would be missing or be read wrongly, judged by the names of folders and files alone? See [Structure test](#structure-test). | `vbkb/flows/structure_check.py`, `vbkb/rules/structure_pattern.py`, `vbkb/render/structure_report.py`, `vbkb/storage/structure_folder.py` |
+| Permissions check (`vbkb permissions`) | Who can open a memory although they may not open the original? Do the areas of this scan computer keep apart? See [Permissions check](#permissions-check). | `vbkb/flows/permissions.py`, `vbkb/tasks/permissions_check.py`, `vbkb/rules/area_overlap.py`, `vbkb/base/access_rights.py`, `vbkb/render/permissions_text.py`, `vbkb/storage/permissions_folder.py` |
 
 The start check is also used by every round (service, ingest by hand, AI round); see [service.md](service.md), [ingest.md](ingest.md), [ai-round.md](ai-round.md).
 
@@ -19,17 +20,21 @@ The start check is also used by every round (service, ingest by hand, AI round);
 |---|---|---|
 | `vbkb reconcile [--config FILE]` | `vbkb/cli/__init__.py::reconcile_launch` → `vbkb/flows/reconcile.py::running(config, load=ai_connector)` | 0 = `Outcome.FINISHED` (report written, even if parts were "not checked"); 1 = `IMPOSSIBLE` or `FAILED`; 2 = argument error |
 | `vbkb check [FILE]` | `vbkb/cli/__init__.py::config_check` → `_check` → `vbkb/tasks/overall_check.py::check(config, ai_load=ai_connector)` (wrapped in `_attempt`, which turns `RunImpossible` into output via `run.impossible_text`). `vbkb set` runs the same `_check` after writing a value. | 0 = no findings (prints `cli.check.ok`); 1 = findings (one line each `<severity>: <text>`, then `cli.check.count`) or config impossible; 2 = argument error |
-| `vbkb structure [--report FILE] [--config FILE]` | `vbkb/cli/__init__.py::structure_launch` → `vbkb/flows/structure_check.py::running(config, report)` | 0 = `Outcome.FINISHED` (the test ran, whatever it found); 1 = `IMPOSSIBLE`; 2 = argument error |
+| `vbkb structure [--report FILE \| --when-due] [--config FILE]` | `vbkb/cli/__init__.py::structure_launch` → `vbkb/flows/structure_check.py::running(config, report, when_due=…)` | 0 = `Outcome.FINISHED` (the test ran, whatever it found) or `NOT_DUE`; 1 = `IMPOSSIBLE`; 2 = argument error |
+| `vbkb permissions [--when-due] [--config FILE …]` | `vbkb/cli/__init__.py::permissions_launch` → `vbkb/flows/permissions.py::running(configs, when_due=…, ai_load=…)` | 0 = `Outcome.FINISHED` (whatever it found) or `NOT_DUE`; 1 = `IMPOSSIBLE`; 2 = argument error |
 | Start check | `vbkb/tasks/start_check.py::check(location, volumes=True)` → tuple of lines; `require(...)` raises `start_check.Failed` (a `domain.RunImpossible`); `volume_lines(location)` gives only the lines of the volumes | — |
 
 Callers of the start check: `overall_check._locations` (lines become `Severity.FAULT`), `flows/run.py` (`require`; `volume_lines` in a sweep), `flows/service.py` (`check`, result in `Round.start_check`), `flows/ai_round.py` and `tasks/dossier_refill.py` (`check(..., volumes=False)`), `cli/__init__.py` (`require`).
 
 ### Process
 
+The night reconciliation has a task of its own, described here; the regular structure test and permissions check have one each, see [Regular checks](#regular-checks).
+
 `vbkb reconcile` is a separate OS process started by the OS scheduler, once a day:
 
 - Windows (`vbkb_setup.ps1`): scheduled task `vbkb-reconcile`, daily at `-ReconcileAt` (default `04:30`), `MultipleInstances IgnoreNew`, no time limit, runs `vbkb.cmd reconcile`. Start log `_reconcile.log` in the log directory (passed as env `VBKB_LOG_FILE`). Unlike service and AI process it does **not** wait for the memory (`Wait-ForMemory` is skipped for `Reconcile`).
 - Linux (`vbkb_setup.sh`): `vbkb-reconcile.service` + `vbkb-reconcile.timer`, `OnCalendar=*-*-* <RECONCILE_AT>` (default `04:30`), `Persistent=true`; log `_reconcile.log`.
+- A further area has its own, `vbkb-reconcile-<Area>` ([service.md](service.md#areas)).
 
 The reconciliation takes **no lock**; the scheduler's "no second instance" is the only guard (module docstring of `flows/reconcile.py`). Once the settings are loaded it keeps the computer awake until it ends (`processes.awake_held`); if that fails, it logs a warning and runs without. An update run of the setup keeps the time of the present task unless a time is given.
 
@@ -185,7 +190,7 @@ Line format: `"<What>: <nicht erreichbar|lässt sich nicht beschreiben> (<path>)
 
 ## Structure test
 
-`vbkb structure` tells from the names of folders and files what an ingest with this config would miss or read wrongly. It is meant for the setup, before the first ingest, and for later changes to the filing or to `storage.sources`. It is started by hand and only reports: it changes neither the file server nor the config nor the memory. Ingest does not use it, nothing depends on its result; with the night reconciliation it shares the pots of `account_rule`. The skill `vbkb-setup` describes how its findings are settled with the administrator.
+`vbkb structure` tells from the names of folders and files what an ingest with this config would miss or read wrongly. It is meant for the setup, before the first ingest, and for later changes to the filing or to `storage.sources`. It is started by hand, or at an interval ([Regular checks](#regular-checks)), and only reports: it changes neither the file server nor the config nor the memory. Ingest does not use it, nothing depends on its result; with the night reconciliation it shares the pots of `account_rule`. The skill `vbkb-setup` describes how its findings are settled with the administrator.
 
 ### Flow
 
@@ -234,6 +239,106 @@ Findings of the account have `part: account` (calculated), those of the comparis
 - Files in excluded folders are not counted, only the folders.
 - Where the cases have no common subfolders it notices misplaced folders less well; the short report says so.
 
+## Permissions check
+
+`vbkb permissions` compares who may open the memory with who may open the originals, and checks that the areas of this scan computer (each with its own config, [service.md](service.md#areas)) keep apart. It only reads permissions and changes nothing. **It never says "safe":** the best result is "nothing found". Useful with a single area too, because of question 3.
+
+By hand it always runs. Name every area, `vbkb permissions --config <first> --config <second>`; without `--config` it is the one config in the usual place, and overlaps with other areas stay unseen. The regular one finds the configs of all areas by itself. It answers for the account it runs under, so start it as the scan user.
+
+### The three questions
+
+1. **Does the scan user get there?** It reads every volume (refused = violation) and may write into memory, work folder, log folder and, if set, the folder for old logs (`machine.log_archive`) (not writable = violation, also a mount with `ro`). On any other mount under Linux writing cannot be determined.
+2. **Does every folder end up in the right memory?** Each area against each. Violations: a volume also reads a volume of another area, or a memory, work, log, old logs or exchange folder (its own too), directly or through a link; a volume lies in such a folder; two areas share one of these places, or one lies in the other; uploads from the road can go into a folder of another area. `exclude` and `storage.blocklist` count: what they leave out is not read. For uploads a lock does not count while `mobile_upload.blocked_folders` is on (the default).
+3. **Can the memory be opened only by those who may open the original?** The accounts and groups entered at the memory against those at each volume and each folder below it. Work folder, log folder, the folder for old logs if set, and the session records of the AI hold whole texts or names, so nobody but the scan user should get in there. If the exchange folder has a place of its own (`machine.exchange`, "Inbox" in the report), it is compared with the memory: its findings come from the dossiers, so only those who may open the memory should get in. Whether the workplaces may write there is not checked.
+
+Left out of question 3 are the system, administrators, domain administrators, the creator owner, under Linux root, and the scan user itself: they get in anyway. "Everyone", "authenticated users" and "users" cover single accounts.
+
+**Below a volume** a folder is looked at only if its permissions differ from those of the folder above. The memory exists: it is reported if somebody gets into the memory but not into this folder, otherwise it is not mentioned. The memory does not exist yet: every such folder is listed under "The permissions change here" with those who may open it, as a basis for the decision whether it belongs in this memory. That list is no violation. Excluded folders are not entered, since their content does not reach the memory.
+
+### Every result
+
+| Result | Meaning | What to do |
+|---|---|---|
+| Violation | somebody gets at something they should not, or the scan user does not get where it must | settle it before reading in: what has been read stays in the memory |
+| nothing found | the entries fit. Groups are not resolved, so it is no proof | let an uninvolved user try to open folder and memory |
+| not checkable | it could not be found out from here; the reason stands behind it | check it by hand, table below |
+| not read in | the scan user may not open this subfolder. Its content is missing from the memory, but its **name** can appear in `_Folder_Directory.txt` | fine if intended; if the name is confidential too, lock it in `storage.blocklist` |
+| other permissions than the folder above | only without a memory: an overview, not an error | decide per folder, then create the memory and check again |
+
+Sentences behind a violation: "Get into the memory, but may not open this folder: …" (the usual one), "Expressly refused here, but not at the memory: …" (a deny entry on the original), "Only the scan user should be able to open it, but these can too: …" (work, log, old logs or session folder), "Get into the inbox, but may not open the memory: …" and "Expressly refused at the memory, but not at the inbox: …" (exchange folder: give it the permissions of the memory, or empty `machine.exchange` so that it lies in the memory), "Also reads in: …", "Lies in: …", "Is the same folder as, lies in or contains: …" (question 2).
+
+### Subfolders with narrower permissions: the ways out
+
+1. **Exclude** the folder from reading in (`exclude`, `storage.blocklist`).
+2. Take the read permission there **from the scan user**. The content is then missing, the name can still appear.
+3. Share the **memory only with those** who may open everything that is read in.
+4. Move the content to a **main folder of its own with an area of its own**. This is the way for a whole department.
+
+The program does not turn a locked folder within a shared volume into an area: permissions for a single subfolder are easily overlooked and lost, a main folder of its own is not. After ways 1, 2 and 4, what was read earlier stays in the old memory, after moving (4) even whole dossiers with their full texts, because a vanished case is never cleaned up ([ingest.md](ingest.md)). So before moving: lock the folder in the config of that memory, let a sweep run (it removes full texts and search-only folders), delete the dossier folders by hand (page, `_Parts`, parties and notes stay otherwise), then search the memory, file contents too, for a case name and a word from a document. After way 2 alone the full texts stay as well, because an unreadable folder is not cleaned up. A case of which only a subfolder is locked keeps what the AI wrote from it, without a mark, and its files in `_Requests/findings` with `_done`. The administrator decides and changes the permissions; an AI only explains.
+
+### Every reason for "not checkable"
+
+"On the server" means: under Windows the properties of the folder, tab "Security", "Advanced", there also "Effective access" for one user; on a NAS the permissions of the shared folder in its own administration; on a Linux server `getfacl <folder>`.
+
+| Reason (text key under `permissions.reason.`) | Why | How to check it |
+|---|---|---|
+| no volumes entered (`no_volumes`) | `machine.volumes` is empty | enter the volumes, run it again |
+| no data source for the type (`no_source`) | the volume has no entry of its type in `storage.sources`, so it is not read in | add the source, or take the volume out |
+| folder does not exist or is not reachable (`missing`, `rights.no_folder`) | wrong path, server off, share not mounted, drive letter unknown to the scan user; for the session records of the AI: no session has run yet | open the path as the scan user; session records: check again after the first AI run |
+| does not exist yet (`missing_created`) | work or log folder before the first run, folder for old logs before the first full log | create it with permissions for the scan user only, run it again |
+| `machine.log_archive` is not a complete path (text key `check.path_incomplete`) | relative, or with `~`; the program would put old logs relative to its current folder | enter it with drive or root, or empty it (then old logs lie in the log folder), run it again |
+| volume is empty (`empty`, `only_by_name`) | an unmounted share looks like an empty folder; only the paths were compared | Linux `findmnt <path>`; mount it, run it again |
+| folder cannot be read (`error`), permissions could not be read (`rights.error`) | an error of the system, quoted | open the folder as the scan user; often it is the network |
+| writing cannot be determined (`write_mount`, `write_unknown`) | on a mount the server decides | as the scan user create an empty file there and remove it again |
+| overlap could not be determined (`reads_unknown`, `shares_unknown`, `link_unknown`) | one of the two folders is missing, empty or shows no identifier, or a link leads nowhere | compare where both really lie on the server; make them reachable, run it again |
+| uploads could not be determined (`upload_unknown`) | an add-on that is switched on does not run, so its settings are unknown, or one of the folders is not reachable | `vbkb check` names a broken add-on; settle it, run it again |
+| AI connector not loaded (`no_connector`), or it does not name its session records (`sessions_not_named`) | the place of the records is not known; always so with opencode | look up that only the scan user gets into the data folder of the AI program (opencode: `~/.local/share/opencode`, or below `XDG_DATA_HOME`) |
+| scan user cannot be recognized (`own_user_hidden`) | on a share under Linux only identifiers (SID) are visible, not whose they are | on the server: is the listed account the scan user? Then it is in order |
+| a folder above does not let everyone pass (`private_closed_above`, `original_closed_above`, `memory_closed_above`, `exchange.closed_above`) | Linux: a closed folder further up can keep people out although the folder itself is open | `namei -l <path>` shows every level; try it as one of the users |
+| permissions of the memory could not be read (`memory_rights`), folders below not checked (`not_single`) | without them there is nothing to compare; the reason stands behind it | settle that reason, or compare memory and original on the server |
+| the memory does not exist yet (`no_memory_yet`) | nothing to compare | create it empty, set its permissions, run it again |
+| entry for the owner of the folder (`permissions.reason.doubt.owner`) | the entry "OWNER RIGHTS" applies to whoever owns the folder | look up the owner on the server |
+| different kinds of accounts (`permissions.reason.doubt.kinds`, for the exchange folder `permissions.reason.exchange.doubt.kinds`) | one is local under Linux, the other on a server (memory and original, or exchange folder and memory): local users and server accounts have no common identifier | compare the people by hand, or put the memory on the same server |
+| a link (`junction`) | links are not followed for question 3; question 2 follows them | check the target of the link like a volume |
+| scan user may not read the permissions (`rights.refused`) | the right "Read permissions" is missing | on the server; or give the scan user this one right |
+| mount of another type (`rights.file_system`) | for example NFS, FUSE or ZFS: the permissions seen here are not all that applies | on the server |
+| `getcifsacl` is missing (`rights.no_program`) | the program belongs to the package `cifs-utils` | install the package, run it again |
+| the server gave no usable list (`rights.server_list`) | the NAS or the mount hands out no Windows permissions | on the server or NAS |
+| extended permission list (`rights.extended_list`) | the local Linux folder has a list besides owner, group and others | `getfacl <folder>` |
+| entries that are not evaluated (`rights.entry`) | special kinds of entries, for example with conditions | on the server |
+
+### The report
+
+- **Screen:** first "Violations: N." (with "Places where the permissions change: N." if any), then "Not checkable: N.", then every finding with memory, folder and reason, folders with the same name and reason together with at most three examples.
+- **File:** the same with every path: `<log_folder>/permissions/Permissions_<YYYY-MM-DD>.md`, further ones of the day with `_2`, `_3` …, in the log folder of the **first** config named. Nothing is overwritten or cleaned up. No file is written if that log folder is missing, lies in a memory or is read into one; the screen says so.
+- Folder and account names stand only there, never in the log.
+- **Duration:** one look at the permissions per folder; the report names the time per volume. On a share under Linux every folder starts `getcifsacl` once, so a large volume can take long.
+
+### What it cannot do
+
+- It compares permissions, not contents: what a memory has already read from a folder that is locked or moved by now stays there, and the result is still "nothing found".
+- It does not look at the config folder and the secrets file (`machine.secrets_file`). Both belong to the scan user only.
+- It checks folders, not the permissions of single files; of memory, work, log, old logs and exchange folder only the folder itself, not what lies in it.
+- It compares accounts and groups as entered and does not know who is a member of a group. If only a group stands at the memory and only its members one by one at the original, that is reported as a violation; compare it by hand. The same goes for the exchange folder against the memory. On a share under Linux this can hit the scan user itself, which is not recognized there: entered singly at the exchange folder, but only through a group at the memory.
+- At memory and exchange folder it does not see a refusal that is only passed on to the folders below and does not apply to the folder itself.
+- The permissions of the shares themselves are not considered, only those of the folders. For shares mounted under Linux it does not see either whether other local users of the scan computer get at the mount.
+- Whoever is an administrator on the scan computer sees everything, and so does the scan user: areas do not protect from them.
+
+## Regular checks
+
+Structure test and permissions check can repeat themselves. The setup always sets up their tasks; the config decides whether something happens (`structure.check_enabled`, `permissions.check_enabled`, both off by default).
+
+| | Structure test | Permissions check |
+|---|---|---|
+| Task / unit | `vbkb-structure`, per area `vbkb-structure-<Area>` | `vbkb-permissions`, one for all areas |
+| Runs daily at | 05:45, `vbkb structure --when-due` | 05:30, `vbkb permissions --when-due` with the config of every area that is set up |
+| Default interval | `structure.check_every_days` = 30 | `permissions.check_every_days` = 1 |
+| Start log | `_structure.log` in the log folder | `_permissions.log` in the log folder of the first area |
+
+- **Due** (`rules/due.py`): there is no report yet, or the date in the name of the newest one lies at least the interval back. A run by hand counts as well. The permissions check looks into the log folders of all areas; it is on if one area has it on, with the smallest interval of those.
+- **Output** is one line without names of folders on the file server, because it ends in a log: for permissions the counts ("Violations", "Not checkable") and the place of the report. Nobody is notified; look into the log or the report folder.
+- If a volume is not reachable or empty, for the permissions check also if the memory of an area does not exist or is not reachable, or if the report cannot be stored, it ends as impossible (exit 1) without a report, so it is due again the next day.
+
 ## Settings that steer it
 
 | Key | Default | Effect |
@@ -243,10 +348,13 @@ Findings of the account have `part: account` (calculated), those of the comparis
 | `dossier.web_folder` | `Web` | folder under memory for report and `_reconcile.js` |
 | `storage.sources` | — | types, number patterns, collection folders, `only_text`, `exclude`, `dossier_folder` |
 | `storage.blocklist` | — | locked folders (listed, not entered, NL-06) |
-| `machine.volumes` | — | volumes listed by the reconciliation, the start check and the structure test |
+| `machine.volumes` | — | volumes listed by the reconciliation, the start check, the structure test and the permissions check |
 | `machine.memory`, `machine.work_dir`, `machine.log_folder` | — | locations for start check, manifests, ledger; full report of the structure test in the work folder |
 | `read.ignore_file_names` | `thumbs.db` | files that count neither as loose files nor in the structure test |
 | `structure.office_words`, `structure.template_words` | by language | names of office and template folders for the structure test (`structure_pattern.Words`); see [config-and-addons.md](config-and-addons.md) |
+| `structure.check_enabled`, `structure.check_every_days` | `false`, 30 (min 1) | regular structure test |
+| `permissions.check_enabled`, `permissions.check_every_days` | `false`, 1 (min 1) | regular permissions check |
+| `mobile_upload.blocked_folders` | `true` | whether uploads from the road may go into locked folders; question 2 of the permissions check |
 | alert keys, `ai.connector`, `ai.quota` (default `budget`), add-on enable list | — | used by step 3/4 of the night and items 2, 5–7 of the overall check (`check(config, *, ai_load, quota_load, programs)`; the night passes only `ai_load`) |
 
 Setup-only: `-ReconcileAt` / `--reconcile-at` (time of day).
@@ -266,7 +374,12 @@ Setup-only: `-ReconcileAt` / `--reconcile-at` (time of day).
 | Deleting old reports fails | log only |
 | Structure test: no volume of a source, or no usable place for the full report | `IMPOSSIBLE` before anything is listed, exit 1 |
 | Structure test: folder or volume unreadable | named with its reason, verdict `not_checkable`, exit 0 |
-| Structure test: full report cannot be written at the end | short report with the reason, exit 0 |
+| Structure test: full report cannot be written at the end | short report with the reason, exit 0; with `--when-due` exit 1 |
+| Permissions check: one of the configs is unusable | `IMPOSSIBLE`, nothing is checked (half a comparison misleads), exit 1 |
+| Permissions check: folder or its permissions unreadable | "not checkable" with the reason, exit 0 |
+| Permissions check: report cannot be stored | on the screen only, exit 0; with `--when-due` exit 1 |
+| Either with `--when-due`: volume not reachable or empty | `IMPOSSIBLE`, no report, exit 1 |
+| Permissions check with `--when-due`: memory of an area missing or not reachable | `IMPOSSIBLE`, no report, exit 1; by hand the overview without a memory |
 
 ## Where to change what
 
@@ -277,7 +390,7 @@ Setup-only: `-ReconcileAt` / `--reconcile-at` (time of day).
 | `vbkb/rules/account_rule.py` | pots of the account, for the reconciliation and the structure test |
 | `vbkb/render/reconcile_report.py` | report Markdown, `_reconcile.js` format, `previous`, `carry_forward` |
 | `vbkb/storage/web_folder.py` | file names/paths, `reconcile_write`, `reconcile_keep` |
-| `vbkb/render/wording/{de,en,en_gb,es}.py` | `reconcile.*`, `check.*`, `start_check.*`, `structure.*`, `cli.check.*` texts |
+| `vbkb/render/wording/{de,en,en_gb,es}.py` | `reconcile.*`, `check.*`, `start_check.*`, `structure.*`, `permissions.*`, `cli.check.*` texts |
 | `vbkb/tasks/overall_check.py` | order and content of `vbkb check` |
 | `vbkb/config/self_check.py` | config-consistency warnings |
 | `vbkb/tasks/start_check.py` | location checks and write probe |
@@ -285,9 +398,16 @@ Setup-only: `-ReconcileAt` / `--reconcile-at` (time of day).
 | `vbkb/rules/structure_pattern.py` | account with all files, learned pattern, all findings with kind and weight |
 | `vbkb/render/structure_report.py` | verdict, short and full report |
 | `vbkb/storage/structure_folder.py` | name and writing of the full report |
-| `vbkb/cli/__init__.py` | `reconcile_launch`, `config_check`, `_check`, `structure_launch`, exit codes |
-| `vbkb/config/registry.py` | `reconcile.*` and `structure.*` defaults |
-| `vbkb_setup.ps1`, `vbkb_setup.sh` | scheduling of the night run |
+| `vbkb/flows/permissions.py` | flow of the permissions check, place of the report, interval over all areas |
+| `vbkb/tasks/permissions_check.py` | the three questions, reasons |
+| `vbkb/rules/area_overlap.py` | what a volume reads of another folder (`reach`), memory against original (`compared`), whether permissions change (`differs`) |
+| `vbkb/base/access_rights.py` | reading the permissions per system, who is left out, obstacles |
+| `vbkb/render/permissions_text.py` | verdicts, counts, short and full report |
+| `vbkb/storage/permissions_folder.py` | name and writing of the report, day of the newest one |
+| `vbkb/rules/due.py` | when a regular check is due |
+| `vbkb/cli/__init__.py` | `reconcile_launch`, `config_check`, `_check`, `structure_launch`, `permissions_launch`, exit codes |
+| `vbkb/config/registry.py` | `reconcile.*`, `structure.*` and `permissions.*` defaults |
+| `vbkb_setup.ps1`, `vbkb_setup.sh` | scheduling of the night run and the regular checks |
 
 New check: add identifier to `_CATALOG`, emit via `_Check.notify`, add `reconcile.sentence.<name>` and `reconcile.fix.<name>` in every wording file.
 

@@ -51,6 +51,8 @@ Every setting with its default and explanation: the core first, then the fields 
 |---|---|---|
 | `structure.office_words` | `["template", "templates", "office", "staff", "admin", "archive", "misc", "holiday", "holidays", "test"]` | List of texts. Only for the structure check: it reports folders with these words in their name. The whole word counts, with * at its end also every word that begins like this. Everything that is not excluded is still read. |
 | `structure.template_words` | `["template"]` | List of texts. Only for the structure check: it reports folders with these words in their name. The whole word counts, with * at its end also every word that begins like this. Everything that is not excluded is still read. |
+| `structure.check_enabled` | `false` | Switch (true or false). The scan computer repeats the structure check by itself at the interval set. It reads all file and folder names down to the bottom, which takes long on a big file server. By hand the check always runs, even if this is off. |
+| `structure.check_every_days` | `30` | Whole number (at least 1). The structure check runs again when the newest report is this many days old. Better choose a large interval: on a big file server the check takes long. |
 
 ### `times`
 
@@ -82,6 +84,13 @@ Every setting with its default and explanation: the core first, then the fields 
 |---|---|---|
 | `reconcile.report_keep` | `14` | Whole number (at least 1). This many of the newest reconcile reports are kept; older ones are deleted. |
 | `reconcile.old_starting_at_days` | `30` | Whole number (at least 0). Reconcile findings that have existed for this many days are shown collapsed on the start page. |
+
+### `permissions`
+
+| Key | Default | Explanation |
+|---|---|---|
+| `permissions.check_enabled` | `false` | Switch (true or false). The scan computer compares regularly who may open the folders and the memories of the areas, and reports differences. It changes no permissions. Switching it on in one area is enough: the check always covers all areas. By hand it always runs, even if this is off. |
+| `permissions.check_every_days` | `1` | Whole number (at least 1). The permissions check runs again when the newest report is this many days old; 1 = every day. If several areas have switched it on, the smallest interval counts. |
 
 ### `suspicion`
 

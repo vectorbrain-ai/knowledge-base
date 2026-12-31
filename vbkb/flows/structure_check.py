@@ -1,7 +1,9 @@
 """Structure test: before the first reading in, tell from names alone what would be missing or be
 read wrongly.
 
-**Flow** (`running`, started by hand):
+**Flow** (`running`, started by hand; `when_due`: started every day by a task, then it ends at
+once if `structure.check_enabled` is off or the newest report in the work folder is younger than
+`structure.check_every_days`):
 
 1. Read the config. Data sources and volumes suffice; memory, work and log folder may be missing.
    Without a volume of a data source the test is impossible.
@@ -16,7 +18,10 @@ read wrongly.
    on a big file server.
 
 The full report is the only thing written, and nothing is remembered. Names of folders and files
-never go to the log, only into the two reports.
+never go to the log, only into the two reports. With `when_due` the short report is left out as
+well: the output of a task ends in a log. A volume out of reach then ends the test before step 2
+without a report, and a report that cannot be written makes it impossible: otherwise the check
+would rest for the whole interval, or fail unnoticed.
 """
 
 import contextlib
@@ -27,10 +32,10 @@ from collections.abc import Iterator
 from pathlib import Path, PurePath
 
 from vbkb import domain
-from vbkb.base import catalog, files, log
+from vbkb.base import catalog, clock, files, log, processes
 from vbkb.config import load, locations, settings
 from vbkb.render import structure_report, wording
-from vbkb.rules import name_rule, structure_pattern
+from vbkb.rules import due, name_rule, structure_pattern
 from vbkb.storage import file_store, structure_folder
 from vbkb.tasks import case_read, overall_check
 
@@ -45,36 +50,83 @@ class Outcome(enum.StrEnum):
     """How a structure test ended."""
 
     FINISHED = "finished"  # also if something was found or not readable
+    NOT_DUE = "not_due"  # only with `when_due`: switched off, or its turn is still to come
     IMPOSSIBLE = "impossible"  # config, data sources, volumes or a place for the report missing
 
 
 @_fixed
 class Result:
     """How the test ended. `notice` is for the screen: the short report and where the full one is,
-    or the sentence for `IMPOSSIBLE`. It names folders and must not go to the log."""
+    or the sentence for `NOT_DUE` and `IMPOSSIBLE`. It names folders and must not go to the log;
+    with `when_due` it is one line without any name from the data sources."""
 
     outcome: Outcome
     notice: str
     checked: structure_report.Checked | None = None
 
 
-def running(config: Path, report: Path | None = None) -> Result:
+def running(config: Path, report: Path | None = None, *, when_due: bool = False) -> Result:
     """A full structure test with the config at this location. `report`: the file for the full
-    report; without it, the report goes into the work folder."""
+    report; without it, the report goes into the work folder. `when_due`: only if the check is
+    switched on and due; the computer then stays awake until it has ended."""
+    if not when_due:
+        return _running(config, report, when_due=False)
+    try:
+        return _running(config, report, when_due=True)
+    except Exception as error:  # its text and the traceback can hold names
+        _log.error("[Structure] failed: %s", type(error).__name__)
+        return _impossible_by_interval(config)
+
+
+def _impossible_by_interval(config: Path) -> Result:
+    """Without the reason, which can quote names: by hand the test tells it."""
+    notice = wording.text("structure.notice.impossible_by_interval", config=config)
+    return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
+
+
+def _running(config: Path, report: Path | None, *, when_due: bool) -> Result:
     try:
         loaded = load.load(config)
         catalog.use(loaded.values["language"])
+        if when_due and not loaded.values["structure.check_enabled"]:
+            return Result(outcome=Outcome.NOT_DUE, notice=wording.text("structure.notice.off"))
         round_ = overall_check.round_unchecked(config, loaded)
         location = locations.compose(round_)
+    except domain.RunImpossible as error:
+        if when_due:
+            return _impossible_by_interval(config)
+        return Result(outcome=Outcome.IMPOSSIBLE, notice=str(error) or type(error).__name__)
+    try:
+        if when_due and (rest := _not_due(round_, location.work_dir)) is not None:
+            return Result(outcome=Outcome.NOT_DUE, notice=rest)
         if not any(source.volumes for source in location.sources):
             raise domain.RunImpossible(wording.text("structure.notice.no_volume", config=config))
         _require_place(report, round_, location)
     except domain.RunImpossible as error:
         return Result(outcome=Outcome.IMPOSSIBLE, notice=str(error) or type(error).__name__)
-    checked = _check(round_, location)
-    stored = _store(checked, report, location.work_dir)
-    notice = f"{structure_report.short(checked)}\n\n{stored}"
+    with processes.awake_held() if when_due else contextlib.nullcontext():
+        if when_due and any(_out_of_reach(volume, round_) for volume in _volumes(round_)):
+            notice = wording.text("structure.notice.volume_out_of_reach")
+            return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
+        checked = _check(round_, location)
+        written, stored = _store(checked, report, location.work_dir)
+    if when_due and not written:
+        return Result(outcome=Outcome.IMPOSSIBLE, notice=stored)
+    if when_due:
+        notice = f"{wording.text('structure.notice.finished')} {stored}"
+    else:
+        notice = f"{structure_report.short(checked)}\n\n{stored}"
     return Result(outcome=Outcome.FINISHED, notice=notice, checked=checked)
+
+
+def _not_due(round_: settings.Settings, work_dir: Path) -> str | None:
+    """The sentence why it is not the turn of the check yet; `None` if it is due."""
+    every_days = round_.value("structure.check_every_days")
+    today = clock.now().date()
+    last = structure_folder.newest(work_dir, today)
+    if last is None or due.due(last, today=today, every_days=every_days):
+        return None
+    return wording.text("structure.notice.not_due", last=last.isoformat(), days=every_days)
 
 
 # --- The full report ----------------------------------------------------------------------------
@@ -142,8 +194,11 @@ def _place(report: Path | None, work_dir: Path) -> Path:
     return work_dir / structure_folder.FOLDER if report is None else report
 
 
-def _store(checked: structure_report.Checked, report: Path | None, work_dir: Path) -> str:
-    """Writes the full report; the sentence that says where it is, or why there is none."""
+def _store(
+    checked: structure_report.Checked, report: Path | None, work_dir: Path
+) -> tuple[bool, str]:
+    """Writes the full report; whether that worked, and the sentence that says where it is, or why
+    there is none."""
     content = structure_report.full(checked)
     try:
         if report is None:
@@ -152,8 +207,9 @@ def _store(checked: structure_report.Checked, report: Path | None, work_dir: Pat
             file = structure_folder.write_to(report, content)
     except OSError as error:
         place, reason = _place(report, work_dir), log.error_text(error)
-        return wording.text("structure.notice.report_not_written", place=place, reason=reason)
-    return wording.text("structure.notice.report_written", file=file)
+        text = wording.text("structure.notice.report_not_written", place=place, reason=reason)
+        return False, text
+    return True, wording.text("structure.notice.report_written", file=file)
 
 
 # --- The test -----------------------------------------------------------------------------------
@@ -196,6 +252,30 @@ def _volumes(round_: settings.Settings) -> list[locations.Volume]:
     ]
 
 
+def _out_of_reach(volume: locations.Volume, round_: settings.Settings) -> bool:
+    """Whether the volume would be named as not reachable; lists only its top."""
+    try:
+        root = next(file_store.names(volume.path, ignore=case_read.ignored(round_)))
+    except domain.Environment:
+        return True
+    return _without_content(root, volume, round_) is not None
+
+
+def _without_content(
+    root: file_store.NamesOf, volume: locations.Volume, round_: settings.Settings
+) -> str | None:
+    """Why a volume with these names at its top counts as not reachable; `None` if it has
+    content."""
+    if root.folder:
+        return None
+    source = name_rule.source_from(round_.value("storage.sources"), volume.type)
+    if source is not None and not source["only_text"]:
+        return wording.text("start_check.volume_without_folders")
+    if structure_pattern.loose_files(root.files):
+        return None
+    return wording.text("start_check.volume_empty")
+
+
 def _tree(volume: locations.Volume, round_: settings.Settings) -> structure_pattern.Tree:
     """The names of a volume; if it is not reachable, only its root with the reason."""
     checker = name_rule.checker(
@@ -204,8 +284,6 @@ def _tree(volume: locations.Volume, round_: settings.Settings) -> structure_patt
         round_.value("storage.sources"),
         round_.value("storage.blocklist"),
     )
-    source = name_rule.source_from(round_.value("storage.sources"), volume.type)
-    with_cases = source is not None and not source["only_text"]
     ignore = case_read.ignored(round_)
     try:
         root, *below = file_store.names(volume.path, ignore=ignore, excluded=checker)
@@ -213,11 +291,8 @@ def _tree(volume: locations.Volume, round_: settings.Settings) -> structure_patt
     except domain.Environment as error:
         root, below = file_store.NamesOf("", reason=log.error_text(error.__cause__ or error)), []
     else:
-        if not root.folder and with_cases:
-            reason = wording.text("start_check.volume_without_folders")
+        if (reason := _without_content(root, volume, round_)) is not None:
             root = file_store.NamesOf("", reason=reason)
-        elif not root.folder and not structure_pattern.loose_files(root.files):
-            root = file_store.NamesOf("", reason=wording.text("start_check.volume_empty"))
         elif locked:  # as in reading in: only the loose files are left out
             root = dataclasses.replace(root, files=())
     return structure_pattern.Tree(_folder(entry) for entry in (root, *below))

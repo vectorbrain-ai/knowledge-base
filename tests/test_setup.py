@@ -24,13 +24,16 @@ import pytest
 from tests.environment import locations as test_locations
 from vbkb import cli
 from vbkb.base import locks, log
+from vbkb.config import locations
 from vbkb.flows import run, service
 from vbkb.rules import time_rule
 from vbkb.tasks import docs as docs_task
 
 CODE_FOLDER = Path(__file__).resolve().parent.parent
 SCRIPT = CODE_FOLDER / "vbkb_setup.ps1"
-NAMES = ("vbkb-service", "vbkb-ai", "vbkb-reconcile")
+NAMES = ("vbkb-service", "vbkb-ai", "vbkb-reconcile", "vbkb-structure", "vbkb-permissions")
+# The one task for the whole code folder, never with the name of an area.
+PERMISSIONS = "vbkb-permissions"
 # Names up to 0.8.0; -Setup and -Remove take tasks of these names out.
 OLD_NAMES = ("Wissensdatenbank Dauerbetrieb", "Wissensdatenbank KI", "Wissensdatenbank Abgleich")
 
@@ -90,38 +93,49 @@ function global:Save-Bench([string]$Line) {
 function global:Get-ScheduledTask {
     [CmdletBinding()] param([string[]]$TaskName)
     Read-Bench
-    foreach ($n in $TaskName) { if ($global:Tasks.Contains($n)) { $global:Tasks[$n] } }
+    foreach ($n in $TaskName) { $global:Tasks.Values | Where-Object { $_.TaskName -like $n } }
 }
 function global:Export-ScheduledTask {
     [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
     Read-Bench
     ConvertTo-Json -Depth 6 -Compress -InputObject $global:Tasks[$TaskName]
 }
+function global:Set-BenchState($Task) {
+    # A task that does not run.
+    $Task.State = $(if ($Task.Settings.Enabled) { 'Ready' } else { 'Disabled' })
+}
 function global:Disable-ScheduledTask {
+    # Like the real one: a program that runs goes on, and the task stays 'Running' until it ends.
     [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
     Read-Bench
-    $global:Tasks[$TaskName].State = 'Disabled'
+    $task = $global:Tasks[$TaskName]
+    $task.Settings.Enabled = $false
+    if ($task.State -ne 'Running') { Set-BenchState $task }
     Save-Bench "disable $TaskName"
 }
 function global:Enable-ScheduledTask {
     [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
     Read-Bench
-    $global:Tasks[$TaskName].State = 'Ready'
+    $task = $global:Tasks[$TaskName]
+    $task.Settings.Enabled = $true
+    if ($task.State -ne 'Running') { Set-BenchState $task }
     Save-Bench "enable $TaskName"
 }
 function global:Stop-ScheduledTask {
     # Only the first process of the task ends: the worst case of the real command.
     [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
     Read-Bench
+    Set-BenchState $global:Tasks[$TaskName]
     Save-Bench "stop $TaskName"
-    if ($TaskName -eq 'vbkb-service' -and $env:STAND_IN_CONHOST) {
-        Stop-Process -Id $env:STAND_IN_CONHOST -Force
+    foreach ($pair in ("$env:STAND_IN_CONHOST" -split ' ')) {
+        $name, $id = $pair -split '='
+        if ($id -and $TaskName -eq $name) { Stop-Process -Id $id -Force }
     }
 }
 function global:Start-ScheduledTask {
     [CmdletBinding()] param([string]$TaskName, [string]$TaskPath)
     Read-Bench
-    if ($global:Tasks[$TaskName].State -eq 'Disabled') { throw "$TaskName is disabled" }
+    if (-not $global:Tasks[$TaskName].Settings.Enabled) { throw "$TaskName is disabled" }
     $global:Tasks[$TaskName].State = 'Running'
     Save-Bench "start $TaskName"
 }
@@ -161,14 +175,15 @@ function global:Register-ScheduledTask {
     Read-Bench
     if ($Xml) {
         $task = $Xml | ConvertFrom-Json
-        if ($task.State -eq 'Running') { $task.State = 'Ready' }
+        Set-BenchState $task
         $global:Tasks[$TaskName] = $task
         Save-Bench "restore $TaskName"
         return
     }
     $global:Tasks[$TaskName] = [pscustomobject]@{ TaskName = $TaskName; TaskPath = '\'
-        State = $(if ($Settings.Enabled) { 'Ready' } else { 'Disabled' })
+        State = ''; Settings = $Settings
         Actions = @($Action); Triggers = @($Trigger) }
+    Set-BenchState $global:Tasks[$TaskName]
     Save-Bench "register $TaskName enabled=$($Settings.Enabled)"
 }
 function global:Start-Process {
@@ -198,12 +213,13 @@ $harmless = @(
     'Out-Null', 'Pop-Location', 'Push-Location', 'Remove-Item', 'Rename-Item', 'Select-Object',
     'Sort-Object', 'Split-Path', 'Start-Sleep', 'Test-Path', 'Where-Object', 'Write-Output', 'git')
 $harmlessTypes = @('Console', 'Convert', 'Globalization.CultureInfo', 'int', 'IntPtr', 'IO.File',
-    'math', 'regex', 'string', 'VbkbSetup.Console')
+    'IO.Path', 'math', 'regex', 'string', 'VbkbSetup.Console')
 # As a cast or for a parameter: only plain values, never a way to a class of the system.
 $harmlessCasts = @('bool', 'int', 'long', 'string', 'string[]', 'switch', 'void')
 # Every method the script calls. Kill, Start, Create and the like are not here on purpose.
-$harmlessMethods = @('Abs', 'AttachConsole', 'Contains', 'ContainsKey', 'Dispose', 'FreeConsole',
-    'GenerateConsoleCtrlEvent', 'Matches', 'Min', 'Open', 'PadLeft', 'ReadByte', 'ReadToEnd',
+$harmlessMethods = @('Abs', 'AttachConsole', 'Clone', 'Contains', 'ContainsKey', 'Dispose',
+    'FreeConsole', 'GenerateConsoleCtrlEvent', 'GetFullPath', 'Matches', 'Min', 'Open',
+    'PadLeft', 'ReadByte', 'ReadToEnd',
     'Seek', 'SetConsoleCtrlHandler', 'Split', 'StartsWith', 'Substring', 'ToInt32',
     'ToLowerInvariant', 'ToString', 'Trim', 'TrimEnd', 'WaitForExit', 'WriteLine')
 # The one Add-Type of the script, line by line: only the console calls of Windows.
@@ -344,14 +360,16 @@ exit $LASTEXITCODE
 
 # Stands for powercfg, which the script only reads: it notes every call and answers with the
 # reading of the wake timers (`STAND_IN_RTC_AC`, `STAND_IN_RTC_DC`, hexadecimal) and the sleep
-# states (`STAND_IN_S0` set: Modern Standby); `STAND_IN_POWER_CODE` makes it fail.
+# states (`STAND_IN_S0` set: Modern Standby), `STAND_IN_TIMER` is the task of a
+# wake timer; `STAND_IN_POWER_CODE` makes it fail.
 POWER_STAND_IN = """\
 @echo off
 echo %*>>"%POWER_LOG%"
 if defined STAND_IN_POWER_CODE exit /b %STAND_IN_POWER_CODE%
 if /i "%~1"=="/query" goto query
 if /i "%~1"=="/a" goto states
-echo There are no active wake timers in the system.
+if defined STAND_IN_TIMER echo Reason: Windows will execute 'NT TASK\\%STAND_IN_TIMER%'.
+if not defined STAND_IN_TIMER echo There are no active wake timers in the system.
 exit /b 0
 :query
 echo     GUID Alias: RTCWAKE
@@ -373,20 +391,32 @@ exit /b 0
 """
 
 
-def _task(name: str, state: str, code: Path = CODE_FOLDER) -> dict:
-    """A task as the stand-in of the Task Scheduler knows it."""
+PLACE = "C:\\my place\\config.json"
+# For `_task`: switched off while its program ran. The Task Scheduler says `Running` until the end.
+OFF_BUT_RUNNING = "Running, switched off"
+
+
+def _task(
+    name: str,
+    state: str,
+    code: Path = CODE_FOLDER,
+    config: str | Path | None = PLACE,
+    at: str = "03:15",
+) -> dict:
+    """A task as the stand-in of the Task Scheduler knows it; without `config` it names none."""
+    passed = "" if config is None or name == PERMISSIONS else f' -Config "{config}"'
     return {
         "TaskName": name,
         "TaskPath": "\\",
-        "State": state,
+        "State": "Running" if state == OFF_BUT_RUNNING else state,
+        "Settings": {"Enabled": state not in ("Disabled", OFF_BUT_RUNNING)},
         "Actions": [
             {
-                "Arguments": f'-File "{code / SCRIPT.name}" -Run X '
-                '-Config "C:\\my place\\config.json"',
+                "Arguments": f'-File "{code / SCRIPT.name}" -Run X{passed}',
                 "WorkingDirectory": "",
             }
         ],
-        "Triggers": [{"StartBoundary": "2026-01-01T03:15:00"}],
+        "Triggers": [{"StartBoundary": f"2026-01-01T{at}:00"}],
     }
 
 
@@ -703,7 +733,7 @@ def test_the_way_back_names_the_switches_of_the_script():
 
 
 @only_windows
-def test_without_switch_it_shows_the_three_tasks_and_changes_nothing(location):
+def test_without_switch_it_shows_the_tasks_and_changes_nothing(location):
     result = _script("-Config", str(location.config))
 
     output = _output(result)
@@ -719,6 +749,14 @@ def test_without_switch_it_shows_the_three_tasks_and_changes_nothing(location):
     assert "vbkb.cmd service" in output
     assert "vbkb.cmd ai-run" in output
     assert "vbkb.cmd reconcile" in output
+    blocks = {block.split('"')[0]: block for block in output.split('Task "')[1:]}
+    assert "daily at 05:45" in blocks["vbkb-structure"]
+    assert "-Run Structure" in blocks["vbkb-structure"]
+    assert "vbkb.cmd structure --when-due" in blocks["vbkb-structure"]
+    assert "daily at 05:30" in blocks[PERMISSIONS]
+    assert "vbkb.cmd permissions --when-due" in blocks[PERMISSIONS]
+    # It looks the configs up at every start.
+    assert re.search(r"-Run Permissions\r?\n", blocks[PERMISSIONS])
     assert "Locations fine" in output
     assert "nothing changed" in output
     assert list(location.memory.iterdir()) == []
@@ -773,7 +811,7 @@ def test_setup_as_dry_run_a_second_time_renews_the_docs(location):
 
 
 @only_windows
-def test_removal_as_dry_run_names_the_three_and_removes_nothing(location):
+def test_removal_as_dry_run_names_the_tasks_and_removes_nothing(location):
     result = _script("-Remove", "-DryRun")
 
     output = _output(result)
@@ -859,7 +897,11 @@ def test_no_wake_task_if_never_waking(tmp_path):
     place = _wake_location(tmp_path, **times)
 
     result = _script(
-        "-Setup", "-DryRun", "-Config", str(place.config), tasks=(_task(WAKE, "Ready"),)
+        "-Setup",
+        "-DryRun",
+        "-Config",
+        str(place.config),
+        tasks=(_task(WAKE, "Ready", config=place.config),),
     )
 
     output = _output(result)
@@ -1674,6 +1716,7 @@ Add-Content -LiteralPath $env:STAND_IN_LOG -Encoding ascii -Value (
     "setup hold=$env:VBKB_SETUP_HOLD " + ($args -join '|'))
 Write-Output 'new setup says hello'
 if ($env:STAND_IN_WAITS -eq 'setup') { Start-Sleep -Seconds 60 }
+if ($env:STAND_IN_FAILS_FOR -and $args -contains $env:STAND_IN_FAILS_FOR) { exit 7 }
 exit [int]$env:STAND_IN_SETUP_CODE
 """
 
@@ -1727,6 +1770,7 @@ class _UpdateBench(_Bench):
         self.work = root / "work"
         self.uv_fails = root / "uv_fails"
         self.uv_fails_always = root / "uv_fails_always"
+        self.uv_fails_on_the_way_back = root / "uv_fails_on_the_way_back"
         self.work.mkdir()
         self.origin.mkdir()
         _git(self.origin, "init", "-q", "-b", "main")
@@ -1773,13 +1817,15 @@ class _UpdateBench(_Bench):
             f'if "%STAND_IN_WAITS%"=="uv" if not exist "{root / "waited"}" '
             f'(echo x>"{root / "waited"}" & ping -n 60 127.0.0.1 >nul)\n'
             f'if exist "{self.uv_fails_always}" exit /b 1\n'
+            f'if exist "{self.uv_fails_on_the_way_back}" '
+            f'(ren "{self.uv_fails_on_the_way_back}" {self.uv_fails_always.name} & exit /b 0)\n'
             'echo %*| findstr /c:"--extra half" >nul && if defined STAND_IN_NO_HALF exit /b 1\n'
             f'if not exist "{self.uv_fails}" exit /b 0\n'
             f'ren "{self.uv_fails}" uv_failed\n'
             "echo no route to the index 1>&2\n"
             "exit /b 1\n",
         )
-        self.set_tasks({name: "Running" for name in NAMES[:2]} | {NAMES[2]: "Ready"})
+        self.set_tasks(RUNNING_AGAIN)
 
     def commit(self, message: str, **files: str) -> str:
         for name, text in files.items():
@@ -1790,6 +1836,9 @@ class _UpdateBench(_Bench):
 
     def set_tasks(self, states: dict[str, str], code: Path | None = None) -> None:
         self.write_tasks([_task(name, state, code or self.code) for name, state in states.items()])
+
+    def uv_works_again(self) -> None:
+        self.uv_fails_always.rename(self.root / "uv_failed")
 
     def uv_calls(self) -> list[str]:
         return [call for call in self.calls() if call.startswith("uv ")]
@@ -1852,6 +1901,33 @@ class _UpdateBench(_Bench):
             process.kill()
             process.wait()
 
+    @contextmanager
+    def program_of_a_task(self, name: str, arguments: str = ""):
+        """The service as its task starts it, below a `conhost.exe` of its own, until it is up.
+        `arguments`: what follows -Run Service, with the quotes of the task."""
+        folder = self.root / f"program {name}"
+        folder.mkdir()
+        call = subprocess.list2cmdline(self.call(self.code / SCRIPT.name, "-Run", "Service"))
+        # A shell that ignores Ctrl+C hands that down; the Task Scheduler does not.
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+        task = subprocess.Popen(
+            f"conhost.exe --headless {call} {arguments}",
+            cwd=self.root,
+            env=self.environment(USERPROFILE=str(folder), STAND_IN_WORK=str(folder)),
+            creationflags=subprocess.CREATE_NEW_CONSOLE,
+            startupinfo=subprocess.STARTUPINFO(
+                dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE
+            ),
+        )
+        try:
+            until = time.monotonic() + 60
+            while not (folder / "up").exists():
+                assert time.monotonic() < until
+                time.sleep(0.2)
+            yield task
+        finally:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(task.pid)], capture_output=True)
+
     def output(self) -> str:
         return (self.root / "output.txt").read_text(encoding="utf-8", errors="replace")
 
@@ -1862,7 +1938,7 @@ def update_bench(tmp_path) -> _UpdateBench:
 
 
 ALL_OFF = "All tasks of vbkb are off, so vbkb stands still. -Setup switches them on"
-RUNNING_AGAIN = {"vbkb-service": "Running", "vbkb-ai": "Running", "vbkb-reconcile": "Ready"}
+RUNNING_AGAIN = dict.fromkeys(NAMES, "Ready") | dict.fromkeys(NAMES[:2], "Running")
 
 
 @only_windows
@@ -1876,19 +1952,15 @@ def test_update_to_a_commit(update_bench):
     assert update_bench.head() == update_bench.unreleased
     assert "new setup says hello" in output
     calls = update_bench.calls()
-    assert calls[:6] == [
-        "disable vbkb-service",
-        "disable vbkb-ai",
-        "disable vbkb-reconcile",
+    assert calls[:9] == [
+        *(f"disable {name}" for name in NAMES),
         "stop vbkb-service",
         "stop vbkb-ai",
         f"uv sync --frozen --extra telegram at {update_bench.unreleased}",
+        f"setup hold=1 -Setup|-ReconcileAt|03:15|-Config|{PLACE}",
     ]
-    assert calls[6] == "setup hold=1 -Setup|-ReconcileAt|03:15|-Config|C:\\my place\\config.json"
-    assert sorted(calls[7:]) == [
-        "enable vbkb-ai",
-        "enable vbkb-reconcile",
-        "enable vbkb-service",
+    assert sorted(calls[9:]) == [
+        *(f"enable {name}" for name in sorted(NAMES)),
         "start vbkb-ai",
         "start vbkb-service",
     ]
@@ -1943,17 +2015,14 @@ def test_update_to_the_present_commit_renews_the_setup(update_bench):
     assert update_bench.head() == update_bench.old
     assert update_bench.branch() == "main"
     calls = update_bench.calls()
-    assert calls[:8] == [
-        "disable vbkb-service",
-        "disable vbkb-ai",
-        "disable vbkb-reconcile",
+    assert calls[:12] == [
+        *(f"disable {name}" for name in NAMES),
         "stop vbkb-service",
         "stop vbkb-ai",
-        "register vbkb-service enabled=False",
-        "register vbkb-ai enabled=False",
-        "register vbkb-reconcile enabled=False",
+        *(f"register {name} enabled=False" for name in NAMES[:3]),
+        *(f"register {name} enabled=True" for name in NAMES[3:]),
     ]
-    assert not any(call.startswith(("uv ", "register")) for call in calls[8:])
+    assert not any(call.startswith(("uv ", "register")) for call in calls[12:])
     assert update_bench.states() == RUNNING_AGAIN
 
 
@@ -2101,6 +2170,67 @@ def test_update_leaves_a_task_off_that_was_off(update_bench):
 
 
 @only_windows
+@pytest.mark.parametrize("ends", ["updated", "setup fails", "uv fails", "still running"])
+def test_update_leaves_a_task_off_whose_program_still_ran(update_bench, ends):
+    """Switched off while the program ran: the task says `Running`, only its setting says off. It
+    is stopped for the update, but neither switched on nor started, on every way out."""
+    update_bench.set_tasks(
+        {"vbkb-service": "Running", "vbkb-ai": OFF_BUT_RUNNING, "vbkb-reconcile": "Ready"}
+    )
+    lock = None
+    if ends == "uv fails":
+        update_bench.uv_fails.touch()
+    elif ends == "still running":
+        lock = locks.take(update_bench.work / run.RUNNING / service.SERVICE_LOCK)
+        assert lock is not None
+
+    try:
+        result = update_bench.update(
+            *(("-WaitSeconds", "1") if lock else ()),
+            STAND_IN_SETUP_CODE="7" if ends == "setup fails" else "0",
+        )
+    finally:
+        if lock:
+            locks.release(lock)
+
+    output = _output(result)
+    assert result.returncode == (0 if ends == "updated" else 1), output
+    calls = update_bench.calls()
+    assert "stop vbkb-ai" in calls
+    assert not {"enable vbkb-ai", "start vbkb-ai"} & set(calls)
+    assert "Task stays off as before: vbkb-ai" in output
+    assert update_bench.states() == {
+        "vbkb-service": "Running",
+        "vbkb-ai": "Disabled",
+        "vbkb-reconcile": "Ready",
+    }
+
+
+@only_windows
+def test_a_task_off_whose_program_still_runs_is_named_and_does_not_stand_still(update_bench):
+    """The trial names it among those it would stop. While it runs, vbkb does not stand still."""
+    update_bench.set_tasks(dict.fromkeys(NAMES, "Disabled") | {"vbkb-service": OFF_BUT_RUNNING})
+
+    trial = update_bench.update("-DryRun")
+
+    assert trial.returncode == 0, _output(trial)
+    assert "stop the tasks (vbkb-service)" in _output(trial)
+
+    _git(update_bench.origin, "tag", "-d", "v0.8.10")
+    _git(update_bench.code, "tag", "-d", "v0.8.10")
+    nothing = update_bench.update()
+
+    assert nothing.returncode == 0, _output(nothing)
+    assert "nothing changed" in _output(nothing)
+    assert ALL_OFF not in _output(nothing)
+
+    done = update_bench.update("-Commit", update_bench.new)
+
+    assert done.returncode == 0, _output(done)
+    assert ALL_OFF in _output(done)
+
+
+@only_windows
 def test_update_says_what_to_do_when_the_way_back_fails(update_bench):
     update_bench.uv_fails_always.touch()
 
@@ -2108,6 +2238,9 @@ def test_update_says_what_to_do_when_the_way_back_fails(update_bench):
 
     output = _output(result)
     assert result.returncode == 1, output
+    assert "Off before" not in output
+    assert "Disable-ScheduledTask" not in output
+    assert "5. Start-ScheduledTask vbkb-service, then vbkb-ai; then vbkb check." in output
     assert "By hand" in output
     assert "checkout --force main" in output
     assert "uv sync --frozen --extra mail --extra telegram" in output
@@ -2146,7 +2279,7 @@ def test_update_with_the_wake_task(update_bench, plan, fails):
     """vbkb-wake is switched on again but not started. With the real setup script (the update to
     the present commit) a wake plan renews it, no plan takes it out and an unknown plan leaves it
     alone; a setup that then fails brings the old task back. `None`: the new state's stand-in."""
-    before = {"vbkb-service": "Running", "vbkb-ai": "Running", "vbkb-reconcile": "Ready"}
+    before = RUNNING_AGAIN
     with_wake = before | {"vbkb-wake": "Ready"}
     update_bench.set_tasks(with_wake)
 
@@ -2237,7 +2370,7 @@ def test_after_a_killed_update_the_setup_switches_the_tasks_on(update_bench):
     assert ALL_OFF in output
     assert set(update_bench.states().values()) == {"Disabled"}
 
-    result = update_bench.run(update_bench.code / SCRIPT.name, "-Setup")
+    result = update_bench.run(update_bench.code / SCRIPT.name, "-Setup", "-Config", PLACE)
 
     assert result.returncode == 0, _output(result)
     assert set(update_bench.states().values()) == {"Ready"}
@@ -2247,7 +2380,7 @@ def test_after_a_killed_update_the_setup_switches_the_tasks_on(update_bench):
 @pytest.mark.parametrize("to", ["new", "old"])
 @pytest.mark.parametrize("on", [True, False])
 def test_update_says_at_the_end_that_all_tasks_are_off(update_bench, to, on):
-    """Only if really none is on."""
+    """Only if really none is on. The checks do not count: every setup switches them on."""
     states = dict.fromkeys(NAMES, "Disabled")
     if on:
         states["vbkb-reconcile"] = "Ready"
@@ -2258,7 +2391,7 @@ def test_update_says_at_the_end_that_all_tasks_are_off(update_bench, to, on):
     output = _output(result)
     assert result.returncode == 0, output
     assert (ALL_OFF in output.splitlines()[-1]) is not on
-    assert update_bench.states() == states
+    assert update_bench.states() == states | dict.fromkeys(NAMES[3:], "Ready")
 
 
 @only_windows
@@ -2410,28 +2543,10 @@ def test_update_waits_for_the_end_of_vbkb(update_bench):
 def test_update_ends_what_runs_below_a_task(update_bench):
     """Ending a task may end only conhost.exe, and the program below it would run on until the time
     limit. The update sends Ctrl+C to its console first, then everything ends by itself."""
-    script = update_bench.code / SCRIPT.name
-    profile = update_bench.root / "profile"
-    profile.mkdir()
-    # A shell that ignores Ctrl+C hands that down; the Task Scheduler does not.
-    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
-    task = subprocess.Popen(
-        ["conhost.exe", "--headless", *update_bench.call(script, "-Run", "Service")],
-        cwd=update_bench.root,
-        env=update_bench.environment(USERPROFILE=str(profile)),
-        creationflags=subprocess.CREATE_NEW_CONSOLE,
-        startupinfo=subprocess.STARTUPINFO(
-            dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=subprocess.SW_HIDE
-        ),
-    )
-    try:
-        until = time.monotonic() + 60
-        while not (update_bench.work / "up").exists():
-            assert time.monotonic() < until
-            time.sleep(0.2)
-        result = update_bench.update("-WaitSeconds", "20", STAND_IN_CONHOST=str(task.pid))
-    finally:
-        task.kill()
+    with update_bench.program_of_a_task("base") as task:
+        result = update_bench.update(
+            "-WaitSeconds", "20", STAND_IN_CONHOST=f"vbkb-service={task.pid}"
+        )
 
     output = _output(result)
     assert result.returncode == 0, output
@@ -2460,7 +2575,9 @@ def test_update_sees_a_held_lock_of_the_work_folder(update_bench):
 def test_setup_registers_the_tasks_switched_off_only_under_an_update(
     bench, location, hold, enabled
 ):
-    """Under an update no task starts before the update is through. An old task goes."""
+    """Under an update no task starts before the update is through. An old task goes. The two
+    checks are the exception: an update from a state without them does not know their tasks and
+    would leave them off."""
     bench.write_tasks([_task(OLD_NAMES[0], "Ready")])
 
     result = bench.run(SCRIPT, "-Setup", "-Config", str(location.config), VBKB_SETUP_HOLD=hold)
@@ -2468,9 +2585,695 @@ def test_setup_registers_the_tasks_switched_off_only_under_an_update(
     assert result.returncode == 0, _output(result)
     assert bench.calls() == [
         f"unregister {OLD_NAMES[0]}",
-        *(f"register {name} enabled={enabled}" for name in NAMES),
+        *(f"register {name} enabled={enabled}" for name in NAMES[:3]),
+        *(f"register {name} enabled=True" for name in NAMES[3:]),
     ]
     assert not bench.power_log.exists()
+
+
+# --- Several areas from one code folder ----------------------------------------------------------
+
+
+def _of_area(area: str) -> tuple[str, ...]:
+    """The names of the tasks an area has of its own."""
+    return tuple(f"{name}-{area}" if area else name for name in NAMES if name != PERMISSIONS)
+
+
+def _area_tasks(area: str, code: Path = CODE_FOLDER, at: str = "03:15", **changed: str) -> list:
+    """The tasks of an area with a config of its own; `changed`: states by kind."""
+    states = {"service": "Running", "ai": "Running"} | changed
+    return [
+        _task(name, states.get(name.split("-")[1], "Ready"), code, _area_config(area), at)
+        for name in _of_area(area)
+    ]
+
+
+def _area_config(area: str) -> str:
+    return f"C:\\places\\{area or 'base'}\\config.json"
+
+
+def _arguments(bench: _Bench) -> dict[str, str]:
+    tasks = json.loads(bench.tasks_file.read_text(encoding="utf-8-sig"))
+    return {task["TaskName"]: task["Actions"][0]["Arguments"] for task in tasks}
+
+
+@only_windows
+def test_an_area_gets_tasks_of_its_own_next_to_the_present_ones(bench, location):
+    """Tasks up to 0.8.0 belong to the area without a name: a further area leaves them alone."""
+    before = [*_area_tasks(""), _task(OLD_NAMES[0], "Ready")]
+    bench.write_tasks(before)
+
+    result = bench.run(SCRIPT, "-Setup", "-Area", "North_1", "-Config", str(location.config))
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "Done (area North_1)" in output
+    new = {f"{name}-North_1" for name in NAMES if name != PERMISSIONS}
+    assert set(bench.states()) == {task["TaskName"] for task in before} | new | {PERMISSIONS}
+    arguments = _arguments(bench)
+    for name in new:
+        assert arguments[name].endswith(f' -Config "{location.config}" -Area "North_1"'), name
+    assert arguments[PERMISSIONS].endswith(" -Run Permissions")
+    assert _area_config("") in arguments["vbkb-service"]
+
+
+@only_windows
+@pytest.mark.parametrize(
+    "name", ["B\u00fcro", "a b", "x.y", "a/b", "x*", "_x", "\u212aelvin", "a" * 62, ""]
+)
+def test_a_name_of_an_area_is_plain_ascii(bench, name):
+    result = bench.run(SCRIPT, "-Remove", "-DryRun", "-Area", name)
+
+    assert result.returncode != 0, _output(result)
+    # The message names the pattern.
+    assert "[A-Za-z0-9_-]{0,60}" in _output(result)
+
+
+@only_windows
+def test_setup_does_not_take_present_tasks_over_for_another_config(bench, location):
+    """Whoever forgets -Area would otherwise replace the tasks of the first area in silence."""
+    bench.write_tasks(_area_tasks(""))
+
+    result = bench.run(SCRIPT, "-Setup", "-Config", str(location.config))
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert _area_config("") in output
+    assert str(location.config) in output
+    assert "-Setup -Area NAME" in output
+    assert "-Remove" in output
+    assert bench.calls() == []
+    assert list(location.memory.iterdir()) == []
+
+
+@only_windows
+def test_the_name_of_an_area_ignores_the_case_like_the_task_scheduler(bench, location):
+    bench.write_tasks(_area_tasks("North"))
+
+    result = bench.run(SCRIPT, "-Setup", "-Area", "north", "-Config", str(location.config))
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "-Remove -Area north" in output
+    assert bench.calls() == []
+
+
+@only_windows
+@pytest.mark.parametrize("case", ["spelling", "update", "other folder"])
+def test_setup_renews_present_tasks(bench, location, tmp_path, case):
+    """The same config in another spelling, the call by -Update (which changes the config on
+    purpose), and as before the tasks of another code folder."""
+    config = location.config
+    same = str(config.parent / "x" / ".." / config.name).upper().replace("\\", "/")
+    task = {
+        "spelling": _task("vbkb-service", "Ready", config=same),
+        "update": _task("vbkb-service", "Ready"),
+        "other folder": _task("vbkb-service", "Ready", code=tmp_path / "other"),
+    }[case]
+    bench.write_tasks([task])
+    hold = "1" if case == "update" else ""
+
+    result = bench.run(SCRIPT, "-Setup", "-Config", str(config), VBKB_SETUP_HOLD=hold)
+
+    assert result.returncode == 0, _output(result)
+    assert str(config) in _arguments(bench)["vbkb-service"]
+
+
+@only_windows
+@pytest.mark.parametrize("usual", [True, False])
+def test_without_config_the_usual_place_counts(update_bench, usual):
+    """The usual place stands in the script a second time: it is that of the program."""
+    place = locations.config_default(update_bench.code)
+    update_bench.write_tasks(
+        [_task("vbkb-service", "Ready", update_bench.code, place if usual else PLACE)]
+    )
+
+    result = update_bench.run(update_bench.code / SCRIPT.name, "-Setup")
+
+    output = _output(result)
+    assert result.returncode == (0 if usual else 1), output
+    assert (f"This call: {place}" in output) is not usual
+
+
+@only_windows
+@pytest.mark.parametrize("area", ["", "North"])
+def test_messages_about_waking_name_the_task_of_the_area(bench, tmp_path, area):
+    """Also among the wake timers of Windows: the one of another area is not this one."""
+    place = _wake_location(tmp_path, rest_days=WEEK)
+    arguments = ("-Area", area) if area else ()
+
+    result = bench.run(
+        SCRIPT,
+        "-Setup",
+        *arguments,
+        "-Config",
+        str(place.config),
+        STAND_IN_RTC_AC="1",
+        STAND_IN_RTC_DC="2",
+        STAND_IN_TIMER="vbkb-wake-North",
+    )
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    name = "vbkb-wake-North" if area else WAKE
+    assert f'Wake task "{name}": energy saving mode' in output
+    assert f"may wake the computer for {name}." in output
+    assert f"{name} as important" in output
+    assert (f"{name} is listed" if area else f"{name} is not listed yet") in output
+    assert (WAKE in re.sub(r"vbkb-wake-North", "", output)) is not bool(area)
+
+
+# --- Several areas: update
+
+
+def _setup_calls(bench: _Bench) -> list[str]:
+    return [call for call in bench.calls() if call.startswith("setup ")]
+
+
+def _two_areas(bench: _UpdateBench, **changed: str) -> list[dict]:
+    tasks = [
+        *_area_tasks("North", bench.code, "04:05", **changed),
+        *_area_tasks("", bench.code),
+        _task(PERMISSIONS, "Ready", bench.code),
+    ]
+    bench.write_tasks(tasks)
+    return tasks
+
+
+@only_windows
+def test_update_renews_every_area_with_its_config_and_time(update_bench):
+    """One stop, one uv sync, a setup per area; what was off stays off, but not a check: only
+    its setting decides whether it runs."""
+    _two_areas(update_bench, ai="Disabled", structure="Disabled")
+    before = update_bench.states()
+
+    result = update_bench.update()
+
+    assert result.returncode == 0, _output(result)
+    assert _setup_calls(update_bench) == [
+        f"setup hold=1 -Setup|-ReconcileAt|03:15|-Config|{_area_config('')}",
+        f"setup hold=1 -Setup|-ReconcileAt|04:05|-Area|North|-Config|{_area_config('North')}",
+    ]
+    assert len(update_bench.uv_calls()) == 1
+    assert update_bench.states() == before | {"vbkb-structure-North": "Ready"}
+
+
+@only_windows
+@pytest.mark.parametrize("area", ["", "North"])
+def test_update_says_which_area_stands_still(update_bench, area):
+    """Neither its check nor the other area shows that it runs."""
+    tasks = _two_areas(update_bench)
+    for task in tasks:
+        if task["TaskName"] in _of_area(area) and "structure" not in task["TaskName"]:
+            task |= {"State": "Disabled", "Settings": {"Enabled": False}}
+    update_bench.write_tasks(tasks)
+
+    result = update_bench.update()
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    label = "(area North)" if area else "(area without a name)"
+    switch = "-Setup -Area North switches" if area else "-Setup switches"
+    hints = [line for line in output.splitlines() if "stands still" in line]
+    assert len(hints) == 1, output
+    assert label in hints[0]
+    assert switch in hints[0]
+
+
+@only_windows
+def test_update_goes_back_for_all_if_one_area_fails(update_bench):
+    _two_areas(update_bench, ai="Disabled")
+    before = update_bench.states()
+
+    result = update_bench.update(STAND_IN_FAILS_FOR="North")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "(area North) ended with exit code 7" in output
+    assert "old state is back" in output
+    assert len(_setup_calls(update_bench)) == 2
+    assert update_bench.head() == update_bench.old
+    assert update_bench.states() == before
+
+
+@only_windows
+def test_update_by_hand_names_every_area(update_bench):
+    _two_areas(update_bench)
+    update_bench.uv_fails_always.touch()
+
+    output = _output(update_bench.update())
+
+    assert "By hand" in output
+    assert f'-Setup -ReconcileAt 03:15 -Config "{_area_config("")}"' in output
+    assert f'-Setup -ReconcileAt 04:05 -Area North -Config "{_area_config("North")}"' in output
+    for name in ("vbkb-service", "vbkb-ai", "vbkb-service-North", "vbkb-ai-North"):
+        assert re.search(rf"Start-ScheduledTask .*{name}[,;]", output), name
+
+
+@only_windows
+@pytest.mark.parametrize(
+    ("arguments", "code"),
+    [(("-Area", "North"), 2), (("-Config", PLACE), 1), (("-ReconcileAt", "05:00"), 1)],
+)
+def test_update_takes_no_value_for_one_area_when_there_are_several(update_bench, arguments, code):
+    _two_areas(update_bench)
+
+    result = update_bench.update(*arguments)
+
+    assert result.returncode == code, _output(result)
+    assert arguments[0] in _output(result)
+    assert update_bench.untouched()
+
+
+@only_windows
+def test_update_of_only_a_named_area_adds_none_without_a_name(update_bench):
+    """The task for the whole code folder carries no name, but it is no area. With one area
+    -Config changes its config on purpose."""
+    update_bench.write_tasks(
+        [
+            *_area_tasks("North", update_bench.code),
+            _task(PERMISSIONS, "Ready", update_bench.code),
+        ]
+    )
+
+    result = update_bench.update("-DryRun", "-Config", PLACE)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert re.findall(r"vbkb_setup\.ps1 (.*) \(the new script\)", output) == [
+        f'-Setup -ReconcileAt 03:15 -Area North -Config "{PLACE}"'
+    ]
+
+
+@only_windows
+def test_update_from_a_state_without_the_checks_adds_them(update_bench):
+    """With the real setup script, for every area; they are on, and the present ones run again."""
+    checks = ("vbkb-structure", "vbkb-structure-North", PERMISSIONS)
+    tasks = [task for task in _two_areas(update_bench) if task["TaskName"] not in checks]
+    update_bench.write_tasks(tasks)
+    before = update_bench.states()
+
+    result = update_bench.update("-Commit", update_bench.old)
+
+    assert result.returncode == 0, _output(result)
+    assert update_bench.states() == before | dict.fromkeys(checks, "Ready")
+
+
+def _follow_by_hand(bench: _UpdateBench, output: str) -> None:
+    """Does what the printed instructions say, step by step, each line as it stands there."""
+    steps = output[output.index("By hand") :]
+    steps = steps[steps.index("  2. ") : steps.index("Reason of the failed update")]
+    calls = [re.sub(r"^\s+(\d\. )?", "", line) for line in steps.splitlines()]
+    checkout, sync, *setups, start = calls
+    for call in (checkout, sync):
+        done = subprocess.run(
+            ["cmd.exe", "/c", call],
+            cwd=bench.code,
+            env=bench.environment(),
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, (call, _output(done))
+    assert setups
+    for call in setups:
+        if call.startswith("Disable-ScheduledTask"):
+            script = bench.root / "off.ps1"
+            script.write_text(call, encoding="ascii")
+            result = bench.run(script)
+            assert result.returncode == 0, (call, _output(result))
+            continue
+        beginning, arguments = call.split(r" -File .\vbkb_setup.ps1 ")
+        assert beginning == "powershell -NoProfile -ExecutionPolicy Bypass"
+        words = [word.strip('"') for word in re.findall(r'"[^"]*"|\S+', arguments)]
+        result = bench.run(bench.code / SCRIPT.name, *words, cwd=bench.code)
+        assert result.returncode == 0, (call, _output(result))
+    states = bench.states()
+    for name in re.findall(r"(vbkb-[\w-]+)", start):
+        assert states[name] in ("Ready", "Running"), (name, states)
+
+
+@only_windows
+def test_the_way_by_hand_leaves_off_what_was_off(update_bench):
+    """The setup switches everything on: what was off is named, switched off again right after the
+    setup of its area and not started. Not the checks, they are always switched on."""
+    update_bench.write_tasks(
+        [
+            *_area_tasks("North", update_bench.code, structure="Disabled", ai=OFF_BUT_RUNNING),
+            *_area_tasks("", update_bench.code, reconcile="Disabled", ai="Disabled"),
+            _task(PERMISSIONS, "Ready", update_bench.code),
+        ]
+    )
+    update_bench.uv_fails_always.touch()
+
+    output = _output(update_bench.update())
+
+    assert "Off before the update: vbkb-ai, vbkb-reconcile, vbkb-ai-North;" in output
+    assert "runs on: end it in the Task Manager" in output
+    assert "probably" not in output
+    lines = output.splitlines()
+    first = next(i for i, line in enumerate(lines) if line.startswith("  4. "))
+    assert "-Setup" in lines[first] and "-Area" not in lines[first]
+    assert lines[first + 1] == (
+        "     Disable-ScheduledTask vbkb-ai; Disable-ScheduledTask vbkb-reconcile"
+    )
+    assert "-Setup" in lines[first + 2] and "-Area North" in lines[first + 2]
+    assert lines[first + 3] == "     Disable-ScheduledTask vbkb-ai-North"
+    assert lines[first + 4] == (
+        "  5. Start-ScheduledTask vbkb-service, then vbkb-service-North; then vbkb check."
+    )
+    update_bench.uv_works_again()
+    _follow_by_hand(update_bench, output)
+    assert {name for name, state in update_bench.states().items() if state == "Disabled"} == {
+        "vbkb-ai",
+        "vbkb-reconcile",
+        "vbkb-ai-North",
+    }
+
+
+@only_windows
+def test_the_way_by_hand_starts_all_if_all_was_off(update_bench):
+    """An earlier update may have left them so. The wake task counts, like in the hint at the end;
+    it is named, but not started."""
+    update_bench.set_tasks(dict.fromkeys((*NAMES, WAKE), "Disabled"))
+    update_bench.uv_fails_always.touch()
+
+    output = _output(update_bench.update())
+
+    assert "Off before the update" not in output
+    before, steps = output.split("By hand, ")
+    assert "All tasks of vbkb were off before this update, probably since an earlier one" in before
+    assert "names tasks that were off even then, switch those off again after step 4" in before
+    names = ("vbkb-service", "vbkb-ai", "vbkb-reconcile", WAKE)
+    assert "; ".join(f"Disable-ScheduledTask {name}" for name in names) + "\n" in before
+    assert "Disable-ScheduledTask" not in steps
+    assert "  5. Start-ScheduledTask vbkb-service, then vbkb-ai; then vbkb check." in (
+        steps.splitlines()
+    )
+
+
+@only_windows
+def test_only_the_wake_task_on_is_not_all_off(update_bench):
+    update_bench.set_tasks(dict.fromkeys(NAMES, "Disabled") | {WAKE: "Ready"})
+    update_bench.uv_fails_always.touch()
+
+    output = _output(update_bench.update())
+
+    assert "Off before the update: vbkb-service, vbkb-ai, vbkb-reconcile;" in output
+    assert "probably" not in output
+    assert "  5. vbkb check." in output.splitlines()
+
+
+@only_windows
+def test_the_way_by_hand_after_two_failed_updates_switches_all_on(update_bench):
+    """The first one has left the tasks off; the second one must not take that for on purpose."""
+    update_bench.uv_fails_always.touch()
+    first = _output(update_bench.update())
+    assert "The way back failed too" in first
+    assert "probably" not in first
+    assert set(update_bench.states().values()) == {"Disabled"}
+
+    output = _output(update_bench.update())
+
+    assert "probably since an earlier one" in output
+    update_bench.uv_works_again()
+    _follow_by_hand(update_bench, output)
+    assert set(update_bench.states().values()) == {"Ready"}
+
+
+@only_windows
+def test_the_way_by_hand_with_one_of_two_areas_all_off(update_bench):
+    off = dict.fromkeys(("service", "ai", "reconcile"), "Disabled")
+    update_bench.write_tasks(
+        [
+            *_area_tasks("North", update_bench.code, **off),
+            *_area_tasks("", update_bench.code, ai="Disabled"),
+            _task(PERMISSIONS, "Ready", update_bench.code),
+        ]
+    )
+    update_bench.uv_fails_always.touch()
+
+    output = _output(update_bench.update())
+
+    assert "All tasks of vbkb (area North) were off before this update" in output
+    assert "Off before the update: vbkb-ai;" in output
+    start = next(line for line in output.splitlines() if line.startswith("  5. "))
+    assert start == (
+        "  5. Start-ScheduledTask vbkb-service, then vbkb-service-North, then vbkb-ai-North; "
+        "then vbkb check."
+    )
+    update_bench.uv_works_again()
+    _follow_by_hand(update_bench, output)
+    states = update_bench.states()
+    assert [name for name, state in states.items() if state == "Disabled"] == ["vbkb-ai"]
+
+
+@only_windows
+@pytest.mark.parametrize("area", ["", "North"])
+@pytest.mark.parametrize("setup_begun", [False, True])
+def test_the_way_by_hand_works_after_an_update_to_another_config(update_bench, area, setup_begun):
+    """A setup refuses another config than the present tasks have: they keep the old one, or
+    the new setup has already given them the new one."""
+    tasks = [*_area_tasks(area, update_bench.code), _task(PERMISSIONS, "Ready", update_bench.code)]
+    update_bench.write_tasks(tasks)
+    if setup_begun:
+        # The setup of the new state, the real one, ends with an error after its tasks are there;
+        # the second uv sync, the one of the way back, fails as well.
+        update_bench.release_with_the_script()
+        update_bench.uv_fails_on_the_way_back.touch()
+    else:
+        update_bench.uv_fails_always.touch()
+
+    result = update_bench.update("-Config", "C:\\new place\\config.json", STAND_IN_DOCS_CODE="4")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "The way back failed too" in output
+    assert ("-Remove" in output[output.index("By hand") :]) is setup_begun
+    if setup_begun:
+        assert any("new place" in text for text in _arguments(update_bench).values())
+    update_bench.uv_works_again()
+    _follow_by_hand(update_bench, output)
+    assert update_bench.head() == update_bench.old
+    for name, text in _arguments(update_bench).items():
+        assert "new place" not in text, name
+        assert name == PERMISSIONS or _area_config(area) in text, name
+    assert set(update_bench.states()) == {task["TaskName"] for task in tasks}
+
+
+def _script_of_the_last_release_with_one_area() -> str:
+    found = subprocess.run(
+        ["git", "-C", str(CODE_FOLDER), "show", f"v0.9.1.0:{SCRIPT.name}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if found.returncode != 0:
+        pytest.skip("the tag v0.9.1.0 is not in this clone")
+    return found.stdout
+
+
+@only_windows
+def test_after_a_failed_first_update_from_the_old_script_the_next_one_succeeds(update_bench):
+    """The old script does not know the checks: its way back leaves their tasks, and the next
+    update has to cope with them."""
+    old = _script_of_the_last_release_with_one_area()
+    update_bench.commit("one area", **{SCRIPT.name: old})
+    _git(update_bench.code, "fetch", "-q", "origin")
+    _git(update_bench.code, "reset", "-q", "--hard", "origin/main")
+    before = {"vbkb-service": "Running", "vbkb-ai": "Disabled", "vbkb-reconcile": "Ready"}
+    checks = {"vbkb-structure": "Ready", PERMISSIONS: "Ready"}
+    update_bench.set_tasks(before)
+    start = update_bench.head()
+    new = update_bench.release_with_the_script()
+
+    failed = update_bench.update(STAND_IN_DOCS_CODE="4")
+
+    assert failed.returncode == 1, _output(failed)
+    assert "old state is back" in _output(failed)
+    assert update_bench.head() == start
+    assert update_bench.states() == before | checks
+
+    result = update_bench.update()
+
+    assert result.returncode == 0, _output(result)
+    assert update_bench.head() == new
+    assert update_bench.states() == before | checks
+
+
+# --- Several areas: removal
+
+
+@only_windows
+def test_removal_takes_one_area_out_and_the_shared_task_with_the_last(update_bench):
+    script = update_bench.code / SCRIPT.name
+    _two_areas(update_bench)
+
+    first = update_bench.run(script, "-Remove", "-Area", "north")
+
+    output = _output(first)
+    assert first.returncode == 0, output
+    assert "stay set up: (without a name)" in output
+    assert set(update_bench.states()) == {*_of_area(""), PERMISSIONS}
+    assert update_bench.states()["vbkb-service"] == "Running"
+
+    last = update_bench.run(script, "-Remove")
+
+    assert last.returncode == 0, _output(last)
+    assert "stay set up" not in _output(last)
+    assert update_bench.states() == {}
+
+
+@only_windows
+def test_removal_leaves_tasks_of_another_code_folder_alone(update_bench, tmp_path):
+    other = tmp_path / "other"
+    foreign = [
+        _task("vbkb-ai", "Running", other),
+        _task(PERMISSIONS, "Ready", other),
+        _task(OLD_NAMES[0], "Ready", other),
+    ]
+    update_bench.write_tasks([_task("vbkb-service", "Ready", update_bench.code), *foreign])
+
+    result = update_bench.run(update_bench.code / SCRIPT.name, "-Remove")
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    assert "another code folder, stays: vbkb-ai" in output
+    assert update_bench.states() == {task["TaskName"]: task["State"] for task in foreign}
+
+
+@only_windows
+@pytest.mark.parametrize("area", ["", "North"])
+def test_removal_ends_only_the_programs_of_its_area(update_bench, area):
+    """Both run under a real `conhost.exe`, which hands -Area on without its quotes. A trial ends
+    nothing."""
+    script = update_bench.code / SCRIPT.name
+    _two_areas(update_bench)
+    arguments = ("-Area", area) if area else ()
+    with (
+        update_bench.program_of_a_task("base", f'-Config "{_area_config("")}"') as base,
+        update_bench.program_of_a_task(
+            "North", f'-Config "{_area_config("North")}" -Area "North"'
+        ) as north,
+    ):
+        trial = update_bench.run(script, "-Remove", "-DryRun", *arguments)
+        assert (base.poll(), north.poll()) == (None, None), _output(trial)
+        assert update_bench.calls() == []
+
+        result = update_bench.run(
+            script,
+            "-Remove",
+            *arguments,
+            "-WaitSeconds",
+            "20",
+            STAND_IN_CONHOST=f"vbkb-service={base.pid} vbkb-service-North={north.pid}",
+        )
+
+        output = _output(result)
+        assert result.returncode == 0, output
+        gone, stays = (north, base) if area else (base, north)
+        assert gone.poll() is not None
+        assert stays.poll() is None
+    assert set(update_bench.states()) == {*_of_area("" if area else "North"), PERMISSIONS}
+
+
+@only_windows
+def test_removal_says_what_still_runs(update_bench):
+    """The lock in the work folder tells. The tasks go all the same, so nothing starts anew."""
+    lock = locks.take(update_bench.work / run.RUNNING / service.SERVICE_LOCK)
+    assert lock is not None
+    try:
+        result = update_bench.run(update_bench.code / SCRIPT.name, "-Remove", "-WaitSeconds", "1")
+    finally:
+        locks.release(lock)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert service.SERVICE_LOCK in output
+    assert "Task Manager" in output
+    assert update_bench.states() == {}
+
+
+# --- Start of the two checks
+
+
+def _check_bench(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """The script next to a `vbkb.cmd` that notes its calls and prints a line on each output.
+    With STAND_IN_FAILS it ends with 1, as a check without a usable report does."""
+    code = tmp_path / "code"
+    code.mkdir()
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (code / SCRIPT.name).write_bytes(SCRIPT.read_bytes())
+    (code / "vbkb.cmd").write_text(
+        "@echo off\r\n"
+        f'echo %*>>"{tmp_path / "calls.log"}"\r\n'
+        f'if "%~1"=="value" echo {logs}\r\n'
+        'if "%~1"=="value" exit /b 0\r\n'
+        "echo no report: X is out of reach\r\n"
+        "echo a message 1>&2\r\n"
+        "if defined STAND_IN_FAILS exit /b 1\r\n"
+        "exit /b 0\r\n",
+        encoding="ascii",
+    )
+    return code / SCRIPT.name, tmp_path / "calls.log", logs
+
+
+@only_windows
+def test_the_permission_check_gets_the_configs_of_all_areas(bench, tmp_path):
+    """Looked up in the tasks at every start: first the area without a name, then by name; tasks
+    of another code folder do not count. An area without -Config has the usual place."""
+    script, calls, logs = _check_bench(tmp_path)
+    code = script.parent
+    bench.write_tasks(
+        [
+            _task(PERMISSIONS, "Running", code),
+            *_area_tasks("South", code),
+            *_area_tasks("North", code, service="Disabled"),
+            _task("vbkb-service", "Ready", code, None),
+            *_area_tasks("Elsewhere", tmp_path / "other"),
+        ]
+    )
+
+    result = bench.run(script, "-Run", "permissions")
+
+    assert result.returncode == 0, _output(result)
+    usual = str(locations.config_default(code))
+    configs = [usual, _area_config("North"), _area_config("South")]
+    assert calls.read_text(encoding="ascii").splitlines()[-1].strip() == " ".join(
+        ['"permissions" "--when-due"', *(f'--config "{config}"' for config in configs)]
+    )
+    assert f'--config "{usual}"' in calls.read_text(encoding="ascii").splitlines()[0]
+    assert (logs / "_permissions.log").is_file()
+
+
+@only_windows
+@pytest.mark.parametrize(
+    ("kind", "command"), [("Structure", "structure"), ("Permissions", "permissions")]
+)
+def test_the_start_log_says_why_a_check_failed(bench, tmp_path, kind, command):
+    """The one line of --when-due is on the normal output, also with exit code 1; without it the
+    reason would be nowhere."""
+    script, calls, logs = _check_bench(tmp_path)
+
+    result = bench.run(script, "-Run", kind, "-Config", PLACE, STAND_IN_FAILS="1")
+
+    assert result.returncode == 1, _output(result)
+    assert (
+        calls.read_text(encoding="ascii").splitlines()[-1].startswith(f'"{command}" "--when-due"')
+    )
+    text = (logs / f"_{command}.log").read_text(encoding="utf-8-sig")
+    assert f"vbkb.cmd {command} --when-due" in text
+    assert "no report: X is out of reach" in text
+    assert "a message" in text
+    assert "ended with 1" in text
+
+
+@only_windows
+def test_run_with_an_unknown_kind_is_a_wrong_call(bench):
+    result = bench.run(SCRIPT, "-Run", "wake")
+
+    assert result.returncode == 2, _output(result)
+    assert "Service, Ai, Reconcile, Structure, Permissions" in _output(result)
 
 
 # --- Guard: no Python module names the Task Scheduler ----------------------------------------

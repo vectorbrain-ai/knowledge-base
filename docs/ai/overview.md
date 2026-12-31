@@ -58,14 +58,20 @@ people settle or reopen them by a line in `_Notes.md` that names the id. `dossie
 | AI process | `vbkb ai-run` → `vbkb/flows/ai_round.py` `launch` | `ai.lock`, per session `ai/<n>.lock` | `_ai.log` | round loop: carry out open refill orders (`tasks/dossier_refill.py`), rebuild task list, run AI sessions on dossiers via the connector, one at a time, or several dossiers side by side if the quota calculator brings `agents` (`flows/ai_agents.py`) | [ai-round.md](ai-round.md) |
 | night reconcile | `vbkb reconcile` → `vbkb/flows/reconcile.py` `running` | none | scheduler start log `_reconcile.log` | overall check, one alert round, volumes vs dossiers (rules NL-01..NL-21), report | [reconcile.md](reconcile.md) |
 | hand run | `vbkb run --case NO` / `--sweep` / `--poll` → `vbkb/flows/run.py` | `ingest.lock` (shared with service ingest and requests) | console | one ingest run | [ingest.md](ingest.md) |
-| structure test | `vbkb structure [--report FILE]` → `vbkb/flows/structure_check.py` `running` | none | console | lists the names on the volumes, writes only its report | [reconcile.md](reconcile.md#structure-test) |
+| structure test | `vbkb structure [--report FILE]` by hand, `--when-due` daily by the scheduler → `vbkb/flows/structure_check.py` `running` | none | console; scheduler start log `_structure.log` | lists the names on the volumes, writes only its report | [reconcile.md](reconcile.md#structure-test) |
+| permissions check | `vbkb permissions [--config FILE …]` by hand, `--when-due` daily by the scheduler → `vbkb/flows/permissions.py` `running` | none | console; scheduler start log `_permissions.log` | compares who may open memory and originals, over all areas; writes only its report | [reconcile.md](reconcile.md#permissions-check) |
 | add-on daemons | started detached by the service (`vbkb/flows/tick.py` `Tick.daemons`, in the round and during the pause, every `times.daemon_s`) as `python -m <module>` | `<daemon name>.lock` (`channel_mail.lock`, `channel_telegram.lock`) | `_<daemon name>.log` | watch a channel, answer questions via the connector | [service.md](service.md), [questions-on-the-road.md](questions-on-the-road.md) |
 | one-shot CLI | `vbkb check`, `set`, `value`, `wake-times`, `config-reference`, `test-mail`, `calibration`, `docs`, `ai-agent`, add-on and quota-calculator commands (e.g. `mail-check`, `ai-quota`) | none / add-on lock | console | config, checks, single tasks | [config-and-addons.md](config-and-addons.md) |
 | admin interface | `vbkb admin` (`vbkb_admin.cmd` / `vbkb_admin.sh`) → `vbkb/cli/admin/server.py` `run` | none | console | web server only for this computer: overview, settings with an editor for the structure of the dossier, passwords, backups; ends with the button, Ctrl+C or after `machine.admin_idle_min` without use | [admin-interface.md](admin-interface.md) |
-| task scheduler (outside the program) | `vbkb_setup.ps1` (Windows tasks `vbkb-service`, `vbkb-ai` at logon then every 15 min; `vbkb-reconcile` daily, `-ReconcileAt` default 04:30, `vbkb-wake` only with a wake plan; `-Setup`/`-Remove` also take out tasks under their former names, `$OldTaskNames`) / `vbkb_setup.sh` (systemd user timers `vbkb-service.timer`, `vbkb-ai.timer`, `vbkb-reconcile.timer`, with a wake plan `vbkb-wake.timer`; `--reconcile-at`) | — | scheduler start logs (`_service_start.log`, `_ai_start.log`, `_reconcile.log`) | restarts service and AI process; `vbkb-wake` wakes the computer and starts the service; a second start ends at once with OCCUPIED (exit 0); the setup scripts also link the command `vbkb` (Linux) and put the docs into the memory (`vbkb docs`) | [service.md](service.md) |
+| task scheduler (outside the program) | `vbkb_setup.ps1` (Windows tasks `vbkb-service`, `vbkb-ai` at logon then every 15 min; `vbkb-reconcile` daily, `-ReconcileAt` default 04:30, `vbkb-permissions` daily 05:30, `vbkb-structure` daily 05:45, `vbkb-wake` only with a wake plan; `-Setup`/`-Remove` also take out tasks under their former names, `$OldTaskNames`) / `vbkb_setup.sh` (systemd user timers `vbkb-service.timer`, `vbkb-ai.timer`, `vbkb-reconcile.timer`, `vbkb-permissions.timer`, `vbkb-structure.timer`, with a wake plan `vbkb-wake.timer`; `--reconcile-at`); a further area has its own set with `-<Area>` at the end of the names, except `vbkb-permissions` | — | scheduler start logs (`_service_start.log`, `_ai_start.log`, `_reconcile.log`, `_structure.log`, `_permissions.log`) | restarts service and AI process; `vbkb-wake` wakes the computer and starts the service; a second start ends at once with OCCUPIED (exit 0); the setup scripts also link the command `vbkb` (Linux) and put the docs into the memory (`vbkb docs`) | [service.md](service.md) |
 
 No process schedules itself or restarts another. Crash recovery = the next scheduler start.
 The service never starts the AI process; they share only the memory, the work dir and the ledger.
+
+**Areas.** One code folder can serve several memories that must not know of each other, for
+example one for a department. Each area is an instance of its own with its own config, memory, work
+folder, log folder, tasks and processes; the program itself knows only its one config. Set up with
+`-Area NAME` / `--area NAME` ([service.md](service.md#areas)).
 
 **Continuous operation and energy saving mode.** With all seven days in `times.rest_days` the
 installation is in energy saving mode (default `[5, 6]`: continuous operation). Continuous
@@ -77,8 +83,8 @@ In energy saving mode the setup creates `vbkb-wake` from the plan that `vbkb wak
 
 **Update by script.** `vbkb_setup.ps1 -Update` / `vbkb_setup.sh --update` bring a git clone to
 the newest release tag (or `-Commit` / `--commit`): stop the tasks or units, `git checkout`,
-`uv sync --frozen`, setup with the new script, start again; if a step fails, the old state comes
-back.
+`uv sync --frozen`, setup with the new script, start again, for all areas at once; if a step fails
+for one of them, the old state comes back for all.
 
 ### Overall flow
 
@@ -87,6 +93,7 @@ flowchart TD
     SCHED["task scheduler (vbkb_setup.ps1 / vbkb_setup.sh)"] -->|"every 15 min"| SVC["service (flows/service.py)"]
     SCHED -->|"every 15 min"| AIP["AI process (flows/ai_round.py)"]
     SCHED -->|"daily 04:30"| REC["reconcile (flows/reconcile.py)"]
+    SCHED -->|"daily, if switched on and due"| CHK["structure test, permissions check (flows/structure_check.py, flows/permissions.py)"]
     SCHED -->|"vbkb-wake, energy saving mode"| SVC
     HAND["vbkb run (hand)"] --> ING
     FS[("file server volumes (storage/file_store.py, read-only)")]
@@ -155,7 +162,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 
 | Layer | Package | Rule |
 |---|---|---|
-| 1 | `vbkb/base` | technique without domain knowledge (files, locks, clock, checksum, processes, log, catalog); the only place with OS-specific code (`WINDOWS` switch in `base/files.py`, `base/long_rel_path.py`, `base/locks.py`, `base/processes.py`) |
+| 1 | `vbkb/base` | technique without domain knowledge (files, locks, clock, checksum, processes, log, catalog); the only place with OS-specific code (`WINDOWS` switch in `base/files.py`, `base/long_rel_path.py`, `base/locks.py`, `base/processes.py`, `base/access_rights.py`) |
 | 2 | `vbkb/domain` | frozen data types, `StrEnum` value lists, the error classes; no behavior |
 | 3 | `vbkb/config` | only place for defaults; three locations at start, everything else once per round |
 | 4 | `vbkb/storage` | only layer that knows file names; one module per file family / external connection |
@@ -202,7 +209,9 @@ Each package docstring names its layer; imports only go downwards. Details:
 | working copy | folder `<work_dir>/running/session/<dossier ID>/` of a dossier session, filled with whole texts of core documents; the AI only reads | `storage/working_copy.py`, `tasks/dossier_session.py` |
 | answer lines | the plain-text form of AI answers (blocks `=== <head>` with `<field>: <value>` lines, closed by `=== end`); job section and reader come from one field table | `rules/answer_lines.py` |
 | finding | a contradiction or unclear place with its evidence, in `_Parts/findings.json`; open or settled is computed from the list and the note lines | `rules/findings.py`, `tasks/findings_intake.py`, `tasks/findings_filter.py` |
-| structure test | check of the folder structure from names alone, before the first reading in | `flows/structure_check.py`, `rules/structure_pattern.py` |
+| structure test | check of the folder structure from names alone, before the first reading in and, if switched on, at an interval | `flows/structure_check.py`, `rules/structure_pattern.py` |
+| area | one instance of vbkb on the scan computer: a config with its memory, work and log folder and its own tasks/units; several share one code folder. The first usually has no name | `-Area` / `--area` of the setup scripts, `tasks/permissions_check.py` `Area` |
+| permissions check | compares who may open the memory with who may open the originals, and whether areas keep apart; "nothing found" is no proof | `flows/permissions.py`, `tasks/permissions_check.py` |
 | error line | `_Parts/errors.md`, written by the program while the documents step of a dossier is given up | `tasks/document_errors.py` |
 | publish gate | the only path that writes dossier parts and rebuilds `_Project.md`, under `_Parts/.lock`, with rollback | `tasks/dossier_publish.py` `change` |
 | extension point / module directory | per round: add-ons from `features.addons`, the connector from `ai.connector` and the quota calculator from `ai.quota`, read via fixed module names (`NEED`, `ADDON_TYPES`, `TABLES`, `SETTINGS`, `WORDING`, `SECRETS`, `check`, `daemons`, `COMMANDS`, `ATTACHMENTS`, `ADMIN_PAGE`); names starting `ai_`/`quota_` belong only to connectors/calculators | `config/module_directory.py` |
@@ -267,7 +276,9 @@ Each package docstring names its layer; imports only go downwards. Details:
 | opencode call, run configuration and write boundary, events, cost, `vbkb ai-agent` questions (`ai_opencode.*`) | [ai-connector-opencode.md](ai-connector-opencode.md) |
 | Budget in dollars per day and month (`quota_budget.*`), its `vbkb ai-quota` | [quota-budget.md](quota-budget.md) |
 | Full-text sheets `Analysis_<file>.md`, why pages are missing in them | [ingest.md](ingest.md#full-text-sheets) |
-| Structure test before the first reading in (`vbkb structure`) | [reconcile.md](reconcile.md#structure-test) |
+| Structure test before the first reading in (`vbkb structure`), its regular run | [reconcile.md](reconcile.md#structure-test) |
+| Permissions check and its report (`vbkb permissions`, `Permissions_<date>.md`): violation, "not checkable", subfolders with narrower permissions | [reconcile.md](reconcile.md#permissions-check) |
+| Areas: several memories on one scan computer, protected departments | [service.md](service.md#areas) |
 | Contradictions: how they arise, are settled and filtered | [ai-round.md](ai-round.md), [requests.md](requests.md#findings-of-the-workstations), [rendering.md](rendering.md) |
 | Inbox file format, deep scan vs dossier request, `_done`, notice states | [requests.md](requests.md) |
 | Night report, NL-xx rules, `vbkb check`, start check | [reconcile.md](reconcile.md) |
