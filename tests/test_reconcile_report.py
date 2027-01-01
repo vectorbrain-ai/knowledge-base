@@ -33,7 +33,6 @@ def header(**values):
         "duration_dossiers": 6.8,
         "folder": 412,
         "dossiers": 410,
-        "dossier_all": 410,
     }
     return report.Header(**{**default, **values})
 
@@ -253,17 +252,14 @@ def test_report_structure_as_in_the_format():
     )
 
 
-def test_report_with_selection_unreadable_collection_folder_and_error_lines():
-    """ "Akten: n von m (Auswahl)", "Sammelordner unlesbar", error lines; without
-    hits the sentence for that; without failure "nicht geprüft: —"."""
+def test_report_with_unreadable_collection_folder_and_error_lines():
+    """ "Sammelordner unlesbar", error lines; without hits the sentence for that; without
+    failure "nicht geprüft: —"."""
     _, text, _ = night(
         [],
-        dossiers=37,
-        everything=False,
         unreadable=[("Projekt", "Archiv 2019")],
         error=["Prüfung NL-05 an 3001 Alt fehlgeschlagen"],
     )
-    assert "- Akten: 37 von 410 (Auswahl)\n" in text
     assert "- nicht geprüft: —\n" in text
     assert "- Sammelordner unlesbar: Projekt Archiv 2019\n" in text
     assert "- Prüfung NL-05 an 3001 Alt fehlgeschlagen\n" in text
@@ -310,7 +306,8 @@ def test_account_limit_stands_below_the_account():
 
 
 def test_file_from_before_the_account_keeps_since():
-    """A file as written before the account and NL-21 existed: nothing is suddenly new."""
+    """A file as written before the account and NL-21 existed, still with the fields of a
+    selection of dossiers: nothing is suddenly new."""
     old = (
         'window.VBKB_RECONCILE = {"header": {"begin": "2026-12-10T04:30:01", "end": '
         '"2026-12-10T04:30:09", "duration": {"server": 1.2, "dossiers": 6.8}, "folder": 412, '
@@ -347,11 +344,9 @@ def test_home_page_file_carries_head_report_and_hits():
             "duration": {"server": 1.23, "dossiers": 6.8},
             "folder": 412,
             "dossiers": 410,
-            "dossier_all": 410,
             "not_check": {"Angebot": "Laufwerk fehlt", "Logbuch": "locked"},
             "unreadable": [["Projekt", "Archiv 2019"]],
             "error": ["broken"],
-            "everything": True,
         },
         "report": REPORT,
         "findings": [
@@ -376,8 +371,8 @@ def test_home_page_file_in_the_form_of_the_recording():
     assert js.startswith(
         'window.VBKB_RECONCILE = {"header": {"begin": "2026-12-11T04:30:01", "end": '
         '"2026-12-11T04:30:09", "duration": {"server": 1.23, "dossiers": 6.8}, "folder": 412, '
-        '"dossiers": 410, "dossier_all": 410, "not_check": {}, "unreadable": [], "error": [], '
-        '"everything": true}, "report": "Reconcile/Reconcile_2026-12-11.md", "findings": '
+        '"dossiers": 410, "not_check": {}, "unreadable": [], "error": []}, '
+        '"report": "Reconcile/Reconcile_2026-12-11.md", "findings": '
         '[{"identifier": '
         '"NL-13", "weight": "hint", "sentence": "S.", "type": "Projekt", "topic": "6378 Ü", '
         '"extra": "13. Bilder › img_#.jpg", "since": "2026-12-11", "new": true}]};\n'

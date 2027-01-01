@@ -521,7 +521,7 @@ A change here changes what the skills find; check the skill in the same step.
 
 | Skill relies on | Core code |
 |---|---|
-| inbox `<memory>/_Requests`, request file, `hub/`, `_done/` | `vbkb/config/locations.py` (`locations.INBOX`), `vbkb/storage/inbox.py` (`inbox.requests`, `inbox.next_request`, `inbox.acknowledge`, `inbox.DOSSIER_FOLDER`, `inbox.DONE`, `inbox.EXTENSION`) |
+| inbox `<memory>/_Requests`, request file, `hub/`, `_done/` | `vbkb/config/locations.py` (`locations.INBOX`), `vbkb/storage/inbox.py` (`inbox.requests`, `inbox.acknowledge`, `inbox.DOSSIER_FOLDER`, `inbox.DONE`, `inbox.EXTENSION`) |
 | lines "Filed under", "Not prepared yet …" of `_Project.md`, "As of" of `_Document_Index.md` | texts `case_page.filed_under`, `case_page.skeleton`, `document_index.state` in every language file |
 | permissions check in the setup: results, reasons | `vbkb permissions` (`cli.permissions_launch`), `vbkb/flows/permissions.py`, `vbkb/render/permissions_text.py`, texts `permissions.*` |
 | structure check in the setup: verdicts, short and full report | `vbkb structure` (`cli.structure_launch`), `vbkb/flows/structure_check.py`, `vbkb/render/structure_report.py` |

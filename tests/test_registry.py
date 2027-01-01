@@ -15,8 +15,8 @@ from vbkb.addons import ai_claude, mail, mobile_upload, questions, telegram
 from vbkb.base import catalog, processes
 from vbkb.config import config_reference, load, page_shape, registry
 from vbkb.render import wording
-from vbkb.rules import facts_list
-from vbkb.tasks import document_ai, key_facts, parties_ai
+from vbkb.rules import date_rule, facts_list
+from vbkb.tasks import document_ai, key_facts
 
 SECTIONS_OF_STAGE = (
     "company",
@@ -1082,9 +1082,8 @@ def test_rules_fallbacks_equal_the_defaults():
     # Language-dependent values have no fallback in the code: empty, the caller passes them in.
     assert rules.own_roles == () and rules.without_fingerprint == ()
     assert rules.legal_forms == ()
-    assert parties_ai.Values().case == default["features.parties.case_genitive"]
     months, forms = default["features.facts.months"], default["features.facts.date_patterns"]
-    assert document_ai.find_data("3 March 2026", months, forms) == (date(2026, 3, 3),)
+    assert date_rule.find_data("3 March 2026", months, forms) == (date(2026, 3, 3),)
 
 
 def test_blocklists_sender_lists_and_login_names_are_marked_private():

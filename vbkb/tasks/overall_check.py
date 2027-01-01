@@ -86,13 +86,11 @@ def check(
     config: Path,
     *,
     ai_load: module_directory.Load | None = None,
-    quota_load: module_directory.QuotaLoad | None = None,
     programs: Mapping[str, str] = PROGRAMS,
 ) -> tuple[domain.CheckFinding, ...]:
     """The check messages for this config; empty = in order.
 
-    `ai_load` loads the connector for the name from `ai.connector`, `quota_load` the quota
-    calculator for the name from `ai.quota` (default each: like every process);
+    `ai_load` loads the connector for the name from `ai.connector` (default: like every process);
     `programs`: the programs that are checked, with what is missing without them — without
     the text recognition in it its language list is not queried either.
     """
@@ -103,7 +101,6 @@ def check(
         upfront["ai.quota"],
         Path(upfront["machine.work_dir"]),
         ai_load=ai_load,
-        quota_load=quota_load,
         addon_paths=upfront[module_directory.ADDON_PATHS],
     )
     loaded = load.load(config, addons=directory.settings)
@@ -129,7 +126,7 @@ def round_unchecked(config: Path, loaded: load.Loaded) -> settings.Settings:
         config=config,
         **{name.removeprefix("machine."): Path(values[name]) for name in settings.LOCATIONS},
     )
-    return settings.Settings(start=start, _values=values, warnings=loaded.warnings)
+    return settings.Settings(start=start, _values=values)
 
 
 def _finding(text: str, severity: domain.Severity) -> domain.CheckFinding:
@@ -287,6 +284,8 @@ def _nested(
 ) -> Iterator[str]:
     """For each volume lying in another one that reads it too (neither excluded nor locked
     there), a message. Compares the paths as text, without asking the server."""
+    # `flows.structure_check._forbidden` and `tasks.permissions_check.in_a_memory` also recognize a
+    # folder under another name. Kept apart: that needs the server, and here it is not asked.
     sources = list(sources)
     read = [
         (entry["type"], entry["path"], Path(os.path.normcase(os.path.abspath(entry["path"]))))

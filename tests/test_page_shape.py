@@ -209,8 +209,9 @@ def test_old_section_with_part_reports_unknown(tmp_path):
     reports the section without snippet; the file stays as it is."""
     old = {"title": "Alt", "source": "ai", "part": "short", "instruction": INSTRUCTION}
     locations, round_ = _round(tmp_path, {"page": _valid(old)})
-    assert "unknown key: dossier.page[1].part (has no effect)" in round_.warnings
-    assert "unknown key: dossier.page[1].instruction (has no effect)" in round_.warnings
+    warnings = load.load(locations.config).warnings
+    assert "unknown key: dossier.page[1].part (has no effect)" in warnings
+    assert "unknown key: dossier.page[1].instruction (has no effect)" in warnings
     assert page_shape.shape(round_).error == (
         "dossier.page entry 1 („Alt“): source ai without snippet",
     )
@@ -340,7 +341,8 @@ def test_page_unknown_field_is_reported_and_kept(tmp_path):
     page = _valid()
     page[0]["farbe"] = "rot"
     locations, round_ = _round(tmp_path, {"page": page})
-    assert "unknown key: dossier.page[0].farbe (has no effect)" in round_.warnings
+    warnings = load.load(locations.config).warnings
+    assert "unknown key: dossier.page[0].farbe (has no effect)" in warnings
     assert page_shape.shape(round_).error == ()
     assert locations.config_read()["dossier"]["page"][0]["farbe"] == "rot"
 

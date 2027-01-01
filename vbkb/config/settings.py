@@ -41,7 +41,6 @@ class Settings:
 
     start: Start
     _values: Mapping[str, Any] = field(repr=False)
-    warnings: tuple[str, ...] = ()
 
     def value(self, key: str) -> Any:
         """Value of a key from the registry plus the passed add-on keys; an unknown one is a
@@ -53,10 +52,6 @@ class Settings:
     def enabled(self, features: str) -> bool:
         """Whether the feature is switched on; an unknown feature is a programming error."""
         return self.value(f"features.{features}.enabled")
-
-    def with_tag(self, key: str) -> str:
-        """Text value in which `{tag}` is replaced by `company.tag` (skill names)."""
-        return self.value(key).replace("{tag}", self.value("company.tag"))
 
     def value_lists(self) -> dict[str, list[str]]:
         """The value lists of the dossier as name → allowed terms."""
@@ -115,4 +110,4 @@ def for_round(start: Start, *, addons: Iterable[domain.AddonSettings] = ()) -> S
     values = dict(loaded.values)
     for name in LOCATIONS:
         values[name] = str(getattr(start, name.removeprefix("machine.")))
-    return Settings(start=start, _values=values, warnings=loaded.warnings)
+    return Settings(start=start, _values=values)

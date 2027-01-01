@@ -40,11 +40,11 @@ import hashlib
 import itertools
 import json
 import re
-import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from vbkb.base import text_form
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
@@ -56,7 +56,7 @@ NOTE_DIFFERS = "note_differs"
 GROUPS = ("appointment", "party", "location", "number", "amount", "criterion", "performance")
 
 # Keys of the stored facts; the name of the location field is format.
-_LOCATION = "site"
+LOCATION = "site"
 
 
 @_fixed
@@ -149,7 +149,7 @@ class FactsList:
         seen: set[str] = set()
         missing = []
         for term in required:
-            key = normal(term)
+            key = text_form.normal(term)
             if key in seen:
                 continue
             seen.add(key)
@@ -161,29 +161,20 @@ class FactsList:
 # --- Normalize ---------------------------------------------------------------------------------
 
 
-def normal(text: Any) -> str:
-    """Lowercase, umlauts resolved, only letters and digits: the form for every comparison."""
-    word = str(text or "").casefold()
-    for umlaut, replace in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
-        word = word.replace(umlaut, replace)
-    word = unicodedata.normalize("NFKD", word)
-    return "".join(char for char in word if char.isalnum() and char.isascii())
-
-
-def _words(text: Any) -> str:
-    word = str(text or "").casefold()
-    for umlaut, replace in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
-        word = word.replace(umlaut, replace)
-    word = unicodedata.normalize("NFKD", word)
-    word = "".join(char if char.isalnum() and char.isascii() else " " for char in word)
-    return " ".join(word.split())
+def yes(value: Any) -> bool:
+    """Whether a value in the facts means yes; everything else is no."""
+    # Kept apart from `tasks.findings_filter.answer_check`: a no there hides a contradiction, so
+    # only the two words the job asks for count, and anything else is no judgement.
+    return text_form.normal(value) in ("yes", "ja", "true", "1", "j")
 
 
 def company_key(name: Any, legal_forms: Iterable[str]) -> str:
     """The name without legal form, umlauts and characters, cut to `KEY_LENGTH`. The legal
     forms come from the config (language file); the code has none of its own."""
-    words = _words(name)
-    forms = sorted({_words(shape) for shape in legal_forms if _words(shape)}, key=len)
+    words = text_form.words(name)
+    forms = sorted(
+        {text_form.words(shape) for shape in legal_forms if text_form.words(shape)}, key=len
+    )
     for shape in reversed(forms):
         words = re.sub(rf"(?:^| ){re.escape(shape)}(?= |$)", " ", words)
     return "".join(words.split())[:KEY_LENGTH]
@@ -202,25 +193,6 @@ def equal_company(first: Any, secondary: Any, similar: float, legal_forms: Itera
     if len(short) >= SUBSTRING_MINIMUM and short in long:
         return True
     return difflib.SequenceMatcher(None, a, b).ratio() >= similar
-
-
-def amount_normal(value: Any) -> str:
-    """The amount as a number with two decimals, without currency, `net` and thousands dots; if
-    no number can be recognized, the normalized spelling."""
-    text = str(value or "").casefold()
-    for word in ("euros", "euro", "eur", "€", "netto", "brutto", "zzgl", "mwst", "ust"):
-        text = text.replace(word, " ")
-    text = "".join(text.split())
-    if re.fullmatch(r"\d[\d.,]*", text):
-        if "," in text:
-            text = text.replace(".", "").replace(",", ".")
-        elif re.fullmatch(r"\d{1,3}(\.\d{3})+", text):
-            text = text.replace(".", "")
-        try:
-            return f"{Decimal(text):.2f}"
-        except InvalidOperation:
-            pass
-    return normal(value)
 
 
 def _date(value: Any) -> date | None:
@@ -325,7 +297,7 @@ def _raw(position: int, source: Source, rules: Rules) -> list[_Raw]:
     kind = str(facts.get("document_type") or "")
     # A note has no document type and always counts; a document without a type, or with a type
     # without fingerprint, does not.
-    tally = note or (bool(normal(kind)) and not _without_fingerprint(kind, rules))
+    tally = note or (bool(text_form.normal(kind)) and not _without_fingerprint(kind, rules))
     result: list[_Raw] = []
 
     def new(group: str, content: dict[str, Any]) -> None:
@@ -347,7 +319,7 @@ def _raw(position: int, source: Source, rules: Rules) -> list[_Raw]:
     for party in _list(facts.get("parties")):
         if str(party.get("name") or "").strip():
             new("party", party)
-    location = facts.get(_LOCATION)
+    location = facts.get(LOCATION)
     if isinstance(location, Mapping) and any(str(location.get(f) or "").strip() for f in location):
         new("location", dict(location))
     for number in _list(facts.get("numbers")):
@@ -392,39 +364,48 @@ def _revokes(sources: Sequence[Source]) -> list[tuple[int, Revoke]]:
 
 
 def _match(raw: _Raw, revoke: Revoke, rules: Rules) -> bool:
-    content, kind, value = raw.content, normal(revoke.type), revoke.value
+    content, kind, value = raw.content, text_form.normal(revoke.type), revoke.value
     if revoke.group != raw.group:
         return False
     if raw.group == "appointment":
-        match = not kind or normal(content.get("type")) == kind
-        data = {normal(content.get("from")), normal(content.get("until"))} - {""}
-        return match and (not normal(value) or normal(value) in data)
+        match = not kind or text_form.normal(content.get("type")) == kind
+        data = {text_form.normal(content.get("from")), text_form.normal(content.get("until"))} - {
+            ""
+        }
+        return match and (not text_form.normal(value) or text_form.normal(value) in data)
     if raw.group == "party":
-        role = not kind or normal(content.get("role")) == kind
+        role = not kind or text_form.normal(content.get("role")) == kind
         return role and (
-            not normal(value)
+            not text_form.normal(value)
             or equal_company(content.get("name"), value, rules.similar, rules.legal_forms)
         )
     if raw.group == "location":
-        parts = {normal(content.get(f)) for f in ("street", "postal_code", "location")} - {""}
-        return not normal(value) or normal(value) in parts
+        parts = {
+            text_form.normal(content.get(f)) for f in ("street", "postal_code", "location")
+        } - {""}
+        return not text_form.normal(value) or text_form.normal(value) in parts
     if raw.group in ("number", "criterion"):
-        match = not kind or normal(content.get("type")) == kind
-        return match and (not normal(value) or normal(content.get("value")) == normal(value))
+        match = not kind or text_form.normal(content.get("type")) == kind
+        return match and (
+            not text_form.normal(value)
+            or text_form.normal(content.get("value")) == text_form.normal(value)
+        )
     if raw.group == "amount":
-        match = not kind or normal(content.get("type")) == kind
-        equal = amount_normal(content.get("value")) == amount_normal(value)
-        return match and (not normal(value) or equal)
-    return not normal(value) or normal(content.get("performance")) == normal(value)
+        match = not kind or text_form.normal(content.get("type")) == kind
+        equal = text_form.amount_normal(content.get("value")) == text_form.amount_normal(value)
+        return match and (not text_form.normal(value) or equal)
+    return not text_form.normal(value) or text_form.normal(
+        content.get("performance")
+    ) == text_form.normal(value)
 
 
 def _named_beside(raw: _Raw, revoke: Revoke, note: Iterable[_Raw], rules: Rules) -> bool:
     """Whether the revoking note itself names this company in the revoked role. Names are compared
     loosely: revoking another spelling would otherwise also remove the company that applies."""
-    kind = normal(revoke.type)
+    kind = text_form.normal(revoke.type)
     return raw.group == "party" and any(
         n.group == "party"
-        and (not kind or normal(n.content.get("role")) == kind)
+        and (not kind or text_form.normal(n.content.get("role")) == kind)
         and equal_company(
             n.content.get("name"), raw.content.get("name"), rules.similar, rules.legal_forms
         )
@@ -433,7 +414,7 @@ def _named_beside(raw: _Raw, revoke: Revoke, note: Iterable[_Raw], rules: Rules)
 
 
 def _allowed(allowed: tuple[str, ...] | None, term: Any) -> bool:
-    return allowed is None or normal(term) in {normal(e) for e in allowed}
+    return allowed is None or text_form.normal(term) in {text_form.normal(e) for e in allowed}
 
 
 def allowed(value_lists: Mapping[str, Iterable[str]], items: str, value: Any) -> bool:
@@ -441,7 +422,7 @@ def allowed(value_lists: Mapping[str, Iterable[str]], items: str, value: Any) ->
     allows nothing."""
     if items not in value_lists:
         return False
-    return normal(value) in {normal(w) for w in value_lists[items]}
+    return text_form.normal(value) in {text_form.normal(w) for w in value_lists[items]}
 
 
 def _permitted(raw: _Raw, rules: Rules) -> bool:
@@ -455,7 +436,7 @@ def _permitted(raw: _Raw, rules: Rules) -> bool:
 
 
 def _without_fingerprint(kind: Any, rules: Rules) -> bool:
-    return normal(kind) in {normal(e) for e in rules.without_fingerprint}
+    return text_form.normal(kind) in {text_form.normal(e) for e in rules.without_fingerprint}
 
 
 # --- The list ----------------------------------------------------------------------------------
@@ -467,7 +448,7 @@ def compose(sources: Iterable[Source], rules: Rules | None = None) -> FactsList:
     per_total: dict[str, Source] = {}
     for source in sorted(sources, key=_rank):
         per_total.setdefault(source.checksum, source)
-    sort = sorted(per_total.values(), key=_rank)
+    sort = list(per_total.values())
 
     revokes = _revokes(sort)
     raw: list[_Raw] = []
@@ -483,8 +464,12 @@ def compose(sources: Iterable[Source], rules: Rules | None = None) -> FactsList:
             for at, revoke in revokes
         )
     ]
-    own = {normal(role) for role in rules.own_roles}
-    raw = [r for r in raw if not (r.group == "party" and normal(r.content.get("role")) in own)]
+    own = {text_form.normal(role) for role in rules.own_roles}
+    raw = [
+        r
+        for r in raw
+        if not (r.group == "party" and text_form.normal(r.content.get("role")) in own)
+    ]
 
     entries: list[Entry] = []
     entries += _appointments([r for r in raw if r.group == "appointment"], rules)
@@ -520,7 +505,7 @@ def _numbered(entries: Iterable[Entry], numbers: Mapping[int, int]) -> list[Entr
 
 
 def _to_type(raw: _Raw) -> str:
-    return normal(raw.content.get("type"))
+    return text_form.normal(raw.content.get("type"))
 
 
 def _dedupe(revokes: Sequence[Revoke]) -> tuple[Revoke, ...]:
@@ -541,17 +526,18 @@ def _appointments(raw: list[_Raw], rules: Rules) -> list[Entry]:
     appears."""
     groups: dict[str, list[_Raw]] = {}
     for entry in raw:
-        kind = normal(entry.content.get("type"))
+        kind = text_form.normal(entry.content.get("type"))
         if _without_fingerprint(kind, rules):
             kind = (
-                f"{kind}|{normal(entry.content.get('from'))}|{normal(entry.content.get('until'))}"
+                f"{kind}|{text_form.normal(entry.content.get('from'))}"
+                f"|{text_form.normal(entry.content.get('until'))}"
             )
         groups.setdefault(kind, []).append(entry)
     result: list[tuple[int, Entry]] = []
     for members in groups.values():
         members.sort(key=lambda r: r.position)
         newest = members[-1]
-        change = _yes(newest.content.get("change"))
+        change = yes(newest.content.get("change"))
         applying = _applying(members, _span)
         for entry in applying:
             remark = "move" if change and entry is not newest else ""
@@ -568,11 +554,7 @@ def _appointments(raw: list[_Raw], rules: Rules) -> list[Entry]:
 
 
 def _span(raw: _Raw) -> tuple[str, str]:
-    return normal(raw.content.get("from")), normal(raw.content.get("until"))
-
-
-def _yes(value: Any) -> bool:
-    return normal(value) in ("yes", "ja", "true", "1", "j")
+    return text_form.normal(raw.content.get("from")), text_form.normal(raw.content.get("until"))
 
 
 def _entry(raw: _Raw, remark: str) -> Entry:
@@ -583,7 +565,7 @@ def _entry(raw: _Raw, remark: str) -> Entry:
         source=raw.source,
         note=raw.note,
         documents=() if raw.note else (raw.position,),
-        reference=normal(raw.reference),
+        reference=text_form.normal(raw.reference),
         tally=raw.tally,
     )
 
@@ -640,12 +622,14 @@ def _value(raw: _Raw) -> str:
 def value_key(group: str, content: Mapping[str, Any]) -> str:
     """The value of a fact in the form for every comparison."""
     if group == "amount":
-        return amount_normal(content.get("value"))
+        return text_form.amount_normal(content.get("value"))
     if group == "location":
-        return "|".join(normal(content.get(f)) for f in ("street", "postal_code", "location"))
+        return "|".join(
+            text_form.normal(content.get(f)) for f in ("street", "postal_code", "location")
+        )
     if group == "performance":
-        return normal(content.get("performance"))
-    return normal(content.get("value"))
+        return text_form.normal(content.get("performance"))
+    return text_form.normal(content.get("value"))
 
 
 def _parties(raw: list[_Raw], rules: Rules) -> tuple[list[Entry], list[list[Entry]]]:
@@ -653,10 +637,10 @@ def _parties(raw: list[_Raw], rules: Rules) -> tuple[list[Entry], list[list[Entr
     A single role with several companies is a contradiction (second result, the lines of each),
     unless a note decides: then all its companies apply and the others of documents carry
     `NOTE_DIFFERS`."""
-    single = {normal(role) for role in rules.single_role}
+    single = {text_form.normal(role) for role in rules.single_role}
     roles: dict[str, list[list[_Raw]]] = {}
     for entry in sorted(raw, key=lambda r: r.position, reverse=True):
-        pile = roles.setdefault(normal(entry.content.get("role")), [])
+        pile = roles.setdefault(text_form.normal(entry.content.get("role")), [])
         for group in pile:
             if equal_company(
                 group[0].content.get("name"),
@@ -692,8 +676,8 @@ def _lines_company(group: list[_Raw]) -> list[Entry]:
     same: list[_Raw] = []
     others: dict[str, list[_Raw]] = {}
     for raw in group:
-        address = normal(_postal_address(raw))
-        if raw.note or address in ("", normal(_postal_address(applying))):
+        address = text_form.normal(_postal_address(raw))
+        if raw.note or address in ("", text_form.normal(_postal_address(applying))):
             same.append(raw)
         else:
             others.setdefault(address, []).append(raw)
@@ -763,7 +747,7 @@ def _line(entry: Entry) -> str:
     if entry.group in ("number", "criterion"):
         return f"- {content.get('type')}: {content.get('value')} ({_origin(entry)})"
     if entry.group == "amount":
-        net = " net" if _yes(content.get("net")) else ""
+        net = " net" if yes(content.get("net")) else ""
         return f"- {content.get('type')}: {content.get('value')}{net} ({_origin(entry)})"
     return f"- {content.get('performance')} ({_origin(entry)})"
 
@@ -782,7 +766,6 @@ _TITLE = {
 def revoke_text(revoke: Revoke) -> str:
     """A line "Revoked: <type> <value> — <who>, <time>"."""
     thing = " ".join(t for t in (revoke.type, _date_text(revoke.value)) if t)
-    header = NoteHeader(author=revoke.author, time=revoke.time, date=revoke.date)
     when = (
         f"{revoke.time:%Y-%m-%d %H:%M}"
         if revoke.time
@@ -790,7 +773,7 @@ def revoke_text(revoke: Revoke) -> str:
         if revoke.date
         else ""
     )
-    who = ", ".join(t for t in (header.author or "", when) if t)
+    who = ", ".join(t for t in (revoke.author or "", when) if t)
     return f"Revoked: {thing} — {who}" if who else f"Revoked: {thing}"
 
 
@@ -814,13 +797,13 @@ def _terms(entries: Sequence[Entry]) -> frozenset[str]:
     for entry in entries:
         content = entry.content
         if entry.group in ("appointment", "number", "amount", "criterion"):
-            terms.add(normal(content.get("type")))
+            terms.add(text_form.normal(content.get("type")))
         elif entry.group == "party":
-            terms.add(normal(content.get("role")))
+            terms.add(text_form.normal(content.get("role")))
         elif entry.group == "location":
-            terms.add(normal("Ort"))
+            terms.add(text_form.normal("Ort"))
         else:
-            terms.add(normal("Leistung"))
+            terms.add(text_form.normal("Leistung"))
     return frozenset(terms - {""})
 
 
@@ -840,9 +823,9 @@ def _fingerprint(entries: Sequence[Entry], revokes: Sequence[Revoke], rules: Rul
             continue
         if entry.group == "party":
             name = company_key(content.get("name"), rules.legal_forms)
-            part: tuple[str, ...] = ("party", normal(content.get("role")), name, source)
+            part: tuple[str, ...] = ("party", text_form.normal(content.get("role")), name, source)
             if entry.remark == NOTE_DIFFERS:
-                part += (normal(content.get("postal_address")),)
+                part += (text_form.normal(content.get("postal_address")),)
             parts.add(part)
             continue
         reference = entry.reference
@@ -852,11 +835,11 @@ def _fingerprint(entries: Sequence[Entry], revokes: Sequence[Revoke], rules: Rul
             parts.add(
                 (
                     "appointment",
-                    normal(content.get("type")),
-                    normal(content.get("from")),
-                    normal(content.get("until")),
-                    normal(_yes(content.get("change"))),
-                    normal(content.get("what")),
+                    text_form.normal(content.get("type")),
+                    text_form.normal(content.get("from")),
+                    text_form.normal(content.get("until")),
+                    text_form.normal(yes(content.get("change"))),
+                    text_form.normal(content.get("what")),
                     reference,
                     entry.remark,
                     source,
@@ -864,9 +847,13 @@ def _fingerprint(entries: Sequence[Entry], revokes: Sequence[Revoke], rules: Rul
             )
         else:
             value = value_key(entry.group, content)
-            parts.add((entry.group, normal(content.get("type")), value, reference, source))
+            parts.add(
+                (entry.group, text_form.normal(content.get("type")), value, reference, source)
+            )
     for revoke in revokes:
-        parts.add(("revoke", revoke.group, normal(revoke.type), normal(revoke.value)))
+        parts.add(
+            ("revoke", revoke.group, text_form.normal(revoke.type), text_form.normal(revoke.value))
+        )
     text = json.dumps(sorted(parts), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -891,9 +878,9 @@ def not_adopt(items: FactsList, texts: Iterable[str], rules: Rules | None = None
     rules = rules or Rules()
     texts = tuple(texts)
     everything = " ".join(texts)
-    compact = normal(everything)
+    compact = text_form.normal(everything)
     without_shape = company_key(everything, rules.legal_forms)
-    figures = {amount_normal(t) for t in re.findall(r"\d[\d.,]*\d|\d", everything)}
+    figures = {text_form.amount_normal(t) for t in re.findall(r"\d[\d.,]*\d|\d", everything)}
     company, appointments, amounts = [], [], []
     for entry in items.entries:
         if entry.remark == NOTE_DIFFERS:
@@ -902,7 +889,7 @@ def not_adopt(items: FactsList, texts: Iterable[str], rules: Rules | None = None
         if entry.group == "party":
             name = str(content.get("name") or "")
             key = company_key(name, rules.legal_forms)
-            if key and key not in without_shape and normal(name) not in compact:
+            if key and key not in without_shape and text_form.normal(name) not in compact:
                 company.append(name)
         elif entry.group == "appointment":
             for field in ("from", "until"):
@@ -911,7 +898,7 @@ def not_adopt(items: FactsList, texts: Iterable[str], rules: Rules | None = None
                     appointments.append((str(content.get("type") or ""), value))
         elif entry.group == "amount":
             value = str(content.get("value") or "")
-            if value and amount_normal(value) not in figures:
+            if value and text_form.amount_normal(value) not in figures:
                 amounts.append(f"{content.get('type')} {value}")
     return NotAdopt(
         company=tuple(dict.fromkeys(company)),
@@ -930,8 +917,8 @@ def required_facts_of_type(
     setting, without duplicates); a type without an entry demands nothing."""
     require: dict[str, str] = {}
     for entry in required_facts:
-        if normal(entry.get("type")) != normal(case_type):
+        if text_form.normal(entry.get("type")) != text_form.normal(case_type):
             continue
         for term in entry.get("facts") or ():
-            require.setdefault(normal(term), str(term))
+            require.setdefault(text_form.normal(term), str(term))
     return tuple(require.values())

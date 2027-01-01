@@ -582,11 +582,12 @@ class Dossiers:
         monkeypatch.setattr(requests, "dossier_finish", finished)
         monkeypatch.setattr(ai_round, "STEP_S", 0.02)
         # The clock of the world stands still and lets every wait for a short lock pass at once;
-        # here threads really wait for each other.
+        # here threads really wait for each other, also for the ledger another one writes into.
         real = types.SimpleNamespace(**vars(clock))
         real.now = lambda: clock.now()
         real.monotonic, real.sleep = time.monotonic, time.sleep
         monkeypatch.setattr(locks, "clock", real)
+        monkeypatch.setattr(ledger, "clock", real)
 
     def may_launch(self, _settings, _category, _size, _task_type) -> domain.AiRelease:
         return YES
@@ -1205,8 +1206,8 @@ def test_an_unusable_number_is_reported_once(tmp_path, monkeypatch, close_book, 
         round_ = dossiers.round(NIGHT)
 
     assert round_.end is END.FINISHED and len(dossiers.jobs) == 2
-    lines = [r for r in caplog.records if "number of agents not usable" in r.getMessage()]
-    assert len(lines) == 1
+    lines = [r.getMessage() for r in caplog.records if "number of agents" in r.getMessage()]
+    assert lines == ["AI quota calculator: number of agents not usable ('2'); one agent."]
 
 
 def test_list_too_old_lets_the_sessions_finish(tmp_path, monkeypatch, close_book):

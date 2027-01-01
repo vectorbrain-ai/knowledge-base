@@ -67,7 +67,6 @@ class World:
             round_=self.round,
             book=self.book,
             run="vorgang-20300304T000001-a1b2c3",
-            features=case_read.Features(),
         )
         return assignment.dossier
 
@@ -248,6 +247,31 @@ def test_a_path_in_windows_form_finds_its_document(world):
     world.run()
     place = _listed(dossier)[0].places[1]
     assert place.rel_path == "Mail/Reply.txt" and place.checksum
+
+
+@pytest.mark.parametrize(
+    ("reported", "listed"),
+    [
+        ("1:50 Grundriss.pdf", "1:50 Grundriss.pdf"),
+        ("1:50 Plans\\Grundriss.pdf", "1:50 Plans/Grundriss.pdf"),
+    ],
+)
+def test_a_file_of_the_manifest_is_usable_though_it_looks_like_a_drive(
+    world, monkeypatch, reported, listed
+):
+    """Under Linux a name may have a colon at second place; no Windows file can, so the manifest
+    is made up."""
+    dossier = world.dossier()
+    case = manifest.read(world.location.work_dir, _id(dossier))
+    plan = dataclasses.replace(case.files[0], rel_path=listed)
+    case = dataclasses.replace(case, files=(*case.files, plan))
+    monkeypatch.setattr(manifest, "read", lambda *_: case)
+    world.place(_id(dossier), _entry(paths=(reported, "Order.txt")))
+
+    assert world.run() == 1
+
+    place = _listed(dossier)[0].places[0]
+    assert (place.rel_path, place.checksum) == (listed, plan.checksum)
 
 
 def test_without_manifest_the_paths_are_enough(world, monkeypatch):

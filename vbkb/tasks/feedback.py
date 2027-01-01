@@ -17,7 +17,7 @@ caller does that afterwards. Nothing is stored except the entries themselves.
 
 import dataclasses
 import enum
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -108,28 +108,6 @@ def target(round_: settings.Settings, *, now: datetime | None = None) -> Target 
         lock=notice_folder.lock_file(round_.start.work_dir),
         sender=round_.value("features.notices.sender") or wording.text("feedback.sender"),
         valid=timedelta(seconds=3 * round_.value("times.tick_s")) + asleep,
-    )
-
-
-def target_from_heartbeat(block: Any, *, inbox_location: Path, work_dir: Path) -> Target | None:
-    """The target after the block `notices` of the heartbeat, for a process other than the
-    service. If the block is missing, is `{enabled: false}` or is unusable, there is no target."""
-    if not isinstance(block, Mapping) or block.get("enabled") is not True:
-        return None
-    sender = block.get("sender")
-    valid_min = block.get("valid_min")
-    folder = block.get("folder")
-    if not isinstance(sender, str) or not sender:
-        return None
-    if isinstance(valid_min, bool) or not isinstance(valid_min, int | float):
-        return None
-    if valid_min <= 0 or (folder is not None and not isinstance(folder, str)):
-        return None
-    return Target(
-        folder=Path(inbox_location) / folder if folder else notice_folder.default(inbox_location),
-        lock=notice_folder.lock_file(work_dir),
-        sender=sender,
-        valid=timedelta(minutes=valid_min),
     )
 
 

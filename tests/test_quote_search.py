@@ -278,7 +278,6 @@ def _read(world: World, kind: str, rel_path: str) -> str:
         round_=round_,
         book=world.book,
         run=f"vorgang-20300304T{next(_RUNS):06d}-a1b2c3",
-        features=case_read.Features(),
     )
     return assignment.dossier_id
 

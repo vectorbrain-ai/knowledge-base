@@ -136,7 +136,6 @@ def _read_folder(world: World, folder: dossier_assignment.Folder) -> Path:
         round_=round_,
         book=world.book,
         run=run,
-        features=case_read.Features(),
     )
     return assignment.dossier
 

@@ -1,5 +1,4 @@
-"""Change: whether a case must be read again, what changed between two states
-and which contents lie twice in the case.
+"""Change: whether a case must be read again and which contents lie twice in the case.
 
 A case is due if its manifest is missing, the folder has changed (other path, other
 folder time, a file added, gone, with another date or another size) or the imprint of
@@ -75,16 +74,6 @@ class ManifestState:
 
 
 @_fixed
-class Compare:
-    """What differs between two states, by path: `new` added, `rel_path` gone,
-    `replace` with other content (checksum)."""
-
-    new: tuple[str, ...]
-    rel_path: tuple[str, ...]
-    replace: tuple[str, ...]
-
-
-@_fixed
 class Duplicate:
     """A content at several places of the case (loose, in the archive or as mail attachment)."""
 
@@ -152,22 +141,7 @@ def rating(value: Callable[[str], Any]) -> dict[str, Any]:
     return {**parts, "checksum": _checksum({**parts, **further})}
 
 
-# --- Comparison and duplicates --------------------------------------------------------------
-
-
-def compare(old: Iterable[domain.ManifestEntry], new: Iterable[domain.ManifestEntry]) -> Compare:
-    """Compares two states by path; merely stored (same content) is not replaced."""
-    beforehand = {entry.rel_path: entry.checksum for entry in old}
-    now = {entry.rel_path: entry.checksum for entry in new}
-    return Compare(
-        new=tuple(rel_path for rel_path in now if rel_path not in beforehand),
-        rel_path=tuple(rel_path for rel_path in beforehand if rel_path not in now),
-        replace=tuple(
-            rel_path
-            for rel_path in now
-            if rel_path in beforehand and beforehand[rel_path] != now[rel_path]
-        ),
-    )
+# --- Duplicates -----------------------------------------------------------------------------
 
 
 def duplicates(entries: Iterable[domain.ManifestEntry]) -> tuple[Duplicate, ...]:

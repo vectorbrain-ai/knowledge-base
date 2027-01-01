@@ -28,7 +28,6 @@ from tests.environment.locations import time_set
 from vbkb import domain
 from vbkb.base import checksum, files, log, rel_path_text
 from vbkb.config import locations, settings
-from vbkb.flows import ai_round
 from vbkb.rules import change, document_rule
 from vbkb.storage import (
     ai_cache,
@@ -42,12 +41,14 @@ from vbkb.storage import (
     text_cache,
 )
 from vbkb.tasks import (
+    ai_features,
     case_read,
     document_ai,
     dossier_assignment,
     parties_occurrences,
     read_pipeline,
     reader,
+    task_list,
 )
 
 TIME = datetime(2030, 3, 4, 10, 20, 30)
@@ -55,12 +56,18 @@ PATTERN = r"^(?P<number>\d{4,5})[ _](?P<name>.+)$"
 RUN = "vorgang-20300304T102030-a1b2c3"
 _RUNS = itertools.count(1)
 REPORT = "Tagesbericht Wetter sonnig Arbeiten wie geplant erledigt keine besonderen Vorkommnisse"
-SIDECAR = case_read.Sidecar(
-    file_name="_Logs_and_Images.md",
-    title="Protokolle & Bilder",
-    name_logs="Protokolle",
-    name_images="Bilder",
-)
+# The list of logs and images switched on
+SIDECAR = "_Logs_and_Images.md"
+WITH_SIDECAR = {
+    "features": {
+        "sidecar": {
+            "enabled": True,
+            "title": "Protokolle & Bilder",
+            "name_logs": "Protokolle",
+            "name_images": "Bilder",
+        }
+    }
+}
 
 
 @dataclasses.dataclass
@@ -141,26 +148,18 @@ def _read(
     kind: str,
     rel_path: str,
     *,
-    features: case_read.Features | None = None,
     run: str | None = None,
 ) -> case_read.Result:
     (assignment,) = _assign(world, (kind, rel_path))
-    return _read_assigned(world, assignment, features=features, run=run)
+    return _read_assigned(world, assignment, run=run)
 
 
-def _read_assigned(world, assignment, *, features=None, run=None) -> case_read.Result:
+def _read_assigned(world, assignment, *, run=None) -> case_read.Result:
     """Every call is a run of its own (the counting rule counts one failure per run)."""
     round_ = world.round
     run = run or f"vorgang-20300304T{next(_RUNS):06d}-a1b2c3"
     items = case_read.list_files(assignment.folder, round_=round_)
-    return case_read.read(
-        assignment,
-        items,
-        round_=round_,
-        book=world.book,
-        run=run,
-        features=features or case_read.Features(),
-    )
+    return case_read.read(assignment, items, round_=round_, book=world.book, run=run)
 
 
 def _dossier(world: World, kind: str, name: str) -> Path:
@@ -493,21 +492,27 @@ def _facts_store(world: World, content: bytes, facts: dict) -> None:
 def _index_of_the_documents_run(world: World, dossier_id: str, dossier: Path) -> str:
     """The index as the documents run writes it, with the switches of the AI round, no AI."""
     round_ = world.round
-    features = ai_round.features(round_)
+    features = ai_features.features(round_)
     (dossier / dossier_sheets.DOCUMENT_INDEX).write_text("", encoding="utf-8")
-    result = document_ai.edit(
+    item = task_list.Item(
+        dossier_id=dossier_id,
+        dossier=dossier,
+        name="1001_Halle",
+        level=task_list.Level.MAINTENANCE,
+        category=domain.AiCategory.MAINTENANCE,
+        step=domain.AiStep.DOCUMENTS,
+    )
+    result = document_ai.execute(
         round_,
         world.book,
         None,
-        dossier_id=dossier_id,
-        category=domain.AiCategory.MAINTENANCE,
+        item,
         run=RUN,
         names=lambda _: "1001_Halle",
         values=features.value_documents,
-        facts=features.switch.facts,
-        max_bundle=0,
+        switch=features.switch,
     )
-    assert result.bundle == 0
+    assert result == document_ai.Result()
     return _index(dossier)
 
 
@@ -960,9 +965,10 @@ def test_sidecar_does_not_read_excluded_folder(world):
         "1001_Halle",
         {"Fotos/Aussen.jpg": b"\xff\xd8", "Privat/Fotos/Feier.jpg": b"\xff\xd8"},
     )
-    _read(world, "Projekt", "1001_Halle", features=case_read.Features(sidecar=SIDECAR))
+    world.config(WITH_SIDECAR)
+    _read(world, "Projekt", "1001_Halle")
 
-    items = (_dossier(world, "Projekt", "1001_Halle") / SIDECAR.file_name).read_text("utf-8")
+    items = (_dossier(world, "Projekt", "1001_Halle") / SIDECAR).read_text("utf-8")
     assert "Aussen.jpg" in items
     assert "Feier.jpg" not in items
 
@@ -979,10 +985,11 @@ def test_list_of_minutes_and_pictures_only_with_feature(world):
     )
     _read(world, "Projekt", "1001_Halle")
     dossier = _dossier(world, "Projekt", "1001_Halle")
-    assert not (dossier / SIDECAR.file_name).exists()
+    assert not (dossier / SIDECAR).exists()
 
-    _read(world, "Projekt", "1001_Halle", features=case_read.Features(sidecar=SIDECAR))
-    items = (dossier / SIDECAR.file_name).read_text(encoding="utf-8")
+    world.config(WITH_SIDECAR)
+    _read(world, "Projekt", "1001_Halle")
+    items = (dossier / SIDECAR).read_text(encoding="utf-8")
     assert "## Protokolle" in items and "P1.txt" in items
     assert "## Bilder" in items and "Bild.jpg" in items
 
@@ -1007,13 +1014,13 @@ def test_sidecar_title_from_catalog(world, language, heading, logs, images):
         "Projekt", "1001_Halle", {"Protokolle/P1.txt": "Protokoll\n", "Fotos/Bild.jpg": b"\xff\xd8"}
     )
     assert case_read.from_round(world.round).sidecar.title == ""
-    _read(world, "Projekt", "1001_Halle", features=case_read.from_round(world.round))
+    _read(world, "Projekt", "1001_Halle")
     text = (_dossier(world, "Projekt", "1001_Halle") / "_Logs_and_Images.md").read_text("utf-8")
     assert heading in text and logs in text and images in text
 
 
 def test_list_of_minutes_and_pictures_from_the_config(world):
-    """Without features passed in, `features.sidecar` of the config applies;
+    """File name and title come from `features.sidecar`; switched off there is no list;
     the folder line carries the full path on the file store (golden master)."""
     world.config(
         {
@@ -1025,14 +1032,7 @@ def test_list_of_minutes_and_pictures_from_the_config(world):
     )
     case = world.case("Projekt", "1001_Halle", {"Protokolle/P1.txt": "Protokoll\n"})
 
-    def without_features_read():
-        (assignment,) = _assign(world, ("Projekt", "1001_Halle"))
-        round_ = world.round
-        items = case_read.list_files(assignment.folder, round_=round_)
-        run = f"vorgang-20300304T{next(_RUNS):06d}-a1b2c3"
-        case_read.read(assignment, items, round_=round_, book=world.book, run=run)
-
-    without_features_read()
+    _read(world, "Projekt", "1001_Halle")
     file = _dossier(world, "Projekt", "1001_Halle") / "_Liste.md"
     text = file.read_text("utf-8")
     assert "# Liste — 1001 — Halle\n" in text
@@ -1040,14 +1040,14 @@ def test_list_of_minutes_and_pictures_from_the_config(world):
 
     world.config({"features": {"sidecar": {"enabled": False}}})
     file.unlink()
-    without_features_read()
+    _read(world, "Projekt", "1001_Halle")
     assert not file.exists()
 
 
-def _parties(world: World) -> parties_occurrences.Values:
-    return parties_occurrences.values(
-        world.round, enabled=True, context_char=40, postal_code_pattern=r"\d{5}"
-    )
+def _with_parties(world: World) -> None:
+    """Switches on the search for the parties."""
+    parties = {"enabled": True, "context_char": 40, "postal_code_pattern": r"\d{5}"}
+    world.config({"features": {"parties": parties}})
 
 
 def test_occurrences_are_in_the_manifest(world):
@@ -1059,12 +1059,8 @@ def test_occurrences_are_in_the_manifest(world):
     without = _read(world, "Projekt", "1001_Halle")
     assert without.manifest.occurrences is None
 
-    with_ = _read(
-        world,
-        "Projekt",
-        "1001_Halle",
-        features=case_read.Features(parties=_parties(world)),
-    )
+    _with_parties(world)
+    with_ = _read(world, "Projekt", "1001_Halle")
     (discovery,) = with_.manifest.occurrences.occurrences
     assert discovery.rel_path == "Brief.txt" and "postal_code" in discovery.anchor
     assert (
@@ -1077,9 +1073,8 @@ def test_occurrences_only_from_the_beginning(world):
     letter = "Muster GmbH\nHauptstraße 1\n{} Musterstadt\n"
     text = letter.format("12345") + "x\n" * document_rule.BEGINNING_CHAR + letter.format("54321")
     world.case("Projekt", "1001_Halle", {"Brief.txt": text})
-    result = _read(
-        world, "Projekt", "1001_Halle", features=case_read.Features(parties=_parties(world))
-    )
+    _with_parties(world)
+    result = _read(world, "Projekt", "1001_Halle")
     (discovery,) = result.manifest.occurrences.occurrences
     assert "12345" in discovery.text
     total = result.manifest.files[0].checksum
@@ -1087,9 +1082,8 @@ def test_occurrences_only_from_the_beginning(world):
 
 
 def test_occurrences_from_the_config(world):
-    """Without features passed in, the read-in looks for the
-    occurrences if `features.parties.enabled`; environment and postal code pattern
-    come from the config."""
+    """The read-in looks for the occurrences if `features.parties.enabled`; environment and
+    postal code pattern come from the config."""
     world.case(
         "Projekt",
         "1001_Halle",
@@ -1102,10 +1096,7 @@ def test_occurrences_from_the_config(world):
         round_, enabled=True, context_char=7, postal_code_pattern=r"\d{5}"
     )
 
-    (assignment,) = _assign(world, ("Projekt", "1001_Halle"))
-    items = case_read.list_files(assignment.folder, round_=round_)
-    run = f"vorgang-20300304T{next(_RUNS):06d}-a1b2c3"
-    result = case_read.read(assignment, items, round_=round_, book=world.book, run=run)
+    result = _read(world, "Projekt", "1001_Halle")
 
     (discovery,) = result.manifest.occurrences.occurrences
     assert discovery.rel_path == "Brief.txt" and "postal_code" in discovery.anchor
@@ -1116,18 +1107,14 @@ def test_failure_of_the_occurrences_does_not_cost_the_case(world, monkeypatch, c
     """If the search for occurrences fails,
     the case still gets its manifest, warning in the log."""
     world.case("Projekt", "1001_Halle", {"Brief.txt": "12345 Musterstadt\n"})
+    _with_parties(world)
     places.feed(
         monkeypatch,
         "vbkb.tasks.parties_occurrences.find",
         error=RuntimeError("Suche kaputt"),
     )
     with caplog.at_level(logging.WARNING):
-        result = _read(
-            world,
-            "Projekt",
-            "1001_Halle",
-            features=case_read.Features(parties=_parties(world)),
-        )
+        result = _read(world, "Projekt", "1001_Halle")
 
     assert result.was_read
     assert result.manifest.occurrences is None
@@ -1291,9 +1278,9 @@ def test_failed_rereading_of_a_cut_text_leaves_the_manifest_lines(world, monkeyp
             raise kind("geht nicht")
         return real(path, **arguments)
 
-    features = case_read.Features(parties=_parties(world))
+    _with_parties(world)
     monkeypatch.setattr(reader, "read", cut)
-    before = _read(world, "Projekt", "1001_Halle", features=features).manifest
+    before = _read(world, "Projekt", "1001_Halle").manifest
     assert before.without_result == () and before.occurrences.occurrences
     dossier = _dossier(world, "Projekt", "1001_Halle")
     index, inventory = _index(dossier), _inventory_text(dossier)
@@ -1301,7 +1288,7 @@ def test_failed_rereading_of_a_cut_text_leaves_the_manifest_lines(world, monkeyp
     world.config({"read": {"ocr_pages": 300}})
     monkeypatch.setattr(reader, "read", fails)
     for _ in range(2):
-        after = _read(world, "Projekt", "1001_Halle", features=features).manifest
+        after = _read(world, "Projekt", "1001_Halle").manifest
         assert (after.files, after.occurrences) == (before.files, before.occurrences)
         assert {(o.rel_path, o.checksum) for o in after.without_result} == {
             ("scan.txt", checksum.from_bytes(b"Lose 12345 Neustadt")),
@@ -1313,7 +1300,7 @@ def test_failed_rereading_of_a_cut_text_leaves_the_manifest_lines(world, monkeyp
         assert _without_state(_index(dossier)) == _without_state(index)
         assert _inventory_text(dossier) == inventory
     if kind is not domain.Environment:
-        third = _read(world, "Projekt", "1001_Halle", features=features).manifest
+        third = _read(world, "Projekt", "1001_Halle").manifest
         assert (third.files, third.without_result) == (before.files, ())
         assert _inventory_text(dossier) == inventory
 
@@ -1552,9 +1539,8 @@ def test_series_members_give_no_occurrences(world):
         "1001_Halle",
         {name: f"{text}12345 Musterstadt\n" for name, text in _report(10).items()},
     )
-    result = _read(
-        world, "Projekt", "1001_Halle", features=case_read.Features(parties=_parties(world))
-    )
+    _with_parties(world)
+    result = _read(world, "Projekt", "1001_Halle")
     assert {line.series for line in result.manifest.files} == {"Berichte"}
     assert result.manifest.occurrences.occurrences == ()
 
@@ -1676,7 +1662,7 @@ def test_unreadable_file_gets_a_placeholder_with_the_reason(world, monkeypatch):
     dossier = _dossier(world, "Projekt", "1001_Halle")
 
     def reasons() -> dict[str, str]:
-        return {w: analyses.header_read(dossier, w)["reason"] for w in _sheets(dossier)}
+        return {a.rel_path: a.reason for a in analyses.existing_one(dossier)}
 
     _read(world, "Projekt", "1001_Halle")
     expected = {
@@ -1923,7 +1909,7 @@ def test_sheet_stays_when_only_the_case_of_the_name_changes(world):
 
     dossier = _dossier(world, "Projekt", "1001_Halle")
     assert [p.name for p in dossier.glob("Analysis_*")] == ["Analysis_plan.txt.md"]
-    assert analyses.header_read(dossier, "plan.txt")["source"] == "plan.txt"
+    assert _sheets(dossier) == ["plan.txt"]
 
 
 @pytest.mark.parametrize(

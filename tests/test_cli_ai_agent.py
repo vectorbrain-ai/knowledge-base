@@ -13,7 +13,7 @@ from contextlib import contextmanager
 import pytest
 
 from tests.environment import locations as test_locations
-from vbkb import cli, domain
+from vbkb import addons, cli, domain
 from vbkb.base import catalog
 from vbkb.config import load, module_directory, write
 from vbkb.render import wording
@@ -102,6 +102,9 @@ def stand_ins(tmp_path, monkeypatch):
     catalog.use("en")
     folder = tmp_path / "addons"
     monkeypatch.setattr(module_directory, "CONNECTOR_FOLDER", folder)
+    # With extra add-on folders still in the search path, leaving them would look at every loaded
+    # module, `broken` too.
+    monkeypatch.setattr(addons, "__path__", [str(module_directory.OWN_FOLDER)])
     alpha_questions, beta_questions = Questions(), Questions()
     alpha = domain.AiConnector(
         name="alpha",

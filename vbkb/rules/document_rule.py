@@ -33,6 +33,11 @@ class CoreDocument:
     rank: int
 
 
+def date_sent_or_file(entry: domain.ManifestEntry) -> datetime:
+    """What counts as the date of a document: of a mail the send date, otherwise the file date."""
+    return entry.date_mail or entry.date
+
+
 # --- Phase ----------------------------------------------------------------------------------
 
 
@@ -101,7 +106,7 @@ def core_documents(
                 CoreDocument(
                     rel_path=file.rel_path,
                     checksum=file.checksum,
-                    date=file.date_mail or file.date,
+                    date=date_sent_or_file(file),
                     term=items[rank],
                     rank=rank,
                 )

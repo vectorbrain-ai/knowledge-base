@@ -30,7 +30,7 @@ from typing import Any, Protocol
 from vbkb import domain
 from vbkb.base import catalog, rel_path_text
 from vbkb.config import page_shape
-from vbkb.rules import answer_lines, facts_list, findings
+from vbkb.rules import answer_lines, facts_list, findings, page_lines
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
@@ -399,7 +399,7 @@ def dossier_heads(
     if header:
         blocks.append((HEADER, shape.header_fields))
     return tuple(
-        answer_lines.page_head(name, fields, shape.value_lists, optional=update)
+        page_lines.page_head(name, fields, shape.value_lists, optional=update)
         for name, fields in blocks
     )
 
@@ -476,6 +476,7 @@ def core_extract(documents: Sequence[CoreDocument], *, max_kb: int) -> CoreExtra
     Of the new ones as many as fit into `max_kb` (whole blocks in UTF-8). The first always goes
     in, so that every session gets ahead; one that does not fit is skipped, a smaller one behind
     it can still get in. All others are only named."""
+    # `tasks.web_output.core_document_kb` estimates this size; why it is kept apart stands there.
     lines = ["## Core documents", ""]
     if not documents:
         lines += ["No document of the dossier is a core document.", ""]
@@ -564,7 +565,7 @@ def _today(
     value: Mapping[str, Any], fields: Sequence[page_shape.Field], shape: page_shape.PageShape
 ) -> list[str]:
     """The content of today in the lines of the answer: the AI imitates the form it sees."""
-    content = answer_lines.page_lines(fields, shape.value_lists, value)
+    content = page_lines.page_lines(fields, shape.value_lists, value)
     if not content:
         return ["Current content: still empty", ""]
     return ["Current content:", "", *content, ""]
@@ -593,7 +594,7 @@ def _previous(
         return []
     fits = fitting(value, fields, shape.value_lists)
     lines = []
-    if content := answer_lines.page_lines(fields, shape.value_lists, fits):
+    if content := page_lines.page_lines(fields, shape.value_lists, fits):
         lines += ["Previous content:", "", *content, ""]
     old = [
         f"{fold(name)}: {text}"
@@ -782,7 +783,7 @@ def key_facts_heads(shape: page_shape.PageShape) -> tuple[answer_lines.Head, ...
     source "facts", then the contradictions."""
     return (
         *(
-            answer_lines.page_head(snippet.part, snippet.fields, shape.value_lists)
+            page_lines.page_head(snippet.part, snippet.fields, shape.value_lists)
             for snippet in shape.snippet("facts")
         ),
         finding_head(),
@@ -1188,7 +1189,7 @@ def parties_heads(
     contradictions. Without anything new the answer has neither. The line of the roles shows the
     allowed terms: the list of the fields alone was not enough, the AI made up roles."""
     return (
-        answer_lines.page_head(PARTY, fields, value_lists, repeat=True, show_terms=True),
+        page_lines.page_head(PARTY, fields, value_lists, repeat=True, show_terms=True),
         finding_head(resolve=False),
     )
 

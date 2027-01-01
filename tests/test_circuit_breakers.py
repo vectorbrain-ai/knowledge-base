@@ -127,6 +127,14 @@ def test_ai_off_open_is_switched_off_without_hallo(round_, book):
     )
 
 
+@pytest.mark.parametrize("trigger", [TRIGGER.QUOTA, TRIGGER.PRECHECK, TRIGGER.ROUND])
+def test_other_faults_do_not_shut_the_ai_down(round_, book, trigger):
+    ledger.event_enter(book, process=AI, event=domain.Event.FAULT_DETECT, trigger=trigger, text="x")
+    situation = circuit_breakers.situation(round_, book, connector_example.CONNECTOR)
+    assert set(_open(book)) == {trigger}
+    assert situation == circuit_breakers.Situation(condition=CONDITION.FREE)
+
+
 def test_halted_without_wait_time_unreachable_with_hallo(round_, book):
     """Circuit breaker 1 open, the connector names no wait time → "nicht
     erreichbar", "Hallo"."""

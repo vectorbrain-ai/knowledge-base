@@ -157,11 +157,10 @@ class Dossier:
 
 @_fixed
 class FreeFolder:
-    """A free folder in the memory: type, path as on the server, whether it has contents."""
+    """A free folder with contents in the memory: type, path as on the server."""
 
     type: str
     rel_path: str
-    content: bool = True
 
 
 @_fixed
@@ -668,7 +667,7 @@ class _Check:
 
     def units(self) -> None:
         for unit in self.stock.units:
-            if unit.type not in self.checker or not unit.content:
+            if unit.type not in self.checker:
                 continue
             members = name_rule.parts(unit.rel_path)
             part = self.locked_starting_at(unit.type, members, None)

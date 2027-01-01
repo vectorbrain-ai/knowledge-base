@@ -102,18 +102,15 @@ class World:
         """Run kinds of the service's runs, in their order."""
         return [
             str(e.run_type)
-            for e in ledger.events(
-                self.book(),
-                process=domain.Process.SERVICE,
-                event=domain.Event.RUN_BEGIN,
-            )
+            for e in ledger.events(self.book(), event=domain.Event.RUN_BEGIN)
+            if e.process is domain.Process.SERVICE
         ]
 
     def open(self) -> dict:
         return fault_state.open_ones(ledger.fault_event(self.book()))
 
     def fault_steps(self, trigger: domain.FaultTrigger) -> list[domain.Event]:
-        return [e.event for e in ledger.events(self.book(), trigger=trigger)]
+        return [e.event for e in ledger.events(self.book()) if e.trigger is trigger]
 
     def request(self, case: str, kind: str = "deep_scan", **more) -> None:
         folder = locations.compose(self.round).inbox

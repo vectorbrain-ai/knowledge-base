@@ -87,9 +87,9 @@ def check(location: locations.Locations, *, volumes: bool = True) -> tuple[str, 
     return tuple(lines)
 
 
-def require(location: locations.Locations, *, volumes: bool = True) -> None:
+def require(location: locations.Locations) -> None:
     """Like `check`, but a failed check makes the run impossible (`Failed`)."""
-    lines = check(location, volumes=volumes)
+    lines = check(location)
     if lines:
         raise Failed(lines)
 

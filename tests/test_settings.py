@@ -183,16 +183,15 @@ def test_warnings_go_to_the_log(tmp_path, caplog):
     locations, start, _ = _start_and_round(tmp_path)
     locations.config_change({"read": {"kerndokumentee": ["A"]}})
     with caplog.at_level(logging.WARNING, logger="vbkb"):
-        round_ = settings.for_round(start)
+        settings.for_round(start)
     assert any("read.kerndokumentee" in r.getMessage() for r in caplog.records)
     assert caplog.records[0].name == "vbkb.config.settings"
-    assert round_.warnings and "read.kerndokumentee" in round_.warnings[0]
 
 
 def test_round_is_immutable(tmp_path):
     _, _, round_ = _start_and_round(tmp_path)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        round_.warnings = ()
+        round_.start = None
 
 
 # --- Querying values -------------------------------------------------------------------------

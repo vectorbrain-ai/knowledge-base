@@ -84,6 +84,9 @@ def _impossible_by_interval(config: Path) -> Result:
     return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
 
 
+# Same frame as `flows.permissions._running` (due, awake, no report without the volumes). Kept
+# apart: one config and its volumes here, several areas and their memories there. Only there the
+# volumes are asked for again after the check.
 def _running(config: Path, report: Path | None, *, when_due: bool) -> Result:
     try:
         loaded = load.load(config)
@@ -162,6 +165,10 @@ def _require_place(
 def _forbidden(folder: Path, places: list[Path]) -> bool:
     """Whether a folder lies in one of these locations of the config. The same folder can have
     several names (share, drive letter, prefix for long paths), so not only the text counts."""
+    # Related to `tasks.permissions_check.in_a_memory`. Kept apart: here every volume is forbidden,
+    # there only what is read in, also through junctions; and that check stands beside the core,
+    # which uses nothing of it. If it changes what counts as the same folder, change both. By text
+    # only, `tasks.overall_check._nested` asks it as well.
     above = list(_identities(folder))
     return any(_lies_in(folder, above, place) for place in places)
 

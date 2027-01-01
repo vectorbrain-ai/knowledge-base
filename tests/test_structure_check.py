@@ -9,6 +9,7 @@ import contextlib
 import importlib
 import json
 import logging
+import os
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -554,6 +555,19 @@ def test_day_of_the_newest_report(tmp_path):
 
     files(folder, "Structure_2026-12-31.json")
     assert structure_folder.newest(tmp_path, today) == today
+
+
+def test_a_link_with_the_name_of_a_report_is_none(tmp_path, monkeypatch):
+    """The entry is simulated: not everyone may create a link under Windows."""
+
+    class Link:
+        name = "Structure_2026-12-30.json"
+
+        def is_file(self, *, follow_symlinks=True):
+            return follow_symlinks
+
+    monkeypatch.setattr(os, "scandir", lambda _: contextlib.nullcontext([Link()]))
+    assert structure_folder.newest(tmp_path, date(2026, 12, 31)) is None
 
 
 # --- Not readable -------------------------------------------------------------------------------

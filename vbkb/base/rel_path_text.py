@@ -98,8 +98,12 @@ def absolute(text: PathLike) -> bool:
 
 
 def beneath(text: PathLike) -> bool:
-    """Whether a relative path stays below its folder: not absolute, no `..` in either form."""
-    return not absolute(text) and ".." not in PureWindowsPath(text).parts
+    """Whether a path names something below its folder: not empty, no volume or root before it, no
+    `..`, in either form."""
+    # `storage.dossier_sheets._parts` is kept apart: it cleans names Windows does not allow instead
+    # of refusing them, and a `\` is part of a name there.
+    path = PureWindowsPath(text)
+    return bool(path.parts) and not path.anchor and ".." not in path.parts
 
 
 def with_slash(text: PathLike) -> str:

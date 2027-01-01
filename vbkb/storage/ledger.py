@@ -764,24 +764,15 @@ def addon_line_enter(
     return domain.AddonLine(id=line_id, values=row)
 
 
-def addon_lines(
-    book: Ledger, table: domain.AddonTable | str, *, to: int | None = None
-) -> list[domain.AddonLine]:
-    """The lines of a registered table without an attempt in the order of the sequence,
-    optionally only with `id` after `to`."""
+def addon_lines(book: Ledger, table: domain.AddonTable | str) -> list[domain.AddonLine]:
+    """The lines of a registered table without an attempt in the order of the sequence."""
     table = _addon_table(book, table)
     if table.name in book._absent:
         return []
-    criteria: list[str] = []
-    values: list[object] = []
-    if to is not None:
-        criteria.append("id > ?")
-        values.append(to)
     lines = _read(
         book,
         f"SELECT id, {', '.join(map(_column, table.columns))} FROM {ADDON_PREFIX}{table.name}"
-        f"{_where(criteria)} ORDER BY id",
-        values,
+        " ORDER BY id",
     )
     return [
         domain.AddonLine(id=line[0], values=tuple(zip(table.columns, line[1:], strict=True)))
@@ -832,18 +823,13 @@ def once_more_enter(
     )
 
 
-def once_more_lines(
-    book: Ledger, *, dossier_id: str | None = None, to: int | None = None
-) -> list[domain.OnceMore]:
-    """`once_more` lines in the order of the sequence; optionally of one dossier, after `to`."""
+def once_more_lines(book: Ledger, *, dossier_id: str | None = None) -> list[domain.OnceMore]:
+    """`once_more` lines in the order of the sequence; optionally of one dossier."""
     criteria: list[str] = []
     values: list[object] = []
     if dossier_id is not None:
         criteria.append("dossier_id = ?")
         values.append(dossier_id)
-    if to is not None:
-        criteria.append("id > ?")
-        values.append(to)
     lines = _read(
         book,
         f"SELECT id, dossier_id, time, who, request FROM once_more{_where(criteria)} ORDER BY id",
@@ -1098,28 +1084,9 @@ def mail_enter(
     )
 
 
-def mails(
-    book: Ledger,
-    *,
-    trigger: domain.FaultTrigger | str | None = None,
-    to: int | None = None,
-) -> list[MailLine]:
-    """The lines of `mail` in the order of the sequence, optionally per trigger or after an
-    `id`."""
-    criteria: list[str] = []
-    values: list[object] = []
-    if trigger is not None:
-        criteria.append("trigger = ?")
-        values.append(domain.FaultTrigger(trigger).value)
-    if to is not None:
-        criteria.append("id > ?")
-        values.append(to)
-    lines = _read(
-        book,
-        f"SELECT id, time, trigger, mail_type, result, error FROM mail{_where(criteria)} "
-        "ORDER BY id",
-        values,
-    )
+def mails(book: Ledger) -> list[MailLine]:
+    """The lines of `mail` in the order of the sequence."""
+    lines = _read(book, "SELECT id, time, trigger, mail_type, result, error FROM mail ORDER BY id")
     return [
         MailLine(
             id=line_id,
@@ -1196,30 +1163,11 @@ def event_enter(
     )
 
 
-def events(
-    book: Ledger,
-    *,
-    process: domain.Process | str | None = None,
-    event: domain.Event | str | None = None,
-    trigger: domain.FaultTrigger | str | None = None,
-    to: int | None = None,
-) -> list[domain.SystemEvent]:
-    """System events in the order of the sequence, optionally filtered."""
-    criteria: list[str] = []
-    values: list[object] = []
-    if process is not None:
-        criteria.append("process = ?")
-        values.append(domain.Process(process).value)
-    if event is not None:
-        criteria.append("event = ?")
-        values.append(domain.Event(event).value)
-    if trigger is not None:
-        criteria.append("trigger = ?")
-        values.append(domain.FaultTrigger(trigger).value)
-    if to is not None:
-        criteria.append("id > ?")
-        values.append(to)
-    return _system_line(book, _where(criteria), values)
+def events(book: Ledger, *, event: domain.Event | str | None = None) -> list[domain.SystemEvent]:
+    """System events in the order of the sequence, optionally only those of one kind."""
+    if event is None:
+        return _system_line(book, "", [])
+    return _system_line(book, " WHERE event = ?", [domain.Event(event).value])
 
 
 def fault_event(book: Ledger) -> list[domain.SystemEvent]:

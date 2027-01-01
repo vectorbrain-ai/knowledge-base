@@ -10,10 +10,8 @@ read drops out line by line and takes nothing else with it. It is only counted, 
 lines contain content of the documents.
 
 Instead of numbers the heads can also be names (`Head`, `block_section`, `read_blocks`), also
-repeated ones: `=== <name>`. `page_head` makes such a head from fields of the page shape; its
-blocks come back as objects in the form that `page_shape.value_check` expects. There the dropped
-lines also come back as text; they never belong in the log. `page_lines` is the way back: such an
-object as lines, for a job that shows the content of today; `page_form` sends it through both.
+repeated ones: `=== <name>`. There the dropped lines also come back as text; they never belong in
+the log. `rules.page_lines` makes such heads from fields of the page shape.
 
 One block can hold free text instead of facts, with paragraphs and blank lines (`text_section`,
 `read_text`): it is taken out before the rest goes to `read_blocks`. `read_beside` does the same
@@ -25,22 +23,18 @@ Pure: the text of the answer is passed in.
 import dataclasses
 import difflib
 import enum
-import functools
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from vbkb import domain
-from vbkb.config import page_shape
-from vbkb.rules import facts_list
 
 SEPARATOR = "|"
 TERM_SEPARATOR = ";"
-_TERM_SEPARATORS = f"{TERM_SEPARATOR},"
 
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
-_MARK = "==="
+MARK = "==="
 _FENCE = "```"
 # What looks like a head closes the open block, also with Markdown in front or as the heading of the
 # entry in the job (`### Entry 2`): otherwise the facts would end up in the entry before.
@@ -165,10 +159,7 @@ class Blocks:
     the lines and terms whose value was invalid. `misplaced`: lines stood under an unusable head
     (unknown name, or repeated without `repeat`) or such a head carried a fact itself, or a line
     with a known field stood outside of every block, also after the closing line, or in a block
-    without this field (its head was forgotten). A mere sentence there is none.
-
-    `nothing_readable`: something was there, but no block came of it. An answer with only the
-    closing line has no blocks either, but there it is false."""
+    without this field (its head was forgotten). A mere sentence there is none."""
 
     blocks: tuple[Block, ...]
     missing: tuple[str, ...]
@@ -179,10 +170,6 @@ class Blocks:
     unreadable: int
     misplaced: bool
     end: bool
-
-    @property
-    def nothing_readable(self) -> bool:
-        return not self.blocks and (self.unreadable > 0 or bool(self.mixed))
 
     def of(self, name: str) -> tuple[Mapping[str, Any], ...]:
         """The data of all blocks of this name."""
@@ -207,7 +194,7 @@ def section(fields: Sequence[Field], *, count: int) -> list[str]:
     """The lines of the section `## Answer` for `count` entries, with a blank line at the end."""
     rules = [
         "Answer in plain text lines, no JSON, no Markdown, no text before or after. Start every "
-        f"entry with a line `{_MARK} <entry number>`, then one line per fact. Leave out lines "
+        f"entry with a line `{MARK} <entry number>`, then one line per fact. Leave out lines "
         "for facts that are not there."
     ]
     always = [f"`{field.name}:`" for field in fields if field.always]
@@ -221,20 +208,20 @@ def section(fields: Sequence[Field], *, count: int) -> list[str]:
 
     repeat = [f"`{field.name}`" for field in fields if field.shape is Shape.LIST]
     closing = [f"Repeat {_enumerate(repeat)} for every further one."] if repeat else []
-    bare = f"its `{_MARK}` line" + (f" and {_enumerate(always)}" if always else "")
+    bare = f"its `{MARK}` line" + (f" and {_enumerate(always)}" if always else "")
     which = f"all {count} entries, 1 to {count}, in order" if count > 1 else "the one entry"
     closing.append(
         f"Answer {which}; an entry without facts gets only {bare}. After entry {count} write the "
-        f"line `{_MARK} end`."
+        f"line `{MARK} end`."
     )
     return [
         "## Answer",
         "",
         " ".join(rules),
         "",
-        f"{_MARK} 1",
+        f"{MARK} 1",
         *(f"{field.name}: {_pattern(field)}" for field in fields),
-        *([f"{_MARK} 2", "..."] if count > 1 else [f"{_MARK} end"]),
+        *([f"{MARK} 2", "..."] if count > 1 else [f"{MARK} end"]),
         "",
         " ".join(closing),
         "",
@@ -248,7 +235,7 @@ def block_section(heads: Sequence[Head], *, which: str = "") -> list[str]:
     patterns = [_pattern(field) for field in fields]
     rules = [
         "Answer in plain text lines, no JSON, no Markdown, no text before or after. Start every "
-        f"block with its line `{_MARK} <name>` exactly as below, then one line per fact, each "
+        f"block with its line `{MARK} <name>` exactly as below, then one line per fact, each "
         "beginning with the name of its field and a colon; a value never continues on a line "
         "without it. Leave out lines for facts that are not there."
     ]
@@ -262,26 +249,26 @@ def block_section(heads: Sequence[Head], *, which: str = "") -> list[str]:
 
     closing = [which] if which else _which_blocks(heads)
     repeat = dict.fromkeys(
-        f"`{_one_line(field.name)}`"
+        f"`{one_line(field.name)}`"
         for field in fields
         if field.shape in (Shape.LIST, Shape.LINES) and not field.once
     )
     if repeat:
         noun = "line" if len(repeat) == 1 else "lines"
         closing.append(f"Repeat the {noun} {_enumerate(list(repeat))} for every further one.")
-    closing.append(f"After the last block write the line `{_MARK} end`.")
+    closing.append(f"After the last block write the line `{MARK} end`.")
 
     example = []
     for head in heads:
-        example.append(f"{_MARK} {head.name}")
-        example += [f"{_one_line(field.name)}: {_pattern(field)}" for field in head.fields]
+        example.append(f"{MARK} {head.name}")
+        example += [f"{one_line(field.name)}: {_pattern(field)}" for field in head.fields]
     return [
         "## Answer",
         "",
         " ".join(rules),
         "",
         *example,
-        f"{_MARK} end",
+        f"{MARK} end",
         "",
         " ".join(closing),
         "",
@@ -293,14 +280,14 @@ def text_section(name: str, heads: Sequence[Head] = (), *, hint: str, rules: str
     `heads`, with a blank line at the end. `rules` are further sentences of the caller."""
     example = []
     for head in heads:
-        example.append(f"{_MARK} {head.name}")
-        example += [f"{_one_line(field.name)}: {_pattern(field)}" for field in head.fields]
+        example.append(f"{MARK} {head.name}")
+        example += [f"{one_line(field.name)}: {_pattern(field)}" for field in head.fields]
     sentences = [
         "Answer in plain text, no JSON, no text before or after the form below. Write the lines "
-        f"with `{_MARK}` exactly as below. The text below `{_MARK} {name}` is free and may have "
+        f"with `{MARK}` exactly as below. The text below `{MARK} {name}` is free and may have "
         "several paragraphs.",
         rules,
-        f"After the text write the line `{_MARK} end`.",
+        f"After the text write the line `{MARK} end`.",
     ]
     return [
         "## Answer",
@@ -308,9 +295,9 @@ def text_section(name: str, heads: Sequence[Head] = (), *, hint: str, rules: str
         " ".join(sentence for sentence in sentences if sentence),
         "",
         *example,
-        f"{_MARK} {name}",
+        f"{MARK} {name}",
         f"<{hint}>",
-        f"{_MARK} end",
+        f"{MARK} end",
         "",
     ]
 
@@ -318,18 +305,18 @@ def text_section(name: str, heads: Sequence[Head] = (), *, hint: str, rules: str
 def _which_blocks(heads: Sequence[Head]) -> list[str]:
     """The sentences on which blocks to write."""
     sentences = []
-    demanded = [f"`{_MARK} {h.name}`" for h in heads if not h.repeat and not h.optional]
+    demanded = [f"`{MARK} {h.name}`" for h in heads if not h.repeat and not h.optional]
     if demanded:
         noun, them = ("line", "it") if len(demanded) == 1 else ("lines", "them")
         sentences.append(
             f"Always write the {noun} {_enumerate(demanded)}, even if nothing follows below {them}."
         )
     sentences += [
-        f"Write one block `{_MARK} {head.name}` for each one; if there is none, leave it out."
+        f"Write one block `{MARK} {head.name}` for each one; if there is none, leave it out."
         for head in heads
         if head.repeat
     ]
-    optional = [f"`{_MARK} {h.name}`" for h in heads if h.optional and not h.repeat]
+    optional = [f"`{MARK} {h.name}`" for h in heads if h.optional and not h.repeat]
     if optional:
         sentences.append(f"Leave out {_enumerate(optional)} if there is nothing for it.")
     return sentences
@@ -363,7 +350,7 @@ def read(text: str | None, fields: Sequence[Field], *, count: int) -> Answer:
     names = _Names((field.name, field) for field in fields)
     walk = _walk(text or "", lambda line, _: _numbered(line, count), lambda _: names)
     if not walk.blocks and not walk.end:
-        raise domain.UnitError(f"no usable answer: no line `{_MARK} <entry number>`")
+        raise domain.UnitError(f"no usable answer: no line `{MARK} <entry number>`")
     entries = {block.key: block.data for block in walk.blocks if block.data or not block.lines}
     cut_off = frozenset() if walk.end else frozenset({walk.blocks[-1].key})
     return Answer(entries=entries, cut_off=cut_off, unreadable=len(walk.dropped), end=walk.end)
@@ -393,7 +380,7 @@ def read_blocks(text: str | None, heads: Sequence[Head]) -> Blocks:
         owners=lambda line: {key for key, names in fields.items() if names.split(line) is not None},
     )
     if not walk.blocks and not walk.end:
-        raise domain.UnitError(f"no usable answer: no known line `{_MARK} <name>`")
+        raise domain.UnitError(f"no usable answer: no known line `{MARK} <name>`")
     blocks: list[Block] = []
     lost: list[str] = []
     mixed: list[str] = []
@@ -476,7 +463,7 @@ def read_beside(text: str | None, heads: Sequence[Head], beside: Head) -> tuple[
         return bool(marked and (key.mentions or _is_nearest(line, beside.name, fields)))
 
     lines = _block_lines(text)
-    head = f"{_MARK} {beside.name}"
+    head = f"{MARK} {beside.name}"
     rest: list[str] = []
     apart: list[str] = []
     current: str | _Mark | None = None
@@ -516,7 +503,7 @@ def read_beside(text: str | None, heads: Sequence[Head], beside: Head) -> tuple[
             if key is not None:
                 current = None if isinstance(key, _Unusable) else key
     if current != beside.name:
-        apart.append(f"{_MARK} end")
+        apart.append(f"{MARK} end")
     blocks = read_blocks("\n".join(rest), [*heads, place])
     others = dataclasses.replace(
         blocks,
@@ -767,7 +754,7 @@ class _Names:
         self._plain: dict[str, Any] = {}
         self._colons = 0
         for name, item in items:
-            name = _one_line(_unmarked(name))
+            name = one_line(_unmarked(name))
             self._exact[name] = item
             plain = _plain(name)
             self._plain[plain] = None if plain in self._plain else item
@@ -780,7 +767,7 @@ class _Names:
         self._plain |= short
 
     def find(self, name: str) -> Any | None:
-        exact = self._exact.get(_one_line(name))
+        exact = self._exact.get(one_line(name))
         return exact if exact is not None else self._plain.get(_plain(name))
 
     def split(self, line: str) -> tuple[Any, str] | None:
@@ -797,7 +784,7 @@ def _unmarked(line: str) -> str:
     return _BOLD.sub(r"\1", _BULLET.sub("", line))
 
 
-def _one_line(name: str) -> str:
+def one_line(name: str) -> str:
     return " ".join(name.split())
 
 
@@ -831,307 +818,3 @@ def _take(field: Field, value: str, data: dict[str, Any]) -> bool:
     else:
         data[target] = item
     return True
-
-
-# --- Fields of the page shape ------------------------------------------------------------------
-
-# What the job shows for the value of a field; in an entry (`_places`) it shows only names.
-_HINT = {
-    "date": "YYYY-MM-DD, YYYY-MM or YYYY",
-    "value": "term",
-    "values": f"term{TERM_SEPARATOR} term",
-}
-_PERIOD = ("from", "until")
-
-
-def page_head(
-    name: str,
-    fields: Sequence[page_shape.Field],
-    value_lists: Mapping[str, Sequence[str]],
-    *,
-    repeat: bool = False,
-    optional: bool = False,
-    show_terms: bool = False,
-) -> Head:
-    """The head for an object with these fields of the page shape (a part, a party). With
-    `show_terms` the job repeats the allowed terms of a `values` field in its line. Its blocks
-    have only fields with content and pass `page_shape.value_check`:
-
-    - `text`: repeated lines are joined with a line break. `texts`: one text per line.
-    - In a block that may repeat, all but `texts` and `entries` may only be repeated in a row
-      (`Blocks.mixed`).
-    - `date`, `period`, `value`, `case`: the first valid line counts, the others drop out.
-    - `values`: terms separated with `;`, unless the whole is a term. A comma separates them too,
-      because the job lists the allowed terms with it; free texts are never split there. A term
-      that is not in the list drops out alone; the list gives the spelling.
-    - `entries`: one line per entry, the subfields in their order (a period takes two places,
-      `texts` are separated with `;`). An invalid date drops the whole entry. If the last
-      subfield is a text, it takes surplus places."""
-    return Head(
-        name=name,
-        fields=tuple(
-            _page_field(field, value_lists.get(field.value_list, ()) if show_terms else ())
-            for field in fields
-        ),
-        repeat=repeat,
-        optional=optional,
-        convert=functools.partial(_page_object, tuple(fields), value_lists),
-    )
-
-
-def _page_field(field: page_shape.Field, terms: Sequence[str] = ()) -> Field:
-    """The line of a field; `terms` are the allowed terms it shows for `values`."""
-    if field.type == "period":
-        parts = tuple(Part(key=key) for key in _PERIOD)
-        return Field(name=field.name, shape=Shape.LIST, parts=parts, once=True)
-    if field.type == "entries":
-        parts = tuple(
-            Part(key=key, hint=hint)
-            for number, sub in enumerate(field.subfields)
-            for key, hint in _places(number, sub)
-        )
-        return Field(name=field.name, shape=Shape.LIST, parts=parts, free=_is_free(field))
-    hint = _HINT.get(field.type, "text")
-    if terms and field.type == "values":
-        hint = "one or more of: " + f"{TERM_SEPARATOR} ".join(map(_one_line, terms))
-    return Field(name=field.name, shape=Shape.LINES, hint=hint, once=field.type != "texts")
-
-
-def _is_free(entries: page_shape.Field) -> bool:
-    """Whether the last subfield takes surplus places."""
-    return bool(entries.subfields) and entries.subfields[-1].type in ("text", "texts")
-
-
-def _places(number: int, sub: page_shape.Field) -> list[tuple[str, str]]:
-    """Key and hint of the places of a subfield in the line. The key is made from its number:
-    names could collide."""
-    name = _one_line(sub.name).replace(SEPARATOR, "/")
-    if sub.type == "period":
-        return [(f"{number}.{key}", f"{name} {key}") for key in _PERIOD]
-    if sub.type in ("texts", "values"):
-        name = f"{name}{TERM_SEPARATOR} {name}"
-    return [(str(number), name)]
-
-
-def _page_object(
-    fields: Sequence[page_shape.Field],
-    value_lists: Mapping[str, Sequence[str]],
-    data: Mapping[str, Any],
-) -> tuple[dict[str, Any], int]:
-    """The object from the data of a block, and how many lines and terms dropped out."""
-    result: dict[str, Any] = {}
-    dropped = 0
-    for field in fields:
-        lines = data.get(field.name, [])
-        if field.type == "text":
-            value: Any = "\n".join(lines)
-        elif field.type == "texts":
-            value = list(lines)
-        elif field.type == "entries":
-            value = []
-            for line in lines:
-                entry, invalid = _page_entry(field.subfields, value_lists, line)
-                dropped += invalid
-                value += [entry] if entry else []
-        else:
-            value = None
-            for line in lines:
-                texts = list(line.values()) if field.type == "period" else [line]
-                if not any(texts):
-                    continue
-                content, invalid = _content(field, value_lists, texts)
-                dropped += invalid
-                if field.type == "values":
-                    value = list(dict.fromkeys([*(value or []), *content]))
-                elif content and value:
-                    dropped += 1
-                else:
-                    value = value or content
-        if value:
-            result[field.name] = value
-    return result, dropped
-
-
-def _page_entry(
-    subfields: Sequence[page_shape.Field],
-    value_lists: Mapping[str, Sequence[str]],
-    line: Mapping[str, str],
-) -> tuple[dict[str, Any], int]:
-    """An entry from its line; empty with one dropped line if a date is invalid."""
-    entry: dict[str, Any] = {}
-    dropped = 0
-    for number, sub in enumerate(subfields):
-        texts = [line[key] for key, _ in _places(number, sub)]
-        if not any(texts):
-            continue
-        content, invalid = _content(sub, value_lists, texts)
-        if content is None:
-            return {}, 1
-        dropped += invalid
-        if content:
-            entry[sub.name] = content
-    return entry, dropped
-
-
-def _content(
-    field: page_shape.Field, value_lists: Mapping[str, Sequence[str]], texts: Sequence[str]
-) -> tuple[Any, int]:
-    """The value of a field from its places, and how many lines or terms dropped out; `None` for
-    an invalid date or period."""
-    if field.type in ("value", "values"):
-        several = field.type == "values"
-        terms, dropped = _terms(texts[0], value_lists.get(field.value_list, ()), several=several)
-        return (terms if several else "".join(terms)), dropped
-    if field.type == "texts":
-        return [text.strip() for text in texts[0].split(TERM_SEPARATOR) if text.strip()], 0
-    value: Any = texts[0]
-    if field.type == "period":
-        value = {key: text for key, text in zip(_PERIOD, texts, strict=True) if text}
-    if page_shape.value_check({field.name: value}, (field,), value_lists):
-        return None, 1
-    return value, 0
-
-
-def _terms(text: str, allowed: Sequence[str], *, several: bool) -> tuple[list[str], int]:
-    """The terms of a text in the spelling of the list, and how many are not in it. What is not
-    a term as a whole is split at `;`, and what is not one then, at the comma. Exact terms count
-    before similar ones, also when only the pieces are exact."""
-    found = _split_terms(text, allowed, _TERM_SEPARATORS if several else "")
-    terms = [term for term in found if term is not None]
-    return list(dict.fromkeys(terms)), len(found) - len(terms)
-
-
-def _split_terms(text: str, allowed: Sequence[str], separators: str) -> list[str | None]:
-    """The terms of a text, `None` for each that is not in the list."""
-    exact = _exact_terms(text, allowed, separators)
-    if exact is not None:
-        return list(exact)
-    similar = _similar_term(text, allowed)
-    if similar is not None or not separators:
-        return [similar]
-    pieces = [piece for piece in text.split(separators[0]) if piece.strip()]
-    return [term for piece in pieces for term in _split_terms(piece, allowed, separators[1:])]
-
-
-def _exact_terms(text: str, allowed: Sequence[str], separators: str) -> list[str] | None:
-    """The terms of a text if it consists only of terms in the spelling of the list."""
-    if text.strip() in allowed:
-        return [text.strip()]
-    if not separators:
-        return None
-    terms: list[str] = []
-    for piece in text.split(separators[0]):
-        if piece.strip():
-            exact = _exact_terms(piece, allowed, separators[1:])
-            if exact is None:
-                return None
-            terms += exact
-    return terms
-
-
-def _similar_term(text: str, allowed: Sequence[str]) -> str | None:
-    """The one term that differs only in case and special characters. Several terms or numbers
-    never become another one: `A; B` is not `A/B`, `1-2` is not `12`."""
-    text = text.strip(f"{_TERM_SEPARATORS} \t")
-    normal = facts_list.normal(text)
-    # `C` and `C++` are the same there: what fits several terms is none of them
-    fitting = {
-        term
-        for term in allowed
-        if normal
-        and facts_list.normal(term) == normal
-        and all(text.count(mark) <= term.count(mark) for mark in _TERM_SEPARATORS)
-        and re.findall(r"\d+", text) == re.findall(r"\d+", term)
-    }
-    return fitting.pop() if len(fitting) == 1 else None
-
-
-# --- Data of the page shape as lines -----------------------------------------------------------
-
-
-def page_lines(
-    fields: Sequence[page_shape.Field],
-    value_lists: Mapping[str, Sequence[str]],
-    data: Mapping[str, Any],
-) -> list[str]:
-    """The lines of a valid object with these fields, as `page_head` reads them; without content
-    none. Unknown fields are left out.
-
-    A `text` gets one line per line of the text, every other line break becomes a space. In a
-    place of an entry that cannot carry it, `|` becomes `/`, and `;` in one of `texts` a comma."""
-    return [
-        f"{_one_line(field.name)}: {value}"
-        for field in fields
-        for value in _line_values(field, value_lists, data.get(field.name))
-        if value
-    ]
-
-
-def page_form(
-    fields: Sequence[page_shape.Field],
-    value_lists: Mapping[str, Sequence[str]],
-    data: Mapping[str, Any],
-) -> dict[str, Any]:
-    """The object as it comes back from its own lines (`page_lines`): the form in which it can be
-    compared with a block of an answer."""
-    head = page_head("content", fields, value_lists)
-    lines = [
-        f"{_MARK} {head.name}",
-        *page_lines(fields, value_lists, data),
-        f"{_MARK} end",
-    ]
-    return dict(next(iter(read_blocks("\n".join(lines), (head,)).of(head.name)), {}))
-
-
-def _line_values(
-    field: page_shape.Field, value_lists: Mapping[str, Sequence[str]], content: Any
-) -> list[str]:
-    """The texts after the colon, one per line; empty ones do not count."""
-    if not content:
-        return []
-    if field.type == "text":
-        return [line.strip() for line in content.splitlines()]
-    if field.type == "texts":
-        return [_flat(text) for text in content]
-    if field.type == "values":
-        terms = list(dict.fromkeys(term for term in map(_flat, content) if term))
-        together = f"{TERM_SEPARATOR} ".join(terms)
-        # Terms with a separator of their own may only be recognized one by one
-        read_back = _terms(together, value_lists.get(field.value_list, ()), several=True)
-        return [together] if read_back == (terms, 0) else terms
-    if field.type == "entries":
-        return [_entry_line(field, entry) for entry in content]
-    return [_in_places(_place_texts(field, content))]
-
-
-def _entry_line(field: page_shape.Field, entry: Mapping[str, Any]) -> str:
-    places = [text for sub in field.subfields for text in _place_texts(sub, entry.get(sub.name))]
-    fixed = len(places) - 1 if _is_free(field) else len(places)
-    return _in_places(
-        [text.replace(SEPARATOR, "/") if n < fixed else text for n, text in enumerate(places)]
-    )
-
-
-def _place_texts(field: page_shape.Field, content: Any) -> list[str]:
-    """The text for every place of a field (`_places`)."""
-    if field.type == "period":
-        return [_flat((content or {}).get(key)) for key in _PERIOD]
-    if field.type in ("texts", "values"):
-        texts = [_flat(text) for text in content or ()]
-        if field.type == "texts":
-            texts = [text.replace(TERM_SEPARATOR, ",") for text in texts]
-        return [f"{TERM_SEPARATOR} ".join(text for text in texts if text)]
-    return [_flat(content)]
-
-
-def _in_places(texts: Sequence[str]) -> str:
-    """The places of a line with the separator between them; empty if all are."""
-    if not any(texts):
-        return ""
-    pieces = [piece for text in texts for piece in (SEPARATOR, text)][1:]
-    return " ".join(piece for piece in pieces if piece)
-
-
-def _flat(text: str | None) -> str:
-    """The text without line breaks."""
-    return " ".join(line.strip() for line in (text or "").splitlines() if line.strip())

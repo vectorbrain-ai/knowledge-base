@@ -7,7 +7,7 @@ checked by their workflows.
 
 import dataclasses
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,7 +20,6 @@ from vbkb import domain
 from vbkb.addons.quota_brake import brake
 from vbkb.base import catalog, checksum, clock
 from vbkb.config import locations, registry, settings
-from vbkb.flows import ai_round
 from vbkb.render import ai_jobs
 from vbkb.rules import (
     change,
@@ -40,7 +39,7 @@ from vbkb.storage import (
     manifest,
     text_cache,
 )
-from vbkb.tasks import document_ai, dossier_assignment, dossier_publish, task_list
+from vbkb.tasks import ai_features, dossier_assignment, dossier_publish, task_list
 
 DAY = datetime(2026, 11, 23, 10, 0)  # Monday, working hours
 NIGHT = datetime(2026, 11, 23, 23, 0)
@@ -488,7 +487,7 @@ def _with_cutoff(root: Path, fake_clock: FakeClock, day: str, **ai: Any) -> Worl
 
 
 def test_cutoff_date_leaves_out_what_is_older(tmp_path: Path, fake_clock: FakeClock):
-    """Levels 6 and 7 only from the cutoff date on, which itself counts as new; the count for
+    """Levels 6 and 7 only from the cutoff date on, which itself counts as new; the question of
     the AI page goes by the same rule. Without a cutoff date all of them come."""
     day = datetime(2026, 1, 27)
     for cutoff in ("2026-01-27", ""):
@@ -502,8 +501,19 @@ def test_cutoff_date_leaves_out_what_is_older(tmp_path: Path, fake_clock: FakeCl
             *[(d, STEP.DOCUMENTS, 7) for d in expected],
             *[(d, STEP.KEY_FACTS, 7) for d in expected],
         ]
-        count = task_list.initial_fills(world.round, world.book, now=DAY)
-        assert count == len(expected)
+        ledger.close(world.book)
+    just_before = day - timedelta(minutes=1)
+    for number, (cutoff, newest, waits) in enumerate(
+        [
+            ("2026-01-27", just_before, False),
+            ("2026-01-27", day, True),
+            ("2026-01-27", day + timedelta(days=1), True),
+            ("", just_before, True),
+        ]
+    ):
+        world = _with_cutoff(tmp_path / f"single{number}", fake_clock, cutoff)
+        world.dossier(3301, change=newest)
+        assert task_list.initial_fill_waits(world.round, world.book, now=DAY) is waits
         ledger.close(world.book)
 
 
@@ -593,15 +603,90 @@ def test_legacy_window_brings_only_legacy(
     ledger.close(world.book)
 
 
-def test_initial_fills_counts_only_resting_cases(tmp_path: Path, fake_clock: FakeClock):
+def test_initial_fill_waits_only_for_resting_cases(tmp_path: Path, fake_clock: FakeClock):
     """At any time of day; those of running cases do not wait for the brake. Without "legacy
     prepare" there are none."""
-    for prepare, count in ((True, 1), (False, 0)):
+    for prepare in (True, False):
         world = World(tmp_path / str(prepare), fake_clock, {"ai": {"legacy_prepare": prepare}})
         world.dossier(3301)
+        assert task_list.initial_fill_waits(world.round, world.book, now=DAY) is False
         world.dossier(3302, change=RESTING)
-        assert task_list.initial_fills(world.round, world.book, now=DAY) == count
+        assert task_list.initial_fill_waits(world.round, world.book, now=DAY) is prepare
         ledger.close(world.book)
+
+
+def _dossiers_read(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """The dossiers the task list reads from now on."""
+    was_read = []
+    original = dossier_parts.read
+
+    def read(dossier: Path, names: Iterable[str] = ()) -> dossier_parts.Parts:
+        was_read.append(Path(dossier))
+        return original(dossier, names)
+
+    monkeypatch.setattr(dossier_parts, "read", read)
+    return was_read
+
+
+def test_initial_fill_waits_reads_up_to_the_first_that_can_have_one(
+    tmp_path: Path, fake_clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+):
+    """The AI page asks at every tick: running cases and those from before the cutoff date are
+    not read, nor anything after the first hit; without "legacy prepare" nothing at all."""
+    for prepare in (True, False):
+        world = _with_cutoff(
+            tmp_path / str(prepare), fake_clock, "2026-01-01", legacy_prepare=prepare
+        )
+        world.dossier(3301)
+        world.dossier(3302, change=datetime(2019, 5, 6))
+        world.dossier(3303, filled=True, change=RESTING)
+        world.dossier(3304, change=RESTING)
+        world.dossier(3305, change=RESTING)
+        with monkeypatch.context() as patch:
+            was_read = _dossiers_read(patch)
+            assert task_list.initial_fill_waits(world.round, world.book, now=DAY) is prepare
+        assert was_read == ([world.folder(3303), world.folder(3304)] if prepare else [])
+        ledger.close(world.book)
+
+
+class _Counted(list):
+    """A list that counts how often it is gone through."""
+
+    passes = 0
+
+    def __iter__(self):
+        self.passes += 1
+        return super().__iter__()
+
+
+def test_attempts_are_not_gone_through_per_dossier(
+    tmp_path: Path, fake_clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+):
+    """The ledger is never shortened: with more dossiers the list goes through all attempts and
+    `once_more` lines just as often."""
+    passes = []
+    for count in (1, 4):
+        world = World(tmp_path / str(count), fake_clock)
+        for number in range(3301, 3301 + count):
+            dossier = world.dossier(number)
+            world.ai(dossier, STEP.INITIAL_FILL, "0" * 64, OK)
+            ledger.once_more_enter(world.book, dossier_id=dossier, who="PC1", request=None)
+        attempts = _Counted(ledger.attempts(world.book, types=[domain.AttemptType.AI]))
+        once_more = _Counted(ledger.once_more_lines(world.book))
+        original = ledger.attempts
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                ledger,
+                "attempts",
+                lambda book, types, attempts=attempts, original=original: (
+                    attempts if types == [domain.AttemptType.AI] else original(book, types=types)
+                ),
+            )
+            patch.setattr(ledger, "once_more_lines", lambda _, once_more=once_more: once_more)
+            assert len(world.items(run="ki_runde-20261121T090000-cccccc").item) == count
+        passes.append((attempts.passes, once_more.passes))
+        ledger.close(world.book)
+    assert passes[0] == passes[1]
 
 
 def test_last_changed_first(tmp_path: Path, fake_clock: FakeClock):
@@ -618,9 +703,9 @@ def test_a_file_date_of_1970_comes_last_and_stops_nothing(tmp_path: Path, fake_c
     """Under Windows such a time has no `timestamp()`; the list is built all the same."""
     world = World(tmp_path, fake_clock, {"ai": {"legacy_prepare": True}})
     epoch = world.dossier(3301, change=datetime(1970, 1, 1))
+    assert task_list.initial_fill_waits(world.round, world.book, now=DAY) is True
     healthy = world.dossier(3302, change=RESTING)
     assert [p.dossier_id for p in world.items().item] == [healthy, epoch]
-    assert task_list.initial_fills(world.round, world.book, now=DAY) == 2
     ledger.close(world.book)
 
 
@@ -1503,7 +1588,7 @@ def test_look_up_given_up_is_not_due_at_night(world: World):
 
 def _broken_beside(world: World, dossier: str, times: int, run: str = "ki_runde-a") -> str:
     """A second, unread document beside the quote whose reading failed `times`; its state."""
-    inputs = document_ai.task_list_total([world.file(3301, "Kaputt.txt", "Kaputt.")])
+    inputs = checksum.from_bytes(world.file(3301, "Kaputt.txt", "Kaputt.").encode())
     for number in range(times):
         world.ai(dossier, STEP.DOCUMENTS, inputs, ERROR, run=f"{run}{number}", reason="broken")
     return inputs
@@ -1727,7 +1812,7 @@ def test_default_page_shape_reads_documents_and_key_facts(tmp_path: Path, fake_c
         registry.default_value("dossier.page", entry, registry.ENTRIES["language"].default)
     )
     world = World(tmp_path, fake_clock, {"dossier": {"page": page}})
-    switch = ai_round.features(world.round).switch
+    switch = ai_features.features(world.round).switch
     assert switch.facts
     dossier = world.dossier(3301, filled=True)
     steps = _steps(world.items(NIGHT, switch), dossier)

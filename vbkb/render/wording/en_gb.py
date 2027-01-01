@@ -1561,7 +1561,6 @@ TEXTS: dict[str, str] = {
     "reconcile.report.duration_dossiers": "Duration dossiers: {seconds} s",
     "reconcile.report.folder": "Folders: {count}",
     "reconcile.report.dossiers": "Dossiers: {count}",
-    "reconcile.report.dossier_selection": "Dossiers: {count} of {all} (selection)",
     "reconcile.report.account": (
         "File store: {case_files} files in {cases} cases, {free_files} in {free_folders} free "
         "folders; left out on purpose {outside} folders; left over {loose} loose files and "
@@ -1596,7 +1595,6 @@ TEXTS: dict[str, str] = {
     "web.night_run.report_date": "Report of {time}",
     "web.night_run.folder": "Folders: {count}",
     "web.night_run.dossiers": "Dossiers: {count}",
-    "web.night_run.dossier_selection": "Dossiers: {count} of {all} (selection)",
     "web.night_run.not_check": "not checked: {what} ({reason})",
     "web.night_run.effect": "Effect",
     "web.night_run.only_important": "important",

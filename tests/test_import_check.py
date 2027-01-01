@@ -411,6 +411,7 @@ AI_MODULES = frozenset(
     {
         "tasks.ai_session",
         "tasks.ai_call",
+        "tasks.ai_features",
         "tasks.task_list",
         "tasks.quota",
         "tasks.circuit_breakers",
@@ -421,6 +422,7 @@ AI_MODULES = frozenset(
         "tasks.findings_filter",
         "tasks.calibration",
         "flows.ai_round",
+        "flows.quota_report",
     }
 )
 INGEST = frozenset({"flows.run", "tasks.case_read"})
@@ -799,13 +801,6 @@ EXCEPTIONS: dict[tuple[str, str], tuple[int, str]] = {
         "`KI_SPERRE` und `PROTOKOLL`: die Sperre `laufend\\ki.lock` des KI-Prozesses und sein "
         "Protokoll `_ai.log` — wie beim Dauerbetrieb hat keines ein Ablage-Modul; "
         "nur die KI-Runde kennt die beiden Namen.",
-    ),
-    ("foreign_unterstrich", "vbkb/flows/ai_round.py"): (
-        1,
-        "`features`: Der Schlüssel des Ortsfelds der gespeicherten Angaben ist Teil des "
-        "Datenformats und steht privat in `angabenliste`; `document_ai` "
-        "braucht ihn als `Werte.ort`. `angabenliste` ist hier nicht zu ändern — ein öffentlicher "
-        "Name dort löst diesen Eintrag ab.",
     ),
     ("identifier", "vbkb/flows/run.py"): (
         1,

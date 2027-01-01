@@ -156,7 +156,7 @@ def shape(round_: settings.Settings) -> PageShape:
     misc = _misc(round_.value("dossier.misc"), round_.value("dossier.misc_caption"))
     return PageShape(
         sections=tuple(_section(raw, misc) for raw in page),
-        header_fields=tuple(_field(raw) for raw in header),
+        header_fields=tuple(read_field(raw) for raw in header),
         value_lists=types.MappingProxyType(value_lists),
         error=tuple(error),
     )
@@ -351,7 +351,8 @@ def _value_list_check(lists: Sequence[Mapping[str, Any]]) -> list[str]:
     ]
 
 
-def _field(raw: Mapping[str, Any]) -> Field:
+def read_field(raw: Mapping[str, Any]) -> Field:
+    """A field with its subfields from the raw values of the config (all of them are filled)."""
     return Field(
         name=raw["name"],
         type=raw["type"],
@@ -359,7 +360,7 @@ def _field(raw: Mapping[str, Any]) -> Field:
         instruction=raw["instruction"],
         caption=raw["caption"],
         header=raw["header"],
-        subfields=tuple(_field(under) for under in raw["subfields"]),
+        subfields=tuple(read_field(under) for under in raw["subfields"]),
     )
 
 
@@ -380,7 +381,7 @@ def _misc(name: str, caption: str) -> Field | None:
 def _section(raw: Mapping[str, Any], misc: Field | None) -> Section:
     snippet = []
     for s in raw["snippet"]:
-        fields = tuple(_field(f) for f in s["fields"])
+        fields = tuple(read_field(f) for f in s["fields"])
         if misc is not None and all(f.name != misc.name for f in fields):
             fields += (misc,)
         snippet.append(

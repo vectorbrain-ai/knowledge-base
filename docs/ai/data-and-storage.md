@@ -260,7 +260,6 @@ Text is always explicitly UTF-8 (`backslashreplace` for lone surrogates from Win
 - Line format: `FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"` → `YYYY-MM-DD HH:MM:SS,mmm <LEVEL> <origin>: <text>`. Levels `INFO`, `WARNING`, `ERROR`. Log lines are fixed English (`by_product(..., log_as=…)` when `what` is a translated display text). A line that only helps at the command line because it names a command carries `extra={log.COMMAND_LINE: True}`; the admin interface leaves it out.
 - `setup(target=None, *, max_bytes=0, archive=None)`: only the `vbkb` logger gets the handler `_Lines`; without target to current stdout. A `_Quiet` null handler on root keeps foreign libraries off stderr.
 - `LogFile`: opens the file only while appending (so it can be swapped). From `max_bytes` (0 = never) the file is renamed and gzip-packed into the archive folder as `<stem>_<YYYY-MM-DD_HHMMSS>[_2…]<suffix>.gz`; nothing is ever deleted. A failed swap writes one `WARNING` line "Log file swap failed (…); it keeps being written" and continues.
-- `swap_if_full(path, max_bytes=, archive=)`: swap a closed log of another process.
 - `redirect(path)` / `from_environment()`: if `VBKB_LOG_FILE` is set (detached processes), `print` and stderr go into that file; the starter rotates it.
 - `by_product(what, origin)`: a failing by-product (page, overview, heartbeat) logs `"<what> skipped (<reason>)"` as warning, is remembered (`failure_by_products()`, at most `BY_PRODUCT_AT_MOST = 200`) and the case continues. `BaseException` (incl. `RunImpossible`) passes through.
 

@@ -2,6 +2,7 @@
 on real folders and configs. The rights come from a stand-in, those of the system are checked by
 `test_access_rights.py`, the pure rules by `test_area_overlap.py`."""
 
+import errno
 import importlib
 import json
 import logging
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from vbkb import cli
+from vbkb import cli, domain
 from vbkb.base import access_rights, catalog, clock, processes
 from vbkb.base.access_rights import Reader, Rights
 from vbkb.flows import permissions
@@ -1122,6 +1123,23 @@ def test_by_interval_the_computer_stays_awake(world, monkeypatch):
     by_interval(config)
     permissions.running([config])
     assert seen == [1, 0]
+
+
+def test_device_not_ready_is_out_of_reach_and_not_refused(tmp_path, monkeypatch):
+    """Windows raises `PermissionError` for both; only 5 is "access denied"."""
+
+    def state(code):
+        error = PermissionError(errno.EACCES, "failed")
+        error.winerror = code
+
+        def names(folder):
+            raise domain.Environment("x") from error
+
+        monkeypatch.setattr(file_store, "names", names)
+        return permissions_check.state(tmp_path)[0]
+
+    assert state(5) is permissions_check.State.REFUSED
+    assert state(21) is permissions_check.State.ERROR
 
 
 def test_newest_report(tmp_path):

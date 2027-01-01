@@ -15,7 +15,8 @@ from vbkb.base import catalog
 from vbkb.cli.admin import dossier_editor, logic
 from vbkb.config import dossier_templates, load, page_shape, registry, self_check
 from vbkb.render import wording
-from vbkb.tasks import document_ai, parties_occurrences
+from vbkb.rules import date_rule
+from vbkb.tasks import parties_occurrences
 
 FILES = sorted(dossier_templates.FOLDER.glob("*/*.json"))
 PAGE, HEADER, LISTS = page_shape.PAGE, page_shape.HEADER, page_shape.VALUE_LISTS
@@ -236,7 +237,7 @@ def _hit(day, month, year, month_name=""):
 
 
 def test_read_dates_says_what_the_program_reads():
-    """The same as `document_ai.find_data`: what it drops is no date here either."""
+    """The same as `date_rule.find_data`: what it drops is no date here either."""
     months = ["January", "February", "March", "April", "May"]
     hits = {
         "05/13/2025": _hit("13", "05", "2025"),
@@ -258,13 +259,13 @@ def test_read_dates_says_what_the_program_reads():
         "3 Feb 2025": "2025-02-03",
         "3 Foo 2025": None,
     }
-    assert answer["years"] == [document_ai.YEAR_FROM, document_ai.YEAR_UNTIL]
+    assert answer["years"] == [date_rule.YEAR_FROM, date_rule.YEAR_UNTIL]
     forms = [
         r"(?P<month>\d\d)/(?P<day>\d\d)/(?P<year>\d{4}|\d\d)",
         r"(?P<day>\d) (?P<month_name>\w+) (?P<year>\d{4})",
     ]
     for text, day in zip(hits, answer["dates"], strict=True):
-        found = [one.isoformat() for one in document_ai.find_data(text, months, forms)]
+        found = [one.isoformat() for one in date_rule.find_data(text, months, forms)]
         assert found == ([day] if day else []), text
 
 

@@ -1601,7 +1601,6 @@ TEXTS: dict[str, str] = {
     "reconcile.report.duration_dossiers": "Duración expedientes: {seconds} s",
     "reconcile.report.folder": "Carpetas: {count}",
     "reconcile.report.dossiers": "Expedientes: {count}",
-    "reconcile.report.dossier_selection": "Expedientes: {count} de {all} (selección)",
     "reconcile.report.account": (
         "Servidor: {case_files} archivos en {cases} casos, {free_files} en {free_folders} carpetas "
         "habilitadas; excluidas a propósito {outside} carpetas; quedan {loose} archivos sueltos y "
@@ -1638,7 +1637,6 @@ TEXTS: dict[str, str] = {
     "web.night_run.report_date": "Informe de {time}",
     "web.night_run.folder": "Carpetas: {count}",
     "web.night_run.dossiers": "Expedientes: {count}",
-    "web.night_run.dossier_selection": "Expedientes: {count} de {all} (selección)",
     "web.night_run.not_check": "no comprobado: {what} ({reason})",
     "web.night_run.effect": "Efecto",
     "web.night_run.only_important": "importante",

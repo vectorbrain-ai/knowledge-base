@@ -45,7 +45,7 @@ their own interval (`times.daemon_s`). `RunImpossible` is caught only here
 (and in the run): the round reports it as a fault, the service never ends on a round. An abort
 (Ctrl+C, crash) goes through; lock, awake hold and notices tick are released.
 
-**Awake** (`ai_round.Awake`): before every round and at every step of the pause the rule
+**Awake** (`awake.Awake`): before every round and at every step of the pause the rule
 `time_rule.stay_awake` decides with the config read last. In continuous operation the machine
 stays awake throughout, without a gap, where the system is held then
 (`processes.held_in_continuous_operation`: Windows). In energy saving mode (all seven days rest
@@ -68,6 +68,7 @@ from vbkb.base import clock, locks, log
 from vbkb.config import load as config_load
 from vbkb.config import locations, module_directory, settings
 from vbkb.flows import ai_round, requests, run, tick
+from vbkb.flows import awake as awake_module
 from vbkb.render import wording
 from vbkb.rules import time_rule
 from vbkb.storage import inbox, ledger
@@ -188,37 +189,34 @@ def _log_setup(round_: settings.Settings) -> None:
 @dataclasses.dataclass
 class _Loop:
     """Round after round with a tick; the pause is the tick of the last config read, the awake
-    hold is decided per round and per step of the pause (`ai_round.Awake`)."""
+    hold is decided per round and per step of the pause (`awake.Awake`)."""
 
     start: settings.Start
     tick: tick.Tick
     last: settings.Settings
-    afterglow: "_Afterglow | None" = None
-    notify_tick: "_NotifyTick | None" = None
+    afterglow: "_Afterglow"
+    notify_tick: "_NotifyTick"
 
     def running(self, rounds: int | None) -> list[Round]:
         running: list[Round] = []
         number = 0
         # The first round after the start is held as a whole, up to the next pause
         woke = True
-        addon_end = None if self.afterglow is None else self.afterglow.end
-        with ai_round.Awake(addon_end=addon_end) as awake:
+        with awake_module.Awake(addon_end=self.afterglow.end) as awake:
             while True:
                 # Read anew: a round without a pause follows at once, and the mode of operation may
                 # have changed in the meantime
                 awake.decide(self.read(), woke=woke)
                 result = run_round(self.start, self.tick)
-                if self.notify_tick is not None:
-                    # Before the hold is released: the machine may sleep before the thread's turn
-                    self.notify_tick.after_round(self.read())
+                # Before the hold is released: the machine may sleep before the thread's turn
+                self.notify_tick.after_round(self.read())
                 number += 1
                 if rounds is not None:
                     running.append(result)
                     if number >= rounds:
                         return running
                 if result.pause:
-                    if self.afterglow is not None:
-                        self.afterglow.warned = False
+                    self.afterglow.warned = False
                     woke = awake.pause(self.read, self.tick.daemons)
 
     def read(self) -> settings.Settings:

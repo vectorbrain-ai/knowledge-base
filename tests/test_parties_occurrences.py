@@ -189,6 +189,14 @@ def test_occurrence_carries_the_date_of_the_source_file():
     assert [f.date for f in result] == [date(2028, 2, 3), date(2029, 5, 6)]
 
 
+def test_sent_date_counts_for_a_mail_whose_extension_is_not_listed():
+    """As everywhere else: the send date the manifest knows counts, not the list of extensions."""
+    sent = datetime(2028, 2, 3, 4, 5, 6)
+    mail = _file("Anfrage.txt", date=datetime(2030, 1, 1), date_mail=sent)
+    (f,) = _find((mail, "28195 Torfeld")).occurrences
+    assert f.date == date(2028, 2, 3)
+
+
 def test_merged_block_carries_the_newest_date():
     old = _file("A.txt", date=datetime(2027, 1, 1))
     new = _file("B.txt", date=datetime(2029, 9, 9))

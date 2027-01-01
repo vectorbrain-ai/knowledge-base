@@ -360,25 +360,6 @@ def test_identifiers_are_in_the_directory(tmp_path):
     assert identifiers == {"000000000001": "844424930131968", "000000000002": None}
 
 
-def test_find_id_number_ambiguous(tmp_path):
-    round_ = _locations(tmp_path)
-    projects = round_.dossier_folder("Projekt")
-    hall = _with_key(projects, "4711 Halle", "000000000001")
-    north = _with_key(projects, "4711 Halle Nord", "000000000002")
-    daycare = _with_key(projects, "4712 Kita", "000000000003", number="4712")
-    directory = dossier_key.read_all(round_)
-
-    def find(text):
-        return [f.dossier for f in dossier_key.find(directory, text)]
-
-    assert find("4711") == [hall, north]
-    assert find(" 4712 ") == [daycare]
-    assert find("000000000002") == [north]
-    assert find("4711 Halle") == [hall]
-    assert find("4713") == []
-    assert find("") == []
-
-
 # --- Dossiers of a type with the state of their key (for the nightly reconcile) ---------------
 
 STATE = dossier_key.KeyState

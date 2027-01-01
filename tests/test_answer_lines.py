@@ -1,13 +1,14 @@
 """Tests for `rules.answer_lines`: the answer section of a job and the reader of the lines, both
 from the same field table. Every reading rule has its own test; the round trip reads the example
-of the section back with the table it came from.
+of the section back with the table it came from. Also for `rules.page_lines`: the named blocks here
+get their heads from fields of the page shape.
 """
 
 import pytest
 
 from vbkb import domain
 from vbkb.config import page_shape
-from vbkb.rules import answer_lines
+from vbkb.rules import answer_lines, page_lines
 
 Field = answer_lines.Field
 Part = answer_lines.Part
@@ -392,7 +393,7 @@ def _page(name, kind="text", value_list="", subfields=()):
 
 
 def _head(name, *fields, **options):
-    return answer_lines.page_head(name, fields, PAGE_LISTS, **options)
+    return page_lines.page_head(name, fields, PAGE_LISTS, **options)
 
 
 PLACE = _head("place", _page("street"), _page("town"))
@@ -624,25 +625,25 @@ def test_numbered_repeatable_heads_are_this_head():
         heads=(PARTY, CONTRADICTIONS),
     )
     assert _pairs(answer) == [("party", {"role": ["Client"]}), ("party", {"company": "S"})]
-    assert (answer.unreadable, answer.nothing_readable) == (0, False)
+    assert answer.unreadable == 0
 
 
 @pytest.mark.parametrize(
     ("lines", "expected"),
     [
-        ([], False),
-        (["```", "---"], False),
-        (["=== party"], False),
-        (["=== company 1", "company: S"], True),
-        (["=== company 1"], True),
-        (["company: S"], True),
-        (["=== party", "Miller Ltd"], True),
-        (["=== party", "role: Baker"], True),
+        ([], (0, 0)),
+        (["```", "---"], (0, 0)),
+        (["=== party"], (1, 0)),
+        (["=== company 1", "company: S"], (0, 2)),
+        (["=== company 1"], (0, 1)),
+        (["company: S"], (0, 1)),
+        (["=== party", "Miller Ltd"], (0, 1)),
+        (["=== party", "role: Baker"], (0, 1)),
     ],
 )
 def test_nothing_readable_differs_from_nothing_new(lines, expected):
     answer = _blocks(*lines, "=== end", heads=(PARTY, CONTRADICTIONS))
-    assert answer.nothing_readable is expected
+    assert (len(answer.blocks), answer.unreadable) == expected
 
 
 @pytest.mark.parametrize(
@@ -688,7 +689,7 @@ def test_blocks_without_a_head_between_them_are_mixed(between):
     assert _pairs(answer) == [("file", {"company": "A"})]
     assert (answer.mixed, answer.lost) == (("file",), ("file",))
     alone = _blocks("=== file", *lines, "=== end", heads=(FILE,))
-    assert alone.nothing_readable
+    assert (alone.blocks, alone.mixed) == ((), ("file",))
 
 
 @pytest.mark.parametrize(
@@ -873,7 +874,7 @@ def test_every_field_type(kind, value_list, lines, expected):
 
 
 def test_term_that_fits_several_of_the_list_is_none():
-    head = answer_lines.page_head("p", (_page("f", "values", "l"),), {"l": ("C", "C++", "Go")})
+    head = page_lines.page_head("p", (_page("f", "values", "l"),), {"l": ("C", "C++", "Go")})
     answer = _blocks("=== p", "f: c++; go; C++", "=== end", heads=(head,))
     assert answer.of("p") == ({"f": ["Go", "C++"]},)
     assert answer.unreadable == 1
@@ -899,7 +900,7 @@ def test_term_that_fits_several_of_the_list_is_none():
     ],
 )
 def test_several_terms_never_become_another_one(allowed, text, expected):
-    head = answer_lines.page_head(
+    head = page_lines.page_head(
         "p", (_page("f", "values", "l"), _page("keep")), {"l": tuple(allowed)}
     )
     answer = _blocks("=== p", "keep: k", f"f: {text}", "=== end", heads=(head,))
@@ -916,7 +917,7 @@ def test_several_terms_never_become_another_one(allowed, text, expected):
     ],
 )
 def test_single_term_is_not_put_together_from_pieces(allowed, text, expected):
-    head = answer_lines.page_head("p", (_page("f", "value", "l"), _page("keep")), {"l": allowed})
+    head = page_lines.page_head("p", (_page("f", "value", "l"), _page("keep")), {"l": allowed})
     answer = _blocks("=== p", "keep: k", f"f: {text}", "=== end", heads=(head,))
     assert answer.of("p")[0].get("f") == expected
     assert answer.unreadable == (expected is None)
@@ -1180,11 +1181,11 @@ def test_unknown_field_outside_of_the_blocks_is_not_misplaced():
 
 
 def _lines(field, value):
-    return answer_lines.page_lines((field,), PAGE_LISTS, {"f": value})
+    return page_lines.page_lines((field,), PAGE_LISTS, {"f": value})
 
 
 def _form(field, value):
-    return answer_lines.page_form((field,), PAGE_LISTS, {"f": value}).get("f")
+    return page_lines.page_form((field,), PAGE_LISTS, {"f": value}).get("f")
 
 
 FULL_ENTRY = {
@@ -1259,15 +1260,15 @@ def test_what_lines_cannot_carry_takes_one_fixed_form(field, value, form):
 def test_field_without_content_has_no_line(kind, value):
     field = _page("f", kind, "roles", (_page("a"),) if kind == "entries" else ())
     data = {} if value == "missing" else {"f": None}
-    assert answer_lines.page_lines((field,), PAGE_LISTS, data) == []
-    assert answer_lines.page_form((field,), PAGE_LISTS, data) == {}
+    assert page_lines.page_lines((field,), PAGE_LISTS, data) == []
+    assert page_lines.page_form((field,), PAGE_LISTS, data) == {}
 
 
 def test_lines_follow_the_order_of_the_fields_and_leave_out_unknown_ones():
     fields = (_page("a b"), _page("Notes:"), _page("misc", "texts"))
     data = {"misc": ["m"], "Notes:": "n", "other": "x", "a b": "a"}
-    assert answer_lines.page_lines(fields, {}, data) == ["a b: a", "Notes:: n", "misc: m"]
-    assert answer_lines.page_form(fields, {}, data) == {"a b": "a", "Notes:": "n", "misc": ["m"]}
+    assert page_lines.page_lines(fields, {}, data) == ["a b: a", "Notes:: n", "misc: m"]
+    assert page_lines.page_form(fields, {}, data) == {"a b": "a", "Notes:": "n", "misc": ["m"]}
 
 
 @pytest.mark.parametrize("value", ["- A", "**A** b", "# 4", "```", "---", "x\ty", "C:\\a: b"])

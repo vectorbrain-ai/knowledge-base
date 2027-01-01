@@ -157,7 +157,7 @@ def state(folder: Path) -> tuple[State, str]:
         top = next(file_store.names(folder))
     except domain.Environment as error:
         cause = error.__cause__ or error
-        if isinstance(cause, PermissionError):
+        if file_store.access_denied(cause):
             return State.REFUSED, ""
         if isinstance(cause, (FileNotFoundError, NotADirectoryError)):
             return State.MISSING, ""
@@ -256,6 +256,7 @@ def in_a_memory(areas: Sequence[Area], folder: Path) -> bool | None:
     """Whether a report in this folder would lie in a memory, or be read into one, also through a
     junction. `None` if that stays open: a single folder that the scan user cannot open must not
     keep every report from being written."""
+    # Related to `flows.structure_check._forbidden`; why they are kept apart stands there.
     open_ = False
     for one in areas:
         inside = ways(one.location.memory, folder)

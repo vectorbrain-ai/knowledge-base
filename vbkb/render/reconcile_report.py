@@ -41,11 +41,9 @@ _HEADER_FIELDS = (
     "duration",
     "folder",
     "dossiers",
-    "dossier_all",
     "not_check",
     "unreadable",
     "error",
-    "everything",
 )
 _FINDING_TEXTS = ("identifier", "sentence", "type", "topic", "extra")
 _SINGLE_REPLACE_CHAR = re.compile("[\ud800-\udfff]")
@@ -54,12 +52,10 @@ _SINGLE_REPLACE_CHAR = re.compile("[\ud800-\udfff]")
 @dataclass(frozen=True, kw_only=True)
 class Header:
     """The header of a night: start and end (without zone), duration of the two parts in
-    seconds,
-    number of folders and dossiers (read and all), whether it ran in full; unchecked types
-    (`LEDGER` for the ledger) with reason, unreadable collection folders (type, path),
-    error lines. `account` (none if it could not be computed) and its limit for types without
-    numbers stand only in the report: a new field in the start page file would make that of the
-    previous night unusable."""
+    seconds, number of folders and dossiers; unchecked types (`LEDGER` for the ledger) with
+    reason, unreadable collection folders (type, path), error lines. `account` (none if it could
+    not be computed) and its limit for types without numbers stand only in the report: a new
+    field in the start page file would make that of the previous night unusable."""
 
     begin: datetime
     end: datetime
@@ -67,8 +63,6 @@ class Header:
     duration_dossiers: float
     folder: int
     dossiers: int
-    dossier_all: int
-    everything: bool = True
     account: account_rule.Account | None = None
     account_limit: bool = False
     not_check: Mapping[str, str] = field(default_factory=dict)
@@ -223,19 +217,13 @@ def _not_check(kind: str) -> str:
 
 def _header_lines(header: Header) -> list[str]:
     text = wording.text
-    if header.everything:
-        dossiers = text("reconcile.report.dossiers", count=header.dossiers)
-    else:
-        dossiers = text(
-            "reconcile.report.dossier_selection", count=header.dossiers, all=header.dossier_all
-        )
     lines = [
         text("reconcile.report.begin", time=header.begin.isoformat(timespec="seconds")),
         text("reconcile.report.end", time=header.end.isoformat(timespec="seconds")),
         text("reconcile.report.duration_server", seconds=_seconds(header.duration_server)),
         text("reconcile.report.duration_dossiers", seconds=_seconds(header.duration_dossiers)),
         text("reconcile.report.folder", count=header.folder),
-        dossiers,
+        text("reconcile.report.dossiers", count=header.dossiers),
     ]
     if header.account is not None:
         account = header.account
@@ -354,11 +342,9 @@ def start_page_file(header: Header, entries: Sequence[Entry], report: str) -> st
             "duration": {"server": header.duration_server, "dossiers": header.duration_dossiers},
             "folder": header.folder,
             "dossiers": header.dossiers,
-            "dossier_all": header.dossier_all,
             "not_check": dict(header.not_check),
             "unreadable": [[kind, rel_path] for kind, rel_path in header.unreadable],
             "error": list(header.error),
-            "everything": header.everything,
         },
         "report": report,
         "findings": [

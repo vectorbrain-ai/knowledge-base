@@ -521,20 +521,8 @@ def _addon_entry(name: str, setting: domain.AddonSettings) -> Entry:
         own_fields = _addon_field(name, setting.fields)
     elif setting.fields:
         raise ValueError(f"Add-on setting {name!r}: only an object list has fields")
-    if setting.language_defaults:
-        if setting.default is not None:
-            raise ValueError(f"Add-on setting {name!r}: default from the language file and fixed")
-        return Entry(
-            type=Type(setting.type),
-            default=None,
-            selection=tuple(setting.selection),
-            smallest=setting.smallest,
-            largest=setting.largest,
-            also_allowed=tuple(setting.also_allowed),
-            own_fields=own_fields,
-            language_defaults=setting.language_defaults,
-            private=setting.private,
-        )
+    if setting.language_defaults and setting.default is not None:
+        raise ValueError(f"Add-on setting {name!r}: default from the language file and fixed")
     return _e(
         Type(setting.type),
         setting.default,
@@ -543,6 +531,7 @@ def _addon_entry(name: str, setting: domain.AddonSettings) -> Entry:
         largest=setting.largest,
         also_allowed=tuple(setting.also_allowed),
         own_fields=own_fields,
+        language_defaults=setting.language_defaults,
         private=setting.private,
     )
 

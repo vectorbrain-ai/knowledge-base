@@ -31,7 +31,7 @@ from datetime import date, datetime
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import log
+from vbkb.base import log, text_form
 from vbkb.config import page_shape, registry, settings
 from vbkb.render import ai_jobs, wording
 from vbkb.rules import answer_lines, document_rule, facts_list, findings
@@ -133,6 +133,9 @@ def execute(
 
     def evaluate(answer: str) -> None:
         parts, reported = answer_check(shape, answer, what=item.name)
+        # Not `dossier_publish.finding_place`: here the date is the one the facts name for the
+        # document, there the send date of the mail or the file date. Kept apart until it is decided
+        # which one counts.
         documents = {
             d.number: findings.Place(checksum=d.checksum, rel_path=d.rel_path, date=d.date)
             for d in items.documents
@@ -369,8 +372,8 @@ def _in_parts(
     if entry.group in ("appointment", "party", "amount"):
         single = dataclasses.replace(items, entries=(entry,))
         return not facts_list.not_adopt(single, texts, values.rules)
-    value = facts_list.normal(_thing(entry))
-    return bool(value) and value in facts_list.normal(" ".join(texts))
+    value = text_form.normal(_thing(entry))
+    return bool(value) and value in text_form.normal(" ".join(texts))
 
 
 def _thing(entry: facts_list.Entry) -> str:

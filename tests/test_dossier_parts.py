@@ -100,7 +100,7 @@ def test_setting_keyword_empty_and_dossier_tags(tmp_path):
 def test_create_returns_skeleton_and_is_exclusive(tmp_path):
     dossier = _create(tmp_path)
     beforehand = _files(dossier)
-    assert dossier_parts.is_skeleton(dossier_parts.state_read(dossier))
+    assert dossier_parts.state_read(dossier)["base"] is None
     assert dossier_parts.state_create(dossier, _state(type="Angebot", count_documents=9)) is False
     assert _files(dossier) == beforehand
     assert dossier_parts.state_read(dossier)["type"] == "Projekt"
@@ -208,8 +208,8 @@ def test_locked_state_raises(tmp_path):
 
 def test_dossier_is_filled_false_for_skeleton(tmp_path):
     state = dossier_parts.state_read(_create(tmp_path))
+    assert state is not None
     assert dossier_parts.is_filled(state) is False
-    assert dossier_parts.is_skeleton(state) is True
 
 
 def test_dossier_is_filled_true_for_filled_dossier(tmp_path):
@@ -224,18 +224,12 @@ def test_dossier_is_filled_true_for_filled_dossier(tmp_path):
     )
     state = dossier_parts.state_read(dossier)
     assert dossier_parts.is_filled(state) is True
-    assert dossier_parts.is_skeleton(state) is False
 
 
 def test_dossier_is_filled_false_when_file_is_missing(tmp_path):
     state = dossier_parts.state_read(tmp_path / "Projekte" / "gibt es nicht")
+    assert state is None
     assert dossier_parts.is_filled(state) is False
-    assert dossier_parts.is_skeleton(state) is False
-
-
-def test_dossier_is_skeleton_recognizes_skeleton_and_filled(tmp_path):
-    assert dossier_parts.is_skeleton(_state()) is True
-    assert dossier_parts.is_skeleton(_state(base=[CHECK_A])) is False
 
 
 def test_filled_only_with_basis(tmp_path):

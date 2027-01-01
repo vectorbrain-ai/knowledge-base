@@ -9,7 +9,7 @@ import pytest
 
 from tests.environment import locations as test_locations
 from vbkb.config import page_shape, settings
-from vbkb.render import case_page, web_pages, wording
+from vbkb.render import case_page, markdown, wording
 from vbkb.rules import findings
 
 INSTRUCTION = "Schreib auf, was dazu bekannt ist."
@@ -816,7 +816,7 @@ def test_filed_under_directly_below_the_status(tmp_path):
 )
 def test_filed_under_shows_the_folder_name_literally(tmp_path, folder):
     text = _page(_shape(tmp_path), filed_under=folder)
-    page = web_pages.markdown_html(text.split("---\n", 2)[2])
+    page = markdown.markdown_html(text.split("---\n", 2)[2])
     line = next(z for z in page.splitlines() if "Abgelegt unter" in z)
     shown = line.removeprefix("<p>").removesuffix("</p>")
     assert "<" not in shown
@@ -940,7 +940,7 @@ def test_findings_cannot_break_the_page(tmp_path):
     lines = box.splitlines()
     assert len(lines) == 3
     assert not re.search(r"[|\[<`#]", re.sub(r"&#\d+;", "", lines[2]))
-    shown = html.unescape(web_pages.markdown_html(box))
+    shown = html.unescape(markdown.markdown_html(box))
     assert "<strong>**Summe** > [!info] x:</strong> 18 | [[Seite]] # <b>*x*</b> (a|b" in shown
 
 

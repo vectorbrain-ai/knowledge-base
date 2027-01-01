@@ -211,7 +211,7 @@ sequenceDiagram
   judgement under today's filter text (`dossier.findings_filter`). With nothing shown, that line
   stands alone as `[!info]`.
 - Foreign text in the box is written with numeric character references (`case_page._literal`,
-  `&#42;`), so it has no effect as markup; `web_pages.markdown_html` lets these references through.
+  `&#42;`), so it has no effect as markup; `markdown.markdown_html` lets these references through.
 - The list is filled by the AI steps (`dossier_session.py`, `key_facts.py`, `parties_ai.py`) and
   `findings_intake.py`; `findings_filter.py` adds the judgements ([ai-round.md](ai-round.md)).
   Format of an entry and of the inbox files:
@@ -354,8 +354,8 @@ dossiers)`.
 from the inbox with core-document size (capped by `ai.core_document_max_kb`) and connector
 `may_launch` decision, count of dossiers whose parties must catch up, the waiting lines of
 `maintenance` and `legacy` from `situation.wait` (`AiPage.maintenance`, `AiPage.initial_fill` →
-"Archived cases waiting: <reason>", only while `task_list.initial_fills` > 0: the initial fills of
-resting cases the night task list would plan — no dossiers without documents, no given-up ones,
+"Archived cases waiting: <reason>", only while `task_list.initial_fill_waits`: an initial fill of a
+resting case the night task list would plan — no dossiers without documents, no given-up ones,
 none without `ai.legacy_prepare`), figures and forecast of the archived cases only with `ai.legacy_prepare`
 (`FORECAST_DAYS = 7`), otherwise the sentence `web.ai.legacy_rests`. With a cutoff date
 (`ai.legacy_prepare_from`, `time_rule.cutoff_from`), resting unfilled cases from before it are
@@ -449,8 +449,7 @@ reports: [reconcile.md](reconcile.md#structure-test).
   document index, sidecar, `_Parties.md` and `_Project.html` are written outside it.
 - All writes: whole file, atomic (`files.write_bytes`), UTF-8 with `backslashreplace`, skipped
   when bytes are equal (`dossier_sheets.write`, `web_folder._write`). Exceptions: `_state.js`
-  (always rewritten), reconcile files (new every night). `page_create` creates `_Project.md`
-  exclusively for a new dossier.
+  (always rewritten), reconcile files (new every night).
 - Ledger reads: `ledger.attempts` (activity, forecast), `ledger.once_more_lines` (AI page),
   `ai_cache.keywords_load` (keywords), `ai_cache.facts_load` (document index),
   `attempt.tallies` (given-up files of free folders). Nothing is written to the ledger by rendering.
@@ -500,7 +499,7 @@ reports: [reconcile.md](reconcile.md#structure-test).
 | `vbkb/render/side_sheets.py` | inventory, edit and errors line, logs-and-images list, date parsing in names |
 | `vbkb/tasks/document_errors.py` | when `errors.md` is written or removed |
 | `vbkb/rules/answer_lines.py` | reading the AI's answer lines into the data of the parts |
-| `vbkb/render/web_pages.py` | all HTML: style, scripts, start/list/activity/general/AI pages, dossier web page, Markdown→HTML, file links |
+| `vbkb/render/web_pages.py` | all HTML: style, scripts, start/list/activity/general/AI pages, dossier web page, file links; Markdown→HTML for it in `vbkb/render/markdown.py` |
 | `vbkb/render/wording/<code>.py` | every visible text and language defaults; add a key to all language files |
 | `vbkb/render/wording/__init__.py` | composed texts (times, incidents, mail texts) |
 | `vbkb/render/refill_text.py` | sentences on what a settings change means for finished dossiers |

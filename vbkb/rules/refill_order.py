@@ -58,7 +58,7 @@ def of_change(before: Mapping[str, Any], after: Mapping[str, Any]) -> Consequenc
         _comparable(old), _comparable(new), misc=after["dossier.misc"], ordered=ordered
     )
     facts = new.snippet(_FACTS)
-    entries = _facts_along(entries or (), {snippet.part for snippet in facts})
+    entries = _facts_along(entries, {snippet.part for snippet in facts})
     orders = tuple(part for part in shape_change.orders(entries) if part not in ordered)
     # As written: an order in another case is never carried out.
     earlier = {order["part"] for order in after[SETTING]} - ordered - {*orders}

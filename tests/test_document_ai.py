@@ -17,14 +17,11 @@ from tests import connector_example
 from tests.environment import locations as test_locations
 from tests.environment import playback
 from tests.environment.fake_clock import FakeClock
+from tests.test_date_rule import GERMAN_DATES, GERMAN_MONTHS
 from vbkb import domain
 from vbkb.base import checksum, clock
 from vbkb.config import registry, settings
 from vbkb.render import ai_jobs
-from vbkb.render.wording import de as wording_de
-from vbkb.render.wording import en as wording_en
-from vbkb.render.wording import en_gb as wording_en_gb
-from vbkb.render.wording import es as wording_es
 from vbkb.rules import change, document_rule, findings, word_places
 from vbkb.storage import (
     ai_cache,
@@ -48,28 +45,7 @@ LOCATION = "location"
 CONFIG = {"read": {"core_documents": ["Vertrag"]}}
 # German values as in the config of a German company, set explicitly (the defaults in the
 # register are English).
-GERMAN_MONTHS = (
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
-)
 GERMAN_KEYWORDS = ("Frist", "Termin", "Summe", "Betrag", "Datum")
-GERMAN_DATES = tuple(wording_de.DEFAULTS["features.facts.date_patterns"])
-ENGLISH_DATES = tuple(wording_en.DEFAULTS["features.facts.date_patterns"])
-ENGLISH_MONTHS = tuple(wording_en.DEFAULTS["features.facts.months"])
-BRITISH_DATES = tuple(wording_en_gb.DEFAULTS["features.facts.date_patterns"])
-BRITISH_MONTHS = tuple(wording_en_gb.DEFAULTS["features.facts.months"])
-SPANISH_DATES = tuple(wording_es.DEFAULTS["features.facts.date_patterns"])
-SPANISH_MONTHS = tuple(wording_es.DEFAULTS["features.facts.months"])
 VALUES = document_ai.Values(
     location=LOCATION, date_patterns=GERMAN_DATES, months=GERMAN_MONTHS, keywords=GERMAN_KEYWORDS
 )
@@ -281,25 +257,45 @@ class World:
         run: str = RUN,
         values: document_ai.Values = VALUES,
         facts: bool = True,
-        **more: Any,
+        inputs: str = "state",
     ) -> document_ai.Result:
         self.answers = list(answers)
-        return document_ai.edit(
+        item = task_list.Item(
+            dossier_id=self.dossier_id(number),
+            dossier=self.folder(number),
+            name=f"{number} Vorgang",
+            level=task_list.Level.MAINTENANCE,
+            category=CATEGORY,
+            step=domain.AiStep.DOCUMENTS,
+            inputs=inputs,
+            documents=("open",),  # the step finds out itself which ones they are
+        )
+        return document_ai.execute(
             self.round,
             self.book,
             self.connector(),
-            dossier_id=self.dossier_id(number),
-            category=CATEGORY,
+            item,
             run=run,
             names=lambda _: f"{number} Vorgang",
             values=values,
-            facts=facts,
-            **more,
+            switch=dataclasses.replace(_switch(values), facts=facts),
         )
 
     def open(self, **more: Any) -> int:
-        """How many entries are still open: what a run would ask now."""
-        return self.run(dry=True, **more).documents
+        """How many entries are still open: what a run would ask now. Nothing is asked, stored or
+        written for it."""
+        asked: list[Any] = []
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(
+                document_ai,
+                "_bundle_questions",
+                lambda _condition, _kind, entries, _documents: asked.extend(entries),
+            )
+            patch.setattr(document_ai, "_look_up", lambda *_: None)
+            patch.setattr(dossier_publish, "document_index_write", lambda *_, **__: None)
+            patch.setattr(dossier_publish, "web_page", lambda *_, **__: None)
+            self.run(**more)
+        return len(asked)
 
     def keywords(self) -> dict[str, ai_cache.Keywords]:
         return ai_cache.keywords_load(self.book)
@@ -324,116 +320,7 @@ def world(tmp_path: Path, fake_clock: FakeClock):
     ledger.close(built.book)
 
 
-# --- Dates in the text ---------------------------------------------------------------------------
-
-
-def test_find_date_forms():
-    text = "am 27.06.2025, sonst 2025-06-28 oder 3. Juli 2025 und 1.7.25; Norm 1045-2."
-    assert document_ai.find_data(text, GERMAN_MONTHS, GERMAN_DATES) == (
-        date(2025, 6, 27),
-        date(2025, 6, 28),
-        date(2025, 7, 3),
-        date(2025, 7, 1),
-    )
-    assert document_ai.find_data("Teil 1045-2 nach Blatt 3", GERMAN_MONTHS, GERMAN_DATES) == ()
-
-
-def test_find_date_years_and_overlap():
-    assert document_ai.find_data("01.02.1985 und 01.02.2050", GERMAN_MONTHS, GERMAN_DATES) == ()
-    assert document_ai.find_data(
-        "27.06.2025 und nochmal 27.06.2025, 2025-06-27", GERMAN_MONTHS, GERMAN_DATES
-    ) == (date(2025, 6, 27),)
-    assert document_ai.find_data("31.02.2025", GERMAN_MONTHS, GERMAN_DATES) == ()
-
-
-def test_two_digit_years_in_the_century_of_the_range():
-    """A two-digit year lies in the century that falls into the range;
-    what lies in none is dropped."""
-    assert document_ai.find_data("1.2.98", GERMAN_MONTHS, GERMAN_DATES) == (date(1998, 2, 1),)
-    assert document_ai.find_data("1.2.25", GERMAN_MONTHS, GERMAN_DATES) == (date(2025, 2, 1),)
-    assert document_ai.find_data("1.2.60", GERMAN_MONTHS, GERMAN_DATES) == ()
-    assert document_ai.find_data("1.2.85", GERMAN_MONTHS, GERMAN_DATES) == ()
-
-
-def test_year_range_configurable_in_the_values():
-    values = document_ai.Values(
-        location=LOCATION, date_patterns=GERMAN_DATES, year_from=1980, year_until=2030
-    )
-    assert document_ai.find_data(
-        "1.2.85", GERMAN_MONTHS, GERMAN_DATES, year_from=1980, year_until=2030
-    ) == (date(1985, 2, 1),)
-    assert (
-        document_ai.find_data(
-            "1.2.35 und 01.02.2035", GERMAN_MONTHS, GERMAN_DATES, year_from=1980, year_until=2030
-        )
-        == ()
-    )
-    text = "1.2.85, 1.2.25 und 1.2.35"
-    find = document_ai.marks(text, values=values, read_day=None, change=None)
-    assert find.allowed == {date(1985, 2, 1), date(2025, 2, 1)}
-    default = document_ai.Values(location=LOCATION, date_patterns=GERMAN_DATES)
-    assert (default.year_from, default.year_until) == (1990, 2049)
-
-
-def test_months_from_the_config():
-    english = (
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    )
-    assert document_ai.find_data("3. Juli 2025 und 4. Jul. 2025", GERMAN_MONTHS, GERMAN_DATES) == (
-        date(2025, 7, 3),
-        date(2025, 7, 4),
-    )
-    assert document_ai.find_data("3 July 2025", english, ENGLISH_DATES) == (date(2025, 7, 3),)
-    assert document_ai.find_data("3 July 2025", GERMAN_MONTHS, GERMAN_DATES) == ()
-    assert document_ai.find_data("3. Juli 2025", english, ENGLISH_DATES) == ()
-
-
-def test_find_month_forms():
-    text = "ab Mai 2025, bis 12/2025, Stand 03.2026 und Jan. 2027"
-    assert document_ai.find_months(text, GERMAN_MONTHS, GERMAN_DATES) == (
-        (2025, 5),
-        (2025, 12),
-        (2026, 3),
-        (2027, 1),
-    )
-    assert (
-        document_ai.find_months(
-            "13/2025, 00.2025, Mai 1985 und 05/2050", GERMAN_MONTHS, GERMAN_DATES
-        )
-        == ()
-    )
-    assert document_ai.find_months(
-        "Mai 1985", GERMAN_MONTHS, GERMAN_DATES, year_from=1980, year_until=2030
-    ) == ((1985, 5),)
-
-
-def test_whole_day_is_not_a_month_statement_of_its_own():
-    text = "am 15.03.2026, am 1.4.2026, am 3. Juli 2025, 2025-08-01"
-    assert document_ai.find_months(text, GERMAN_MONTHS, GERMAN_DATES) == ()
-
-
-def test_marks_prove_months_also_from_whole_days():
-    marks = document_ai.marks(
-        "ab Mai 2025, Termin 15.03.2026", values=VALUES, read_day=None, change=None
-    )
-    assert marks.months == {(2025, 5), (2026, 3)}
-    assert marks.allowed == {date(2026, 3, 15)}
-    # A date field does not prove its month either.
-    field = document_ai.marks(
-        "Stand 23.11.2026", values=VALUES, read_day=date(2026, 11, 23), change=date(2025, 1, 1)
-    )
-    assert not field.allowed and not field.months
+# --- Excerpt -----------------------------------------------------------------------------------
 
 
 def test_excerpt_beginning_snippets_end():
@@ -561,51 +448,6 @@ def test_rare_keyword_far_behind_reaches_the_facts_job(world):
     assert "Summe 4711" in world.jobs[0]
 
 
-def test_date_field_only_near_the_reading_day():
-    marks = document_ai.marks(
-        "Stand 23.11.2026, Termin 01.12.2025",
-        values=VALUES,
-        read_day=date(2026, 11, 23),
-        change=date(2025, 11, 1),
-    )
-    assert marks.allowed == {date(2025, 12, 1)}
-    assert marks.date_fields == (date(2026, 11, 23),)
-    # If the file is as young as the date, it is a real date.
-    young = document_ai.marks(
-        "Stand 23.11.2026", values=VALUES, read_day=date(2026, 11, 23), change=date(2026, 11, 23)
-    )
-    assert young.allowed == {date(2026, 11, 23)} and not young.date_fields
-
-
-def test_date_field_without_reading_day_is_not_checked():
-    marks = document_ai.marks(
-        "Stand 23.11.2026", values=VALUES, read_day=None, change=date(2025, 1, 1)
-    )
-    assert marks.allowed == {date(2026, 11, 23)} and not marks.date_fields
-
-
-def test_time_series_only_first_and_last():
-    text_ = " ".join(f"{day:02d}.03.2025" for day in range(1, 21))
-    marks = document_ai.marks(text_, values=VALUES, read_day=None, change=None)
-    assert marks.timeline == (date(2025, 3, 1), date(2025, 3, 20))
-    assert marks.allowed == {date(2025, 3, 1), date(2025, 3, 20)}
-    few = document_ai.marks("01.03.2025 02.03.2025", values=VALUES, read_day=None, change=None)
-    assert few.timeline is None and len(few.allowed) == 2
-
-
-def test_core_document_with_many_dates_keeps_all():
-    text_ = " ".join(f"{day:02d}.03.2025" for day in range(1, 21))
-    marks = document_ai.marks(text_, values=VALUES, read_day=None, change=None, core=True)
-    assert marks.timeline is None
-    assert marks.allowed == {date(2025, 3, day) for day in range(1, 21)}
-    # A date field of a template stays none.
-    marks = document_ai.marks(
-        text_, values=VALUES, read_day=date(2025, 3, 20), change=date(2025, 3, 18), core=True
-    )
-    assert marks.date_fields == (date(2025, 3, 19), date(2025, 3, 20))
-    assert marks.allowed == {date(2025, 3, day) for day in range(1, 19)}
-
-
 @pytest.mark.parametrize("again", [False, True])
 def test_middle_deadline_of_many_dates_stays_in_a_core_document_only(world, again):
     """Also if the document is only answered in the follow-up question."""
@@ -628,6 +470,40 @@ def test_middle_deadline_of_many_dates_stays_in_a_core_document_only(world, agai
     assert not found[other].get("document_date")
 
 
+def test_date_limits_in_the_values_by_default():
+    default = document_ai.Values(location=LOCATION, date_patterns=GERMAN_DATES)
+    assert (default.year_from, default.year_until) == (1990, 2049)
+    assert (default.timeline_starting_at, default.date_field_days) == (15, 5)
+
+
+@pytest.mark.parametrize(
+    ("values", "text_", "days", "count"),
+    [
+        (
+            {"year_from": 1980, "year_until": 2030},
+            "1.2.85, 1.2.25 und 1.2.35",
+            ["1985-02-01", "2025-02-01", "2035-02-01"],
+            ["1985-02-01", "2025-02-01"],
+        ),
+        (
+            {"timeline_starting_at": 3},
+            "1.3.2025, 2.3.2025, 3.3.2025",
+            ["2025-03-01", "2025-03-02", "2025-03-03"],
+            ["2025-03-01", "2025-03-03"],
+        ),
+        # Four days after the read day: a date field by default, a date with a smaller distance.
+        ({}, "27.11.2026 und 1.3.2025", ["2026-11-27", "2025-03-01"], ["2025-03-01"]),
+        ({"date_field_days": 3}, "27.11.2026", ["2026-11-27"], ["2026-11-27"]),
+    ],
+)
+def test_limits_in_the_values_decide_which_dates_count(world, values, text_, days, count):
+    world.dossier(keywords_read=True)
+    total = world.file("D/a.txt", text_)
+    facts = {"appointments": [{"type": "Lieferung", "from": day} for day in days]}
+    world.run(regular(facts=facts), values=dataclasses.replace(VALUES, **values))
+    assert [a["from"] for a in world.facts()[total].facts["appointments"]] == count
+
+
 # --- Check the answer ----------------------------------------------------------------------------
 
 LISTS = ai_jobs.Lists(
@@ -644,39 +520,35 @@ def _check(
     allowed: set[date],
     note: bool = False,
     months: set[tuple[int, int]] = frozenset(),
-) -> tuple[dict, int]:
-    counter = document_ai._Counter()
-    result = document_ai.facts_check(
+) -> dict:
+    return document_ai.facts_check(
         value,
         values=WITH_LISTS,
         allowed=frozenset(allowed),
         months=frozenset(months),
         note=note,
-        counter=counter,
     )
-    return result, counter.discard
 
 
 def test_month_date_only_with_a_proven_month():
     value = {"appointments": [{"type": "Lieferung", "from": "2025-05", "until": "2025-06"}]}
-    facts, discard = _check(value, set(), months={(2025, 5), (2025, 6)})
+    facts = _check(value, set(), months={(2025, 5), (2025, 6)})
     assert [(t["from"], t["until"]) for t in facts["appointments"]] == [("2025-05", "2025-06")]
-    assert discard == 0
-    facts, discard = _check(value, set(), months={(2025, 5)})
-    assert facts["appointments"] == [] and discard == 1
-    facts, discard = _check(
+    facts = _check(value, set(), months={(2025, 5)})
+    assert facts["appointments"] == []
+    facts = _check(
         {"appointments": [{"type": "Lieferung", "from": "2025-13"}]}, set(), months={(2025, 5)}
     )
-    assert facts["appointments"] == [] and discard == 1
+    assert facts["appointments"] == []
 
 
 def test_document_date_stays_a_whole_day():
-    facts, discard = _check({"document_date": "2025-05"}, set(), months={(2025, 5)})
-    assert facts["document_date"] == "" and discard == 1
+    facts = _check({"document_date": "2025-05"}, set(), months={(2025, 5)})
+    assert facts["document_date"] == ""
 
 
 def test_revocation_appointment_with_month_date():
-    facts, discard = _check(
+    facts = _check(
         {
             "revokes": [
                 {"group": "appointment", "type": "Lieferung", "value": "2025-05"},
@@ -688,12 +560,11 @@ def test_revocation_appointment_with_month_date():
         months={(2025, 5)},
     )
     assert facts["revokes"] == [{"group": "appointment", "type": "Lieferung", "value": "2025-05"}]
-    assert discard == 1
 
 
 def test_foreign_and_unknown_mark_discarded():
     own = {date(2026, 12, 1)}
-    facts, discard = _check(
+    facts = _check(
         {
             "appointments": [
                 {"type": "Lieferung", "from": "2026-12-01"},
@@ -704,24 +575,23 @@ def test_foreign_and_unknown_mark_discarded():
         own,
     )
     assert [t["from"] for t in facts["appointments"]] == ["2026-12-01"]
-    assert discard == 2
 
 
 def test_valid_mark_and_self_written_date():
-    facts, discard = _check(
+    facts = _check(
         {
             "document_date": "01.12.2026",
             "appointments": [{"type": "Lieferung", "from": "2026-12-01", "change": "yes"}],
         },
         {date(2026, 12, 1)},
     )
-    assert facts["document_date"] == "" and discard == 1
+    assert facts["document_date"] == ""
     [appointment] = facts["appointments"]
     assert appointment["from"] == "2026-12-01" and appointment["change"] == "yes"
 
 
 def test_term_outside_the_list_is_dropped():
-    facts, discard = _check(
+    facts = _check(
         {
             "document_type": "Erfundenes",
             "appointments": [{"type": "Erfunden", "from": "2026-12-01"}],
@@ -738,11 +608,10 @@ def test_term_outside_the_list_is_dropped():
     assert facts["parties"] == [{"role": "Auftraggeber", "name": "Y AG", "postal_address": ""}]
     assert facts["amounts"] == []
     assert facts["numbers"] == [{"type": "frei erfunden", "value": "N-7"}]
-    assert discard == 4
 
 
 def test_conditions_like_numbers_empty_ones_drop():
-    facts, discard = _check(
+    facts = _check(
         {
             "criteria": [
                 {"type": "Gesamtdauer", "value": "12 Wochen"},
@@ -757,21 +626,19 @@ def test_conditions_like_numbers_empty_ones_drop():
         {"type": "Gesamtdauer", "value": "12 Wochen"},
         {"type": "", "value": "nach Freigabe"},
     ]
-    assert discard == 0
 
 
 def test_revocation_condition_with_note():
-    facts, discard = _check(
+    facts = _check(
         {"revokes": [{"group": "criterion", "type": "Zugang", "value": "nach Freigabe"}]},
         set(),
         note=True,
     )
     assert facts["revokes"] == [{"group": "criterion", "type": "Zugang", "value": "nach Freigabe"}]
-    assert discard == 0
 
 
 def test_revocation_appointment_via_mark():
-    facts, discard = _check(
+    facts = _check(
         {
             "revokes": [
                 {"group": "appointment", "type": "Lieferung", "value": "2026-12-10"},
@@ -784,9 +651,8 @@ def test_revocation_appointment_via_mark():
     assert facts["revokes"] == [
         {"group": "appointment", "type": "Lieferung", "value": "2026-12-10"}
     ]
-    assert discard == 1
     # A document never revokes.
-    facts, _ = _check({"revokes": [{"group": "appointment", "value": ""}]}, set())
+    facts = _check({"revokes": [{"group": "appointment", "value": ""}]}, set())
     assert "revokes" not in facts
 
 
@@ -852,8 +718,8 @@ def test_only_documents_with_text_get_keywords(world):
 def test_mail_without_text_does_not_count(world):
     world.dossier()
     world.file("Mails/m.msg", "", subject="Nur Betreff", sender="a@b.de")
-    result = world.run(facts=False)
-    assert world.keywords() == {} and world.jobs == [] and result.documents == 0
+    world.run(facts=False)
+    assert world.keywords() == {} and world.jobs == [] and world.open(facts=False) == 0
 
 
 def test_duplicate_checksum_in_a_case_only_once(world):
@@ -869,9 +735,9 @@ def test_bundle_at_most_30_documents(world):
     world.dossier()
     for num in range(70):
         world.file(f"D/{num:02d}.txt", f"Dokument {num}")
-    result = world.run(facts=False)
+    world.run(facts=False)
     assert [len(totals(a)) for a in world.jobs] == [30, 30, 10]
-    assert result.bundle == 3 and len(world.keywords()) == 70
+    assert len(world.keywords()) == 70
 
 
 def test_bundle_character_limit(world):
@@ -896,29 +762,13 @@ def test_a_document_over_the_limit_gets_a_bundle_of_its_own(world):
 def test_open_documents_only_without_store(world):
     world.dossier()
     only_then = world.file("D/a.txt", "A")
-    world.file("D/b.txt", "B")
+    b = world.file("D/b.txt", "B")
     ai_cache.keywords_save(world.book, checksum=only_then, keywords=["x"], model="m")
     beforehand = world.keywords()
-    result = world.run(facts=False, dry=True)
-    assert (result.documents, result.already) == (1, 1)
-    assert world.keywords() == beforehand and world.jobs == []
-
-
-def test_dry_builds_bundles_without_ai_and_without_store(world):
-    world.dossier()
-    world.file("D/a.txt", "A" * 10)
-    world.file("D/b.txt", "B" * 20)
-    result = world.run(dry=True)
-    assert (result.documents, result.bundle, result.char) == (2, 1, 30)
-    assert world.jobs == [] and world.keywords() == {} and world.facts() == {}
-    assert not world.index().exists() and world.attempts() == []
-
-
-def test_dry_counts_facts_too(world):
-    world.dossier(keywords_read=True)
-    world.file("D/a.txt", "Text")
-    result = world.run(dry=True)
-    assert result.documents == 1 and world.facts() == {}
+    assert world.open(facts=False) == 1
+    world.run(facts=False)
+    assert [totals(job) for job in world.jobs] == [[b]]
+    assert world.keywords()[only_then] == beforehand[only_then]
 
 
 # --- Run: acceptance cases -----------------------------------------------------------------------
@@ -932,7 +782,7 @@ def test_process_writes_index_and_html(world):
     assert result.error is None and not result.halt
     assert world.index().is_file()
     assert "Lieferung, Vertrag" in world.index().read_text(encoding="utf-8")
-    assert result.page and world.web_page().is_file()
+    assert world.web_page().is_file()
     assert ai_ledger.run_end(world.work_dir) == []
 
 
@@ -943,9 +793,9 @@ def test_process_twice_costs_nothing(world):
     world.file("D/b.txt", "B")
     world.run()
     beforehand = len(world.jobs)
-    second = world.run(run=RUN_2)
-    assert len(world.jobs) == beforehand
-    assert (second.documents, second.already, second.bundle) == (0, 2, 0)
+    world.run(run=RUN_2)
+    assert len(world.jobs) == beforehand and world.open() == 0
+    assert len(world.keywords()) == len(world.facts()) == 2
 
 
 def test_process_stop_error_still_writes_and_reports_halt(world):
@@ -974,8 +824,7 @@ def test_error_path_returns_a_complete_result(world):
     world.file("D/a.txt", "A")
     result = world.run()
     assert result == document_ai.Result(error=document_ai.WITHOUT_STATE)
-    assert not result.halt and not result.page
-    assert not world.index().exists()
+    assert not world.index().exists() and not world.web_page().exists()
 
 
 def test_process_broken_bundle_stays_open(world):
@@ -1015,7 +864,7 @@ def test_run_stores_keywords_per_checksum(world):
     assert set(save) == {a, b}
     assert save[a].keywords == ("Eins", "Zwei")
     assert save[a].model == connector_example.NAME and save[a].date == NIGHT
-    assert (result.documents, result.keywords, result.facts) == (2, 2, 0)
+    assert (result.keywords, result.facts) == (2, 0)
 
 
 def test_stored_checksums_are_skipped_also_across_cases(world):
@@ -1290,17 +1139,6 @@ def test_stop_error_in_the_follow_up_of_the_keywords_keeps_the_first_answer(worl
     assert set(world.keywords()) == {a} and set(world.facts()) == {a, b}
 
 
-def test_max_bundles_limits_the_run(world):
-    world.dossier()
-    for num in range(5):
-        world.file(f"D/{num}.txt", f"T{num}")
-    values = document_ai.Values(
-        location=LOCATION, date_patterns=GERMAN_DATES, bundle_max_documents=1
-    )
-    result = world.run(facts=False, values=values, max_bundle=2)
-    assert len(world.jobs) == 2 and result.bundle == 2 and world.open(facts=False) == 3
-
-
 def test_stop_error_nothing_lost(world):
     world.dossier()
     only_then = world.file("D/0.txt", "T0")
@@ -1335,16 +1173,15 @@ def test_one_call_returns_keywords_and_facts(world):
             {"type": "Erfunden", "from": "2026-05-05"},
         ],
     }
-    result = world.run(regular(keywords=["Lieferung"], facts=facts))
+    world.run(regular(keywords=["Lieferung"], facts=facts))
     [job] = world.jobs
     assert "## Keywords" in job and "## Facts" in job
-    assert "[K1: not a real date]" in job
+    assert re.findall(r"\[K\d+: not a real date\]", job) == ["[K1: not a real date]"]
     assert world.keywords()[total].keywords == ("Lieferung",)
     save = world.facts()[total]
     assert [t["from"] for t in save.facts["appointments"]] == ["2026-12-01"]
     assert save.job == ai_jobs.version(VALUES.facts_value())
     assert world.facts()[mail].facts["appointments"] == []
-    assert result.discard >= 4 and result.date_fields == 1
     assert "Date: 2026-11-02" in job  # mail date: language-free ISO, no time
 
 
@@ -1403,8 +1240,8 @@ def test_keywords_only_job_is_bundled_by_its_excerpts(world):
                 change=CHANGE.date(),
             )
         )
-    result = world.run(facts=False)
-    assert result.bundle == 1 and len(world.keywords()) == 30
+    world.run(facts=False)
+    assert len(world.keywords()) == 30
     expected = ai_jobs.document_job(
         documents,
         keywords=VALUES.keyword,
@@ -1431,7 +1268,8 @@ def test_facts_of_another_version_are_open_once_and_stay_in_the_index_until_then
     assert world.index().read_text(encoding="utf-8") == index
     world.run(regular(facts=old), values=different, run=RUN_2)
     asked = len(world.jobs)
-    assert world.run(values=different, run=RUN_2).already == 1 and len(world.jobs) == asked == 3
+    world.run(values=different, run=RUN_2)
+    assert len(world.jobs) == asked == 3 and world.open(values=different) == 0
 
 
 def test_other_version_is_read_again_in_the_normal_run(world):
@@ -1439,12 +1277,12 @@ def test_other_version_is_read_again_in_the_normal_run(world):
     total = world.file("D/a.txt", "A")
     world.run()
     old = world.facts()[total]
-    assert world.run(dry=True).documents == 0
+    assert world.open() == 0
     different = document_ai.Values(
         location=LOCATION, date_patterns=GERMAN_DATES, hints=("Summen netto.",)
     )
     # Until it is read again, the old facts stay.
-    assert world.run(values=different, run=RUN_2, dry=True).documents == 1
+    assert world.open(values=different, run=RUN_2) == 1
     assert world.facts()[total] == old
     result = world.run(values=different, run=RUN_2)
     assert len(world.jobs) == 2 and result.facts == 1 and world.open(values=different) == 0
@@ -1599,7 +1437,7 @@ def test_broken_answer_leaves_facts_open(world):
     world.file("D/a.txt", "A")
     world.run(text("[]"))
     assert world.facts() == {} and world.keywords() == {}
-    assert world.run(run=RUN_2, dry=True).documents == 1
+    assert world.open(run=RUN_2) == 1
 
 
 # --- Many dates: read as another document, later a core document ----------------------------------
@@ -1804,8 +1642,8 @@ def test_a_step_does_not_load_the_facts_of_other_cases(world, monkeypatch):
     assert loaded["facts_load"] == [set(), {own}, {own, note.checksum}]
     assert loaded["keywords_load"] == [set(), {own}]
     asked = len(world.jobs)
-    result = world.run(run=RUN_2)
-    assert len(world.jobs) == asked and result.already == 2 and world.open() == 0
+    world.run(run=RUN_2)
+    assert len(world.jobs) == asked and world.open() == 0
 
 
 def test_note_of_another_version_is_read_again(world):
@@ -1842,8 +1680,8 @@ def test_document_without_text_is_not_open(world):
     """As in the task list: nothing is asked and nothing is stored for it."""
     world.dossier()
     world.file("D/leer.txt", "  ")
-    result = world.run()
-    assert (result.documents, world.open()) == (0, 0) and world.jobs == []
+    world.run()
+    assert world.open() == 0 and world.jobs == []
     assert world.facts() == {} and world.keywords() == {}
     switch = task_list.Switch(facts=True, facts_value=VALUES.facts_value())
     items = task_list.build(world.round, world.book, now=NIGHT, switch=switch, run=RUN)
@@ -1991,7 +1829,8 @@ def test_item_of_the_look_up_alone(world):
         values=LOOK_UP,
         switch=switch,
     )
-    assert (result.look_up, result.bundle, result.documents) == (1, 1, 0)
+    [job] = world.jobs
+    assert result.look_up == 1 and "# Read amounts" in job
     assert world.open(values=LOOK_UP) == 1
     [asked] = world.attempts()
     assert (asked.result, asked.unit.inputs) == (domain.Result.OK, item.inputs)
@@ -2018,6 +1857,15 @@ def test_total_read_afterwards_only_for_total_off(world):
     assert result.look_up == 1
 
 
+@pytest.mark.parametrize(("said", "net"), [("j", "yes"), ("Yes.", "yes"), ("no", "no")])
+def test_net_understands_the_same_words_as_the_list_of_facts(world, said, net):
+    world.dossier(keywords_read=True)
+    quote = _quote_was_read(world)
+    amount = {"type": "Angebotssumme", "value": "12.000 €"}
+    world.run(look_up([{**amount, "net": said}]), values=LOOK_UP)
+    assert world.facts()[quote].facts["amounts"] == [{**amount, "net": net}]
+
+
 def test_total_without_amount_stays_as_it_is_even_after_the_follow_up(world):
     world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
@@ -2031,10 +1879,10 @@ def test_total_without_amount_stays_as_it_is_even_after_the_follow_up(world):
 def test_old_row_without_amount_without_new_documents_is_followed_up(world):
     world.dossier(keywords_read=True)
     quote = _quote_was_read(world)
-    result = world.run(look_up([{"type": "Angebotssumme", "value": "12.000 €"}]), values=LOOK_UP)
+    world.run(look_up([{"type": "Angebotssumme", "value": "12.000 €"}]), values=LOOK_UP)
     [job] = world.jobs
     assert "# Read amounts" in job and totals(job) == [quote]
-    assert result.documents == 0 and world.facts()[quote].total_look_up
+    assert world.facts()[quote].total_look_up
 
 
 def test_halt_in_the_follow_up_next_run_follows_up(world, caplog):
@@ -2087,7 +1935,7 @@ def test_look_up_without_the_document_asks_once_more_then_counts_as_looked_up(wo
     facts = world.facts()
     assert all(facts[t].total_look_up for t in (a, b, c))
     assert [facts[t].facts["amounts"] for t in (a, b, c)] == [[AMOUNT], [AMOUNT], []]
-    assert (result.look_up, result.bundle) == (3, 2)
+    assert result.look_up == 3
     world.run(run=RUN_2, values=LOOK_UP)
     assert len(world.jobs) == 2
 
@@ -2247,91 +2095,3 @@ def test_execute_takes_the_item_of_the_task_list(world):
             values=VALUES,
             switch=switch,
         )
-
-
-@pytest.mark.parametrize(
-    "text, day",
-    [
-        ("March 3, 2026", date(2026, 3, 3)),
-        ("April 22, 2026", date(2026, 4, 22)),
-        ("19th February 2026", date(2026, 2, 19)),
-        ("3rd day of March 2026", date(2026, 3, 3)),
-        ("03/03/2026", date(2026, 3, 3)),
-        ("12/25/2026", date(2026, 12, 25)),
-        ("04/05/2026", date(2026, 4, 5)),
-        ("6 February 2026", date(2026, 2, 6)),
-        ("10 Mar 2026", date(2026, 3, 10)),
-        ("Sent: Mar. 10, 2026", date(2026, 3, 10)),
-        ("2026-03-05", date(2026, 3, 5)),
-    ],
-)
-def test_english_date_forms_from_the_language_file(text, day):
-    """Under `en` every English form of a document counts, a numeric date American (month
-    first); ISO stays fixed in the code."""
-    assert document_ai.find_data(text, ENGLISH_MONTHS, ENGLISH_DATES) == (day,)
-
-
-@pytest.mark.parametrize(
-    "text, day",
-    [
-        ("March 3, 2026", date(2026, 3, 3)),
-        ("19th February 2026", date(2026, 2, 19)),
-        ("03/03/2026", date(2026, 3, 3)),
-        ("25/12/2026", date(2026, 12, 25)),
-        ("04/05/2026", date(2026, 5, 4)),
-        ("10 Mar 2026", date(2026, 3, 10)),
-        ("2026-03-05", date(2026, 3, 5)),
-    ],
-)
-def test_british_date_forms_from_the_language_file(text, day):
-    """Under `en_gb` a numeric date is British (day first); the other forms as under `en`."""
-    assert document_ai.find_data(text, BRITISH_MONTHS, BRITISH_DATES) == (day,)
-
-
-def test_day_first_date_is_no_date_under_en():
-    """A day-first date with a day above 12 has no valid month under `en`: not read, never wrong."""
-    assert document_ai.find_data("25/12/2026", ENGLISH_MONTHS, ENGLISH_DATES) == ()
-
-
-def test_english_forms_keep_order_years_and_months():
-    text = "On March 3, 2026 and 1st April 2026; quote of 03/03/2026, version 12/2026, 31/02/2026"
-    assert document_ai.find_data(text, ENGLISH_MONTHS, ENGLISH_DATES) == (
-        date(2026, 3, 3),
-        date(2026, 4, 1),
-    )
-    assert document_ai.find_data("3 March 1985", ENGLISH_MONTHS, ENGLISH_DATES) == ()
-    assert document_ai.find_months(text, ENGLISH_MONTHS, ENGLISH_DATES) == ((2026, 12),)
-
-
-def test_date_forms_only_iso_without_config():
-    assert document_ai.find_data("27.06.2025 und 2025-06-28", GERMAN_MONTHS, ()) == (
-        date(2025, 6, 28),
-    )
-
-
-@pytest.mark.parametrize(
-    "text, day",
-    [
-        ("3 de marzo de 2026", date(2026, 3, 3)),
-        ("3/3/2026", date(2026, 3, 3)),
-        ("03/03/2026", date(2026, 3, 3)),
-        ("25/12/2026", date(2026, 12, 25)),
-        ("3-3-2026", date(2026, 3, 3)),
-        ("3 mar 2026", date(2026, 3, 3)),
-        ("15 de septiembre de 2025", date(2025, 9, 15)),
-        ("Fecha: 1 sep. 2026", date(2026, 9, 1)),
-        ("2026-03-05", date(2026, 3, 5)),
-    ],
-)
-def test_spanish_date_forms_from_the_language_file(text, day):
-    """Under `es` every Spanish form of a document counts (day first); ISO stays in the code."""
-    assert document_ai.find_data(text, SPANISH_MONTHS, SPANISH_DATES) == (day,)
-
-
-def test_spanish_forms_keep_order_and_reject_impossible_days():
-    text = "El 3 de marzo de 2026 y el 1/4/2026; versión 12/2026, 31/02/2026"
-    assert document_ai.find_data(text, SPANISH_MONTHS, SPANISH_DATES) == (
-        date(2026, 3, 3),
-        date(2026, 4, 1),
-    )
-    assert document_ai.find_data("3 March 2026", SPANISH_MONTHS, SPANISH_DATES) == ()

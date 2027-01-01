@@ -40,15 +40,15 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import checksum, log
+from vbkb.base import log, text_form
 from vbkb.config import registry, settings
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines, document_rule, facts_list, findings, word_places
+from vbkb.rules import answer_lines, date_rule, document_rule, facts_list, findings, word_places
 from vbkb.storage import (
     ai_cache,
     dossier_parts,
@@ -60,9 +60,6 @@ from vbkb.storage import (
 from vbkb.tasks import ai_session, dossier_assignment, dossier_publish, task_list
 
 TASK_TYPE = str(domain.AiStep.DOCUMENTS)
-YEAR_FROM = 1990
-YEAR_UNTIL = 2049
-ABBREVIATION_LENGTH = 3
 SEPARATOR = " … "
 # Room for from, subject and date of a mail before its excerpt.
 HEADER_CHAR = 500
@@ -76,7 +73,6 @@ WITHOUT_MANIFEST = "case manifest missing"
 WITHOUT_DOSSIER = "case without dossier"
 WITHOUT_STATE = "dossier state missing or invalid"
 
-_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 _MONTH = re.compile(r"\d{4}-(?:0[1-9]|1[0-2])")
 
 _log = log.logger(__name__)
@@ -104,8 +100,8 @@ class Values:
     keywords: tuple[str, ...] = ()
     months: tuple[str, ...] = ()
     date_patterns: tuple[str, ...] = ()
-    year_from: int = YEAR_FROM
-    year_until: int = YEAR_UNTIL
+    year_from: int = date_rule.YEAR_FROM
+    year_until: int = date_rule.YEAR_UNTIL
     timeline_starting_at: int = 15
     beginning_char: int = 2000
     core_room: word_places.Room = word_places.Room(
@@ -150,213 +146,14 @@ class Values:
 
 @_fixed
 class Result:
-    """How a run ended; on an error all counters are 0, no halt, no page.
-
-    `documents`: entries (documents and notes) that should be asked; `bundle`: bundles that were
-    called (in the dry run: built); `char`: text of the entries; `already`: entries whose
-    questions are already answered; `discard`: dates and terms that fell out of answers."""
+    """How a run ended; `keywords`, `facts` and `look_up`: how many contents were stored with them
+    (on an error none)."""
 
     error: str | None = None
     halt: bool = False
-    documents: int = 0
-    bundle: int = 0
-    char: int = 0
     keywords: int = 0
     facts: int = 0
-    already: int = 0
-    discard: int = 0
-    date_fields: int = 0
     look_up: int = 0
-    page: bool = False
-
-
-# --- Dates in the text -----------------------------------------------------------------------
-
-
-def month_numbers(months: Sequence[str]) -> dict[str, int]:
-    """Per name and abbreviation of a month (lowercase) its number."""
-    names: dict[str, int] = {}
-    for number, month in enumerate(months, start=1):
-        if month.strip():
-            for name in (month.strip(), month.strip()[:ABBREVIATION_LENGTH]):
-                names.setdefault(name.casefold(), number)
-    return names
-
-
-# ISO stays fixed in the code, free of any language; the other forms come from the config.
-_ISO = re.compile(r"(?<![\d.\-])(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})(?![\d\-])")
-
-
-def _date_pattern(names: Iterable[str], date_patterns: Iterable[str]) -> list[re.Pattern[str]]:
-    """ISO and the date forms of the config; `{month_name}` in a form becomes the names and
-    abbreviations of the months (longest first)."""
-    words = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-    month_names = f"(?:{words or '(?!)'})"
-    return [
-        _ISO,
-        *(
-            re.compile(p.replace(registry.MONTH_NAME, month_names), re.IGNORECASE)
-            for p in date_patterns
-        ),
-    ]
-
-
-def _date_hits(names: Iterable[str], date_patterns: Iterable[str], text: str) -> list[re.Match]:
-    """The hits of all forms in the order of the text; of overlapping hits the one that starts
-    first (on equal start the longer one) counts."""
-    hits = [
-        hit for pattern in _date_pattern(names, date_patterns) for hit in pattern.finditer(text)
-    ]
-    hits.sort(key=lambda hit: (hit.start(), -hit.end()))
-    result: list[re.Match] = []
-    for hit in hits:
-        if not result or hit.start() >= result[-1].end():
-            result.append(hit)
-    return result
-
-
-def find_data(
-    text: str,
-    months: Sequence[str],
-    date_patterns: Sequence[str],
-    *,
-    year_from: int = YEAR_FROM,
-    year_until: int = YEAR_UNTIL,
-) -> tuple[date, ...]:
-    """The dates in the text in the order of first occurrence, each day once: YYYY-MM-DD and the
-    forms of the config (`features.facts.date_patterns`, month names and their abbreviations
-    from `features.facts.months`). Years outside `year_from` to `year_until` and impossible days
-    do not count. A two-digit year lies in the 21st century if it is at most `year_until` there,
-    otherwise in the 20th."""
-    find: dict[date, None] = {}
-    names = month_numbers(months)
-    for hit in _date_hits(names, date_patterns, text):
-        day = date_of_hit(hit.groupdict(), names, year_from=year_from, year_until=year_until)
-        if day is not None:
-            find.setdefault(day, None)
-    return tuple(find)
-
-
-def date_of_hit(
-    found: Mapping[str, str | None],
-    names: Mapping[str, int],
-    *,
-    year_from: int = YEAR_FROM,
-    year_until: int = YEAR_UNTIL,
-) -> date | None:
-    """The date a hit of a date form stands for, None if it does not count (rules: `find_data`).
-    `found`: the groups of the hit; `names`: `month_numbers`. A day, month or year that is no
-    number is an error."""
-    year, day = int(found["year"]), int(found["day"])
-    if found.get("month_name"):
-        month = names.get(found["month_name"].casefold())
-        if month is None:
-            return None
-    else:
-        month = int(found["month"])
-    if len(found["year"]) == 2:
-        year += 2000 if 2000 + year <= year_until else 1900
-    if not year_from <= year <= year_until:
-        return None
-    try:
-        return date(year, month, day)
-    except ValueError:
-        return None
-
-
-def _month_pattern(names: Iterable[str]) -> re.Pattern[str]:
-    words = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-    return re.compile(
-        rf"(?<![\w.])(?P<wm>{words or '(?!)'})\b\.?\s+(?P<wj>\d{{4}})(?!\d)"
-        r"|(?<![\d./])(?P<m>\d{1,2})[./](?P<j>\d{4})(?!\d)(?![./]\d)",
-        re.IGNORECASE,
-    )
-
-
-def find_months(
-    text: str,
-    months: Sequence[str],
-    date_patterns: Sequence[str],
-    *,
-    year_from: int = YEAR_FROM,
-    year_until: int = YEAR_UNTIL,
-) -> tuple[tuple[int, int], ...]:
-    """The month specifications in the text as (year, month), in the order of first occurrence, each
-    month once: "month YYYY" (names and abbreviations from the config), MM/YYYY and MM.YYYY.
-    Whatever is part of a whole day (`find_data`) does not count here; years outside
-    `year_from` to `year_until` and months other than 1 to 12 do not count."""
-    names = month_numbers(months)
-    days = [t.span() for t in _date_hits(names, date_patterns, text)]
-    find: dict[tuple[int, int], None] = {}
-    for hit in _month_pattern(names).finditer(text):
-        beginning, end = hit.span()
-        if any(beginning < until and from_ < end for from_, until in days):
-            continue
-        if hit["wm"]:
-            year, month = int(hit["wj"]), names[hit["wm"].casefold()]
-        else:
-            year, month = int(hit["j"]), int(hit["m"])
-        if year_from <= year <= year_until and 1 <= month <= 12:
-            find.setdefault((year, month), None)
-    return tuple(find)
-
-
-@_fixed
-class Marks:
-    """The dates that a document supports (`allowed`), those discarded as a date field and whether
-    it is a timeline (then only first and last date). `months`: the supported months as
-    (year, month) — the month specifications in the text and the months of the days in `allowed`."""
-
-    allowed: frozenset[date]
-    months: frozenset[tuple[int, int]] = frozenset()
-    date_fields: tuple[date, ...] = ()
-    timeline: tuple[date, date] | None = None
-
-
-def marks(
-    text: str,
-    *,
-    values: Values,
-    read_day: date | None,
-    change: date | None,
-    extra: Iterable[date] = (),
-    core: bool = False,
-) -> Marks:
-    """The dates of a document: from the text, plus `extra` (send date, name of a mail).
-
-    Without a read day there is no check for date fields; a date at most `date_field_days`
-    from the read day, newer than the last change of the file, is a date field. From
-    `timeline_starting_at` different dates only the earliest and the latest count; in a core
-    document (`core`) all do."""
-    find = find_data(
-        text,
-        values.months,
-        values.date_patterns,
-        year_from=values.year_from,
-        year_until=values.year_until,
-    )
-    data = list(dict.fromkeys([*find, *extra]))
-    fields: list[date] = []
-    if read_day is not None and change is not None:
-        nearby = timedelta(days=values.date_field_days)
-        fields = [d for d in data if abs(d - read_day) <= nearby and d > change]
-        data = [d for d in data if d not in fields]
-    facts = find_months(
-        text,
-        values.months,
-        values.date_patterns,
-        year_from=values.year_from,
-        year_until=values.year_until,
-    )
-    timeline = not core and len(data) >= values.timeline_starting_at
-    row = (min(data), max(data)) if timeline else None
-    allowed = frozenset(row if row else data)
-    return Marks(
-        allowed=allowed,
-        months=frozenset([*facts, *((d.year, d.month) for d in allowed)]),
-        date_fields=tuple(fields),
-        timeline=row,
-    )
 
 
 # --- Excerpt ---------------------------------------------------------------------------------
@@ -458,11 +255,6 @@ def keywords_check(value: Any, at_most: int) -> list[str] | None:
     return items[:at_most]
 
 
-@dataclasses.dataclass
-class _Counter:
-    discard: int = 0
-
-
 def facts_check(
     value: Any,
     *,
@@ -470,15 +262,12 @@ def facts_check(
     allowed: frozenset[date],
     months: frozenset[tuple[int, int]] = frozenset(),
     note: bool = False,
-    counter: _Counter | None = None,
 ) -> dict[str, Any] | None:
     """The facts of an answer in the form of the stored facts; `None` if it is not an object.
     Dates count only from `allowed`, for appointments also a month (YYYY-MM) from `months`;
-    terms only from the lists; what drops out is counted by `counter`. `revokes` applies only to
-    notes."""
+    terms only from the lists. `revokes` applies only to notes."""
     if not isinstance(value, Mapping):
         return None
-    counter = counter if counter is not None else _Counter()
     lists = values.lists
 
     def check_date(field: Any, *, month_allowed: bool = False) -> str | None:
@@ -487,7 +276,7 @@ def facts_check(
         if field in (None, ""):
             return ""
         text = field.strip() if isinstance(field, str) else ""
-        if _ISO.fullmatch(text):
+        if date_rule.ISO.fullmatch(text):
             try:
                 day = date.fromisoformat(text)
             except ValueError:
@@ -497,7 +286,6 @@ def facts_check(
         elif month_allowed and _MONTH.fullmatch(text):
             if (int(text[:4]), int(text[5:])) in months:
                 return text
-        counter.discard += 1
         return None
 
     def term(items: tuple[str, ...] | None, field: Any) -> str | None:
@@ -506,9 +294,8 @@ def facts_check(
         if items is None:
             return field.strip()
         for allowed in items:
-            if facts_list.normal(allowed) == facts_list.normal(field):
+            if text_form.normal(allowed) == text_form.normal(field):
                 return allowed
-        counter.discard += 1
         return None
 
     result: dict[str, Any] = {}
@@ -553,7 +340,7 @@ def facts_check(
         for n in _objects(value.get("numbers"))
         if _text(n.get("value"))
     ]
-    result["amounts"] = amount_check(value.get("amounts"), values, counter)
+    result["amounts"] = amount_check(value.get("amounts"), values)
     result["criteria"] = [
         {"type": _text(b.get("type")), "value": _text(b.get("value"))}
         for b in _objects(value.get("criteria"))
@@ -565,7 +352,6 @@ def facts_check(
         for revoke in _objects(value.get("revokes")):
             group = _text(revoke.get("group"))
             if group not in facts_list.GROUPS:
-                counter.discard += 1
                 continue
             content = revoke.get("value")
             if group == "appointment" and content not in (None, ""):
@@ -580,19 +366,15 @@ def facts_check(
     return result
 
 
-def amount_check(
-    value: Any, values: Values, counter: _Counter | None = None
-) -> list[dict[str, Any]]:
+def amount_check(value: Any, values: Values) -> list[dict[str, Any]]:
     """Amounts with a type from the list of the config and a value; invented types are dropped."""
-    counter = counter if counter is not None else _Counter()
     result = []
     for amount in _objects(value):
         kind = _text(amount.get("type"))
         items = values.lists.amount_type
         if items is not None:
-            hit = [b for b in items if facts_list.normal(b) == facts_list.normal(kind)]
+            hit = [b for b in items if text_form.normal(b) == text_form.normal(kind)]
             if not hit:
-                counter.discard += 1
                 continue
             kind = hit[0]
         if not _text(amount.get("value")):
@@ -614,11 +396,7 @@ def _text(value: Any) -> str:
 
 
 def _yes_no(value: Any) -> str:
-    if value is True or (
-        isinstance(value, str) and value.strip().casefold() in ("yes", "ja", "true")
-    ):
-        return "yes"
-    return "no"
+    return "yes" if facts_list.yes(value) else "no"
 
 
 # --- Open items ------------------------------------------------------------------------------
@@ -674,12 +452,9 @@ class _Run:
     inputs: str
     read_day: date
     version: str
-    counter: _Counter = dataclasses.field(default_factory=_Counter)
     keywords: int = 0
     facts: int = 0
-    bundle: int = 0
     look_up: int = 0
-    date_fields: int = 0
     halt: bool = False
 
     @property
@@ -698,47 +473,12 @@ def execute(
     values: Values,
     switch: task_list.Switch,
 ) -> Result:
-    """The step documents for an item of the work list; another step is a
-    `ValueError`. An item without documents is only the look-up of totals."""
+    """Keywords and facts of the open documents and notes of a case, for an item of the work list;
+    another step is a `ValueError`. Facts only with `switch.facts`. An item without documents is
+    only the look-up of totals: the open entries are left alone (they may be given up)."""
     if item.end is not None or item.step is not domain.AiStep.DOCUMENTS:
         raise ValueError(f"not a documents step: {item.step!r}")
-    return edit(
-        round_,
-        book,
-        connector,
-        dossier_id=item.dossier_id,
-        category=item.category,
-        run=run,
-        names=names,
-        values=values,
-        facts=switch.facts,
-        inputs=item.inputs,
-        only_look_up=not item.documents,
-    )
-
-
-def edit(
-    round_: settings.Settings,
-    book: ledger.Ledger,
-    connector: domain.AiConnector | None,
-    *,
-    dossier_id: str,
-    category: domain.AiCategory,
-    run: str,
-    names: Callable[[str], str],
-    values: Values,
-    facts: bool,
-    max_bundle: int | None = None,
-    dry: bool = False,
-    inputs: str | None = None,
-    only_look_up: bool = False,
-) -> Result:
-    """Keywords and facts of the open documents and notes of a case.
-
-    `facts`: whether the run asks facts (otherwise only keywords); `max_bundle`:
-    at most this many bundles; `dry`: only count, without AI and without writing.
-    `inputs`: the state of the step for the count (otherwise from the open entries);
-    `only_look_up`: leave the open entries alone (they may be given up), only the look-up."""
+    dossier_id, facts = item.dossier_id, switch.facts
     case = manifest.read(round_.start.work_dir, dossier_id)
     if case is None:
         return Result(error=WITHOUT_MANIFEST)
@@ -759,50 +499,41 @@ def edit(
     cache_keywords = ai_cache.keywords_load(book, own)
     cache_facts = ai_cache.facts_load(book, own) if facts else {}
     version = ai_jobs.version(values.facts_value())
-    work_dir = round_.start.work_dir
 
-    entries, already = _open_ones(
-        work_dir,
-        case,
-        notes,
-        listed,
-        cache_keywords=cache_keywords,
-        cache_facts=cache_facts,
-        facts=facts,
-        version=version,
-        core_terms=round_.value("read.core_documents"),
-        values=values,
-    )
-    if only_look_up:
-        entries = []
-    groups = _groups(entries, values)
-    bundle = [(kind, b) for kind, items in groups for b in items]
-    char = sum(len(d.text) for _, b in bundle for d in b)
-    if dry:
-        return Result(documents=len(entries), bundle=len(bundle), char=char, already=already)
-
-    state_inputs = inputs or task_list_total(e.total for e in entries)
+    entries = []
+    if item.documents:
+        entries = _open_ones(
+            round_.start.work_dir,
+            case,
+            notes,
+            listed,
+            cache_keywords=cache_keywords,
+            cache_facts=cache_facts,
+            facts=facts,
+            version=version,
+            core_terms=round_.value("read.core_documents"),
+            values=values,
+        )
+    bundle = [(kind, b) for kind, items in _groups(entries, values) for b in items]
     condition = _Run(
         round=round_,
         book=book,
         connector=connector,
         dossier_id=dossier_id,
-        category=category,
+        category=item.category,
         run=run,
         names=names,
         values=values,
-        inputs=state_inputs,
+        inputs=item.inputs,
         read_day=case.header.was_read.date(),
         version=version,
     )
     to_total = {e.total: e for e in entries}
-    unit = domain.AttemptAi(step=domain.AiStep.DOCUMENTS, inputs=state_inputs)
+    unit = domain.AttemptAi(step=domain.AiStep.DOCUMENTS, inputs=item.inputs)
     if ai_session.tally(book, dossier_id=dossier_id, unit=unit, run=run).unsuccessful:
         # The second attempt begins at the end: a bad first bundle does not hold up the others
         bundle.reverse()
     for kind, items in bundle:
-        if max_bundle is not None and condition.bundle >= max_bundle:
-            break
         _bundle_questions(condition, kind, [to_total[d.checksum] for d in items], items)
         if condition.halt:
             break
@@ -815,25 +546,13 @@ def edit(
         round_, folder, case, keywords=keyword_now, facts=facts_now
     )
     value_page = dossier_publish.values(round_)
-    page = dossier_publish.web_page(folder, dossier_id=dossier_id, values=value_page)
+    dossier_publish.web_page(folder, dossier_id=dossier_id, values=value_page)
     return Result(
         halt=condition.halt,
-        documents=len(entries),
-        bundle=condition.bundle,
-        char=char,
         keywords=condition.keywords,
         facts=condition.facts,
-        already=already,
-        discard=condition.counter.discard,
-        date_fields=condition.date_fields,
         look_up=condition.look_up,
-        page=page,
     )
-
-
-def task_list_total(parts: Iterable[str]) -> str:
-    """The state of a step as in the work list: checksum over the sorted inputs."""
-    return checksum.from_bytes("\n".join(sorted(parts)).encode("utf-8", "backslashreplace"))
 
 
 def _open_ones(
@@ -848,8 +567,8 @@ def _open_ones(
     version: str,
     core_terms: Iterable[str],
     values: Values,
-) -> tuple[list[_Entry], int]:
-    """The open entries and the number of the already answered ones."""
+) -> list[_Entry]:
+    """The documents and notes of the case that are still to be asked."""
     cores = {core.checksum for core in document_rule.core_documents(case.files, core_terms)}
     words = values.core_edition
 
@@ -865,13 +584,11 @@ def _open_ones(
         )
 
     entries: list[_Entry] = []
-    already = 0
     for line in document_rule.documents(case.files):
         total = line.checksum
         core = total in cores
         need_keywords, need_facts = open_questions(total, core=core)
         if not (need_keywords or need_facts):
-            already += 1
             continue
         text = text_read(work_dir, total)
         if text is None:
@@ -881,7 +598,7 @@ def _open_ones(
                 total=total,
                 rel_path=line.rel_path,
                 kind=line.kind,
-                date=line.date_mail or line.date,
+                date=document_rule.date_sent_or_file(line),
                 text=text,
                 note=False,
                 keyword=need_keywords,
@@ -898,7 +615,6 @@ def _open_ones(
         for note in human_task.as_documents(findings.facts_of(notes, listed)):
             _, need_facts = open_questions(note.checksum, core=False)
             if not need_facts:
-                already += 1
                 continue
             if not note.text.strip():
                 continue
@@ -917,7 +633,7 @@ def _open_ones(
                     core=False,
                 )
             )
-    return entries, already
+    return entries
 
 
 # --- Bundles ---------------------------------------------------------------------------------
@@ -989,21 +705,26 @@ def _document(entry: _Entry, values: Values) -> ai_jobs.Document:
     )
 
 
-def _mark_from(condition: _Run, entry: _Entry, document: ai_jobs.Document) -> Marks:
+def _mark_from(condition: _Run, entry: _Entry, document: ai_jobs.Document) -> date_rule.Marks:
+    values = condition.values
     extra: list[date] = []
     if entry.date_mail is not None:
         extra.append(entry.date_mail.date())
-        values = condition.values
-        extra += find_data(
+        extra += date_rule.find_data(
             entry.rel_path.rsplit("/", 1)[-1],
             values.months,
             values.date_patterns,
             year_from=values.year_from,
             year_until=values.year_until,
         )
-    return marks(
+    return date_rule.marks(
         document.text,
-        values=condition.values,
+        months=values.months,
+        date_patterns=values.date_patterns,
+        year_from=values.year_from,
+        year_until=values.year_until,
+        timeline_starting_at=values.timeline_starting_at,
+        date_field_days=values.date_field_days,
         read_day=None if entry.note else condition.read_day,
         change=entry.change,
         extra=extra,
@@ -1064,7 +785,6 @@ def _questions(
     if parts is not None:
         with_keywords = with_keywords and any(_KEYWORDS in t for t in parts.values())
         with_facts = with_facts and any(_FACTS in t for t in parts.values())
-    condition.bundle += 1
     job = ai_jobs.document_job(
         documents,
         keywords=values.keyword if with_keywords else None,
@@ -1108,7 +828,6 @@ def _questions(
                     allowed=allowed[total].allowed,
                     months=allowed[total].months,
                     note=entry.note,
-                    counter=condition.counter,
                 )
                 if was_read is None:
                     open_.add(_FACTS)
@@ -1116,7 +835,6 @@ def _questions(
                     _facts_save(condition, entry, was_read, allowed[total])
             if open_:
                 missing[total] = open_
-        condition.date_fields += sum(len(m.date_fields) for m in allowed.values())
         answer.complete()
         return missing
 
@@ -1151,7 +869,7 @@ def _question(entry: _Entry, with_keywords: bool, with_facts: bool) -> set[str]:
 
 
 def _facts_save(
-    condition: _Run, entry: _Entry, facts: Mapping[str, Any] | None, dates: Marks
+    condition: _Run, entry: _Entry, facts: Mapping[str, Any] | None, dates: date_rule.Marks
 ) -> None:
     """Stores the facts with the version of the job and the edition of the excerpt, or
     `ONLY_FIRST_AND_LAST` if `dates` is a timeline (never in a core document). `facts` is `None`:
@@ -1297,12 +1015,11 @@ def _look_up_questions(
     def evaluate(text: str) -> set[str]:
         answer = _answered(text, job, again=again, what="Look-up")
         for total, content in answer.content.items():
-            amounts = amount_check(content.get("amounts"), condition.values, condition.counter)
+            amounts = amount_check(content.get("amounts"), condition.values)
             _look_up_save(condition, total, cache[total], amounts)
         answer.complete()
         return set(job.checksums) - set(answer.content)
 
-    condition.bundle += 1
     session = ai_session.execute(
         condition.round,
         condition.book,

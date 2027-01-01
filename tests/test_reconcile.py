@@ -168,7 +168,6 @@ def test_healthy_inventory_without_hits(location):
     assert report(location).endswith("## Zusammenfassung\n\n- keine Befunde\n")
     data = start_page_file(location)
     assert data["report"] == f"Reconcile/Reconcile_{DAY}.md"
-    assert data["header"]["everything"] is True
 
 
 def test_a7_report_end_to_end_and_the_next_night(location, fake_clock):
@@ -276,10 +275,10 @@ def test_a10_reconcile_command_returns_0_and_exactly_one_report(location, capsys
 
 
 def test_reconcile_is_in_the_command_table_and_help_does_no_work(capsys, monkeypatch):
-    """Target, prefix, help; the help does no work."""
+    """Target, help text; the help does no work."""
     monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
     command = cli.COMMANDS["reconcile"]
-    assert callable(command.target) and isinstance(command.preamble, tuple) and command.help
+    assert callable(command.target) and command.help
     places.trap(monkeypatch, "vbkb.flows.reconcile.running")
 
     assert cli.main(["reconcile", "--help"]) == 0
@@ -764,7 +763,7 @@ def test_a35_every_night_all_dossiers(location, fake_clock, days):
     day = (NIGHT + timedelta(days=days)).date().isoformat()
     assert "Akten: 5" in header(location, day)
     assert hit(location) == [("NL-03", "Projekt", "4713_Akte")]
-    assert start_page_file(location)["header"]["dossier_all"] == 5
+    assert start_page_file(location)["header"]["dossiers"] == 5
 
 
 def test_a10_server_folder_gone_dossier_stays_and_nl03(location):

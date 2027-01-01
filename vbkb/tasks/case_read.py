@@ -82,8 +82,7 @@ class Sidecar:
 
 @_fixed
 class Features:
-    """Values of the extras features; empty means: feature off. Without being passed in, those of
-    the config apply (`from_round`)."""
+    """Values of the extras features; empty means: feature off."""
 
     sidecar: Sidecar | None = None
     parties: parties_occurrences.Values | None = None
@@ -252,16 +251,13 @@ def read(
     round_: settings.Settings,
     book: ledger.Ledger,
     run: str,
-    features: Features | None = None,
     again: bool = False,
 ) -> Result:
     """Reads the case in an attempt of the type `case`; the manifest last.
 
-    `features` empty means: those of the config (`from_round`). `again` as in
-    `read_pipeline.read`. If the case is given up at
-    this state, nothing happens. Every exception goes out unchanged after the entry in the
-    ledger; a dossier that belongs to another folder is a `domain.UnitError`, and nothing is
-    written.
+    `again` as in `read_pipeline.read`. If the case is given up at this state, nothing happens.
+    Every exception goes out unchanged after the entry in the ledger; a dossier that belongs to
+    another folder is a `domain.UnitError`, and nothing is written.
     """
     dossier_id = _dossier_id(assignment)
     unit = domain.AttemptCase(folder_name=assignment.folder.folder_name, state=state(items))
@@ -275,15 +271,7 @@ def read(
         )
         return Result(assignment=assignment, was_read=False, manifest=None, abandon=tally)
     with attempt.attempt(book, kind=kind, dossier_id=dossier_id, run=run, unit=unit):
-        written = _Read(
-            assignment,
-            items,
-            round_,
-            book,
-            run,
-            features if features is not None else from_round(round_),
-            again,
-        ).execute()
+        written = _Read(assignment, items, round_, book, run, again).execute()
     return Result(assignment=assignment, was_read=True, manifest=written)
 
 
@@ -325,7 +313,6 @@ class _Read:
         round_: settings.Settings,
         book: ledger.Ledger,
         run: str,
-        features: Features,
         again: bool,
     ) -> None:
         self.assignment = assignment
@@ -334,7 +321,7 @@ class _Read:
         self.round = round_
         self.book = book
         self.run = run
-        self.features = features
+        self.features = from_round(round_)
         self.again = again
         self.dossier_id = _dossier_id(assignment)
         self.dossier = Path(assignment.dossier)
@@ -779,7 +766,6 @@ class _Read:
             number=self.name.number or self.name.name,
             loose=was_read.loose,
         )
-        lists = [self.features.sidecar.file_name] if self.features.sidecar else []
 
         def calculate(parts: dossier_parts.Parts) -> dossier_parts.Change:
             return dossier_parts.Change(
@@ -800,7 +786,7 @@ class _Read:
             self.dossier,
             calculate,
             dossier_id=self.dossier_id,
-            values=dossier_publish.values(self.round, lists=lists),
+            values=dossier_publish.values(self.round),
         )
 
     def _still_not_incorporated(

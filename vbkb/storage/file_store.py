@@ -402,6 +402,12 @@ def folder_under(volume: Path, path: Path) -> bool:
     return stat.S_ISDIR(state.st_mode) and _equal_or_beneath(os.path.realpath(path), root)
 
 
+def access_denied(error: BaseException | None) -> bool:
+    """Whether the system refused the access. Windows raises `PermissionError` for device errors too
+    (e.g. 21, not ready); only 5 is "access denied". Elsewhere there is no `winerror`."""
+    return isinstance(error, PermissionError) and getattr(error, "winerror", None) in (None, 5)
+
+
 _NETWORK_ERROR = frozenset({59, 64, 121})
 """Windows errors of a network drive (SMB) that arrive as EINVAL: unexpected network error,
 network name no longer available, timeout."""

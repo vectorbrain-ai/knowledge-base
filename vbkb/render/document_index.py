@@ -214,7 +214,7 @@ def _line(
     keyword: Sequence[str] | None,
     phases: Sequence[Mapping[str, Any]],
 ) -> str:
-    parts = [file.kind, (file.date_mail or file.date).date().isoformat()]
+    parts = [file.kind, document_rule.date_sent_or_file(file).date().isoformat()]
     phase = document_rule.phase(file.rel_path, phases)
     if phase:
         parts.append(phase)

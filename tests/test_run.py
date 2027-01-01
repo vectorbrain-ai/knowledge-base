@@ -28,12 +28,18 @@ from vbkb.tasks import case_read, dossier_assignment, reader
 
 PATTERN = r"^(?P<number>\d{3,5})[ _](?P<name>.+)$"
 RUN_IDENTIFIER = re.compile(r"case-\d{8}T\d{6}-[0-9a-f]{6}")
-SIDECAR = case_read.Sidecar(
-    file_name="_Logs_and_Images.md",
-    title="Protokolle & Bilder",
-    name_logs="Protokolle",
-    name_images="Bilder",
-)
+# The list of logs and images switched on
+SIDECAR = "_Logs_and_Images.md"
+WITH_SIDECAR = {
+    "features": {
+        "sidecar": {
+            "enabled": True,
+            "title": "Protokolle & Bilder",
+            "name_logs": "Protokolle",
+            "name_images": "Bilder",
+        }
+    }
+}
 
 
 def _source(kind: str, **more) -> dict:
@@ -61,8 +67,8 @@ class World:
             return []
         return sorted(p.name for p in folder.iterdir() if p.is_dir())
 
-    def read(self, search: str, **more) -> run.Result:
-        return run.case(self.config, search, **more)
+    def read(self, search: str) -> run.Result:
+        return run.case(self.config, search)
 
     def book(self) -> ledger.Ledger:
         return ledger.open_ledger(self.test_locations.log_folder)
@@ -148,21 +154,20 @@ def test_unchanged_case_is_read_anyway(world):
     assert world.dossiers("Projekt") == ["1001_Halle"]
 
 
-def test_features_go_to_the_reading(world):
-    world.test_locations.config_change({"read": {"image_folder": ["Fotos"]}})
+def test_features_of_the_config_go_to_the_reading(world):
+    world.test_locations.config_change({"read": {"image_folder": ["Fotos"]}, **WITH_SIDECAR})
     world.case("Projekt", "1001_Halle", {"Fotos/Bild.jpg": b"\xff\xd8"})
-    features = case_read.Features(sidecar=SIDECAR)
 
-    result = world.read("1001", features=features)
+    result = world.read("1001")
 
-    assert "Bild.jpg" in (result.dossier / SIDECAR.file_name).read_text(encoding="utf-8")
+    assert "Bild.jpg" in (result.dossier / SIDECAR).read_text(encoding="utf-8")
 
 
 def test_without_features_no_list_of_logs_and_images(world):
     world.test_locations.config_change({"read": {"image_folder": ["Fotos"]}})
     world.case("Projekt", "1001_Halle", {"Fotos/Bild.jpg": b"\xff\xd8"})
     result = world.read("1001")
-    assert not (result.dossier / SIDECAR.file_name).exists()
+    assert not (result.dossier / SIDECAR).exists()
 
 
 # === Never the dossier of another folder =========================================================

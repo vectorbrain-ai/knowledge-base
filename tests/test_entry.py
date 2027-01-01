@@ -105,19 +105,19 @@ def test_unknown_command_returns_2_with_message(capsys):
     assert "Unbekannter Befehl: quatsch" in capsys.readouterr().err
 
 
-def test_command_gets_prefix_and_arguments_as_own_list(monkeypatch, capsys):
+def test_command_gets_arguments_as_own_list(monkeypatch, capsys):
     preserved = []
 
     def target(arguments: list[str]) -> int:
         preserved.append(arguments)
         return 5
 
-    test = cli.Command(target=target, preamble=("--preamble",), help="cli.run.help")
+    test = cli.Command(target=target, help="cli.run.help")
     monkeypatch.setitem(cli.COMMANDS, "test", test)
     argv_beforehand = list(sys.argv)
 
     assert cli.main(["test", "--case", "1370"]) == 5
-    assert preserved == [["--preamble", "--case", "1370"]]
+    assert preserved == [["--case", "1370"]]
     assert sys.argv == argv_beforehand
 
     assert cli.main([]) == 0

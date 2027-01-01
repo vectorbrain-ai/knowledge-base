@@ -14,7 +14,7 @@ from tests.environment import locations as test_locations
 from vbkb import domain
 from vbkb.base import processes
 from vbkb.config import locations, settings
-from vbkb.storage import inbox, notice_folder
+from vbkb.storage import inbox
 from vbkb.tasks import feedback as fb
 
 DEEP_SCAN = domain.RequestType.DEEP_SCAN
@@ -452,28 +452,6 @@ def test_result_is_there_and_the_request_stays(round_, target):
 def test_a_case_that_cannot_be_a_file_name_gets_no_entry(round_, target):
     request = domain.Request(file="x.json", type=DEEP_SCAN, case="a/b", workplace=SLOT_A)
     assert fb.notify(target, request, fb.State.FINISHED, now=NOW, count=1) == 0
-
-
-# --- Heartbeat block ---------------------------------------------------------------------------
-
-
-def test_target_from_the_heartbeat(tmp_path):
-    """Only a block with `an: true` gives a target, at the folder named there."""
-    box, tasks = tmp_path / "box", tmp_path / "tasks"
-
-    def disabled(block):
-        return fb.target_from_heartbeat(block, inbox_location=box, work_dir=tasks)
-
-    assert disabled(None) is None
-    assert disabled({"enabled": False}) is None
-    assert disabled({"enabled": True}) is None  # unusable without sender and validity
-    assert disabled({"enabled": True, "sender": "S", "valid_min": 0, "folder": None}) is None
-    block = {"enabled": True, "sender": "Scan-Rechner", "valid_min": 15, "folder": "_notices"}
-    target = disabled(block)
-    assert target.folder == box / "_notices"
-    assert target.valid == timedelta(minutes=15)
-    assert target.sender == "Scan-Rechner"
-    assert disabled({**block, "folder": None}).folder == notice_folder.default(box)
 
 
 # --- Tick --------------------------------------------------------------------------------------

@@ -35,7 +35,7 @@ An exception in either service call is caught in `service.requests` and logged (
 
 While requests of a kind are pending, serving them (including the web pages afterwards) keeps the computer awake (`processes.awake_held`). A request that arrives while the computer sleeps is served after it wakes, see [service.md](service.md).
 
-Readers of the inbox that do not serve: `tasks/task_list.build` (AI work list), `flows/ai_round._requests` (AI report), `tasks/web_output._ai_requests` (pending requests on the web page `AI-Quota.html`), `feedback.tick`.
+Readers of the inbox that do not serve: `tasks/task_list.build` (AI work list), `flows/quota_report._requests` (AI report), `tasks/web_output._ai_requests` (pending requests on the web page `AI-Quota.html`), `feedback.tick`.
 
 ## Request file format and inbox location
 

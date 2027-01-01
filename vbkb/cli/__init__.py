@@ -1,9 +1,8 @@
 """Layer 9 — entry `vbkb <command> [arguments]`: choose command, output, return value.
 
 Uses layers 1–8. Started via `vbkb.cmd` → `python -m vbkb.cli`. Every entry of the command
-table names its target, the preamble arguments and a help text. Every command reads the config
-together with the keys of the chosen AI connector and of the switched-on add-ons (module
-directory).
+table names its target and a help text. Every command reads the config together with the keys of
+the chosen AI connector and of the switched-on add-ons (module directory).
 
 A name the table does not know is passed on by the entry to the switched-on add-ons (`COMMANDS`
 at the extension point): which those are is told by the config from `--config` or from the
@@ -30,7 +29,15 @@ from vbkb.base import log
 from vbkb.cli import settings_change
 from vbkb.cli.admin import logic, server
 from vbkb.config import config_reference, load, locations, module_directory, settings, write
-from vbkb.flows import ai_round, permissions, reconcile, run, service, structure_check
+from vbkb.flows import (
+    ai_round,
+    permissions,
+    quota_report,
+    reconcile,
+    run,
+    service,
+    structure_check,
+)
 from vbkb.render import refill_text, wording
 from vbkb.rules import refill_order, time_rule
 from vbkb.storage import ledger, manifest
@@ -42,7 +49,6 @@ class Command(NamedTuple):
     configured language); the help of the command itself is in English in the code."""
 
     target: Callable[[list[str]], int]
-    preamble: tuple[str, ...]
     help: str
 
 
@@ -293,7 +299,7 @@ def ai_run(arguments: list[str]) -> int:
     config, explicit = _config(values)
     if values.quota_report or values.ai_reenable:
         output = (
-            ai_round.quota_report(config, load=ai_connector)
+            quota_report.quota_report(config, load=ai_connector)
             if values.quota_report
             else ai_round.ai_reenable(config)
         )
@@ -1106,24 +1112,22 @@ def rel_path_back(config: Path) -> str:
 # --- Command table ------------------------------------------------------------------------
 
 COMMANDS: dict[str, Command] = {
-    "run": Command(target=run_from_hand, preamble=(), help="cli.run.help"),
-    "service": Command(target=service_launch, preamble=(), help="cli.service.help"),
-    "ai-run": Command(target=ai_run, preamble=(), help="cli.ai_run.help"),
-    "reconcile": Command(target=reconcile_launch, preamble=(), help="cli.reconcile.help"),
-    "structure": Command(target=structure_launch, preamble=(), help="cli.structure.help"),
-    "permissions": Command(target=permissions_launch, preamble=(), help="cli.permissions.help"),
-    "check": Command(target=config_check, preamble=(), help="cli.check.help"),
-    "set": Command(target=value_set, preamble=(), help="cli.set.help"),
-    "value": Command(target=value_display, preamble=(), help="cli.value.help"),
-    "wake-times": Command(target=wake_times_display, preamble=(), help="cli.wake_times.help"),
-    "config-reference": Command(
-        target=config_reference_create, preamble=(), help="cli.config_reference.help"
-    ),
-    "test-mail": Command(target=test_mail_send, preamble=(), help="cli.test_mail.help"),
-    "calibration": Command(target=calibration_launch, preamble=(), help="cli.calibration.help"),
-    "docs": Command(target=docs_store, preamble=(), help="cli.docs.help"),
-    "ai-agent": Command(target=ai_agent, preamble=(), help="cli.ai_agent.help"),
-    "admin": Command(target=admin_launch, preamble=(), help="cli.admin.help"),
+    "run": Command(target=run_from_hand, help="cli.run.help"),
+    "service": Command(target=service_launch, help="cli.service.help"),
+    "ai-run": Command(target=ai_run, help="cli.ai_run.help"),
+    "reconcile": Command(target=reconcile_launch, help="cli.reconcile.help"),
+    "structure": Command(target=structure_launch, help="cli.structure.help"),
+    "permissions": Command(target=permissions_launch, help="cli.permissions.help"),
+    "check": Command(target=config_check, help="cli.check.help"),
+    "set": Command(target=value_set, help="cli.set.help"),
+    "value": Command(target=value_display, help="cli.value.help"),
+    "wake-times": Command(target=wake_times_display, help="cli.wake_times.help"),
+    "config-reference": Command(target=config_reference_create, help="cli.config_reference.help"),
+    "test-mail": Command(target=test_mail_send, help="cli.test_mail.help"),
+    "calibration": Command(target=calibration_launch, help="cli.calibration.help"),
+    "docs": Command(target=docs_store, help="cli.docs.help"),
+    "ai-agent": Command(target=ai_agent, help="cli.ai_agent.help"),
+    "admin": Command(target=admin_launch, help="cli.admin.help"),
 }
 
 
@@ -1191,7 +1195,7 @@ def main(argv: Sequence[str]) -> int:
     name, *remainder = argv
     command = COMMANDS.get(name)
     if command is not None:
-        return command.target([*command.preamble, *remainder])
+        return command.target(remainder)
     _start_part()
     _use_language(_config_from(remainder))
     addons, impossible = _addon_commands(_config_from(remainder))

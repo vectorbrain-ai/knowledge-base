@@ -338,26 +338,6 @@ def test_imprint_passes_the_manifest_check(tmp_path: Path):
     assert manifest.read(o.work_dir, "ba9876543210").header.rating == imprint
 
 
-# --- Comparison of old and new state --------------------------------------------------------
-
-
-def test_delta_artifact_lists_new_file():
-    old = [entry("Brief.pdf"), entry("Plan.pdf", checksum="c" * 64)]
-    new = old + [entry("Neu.pdf", checksum="d" * 64)]
-    compare = change.compare(old, new)
-    assert compare == change.Compare(new=("Neu.pdf",), rel_path=(), replace=())
-
-
-def test_comparison_gone_and_replaced():
-    old = [entry("Brief.pdf"), entry("Plan.pdf", checksum="c" * 64)]
-    new = [entry("Plan.pdf", checksum="e" * 64, date=TIME + timedelta(days=1))]
-    compare = change.compare(old, new)
-    assert compare == change.Compare(new=(), rel_path=("Brief.pdf",), replace=("Plan.pdf",))
-    # Only saved (same content) is not replaced.
-    save = [entry("Brief.pdf", date=TIME + timedelta(days=1))]
-    assert change.compare(old[:1], save) == change.Compare(new=(), rel_path=(), replace=())
-
-
 # --- Duplicates -----------------------------------------------------------------------------
 
 

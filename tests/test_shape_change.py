@@ -504,15 +504,6 @@ def test_a_whole_template_over_an_existing_shape():
     assert _judge(new, new) == ()
 
 
-def test_an_invalid_shape_gets_no_judgment():
-    good, empty = _shape(_page()), _shape([])
-    twice = _shape([*_page(), _page()[2]])
-    for bad in (empty, twice):
-        assert bad.error
-        assert shape_change.judge(good, bad, misc=MISC) is None
-        assert shape_change.judge(bad, good, misc=MISC) is None
-
-
 # --- Ordered in the same change ---------------------------------------------------------------
 
 

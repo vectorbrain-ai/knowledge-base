@@ -57,18 +57,6 @@ def finish(events: Iterable[domain.SystemEvent], since: datetime) -> list[Finish
     return sorted(items, key=lambda b: b.end, reverse=True)
 
 
-def ai_shut_down(events: Iterable[domain.SystemEvent]) -> bool:
-    """Whether a fault is open that shuts the AI down (logged out, halted, switched off)."""
-    return not AI_TRIGGERS.isdisjoint(open_ones(events))
-
-
-def hello_allowed(events: Iterable[domain.SystemEvent]) -> bool:
-    """Whether the AI is checked with a short "hello": only with an open fault "logged out"
-    or "halted", never with "switched off" (only a human lifts that)."""
-    open_now = open_ones(events)
-    return domain.FaultTrigger.AI_FROM not in open_now and not HELLO_TRIGGERS.isdisjoint(open_now)
-
-
 def _history(
     events: Iterable[domain.SystemEvent],
 ) -> tuple[dict[domain.FaultTrigger, domain.Fault], list[Finish]]:

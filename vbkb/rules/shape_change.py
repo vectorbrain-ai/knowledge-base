@@ -133,18 +133,16 @@ def judge(
     *,
     misc: str,
     ordered: Collection[str] = (),
-) -> tuple[Entry, ...] | None:
+) -> tuple[Entry, ...]:
     """The affected parts in the order of the new page, then the header, the page itself and the
-    removed parts; empty if nothing changes for finished dossiers. `None` if one of the shapes is
-    invalid: then there is no judgment.
+    removed parts; empty if nothing changes for finished dossiers. Both shapes must be valid; the
+    caller makes an invalid one comparable first.
 
     `misc` is the name of the field that every snippet gets by itself (`dossier.misc`); switched
     on, it does not count as a new field. Whether updates rewrite a part (`update`) changes
     nothing in finished dossiers and is not named. `ordered` are the parts whose refill a person
     orders in the same change, written as in the new shape; a new part is written without that.
     """
-    if not (old.valid and new.valid):
-        return None
     before, now = _parts(old), _parts(new)
     places = _places(new)
     gone = frozenset(place[-1] for place in _places(old) - places)

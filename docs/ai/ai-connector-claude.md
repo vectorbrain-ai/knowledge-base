@@ -59,7 +59,7 @@ Core call sites (the composed connector from the module directory):
 |---|---|
 | `may_launch(settings, category, size_kb, task_type)` (from the quota calculator) | `vbkb/tasks/ai_call.py` `call()`; `vbkb/flows/ai_round.py` `_may_launch()` and `maintenance_wait()` (preliminary question with `PRELIMINARY_QUESTION_KB`); read-only asks for the AI page: `vbkb/tasks/heartbeat.py` `ai_decline()` (all three categories), `vbkb/tasks/web_output.py` (`request`, per pending dossier request); the "hello" pre-test in `vbkb/tasks/circuit_breakers.py` (`HELLO_KB`) |
 | `launch(settings, job)` (connector, then `record` of the calculator) | only `vbkb/tasks/ai_call.py` `call()` |
-| `display(settings)` (from the quota calculator) | `vbkb/flows/ai_round.py` `quota_report()` (CLI `vbkb ai-run --quota-report`), `vbkb/tasks/heartbeat.py`, `vbkb/tasks/alert.py` `_display()` (mail) |
+| `display(settings)` (from the quota calculator) | `vbkb/flows/quota_report.py` `quota_report()` (CLI `vbkb ai-run --quota-report`), `vbkb/tasks/heartbeat.py`, `vbkb/tasks/alert.py` `_display()` (mail) |
 | `levels(settings)`, `refusal(settings)` (from the quota calculator, optional) | only `vbkb/cli/admin/overview.py` (overview of the admin interface) |
 | `check(settings)` (both) | `vbkb/tasks/overall_check.py`; `vbkb/tasks/alert.py` `connector_check()` (fault trigger `domain.FaultTrigger.CONNECTOR`, only severity `FAULT` texts) |
 | `agents(settings)` (from the quota calculator, optional; the brake has none) | `vbkb/flows/ai_round.py` `_SideBySide.number()` through `_agents_number()` |

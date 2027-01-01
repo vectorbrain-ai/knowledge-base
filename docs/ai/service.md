@@ -31,7 +31,7 @@ awake and waking, the task scheduler and the update by script.
 | `_state.js` writer | `vbkb/storage/web_folder.py` → `state_write(web, content)` |
 | Locks | `vbkb/base/locks.py` → `take`, `release`, `holder`, `occupied` |
 | Awake rule, wake plan | `vbkb/rules/time_rule.py` → `energy_saving`, `stay_awake`, `wake_from`, `wake_times`, `next_wake` |
-| Awake hold and pause of the long-lived loops | `vbkb/flows/ai_round.py` → class `Awake` (`decide`, `wake_passed`, `pause`), used by the service and the AI process; `vbkb/base/clock.py` → `sleep_until` |
+| Awake hold and pause of the long-lived loops | `vbkb/flows/awake.py` → class `Awake` (`decide`, `wake_passed`, `pause`), used by the service and the AI process; `vbkb/base/clock.py` → `sleep_until` |
 | Wake plan for the setup | `vbkb wake-times [--config PATH]`: `vbkb/cli/__init__.py` → `wake_times_display` |
 | Keep awake, detached start | `vbkb/base/processes.py` → `awake_held`, `wake_set_up`, `held_in_continuous_operation`, `detached`, `start_command`, `code_folder` |
 | Starter scripts | `vbkb.cmd` (Windows), `vbkb.sh` (Linux): both run `python -P -X utf8 -m vbkb.cli <command>` with `PYTHONPATH` = code folder (Windows also `.venv\Lib\site-packages`); the Python is the venv's base Python (Windows, `home` in the venv config file pyvenv.cfg) or `.venv/bin/python` (Linux), else one that `uv python find --no-project` returns; none found → exit 3. Return value passes through. |
@@ -92,7 +92,7 @@ flowchart TD
    `tick.Tick(daemons=(*daemons, *directory.daemons), load=load)` and `_Afterglow(directory.addon_types)`,
    `_Loop(...).running(rounds)`.
 5. `finally`: `notify_tick.stop()` (joins at most `NOTIFY_TICK_END_S` = 30 s), `locks.release(lock)`.
-   The awake hold is released by the context manager `ai_round.Awake` in the loop. Result `FINISH`,
+   The awake hold is released by the context manager `awake.Awake` in the loop. Result `FINISH`,
    notice `service.finished`.
 
 `rounds` (int) only for trials/tests; without it the loop never returns. Note: daemons are fixed
@@ -393,7 +393,7 @@ On both systems a hold that cannot be taken is a warning in the log (one until i
 the work goes on without; one that cannot be released is a warning too.
 
 Two layers use it. First, the long-lived loops of the service and the AI process decide with
-`ai_round.Awake.decide` before every round and at every step of the pause (rule:
+`awake.Awake.decide` before every round and at every step of the pause (rule:
 `time_rule.stay_awake`):
 
 | Situation | Held by the loop |
@@ -640,7 +640,7 @@ out. `-DryRun` / `--dry-run` only fetches and shows target, extras and steps.
 |---|---|
 | `vbkb/flows/service.py` | start, lock, loop, when to pause, afterglow, round step order, fault `PRECHECK`/`ROUND`, notices thread |
 | `vbkb/tasks/findings_intake.py`, `vbkb/storage/inbox.py` | findings step; what counts as lying in the inbox (`pending`) |
-| `vbkb/flows/ai_round.py` (`Awake`) | awake hold and pause of the service and the AI process, noticing a wake-up |
+| `vbkb/flows/awake.py` (`Awake`) | awake hold and pause of the service and the AI process, noticing a wake-up |
 | `vbkb/rules/time_rule.py` | energy saving mode, awake rule, wake plan |
 | `vbkb/base/clock.py` | pause by the wall clock, limits for "slept" and for a step |
 | `vbkb/flows/tick.py` | tick counters, heartbeat orchestration and AI part, daemon launch, fault `DAEMON` |

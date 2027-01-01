@@ -180,9 +180,7 @@ def obstacle(folder: Path) -> tuple[Obstacle, str]:
         if kind in _SHARES:
             missing = shutil.which("getcifsacl") is None
             return Obstacle.NO_PROGRAM if missing else Obstacle.SERVER_LIST, ""
-        if kind not in _LOCAL:
-            return Obstacle.FILE_SYSTEM, kind or "?"
-        return Obstacle.EXTENDED_LIST if _extended_list(path) else Obstacle.ENTRY, ""
+        return _mode_obstacle(path, kind) or (Obstacle.ENTRY, "")
     except PermissionError:
         return Obstacle.REFUSED, ""
     except OSError as error:
@@ -339,12 +337,19 @@ def _linux_rights(folder: Path, *, inside: bool = False) -> Rights | None:
         if result.return_value != 0:
             return None
         return of_getcifsacl(result.output.decode("utf-8", errors="replace"), inside=inside)
-    if kind not in _LOCAL or _extended_list(path):
+    if _mode_obstacle(path, kind) is not None:
         return None
     if inside:
         return Rights((), ())
     found = os.stat(path)
     return of_mode(stat.S_IMODE(found.st_mode), found.st_uid, found.st_gid, own_uid=os.geteuid())
+
+
+def _mode_obstacle(path: str, kind: str | None) -> tuple[Obstacle, str] | None:
+    """Why the mode of a folder that is on no share does not tell its rights; `None` if it does."""
+    if kind not in _LOCAL:
+        return Obstacle.FILE_SYSTEM, kind or "?"
+    return (Obstacle.EXTENDED_LIST, "") if _extended_list(path) else None
 
 
 def _extended_list(path: str) -> bool:

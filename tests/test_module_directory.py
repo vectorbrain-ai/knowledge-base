@@ -20,7 +20,7 @@ from tests.environment.fake_clock import FakeClock
 from vbkb import addons, cli, domain
 from vbkb.base import catalog, clock, log, processes
 from vbkb.config import admin_shape, module_directory, settings
-from vbkb.flows import ai_round, run, service
+from vbkb.flows import ai_round, quota_report, run, service
 from vbkb.storage import ledger
 
 FAULT = domain.Severity.FAULT
@@ -728,7 +728,7 @@ def test_service_with_an_unloadable_add_on_starts_the_others(location, fake_cloc
 def test_ai_process_knows_the_keys(location, fake_clock, caplog):
     with caplog.at_level(logging.WARNING, logger="vbkb"):
         ai_round.launch(location.config, load=cli.ai_connector, once=True)
-        ai_round.quota_report(location.config, load=cli.ai_connector)
+        quota_report.quota_report(location.config, load=cli.ai_connector)
         ai_round.ai_reenable(location.config)
     _without_unknown_addon_key(caplog)
 

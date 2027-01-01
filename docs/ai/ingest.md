@@ -210,7 +210,7 @@ Example from the demo data: `demo/projects/P-2026-014 …` is a case of the proj
 - `read(...)`:
   - `attempt.tally(kind=CASE, …)`. If `abandon` is set (`tally_rule.LIMIT` = 2 unsuccessful attempts at the same state since the last "once more"), the case is not touched and `was_read=False`.
   - Otherwise the work runs inside `attempt.attempt(...)`: `_Read(...).execute()`.
-  - `features` defaults to `from_round(round_)`: `Sidecar` if `features.sidecar.enabled`, parties if `features.parties.enabled`.
+  - The extras follow the config (`from_round(round_)`): `Sidecar` if `features.sidecar.enabled`, parties if `features.parties.enabled`.
 
 `_Read.execute` order:
 

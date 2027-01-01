@@ -81,6 +81,10 @@ def test_absolute(text, absolute):
         ("C:\\a\\b.pdf", False),
         ("/a/b.pdf", False),
         ("\\\\rechner\\freigabe\\a.pdf", False),
+        ("C:a.pdf", False),
+        ("\\a.pdf", False),
+        ("", False),
+        (".", False),
     ],
 )
 def test_beneath(text, beneath):

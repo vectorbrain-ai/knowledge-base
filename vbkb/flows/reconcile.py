@@ -149,7 +149,6 @@ class _Night:
             duration_dossiers=round(duration_dossiers, 1),
             folder=tally,
             dossiers=len(stock.dossiers),
-            dossier_all=len(stock.dossiers),
             account=self.account(manifests),
             account_limit=any(
                 rule["without_number"] == "as_case" and not rule["only_text"]

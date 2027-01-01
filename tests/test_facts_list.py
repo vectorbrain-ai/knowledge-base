@@ -675,11 +675,6 @@ def test_fingerprint_amount_notation_irrelevant_other_amount_not():
     assert fp(amount("1.234,50 € netto")) == base
     assert fp(amount("1.234,51 €")) != base
     assert fp(amount("1.234,50 €", kind="Rechnung")) != base
-    assert fl.amount_normal("12.345") == "12345.00"
-    assert fl.amount_normal("12,5") == "12.50"
-    assert fl.amount_normal("100,50 Euro") == "100.50"
-    assert fl.amount_normal("10050 Euro") == "10050.00"
-    assert fl.amount_normal("10.050 euros") == "10050.00"
 
 
 def test_fingerprint_texts_case_and_punctuation_irrelevant():

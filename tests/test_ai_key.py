@@ -107,21 +107,3 @@ def test_nonsensical_value_allows_no_run(tmp_path, key, value):
     locations = test_locations.fresh_locations(tmp_path, config={"ai": {key: value}}, example=False)
     with pytest.raises(domain.RunImpossible, match=f"ai.{key}"):
         settings.start(locations.config)
-
-
-def test_keyword_placeholder_follows_the_company_prefix(tmp_path):
-    round_ = _round(tmp_path / "a", {"company": {"tag": "meier"}})
-    assert round_.with_tag("ai.skill_initial_fill").startswith("meier-")
-    assert "{tag}" not in round_.with_tag("ai.skill_refresh")
-    fixed = _round(
-        tmp_path / "b", {"company": {"tag": "meier"}, "ai": {"skill_initial_fill": "own"}}
-    )
-    assert fixed.with_tag("ai.skill_initial_fill") == "own"
-    empty = _round(tmp_path / "c", {"ai": {"skill_initial_fill": ""}})
-    assert empty.with_tag("ai.skill_initial_fill") == ""
-
-
-def test_keyword_placeholder_only_for_text(tmp_path):
-    round_ = _round(tmp_path)
-    with pytest.raises(KeyError):
-        round_.with_tag("ai.gives_it_not")

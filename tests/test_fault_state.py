@@ -134,36 +134,11 @@ def test_ai_triggers_and_hello():
     assert fault_state.HELLO_TRIGGERS == frozenset({TRIGGER.LOGOUT, TRIGGER.HALTED})
 
 
-def test_ai_shut_down_only_with_open_ai_fault():
-    log = Log()
-    assert fault_state.ai_shut_down(log.lines) is False
-    log.detect(TRIGGER.QUOTA)
-    log.detect(TRIGGER.PRECHECK)
-    assert fault_state.ai_shut_down(log.lines) is False
-    log.detect(TRIGGER.AI_FROM)
-    assert fault_state.ai_shut_down(log.lines) is True
-    log.past(TRIGGER.AI_FROM)
-    assert fault_state.ai_shut_down(log.lines) is False
-
-
-def test_hello_only_when_signed_off_and_stopped():
-    log = Log()
-    log.detect(TRIGGER.AI_FROM)
-    assert fault_state.hello_allowed(log.lines) is False
-    log.detect(TRIGGER.HALTED)
-    assert fault_state.hello_allowed(log.lines) is False  # `AI_FROM` stays, only by hand
-    log.past(TRIGGER.AI_FROM)
-    assert fault_state.hello_allowed(log.lines) is True
-    log.past(TRIGGER.HALTED)
-    assert fault_state.hello_allowed(log.lines) is False  # nothing shut down: no "hello"
-
-
 def test_round_has_a_fixed_word_in_the_system_log():
     assert TRIGGER.ROUND.value == "round"
     log = Log()
     log.detect(TRIGGER.ROUND, "ValueError: x")
     assert fault_state.open_fault(log.lines, TRIGGER.ROUND) is not None
-    assert fault_state.ai_shut_down(log.lines) is False
 
 
 def test_ended_since_a_point_in_time():
@@ -205,6 +180,6 @@ def test_from_the_real_ledger(tmp_path: Path):
     ledger.event_enter(book, process=process, event=EVENT.RUN_BEGIN, run="poll-1")
     lines = ledger.events(book)
     assert fault_state.open_fault(lines, TRIGGER.LOGOUT) is not None
-    assert fault_state.ai_shut_down(lines) is True
+    assert set(fault_state.open_ones(lines)) == {TRIGGER.LOGOUT}
     ledger.event_enter(book, process=process, event=EVENT.FAULT_PAST, trigger=TRIGGER.LOGOUT)
     assert fault_state.open_ones(ledger.events(book)) == {}

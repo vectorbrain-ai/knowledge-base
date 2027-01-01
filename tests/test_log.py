@@ -318,13 +318,30 @@ def test_zero_means_never_swap(tmp_path):
     assert len(path.read_text(encoding="utf-8").splitlines()) == 200
 
 
+def test_swaps_only_once_the_limit_is_reached(tmp_path):
+    path = tmp_path / "_service.log"
+    archive = tmp_path / "archive"
+    path.write_bytes(b"123456789\n")
+    with log.LogFile(path, max_bytes=11, archive=archive) as file:
+        file.write("zweite\n")
+    assert path.read_bytes() == b"123456789\nzweite\n"
+    assert not archive.exists()
+    path.write_bytes(b"123456789\n")
+    with log.LogFile(path, max_bytes=10, archive=archive) as file:
+        file.write("zweite\n")
+    assert path.read_bytes() == b"zweite\n"
+    assert _archive_lines(archive) == ["123456789"]
+
+
 def test_same_second_does_not_overwrite_an_archive(tmp_path, monkeypatch):
     FakeClock(datetime(2026, 3, 2, 8, 0, 0)).insert(monkeypatch, clock)
     path = tmp_path / "_service.log"
     archive = tmp_path / "archive"
     for content in (b"erste\n", b"zweite\n", b"dritte\n"):
         path.write_bytes(content)
-        assert log.swap_if_full(path, max_bytes=1, archive=archive)
+        with log.LogFile(path, max_bytes=1, archive=archive) as file:
+            file.write("danach\n")
+        assert path.read_bytes() == b"danach\n"
     assert sorted(p.name for p in archive.iterdir()) == [
         "_service_2026-03-02_080000.log.gz",
         "_service_2026-03-02_080000_2.log.gz",
@@ -333,25 +350,6 @@ def test_same_second_does_not_overwrite_an_archive(tmp_path, monkeypatch):
     assert gzip.decompress((archive / "_service_2026-03-02_080000_3.log.gz").read_bytes()) == (
         b"dritte\n"
     )
-
-
-@only_windows
-def test_swap_if_full_for_the_watchers(tmp_path):
-    """Swapped only if the file is full; one that is still open stays, no error."""
-    path = tmp_path / "_channel_mail.log"
-    archive = tmp_path / "archive"
-    assert not log.swap_if_full(path, max_bytes=10, archive=archive), "missing"
-    path.write_text("kurz\n", encoding="utf-8")
-    assert not log.swap_if_full(path, max_bytes=10, archive=archive), "nicht voll"
-    path.write_text("lang genug für einen Wechsel\n", encoding="utf-8")
-    assert not log.swap_if_full(path, max_bytes=0, archive=archive), "0 heißt nie"
-    with open(path, "rb"):
-        assert not log.swap_if_full(path, max_bytes=10, archive=archive), "open"
-    assert path.exists()
-    assert not archive.exists() or not any(archive.iterdir())
-    assert log.swap_if_full(path, max_bytes=10, archive=archive)
-    assert not path.exists()
-    assert len(list(archive.iterdir())) == 1
 
 
 @only_windows

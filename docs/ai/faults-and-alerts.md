@@ -77,14 +77,12 @@ Reading is in `vbkb/rules/fault_state.py` (pure, takes events in):
 - `open_ones(events)`: dict trigger → `Fault`, oldest `since` first.
 - `open_fault(events, trigger)`: one `Fault` or `None`.
 - `finish(events, since)`: faults that ended at or after `since`, newest first. The heartbeat uses it for "fixed" incidents.
-- `ai_shut_down(events)`: true if any of `logout`/`halted`/`ai_from` is open.
-- `hello_allowed(events)`: true if `logout` or `halted` is open and `ai_from` is not.
 
 Consumers of the fault state:
 
 - `tasks/heartbeat.py`: `_pulse.json` key `"faults"` (all open faults except `mail`, see `NOT_IN_PULSE`), `_state.js` incidents, `ai_condition`.
 - `tasks/circuit_breakers.situation`.
-- `flows/ai_round.quota_report`.
+- `flows/quota_report.quota_report`.
 - `alert.due_items`.
 - `rules/tally_rule` (crash excuse, see below).
 
@@ -207,7 +205,6 @@ Feedback works only if the building block `notices` is enabled (`features.notice
      - any other waiting entry gets `gueltig_bis` renewed;
      - a result older than `retain` (`features.notices.retain_days`) is deleted.
 - The result entry is written **before** the request is acknowledged (`requests.dossier_finish`). Feedback never acknowledges.
-- `target_from_heartbeat(block, inbox_location, work_dir)` builds a target from the `notices` block of `_pulse.json` (`enabled`, `sender`, `valid_min`, `folder`) for a process other than the service. The open core has no caller for it.
 
 Request flow details: [requests.md](requests.md). Service thread: [service.md](service.md).
 

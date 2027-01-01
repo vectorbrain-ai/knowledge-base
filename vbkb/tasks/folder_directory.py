@@ -120,12 +120,7 @@ class _Walk:
         try:
             below = file_store.subfolder(folder.path)
         except domain.Environment as error:
-            cause = error.__cause__
-            # Windows raises PermissionError for device errors too (e.g. 21, not ready); only
-            # 5 is "access denied". Elsewhere there is no `winerror`.
-            if not (
-                isinstance(cause, PermissionError) and getattr(cause, "winerror", None) in (None, 5)
-            ):
+            if not file_store.access_denied(error.__cause__):
                 raise
             _log.warning("Folder directory without what lies below: %s", log.error_text(error))
             return

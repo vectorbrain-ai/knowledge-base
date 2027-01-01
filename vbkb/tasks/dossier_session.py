@@ -55,10 +55,10 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import clock, files, log
+from vbkb.base import files, log
 from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs
-from vbkb.rules import answer_lines, document_rule, findings, word_places
+from vbkb.rules import answer_lines, document_rule, findings, page_lines, word_places
 from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
@@ -556,6 +556,8 @@ def _core_document(
     core: _Core, keywords: Iterable[str], room: word_places.Room, *, new: bool
 ) -> ai_jobs.CoreDocument:
     """The core document for the extract. One that is not new is only named and needs no places."""
+    # `tasks.web_output.core_document_kb` estimates the size from the beginnings alone; why it is
+    # kept apart stands there. Change both.
     text = core.text
     until, _ = word_places.number_at(text, document_rule.BEGINNING_CHAR)
     beginning = text[:until]
@@ -626,21 +628,14 @@ def _found(
     item: task_list.Item, prepare: _Prepare, blocks: answer_lines.Blocks
 ) -> findings.Accepted:
     """The contradictions of the answer, as far as they can be read and have their evidence."""
-    found = findings.accept(
+    return dossier_publish.findings_accept(
         next(iter(blocks.of(ai_jobs.FINDINGS)), {}),
         prepare.documents,
         known=prepare.known,
         found_by=str(item.step),
-        day=clock.now().date().isoformat(),
+        what=f"{item.name}: {item.step}",
+        unreadable=blocks.unreadable,
     )
-    if discarded := blocks.unreadable + found.dropped:
-        _log.warning(
-            "[AI] %s: %s — %d line(s) of the findings unreadable or without evidence, discarded.",
-            item.name,
-            item.step,
-            discarded,
-        )
-    return found
 
 
 def _delivered(
@@ -703,7 +698,7 @@ def _replaced(
         if name not in parts:
             continue
         known = _known(dossier, name, today[name], fields[name])
-        old = answer_lines.page_form(
+        old = page_lines.page_form(
             fields[name],
             shape.value_lists,
             ai_jobs.fitting(known, fields[name], shape.value_lists),
@@ -762,7 +757,7 @@ def _supplement(
     that would change is `UnitError`: a paragraph of it may be what was lost. Compared is
     the form in which today's content comes back from lines (`page_form`); what is the same there,
     a field or a single entry, keeps today's value as it is."""
-    old = answer_lines.page_form(fields, value_lists, today)
+    old = page_lines.page_form(fields, value_lists, today)
     new: dict[str, Any] = {}  # what changes, in the form of the answer; `None`: emptied
     value = dict(today)
     for field in fields:
@@ -801,7 +796,7 @@ def _as_today(
     changed entry keeps the subfields the config does not know from the old one with the same first
     subfield."""
     left = [
-        (answer_lines.page_form((field,), value_lists, {field.name: [entry]}), entry)
+        (page_lines.page_form((field,), value_lists, {field.name: [entry]}), entry)
         for entry in today
     ]
     result = []

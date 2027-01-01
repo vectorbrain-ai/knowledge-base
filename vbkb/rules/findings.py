@@ -21,8 +21,7 @@ from collections.abc import Collection, Iterable, Mapping
 from datetime import date, datetime
 from typing import Any, Protocol, TypeVar
 
-from vbkb.base import checksum
-from vbkb.rules import facts_list
+from vbkb.base import checksum, text_form
 
 CONTRADICTION = "contradiction"
 UNCLEAR = "unclear"
@@ -97,6 +96,11 @@ class Finding:
         if not all(place.rel_path and place.value.strip() for place in self.places):
             raise ValueError("not a finding: a place without document or value")
 
+    @property
+    def ids(self) -> tuple[str, ...]:
+        """All ids by which the entry is known, its own first."""
+        return (self.id, *self.also)
+
 
 _Addition = TypeVar("_Addition", Resolved, Judgement)
 
@@ -166,8 +170,8 @@ def insert(items: Iterable[Finding], new: Iterable[Finding]) -> tuple[Finding, .
     both."""
     result = list(items)
     for item in new:
-        taken = {id_ for known in result for id_ in (known.id, *known.also)}
-        brought = dict.fromkeys((item.id, *item.also))
+        taken = {id_ for known in result for id_ in known.ids}
+        brought = dict.fromkeys(item.ids)
         own = [id_ for id_ in brought if _ID.fullmatch(id_) and id_ not in taken]
         at = next((n for n, known in enumerate(result) if _same(known, item)), None)
         if at is None:
@@ -193,7 +197,7 @@ def resolve(
     result = list(items)
     for id_, how in resolved:
         for n, item in enumerate(result):
-            if item.resolved is None and id_ in (item.id, *item.also):
+            if item.resolved is None and id_ in item.ids:
                 result[n] = dataclasses.replace(item, resolved=how)
     return tuple(result)
 
@@ -205,7 +209,7 @@ def touch(items: Iterable[Finding], touched: Iterable[tuple[str, Resolved]]) -> 
     for id_, how in touched:
         for n, item in enumerate(result):
             named = item.touched.rel_path if item.touched else ""
-            if named != how.rel_path and id_ in (item.id, *item.also):
+            if named != how.rel_path and id_ in item.ids:
                 result[n] = dataclasses.replace(item, touched=how)
     return tuple(result)
 
@@ -250,17 +254,17 @@ def _amount_or_date(value: str) -> str:
         except ValueError:
             return ""
     if _CURRENCY.search(text) and not _ENGLISH_THOUSANDS.search(text):
-        amount = facts_list.amount_normal(text)
+        amount = text_form.amount_normal(text)
         return amount if _AMOUNT.fullmatch(amount) else ""
     return ""
 
 
 def _plain(text: str) -> str:
-    """`facts_list.normal` plus what it loses and what makes a difference: letters of other scripts
+    """`text_form.normal` plus what it loses and what makes a difference: letters of other scripts
     and the numbers with sign and separators ("1,5" is not "15")."""
     decomposed = unicodedata.normalize("NFKD", text.casefold())
     other = "".join(char for char in decomposed if char.isalnum() and not char.isascii())
-    return "|".join((facts_list.normal(text), other, *_NUMBER.findall(text)))
+    return "|".join((text_form.normal(text), other, *_NUMBER.findall(text)))
 
 
 # --- Settling in the notes ------------------------------------------------------------------------
@@ -283,6 +287,10 @@ class State(enum.StrEnum):
     RESOLVED = "resolved"
     FILTERED = "filtered"
     OPEN = "open"
+
+    @property
+    def is_open(self) -> bool:
+        return self in (State.OPEN, State.REOPENED)
 
 
 class Note(Protocol):
@@ -357,9 +365,8 @@ def marks(notes: Iterable[Note], items: Iterable[Finding]) -> Marks:
         if id_ not in latest or rank > latest[id_].rank:
             latest[id_] = _Line(rank=rank, kind=kind, checksum=note.checksum)
     for item in items:
-        ids = (item.id, *item.also)
-        if lines := [latest[id_] for id_ in ids if id_ in latest]:
-            latest |= dict.fromkeys(ids, max(lines, key=lambda line: line.rank))
+        if lines := [latest[id_] for id_ in item.ids if id_ in latest]:
+            latest |= dict.fromkeys(item.ids, max(lines, key=lambda line: line.rank))
     return Marks(latest=latest)
 
 
@@ -392,9 +399,7 @@ class View:
 
 def view(items: Iterable[Finding], marks: Marks, checksum: str) -> View:
     items = tuple(items)
-    shown = tuple(
-        item for item in items if state(item, marks, checksum) in (State.OPEN, State.REOPENED)
-    )
+    shown = tuple(item for item in items if state(item, marks, checksum).is_open)
     return View(shown=shown, further=len(items) - len(shown))
 
 
@@ -435,7 +440,7 @@ def known(items: Iterable[Finding], marks: Marks) -> tuple[Known, ...]:
             id=item.id,
             subject=item.subject,
             places=item.places,
-            open=state(item, marks, "") in (State.OPEN, State.REOPENED),
+            open=state(item, marks, "").is_open,
         )
         for item in newest
     ]

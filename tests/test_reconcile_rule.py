@@ -82,8 +82,8 @@ def dossier(name, kind="Projekt", *, rel_path=None, dossier_id=None, identifier=
     return rules.Dossier(type=kind, name=name, **values)
 
 
-def unit(rel_path, content=True):
-    return rules.FreeFolder(type="Allgemein", rel_path=rel_path, content=content)
+def unit(rel_path):
+    return rules.FreeFolder(type="Allgemein", rel_path=rel_path)
 
 
 def check(**parts):
@@ -619,7 +619,6 @@ def test_a26_free_folder_without_released_folder():
             unit("Fehlt"),
             unit("Vorlagen"),
             unit("Ablage/Alt"),
-            unit("Leer", content=False),
             unit("Da"),
         ],
         blocklist=[lock("Allgemein", "Vorlagen"), lock("Allgemein", "Ablage")],

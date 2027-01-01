@@ -145,17 +145,6 @@ def placeholder_write(
     return _store(location, old, _sheet(header, title, source_label, None, [sentence], case_page))
 
 
-def header_read(dossier_folder: Path, rel_path: str) -> dict[str, Any] | None:
-    """The fields in the header of the analysis for `rel_path`; `None` without a file, `{}`
-    without a header.
-
-    Values: `"…"` as text without quotes, `true`/`false` as a truth value, `[a, b]` as a
-    list,
-    everything else as text. An unreadable file is an `OSError`, never "empty".
-    """
-    return _header(files.read_text(path(dossier_folder, rel_path)))
-
-
 def existing_one(dossier_folder: Path, *, skipped: list[Path] | None = None) -> list[Analysis]:
     """All analyses of the program in the dossier (without `_Parts`), ordered by location.
 

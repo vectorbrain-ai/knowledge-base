@@ -204,12 +204,10 @@ def test_the_commands_of_this_batch_are_in_the_table(capsys):
 
 @pytest.mark.parametrize("name", ALL)
 def test_every_command_has_a_start_part(name, capsys, monkeypatch):
-    """Target, prefix (list), help text; the help does no
-    work and begins with "usage: vbkb <command> "."""
+    """Target and help text; the help does no work and begins with "usage: vbkb <command> "."""
     monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
     command = cli.COMMANDS[name]
     assert callable(command.target)
-    assert isinstance(command.preamble, tuple)
     assert command.help.strip()
     places.trap(monkeypatch, "vbkb.config.load.load")
 
@@ -296,9 +294,8 @@ def test_every_start_part_sets_up_the_log(name, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ALL)
-def test_prefix_for_all_commands(name, monkeypatch):
-    """Every command calls its target and passes prefix and
-    arguments through unchanged."""
+def test_arguments_for_all_commands(name, monkeypatch):
+    """Every command calls its target and passes the arguments through unchanged."""
     preserved: list[list[str]] = []
     old = cli.COMMANDS[name]
 
@@ -309,7 +306,7 @@ def test_prefix_for_all_commands(name, monkeypatch):
     monkeypatch.setitem(cli.COMMANDS, name, old._replace(target=target))
 
     assert cli.main([name, "x", "--y", "ä ö"]) == 7
-    assert preserved == [[*old.preamble, "x", "--y", "ä ö"]]
+    assert preserved == [["x", "--y", "ä ö"]]
 
 
 # --- vbkb check -------------------------------------------------------------------------------

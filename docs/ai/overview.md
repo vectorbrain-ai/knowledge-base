@@ -77,7 +77,7 @@ folder, log folder, tasks and processes; the program itself knows only its one c
 installation is in energy saving mode (default `[5, 6]`: continuous operation). Continuous
 operation under Windows holds the computer awake throughout. In energy saving mode, and on Linux
 always, the program holds it awake only while it works and for short stretches after a start, a
-wake-up or work (`time_rule.stay_awake`, `ai_round.Awake`, `base/processes.py` `awake_held`).
+wake-up or work (`time_rule.stay_awake`, `awake.Awake`, `base/processes.py` `awake_held`).
 In energy saving mode the setup creates `vbkb-wake` from the plan that `vbkb wake-times` prints
 (`times.wake_*`); run the setup again after changing it. Details: [service.md](service.md).
 

@@ -237,17 +237,6 @@ def _dossier(tmp_path) -> Path:
     return dossier_sheets.dossier_create(_memory(tmp_path) / "Projekte", "4711 Musterhalle")
 
 
-def test_create_page_is_exclusive(tmp_path):
-    dossier = _dossier(tmp_path)
-    skeleton = (
-        "---\ntype: X\n---\n\n"
-        "%% Noch nicht aufbereitet — die KI hat diese Akte noch nicht gefüllt. %%\n"
-    )
-    assert dossier_sheets.page_create(dossier, skeleton) is True
-    assert dossier_sheets.page_create(dossier, "anders\n") is False
-    assert dossier_sheets.page(dossier).read_text(encoding="utf-8") == skeleton
-
-
 def test_writes_and_overwrites_sidecar(tmp_path):
     dossier = _dossier(tmp_path)
     name = "_Logs_and_Images.md"
@@ -363,7 +352,7 @@ to: dem Kopf
 
 def test_field_type_is_written_on_create_and_read_in_the_overview(tmp_path):
     dossier = _dossier(tmp_path)
-    dossier_sheets.page_create(dossier, PAGE)
+    dossier_sheets.write(dossier, dossier_sheets.PAGE, PAGE)
     assert dossier_sheets.header_read(dossier) == {
         "case_type": "Technik",
         "num": "6411",
@@ -384,7 +373,7 @@ def test_field_type_is_written_on_create_and_read_in_the_overview(tmp_path):
 )
 def test_without_head_empty(tmp_path, text):
     dossier = _dossier(tmp_path)
-    dossier_sheets.page_create(dossier, text)
+    dossier_sheets.write(dossier, dossier_sheets.PAGE, text)
     assert dossier_sheets.header_read(dossier) == {}
 
 
@@ -399,7 +388,7 @@ def test_head_from_the_record(tmp_path):
         "Hofweg\"\nfolder_path: 'C:\\Users\\worker\\6411 Nordwiek'\nincorporated_until: null\n"
         "count_documents: 547\ntags: [company, case]\n---\n"
     )
-    dossier_sheets.page_create(dossier, text)
+    dossier_sheets.write(dossier, dossier_sheets.PAGE, text)
     header = dossier_sheets.header_read(dossier)
     assert header["Projekt_oder_Angebot"] == "Projekt"
     assert header["name"] == "Nordwiek - Umgestaltung Hofweg"

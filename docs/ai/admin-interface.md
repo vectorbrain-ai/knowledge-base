@@ -10,6 +10,7 @@ settings. It is a tool for the administrator, not a service, and it changes noth
 | `vbkb/cli/__init__.py` `admin_launch` | the command: arguments, idle time, start of the server |
 | `vbkb/cli/admin/server.py` | web server: access check, routes, order of the requests, end; knows no setting but its idle time |
 | `vbkb/cli/admin/logic.py` | `Admin`: read, plan, check, save, secrets, backups, actions; knows no web server, returns only JSON values |
+| `vbkb/cli/admin/actions.py` | how an action runs: allowed commands, arguments, lock until the first connection, collected log lines |
 | `vbkb/cli/admin/overview.py` | data of the overview; only reads |
 | `vbkb/cli/admin/pages.py` | `PAGES`: which core setting stands on which page, pure data |
 | `vbkb/cli/admin/static/` | `index.html`, `app.js`, `app.css`: draws what the server describes; `editor.js`: the editor of the dossier |
@@ -293,7 +294,7 @@ the wake plan changed and the setup has to run again ([service.md](service.md)).
 
 ## Actions, senders, passwords
 
-- **Actions** are commands of a running add-on, only those in `logic.ACTIONS`: `<add-on>-check`,
+- **Actions** are commands of a running add-on, only those in `actions.ACTIONS`: `<add-on>-check`,
   `<add-on>-read-pointer`, `<add-on>-look-up`, and `release`. They run inside the server process
   with its config. The answer is what the add-on logs meanwhile, without lines marked
   `log.COMMAND_LINE` (they only help at the command line). One action at a time; a second one is

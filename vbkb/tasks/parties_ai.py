@@ -39,7 +39,7 @@ from typing import Any
 
 from vbkb import domain
 from vbkb.base import files, log
-from vbkb.config import page_shape, registry, settings
+from vbkb.config import page_shape, settings
 from vbkb.render import ai_jobs, wording
 from vbkb.rules import answer_lines, findings
 from vbkb.storage import dossier_parts, dossier_sheets, human_task, ledger, manifest
@@ -67,50 +67,16 @@ _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
 
 
-def _field(name: str, kind: str, caption: str, instruction: str, value_list: str = ""):
-    return page_shape.Field(
-        name=name,
-        type=kind,
-        value_list=value_list,
-        instruction=instruction,
-        caption=caption,
-        header=False,
-        subfields=(),
-    )
-
-
-# Default of `features.parties.fields`: role and company, in the default
-# language; in the run the value of the set language counts (`ai_round`).
-_LANGUAGE = registry.ENTRIES["language"].default
-FIELDS = tuple(
-    _field(
-        raw["name"],
-        raw["type"],
-        raw["caption"],
-        raw["instruction"],
-        value_list=raw.get("value_list", ""),
-    )
-    for raw in registry.default_value(
-        "features.parties.fields", registry.ENTRIES["features.parties.fields"], _LANGUAGE
-    )
-)
-
-
 @_fixed
 class Values:
     """The values of the building block `parties`, passed by the caller: template of the list (path
     with `{tag}`; empty = none), fields (the role is the first field of the type `values`), the
-    word for the case in the job (genitive), extra hints and the user profile for the search of
-    the template (empty = that of the process)."""
+    word for the case in the job (genitive) and extra hints."""
 
-    template: str = ""
-    fields: tuple[page_shape.Field, ...] = FIELDS
-    case: str = registry.ENTRIES["features.parties.case_genitive"].default
+    template: str
+    fields: tuple[page_shape.Field, ...]
+    case: str
     hints: tuple[str, ...] = ()
-    user_profile: Path | None = None
-
-
-DEFAULT = Values()
 
 
 @_fixed
@@ -134,7 +100,7 @@ def execute(
     *,
     run: str,
     names: Callable[[str], str],
-    values: Values = DEFAULT,
+    values: Values,
 ) -> SessionEnd:
     """The parties for the item; any other step is `ValueError`. Program errors pass on; the
     dossier then stands as before."""
@@ -220,7 +186,7 @@ def after_dossier_session(
     switch: task_list.Switch,
     run: str,
     names: Callable[[str], str],
-    values: Values = DEFAULT,
+    values: Values,
 ) -> SessionEnd | None:
     """Right after a succeeded initial fill or update the parties of the same dossier, if they are
     due: in the category of the item (also for a request), as an attempt of its own, without the
@@ -496,7 +462,7 @@ def _template(round_: settings.Settings, values: Values, company: ai_jobs.Compan
         values.template,
         company,
         work_dir=round_.start.work_dir,
-        user_profile=values.user_profile or Path.home(),
+        user_profile=Path.home(),
     )
     for rel_path in rel_paths:
         text = files.read_human_text(Path(rel_path))

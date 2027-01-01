@@ -26,8 +26,8 @@ from tests.environment import places, playback
 from tests.environment.fake_clock import FakeClock
 from vbkb import cli, domain
 from vbkb.base import checksum, clock, locks, log, processes
-from vbkb.config import locations, page_shape, settings
-from vbkb.flows import ai_round, requests
+from vbkb.config import locations, page_shape, registry, settings
+from vbkb.flows import ai_round, quota_report, requests
 from vbkb.flows import run as run_module
 from vbkb.render import ai_jobs
 from vbkb.render.wording import de as wording_de
@@ -45,6 +45,7 @@ from vbkb.storage import (
     working_copy,
 )
 from vbkb.tasks import (
+    ai_features,
     document_ai,
     document_errors,
     dossier_assignment,
@@ -520,18 +521,14 @@ def _raise_runtime_error(_settings):
         (_raise_runtime_error, 1, False),
     ],
 )
-def test_agents_allowed(world, caplog, agents, number, usable):
+def test_agents_number(world, agents, number, usable):
     """The number the quota calculator names, held between 1 and 20; without one, or with one
-    that is not usable (line in the log), one agent."""
+    that is not usable (and named as such), one agent."""
     assert domain.AGENTS_AT_MOST == 20
     connector = dataclasses.replace(connector_example.CONNECTOR, agents=agents)
-    with caplog.at_level(logging.INFO, logger="vbkb"):
-        assert ai_round.agents_allowed(world.setting, connector) == number
-    lines = [r.getMessage() for r in caplog.records if "number of agents" in r.getMessage()]
-    assert len(lines) == (0 if usable else 1)
-    for line in lines:
-        assert line.startswith("AI quota calculator: number of agents not usable (")
-        assert line.endswith("); one agent.")
+    allowed, unusable = ai_round._agents_number(world.setting, connector)
+    assert allowed == number
+    assert (unusable is None) is usable
 
 
 def test_upkeep_waits_then_no_night_list(world, monkeypatch):
@@ -654,14 +651,14 @@ def _documents_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bundle: in
     """A world that reads facts, `bundle` documents per session; the key facts are a stand-in."""
     world = _world(tmp_path, monkeypatch, dossier={"page": [*PAGE, KEY_FACTS, PROCESSING]})
     _own_legacy_window(world)
-    features = ai_round.features
+    features = ai_features.features
 
     def small(round_):
         built = features(round_)
         values = dataclasses.replace(built.value_documents, bundle_max_documents=bundle)
         return dataclasses.replace(built, value_documents=values)
 
-    monkeypatch.setattr(ai_round, "features", small)
+    monkeypatch.setattr(ai_features, "features", small)
     done = key_facts.SessionEnd(result=RESULT.OK)
     monkeypatch.setattr(key_facts, "execute", lambda *a, **m: done)
     world.ai.behavior = _facts_answer
@@ -913,7 +910,7 @@ def test_look_up_beside_a_given_up_document(tmp_path, monkeypatch, answer, night
         return [job for job in world.ai.jobs if job.task_type == STEP.DOCUMENTS]
 
     def failed() -> int:
-        unit = domain.AttemptAi(step=STEP.DOCUMENTS, inputs=document_ai.task_list_total([broken]))
+        unit = domain.AttemptAi(step=STEP.DOCUMENTS, inputs=checksum.from_bytes(broken.encode()))
         return sum(a.unit == unit and a.result is RESULT.ERROR for a in world.attempts())
 
     world.ai.behavior = behavior
@@ -1488,7 +1485,7 @@ def test_initial_fill_given_up_and_the_last_step_drops_out(tmp_path, monkeypatch
         world.setting,
         world.book(),
         now=DAY,
-        switch=ai_round.features(world.setting).switch,
+        switch=ai_features.features(world.setting).switch,
     )
     [initial_fill] = [i for i in listed.item if i.step is STEP.INITIAL_FILL]
     for number in range(2):
@@ -1606,21 +1603,33 @@ def test_parties_asked_right_after_initial_fill(world, monkeypatch):
     assert item.dossier_id == world.dossier_id(3301)
     assert item.step is STEP.INITIAL_FILL and item.category is CATEGORY.REQUEST
     assert call.args[4] is RESULT.OK
-    switch = ai_round.features(world.setting).switch
+    switch = ai_features.features(world.setting).switch
     assert call.kwargs["switch"] == switch
     assert not switch.facts  # test page without facts
     assert call.kwargs["values"] == _parties_default_german()
 
 
 def _parties_default_german() -> parties_ai.Values:
-    """The default of the parties in `de` (the test environment): fields of the task, captions
+    """The default of the parties in `de` (the test environment): fields of the registry, captions
     from the German language file (Punkt 12)."""
-    captions = [f["caption"] for f in wording_de.DEFAULTS["features.parties.fields"]]
+    entry = registry.ENTRIES["features.parties.fields"]
     fields = tuple(
-        dataclasses.replace(field, caption=caption)
-        for field, caption in zip(parties_ai.DEFAULT.fields, captions, strict=True)
+        page_shape.Field(
+            name=raw["name"],
+            type=raw["type"],
+            value_list=raw.get("value_list", ""),
+            instruction=raw["instruction"],
+            caption=german["caption"],
+            header=False,
+            subfields=(),
+        )
+        for raw, german in zip(
+            registry.default_value("features.parties.fields", entry, "en"),
+            wording_de.DEFAULTS["features.parties.fields"],
+            strict=True,
+        )
     )
-    return dataclasses.replace(parties_ai.DEFAULT, fields=fields)
+    return parties_ai.Values(template="", fields=fields, case="case")
 
 
 FIELDS_OF_COMPANY = [
@@ -1636,7 +1645,7 @@ def test_features_with_the_values_of_the_config(tmp_path, monkeypatch):
     defaults of the tasks remain; those that depend on the language come from the language file
     (the test environment runs in `de`)."""
     default = _world(tmp_path / "default", monkeypatch)
-    built = ai_round.features(default.setting)
+    built = ai_features.features(default.setting)
     assert built.value_parties == _parties_default_german()
     german = wording_de.DEFAULTS
     rules = facts_list.Rules(
@@ -1653,7 +1662,7 @@ def test_features_with_the_values_of_the_config(tmp_path, monkeypatch):
         monkeypatch,
         features={"parties": {**parties, "fields": FIELDS_OF_COMPANY}},
     )
-    values = ai_round.features(world.setting).value_parties
+    values = ai_features.features(world.setting).value_parties
     assert (values.template, values.case) == ("{tag}-liste.md", "Auftrags")
     assert [(f.name, f.type, f.value_list, f.caption) for f in values.fields] == [
         ("role", "values", "roles", "Funktion"),
@@ -1679,7 +1688,7 @@ def test_rules_of_the_facts_from_the_config(tmp_path, monkeypatch):
             }
         },
     )
-    built = ai_round.features(world.setting)
+    built = ai_features.features(world.setting)
     rules = built.value_key_facts.rules
     assert rules.roles == ("Auftraggeber", "eigene Firma")
     assert rules.appointment_types is None
@@ -1693,7 +1702,7 @@ def test_facts_values_from_the_config(tmp_path, monkeypatch):
     `features.facts.*` go to the reading of the facts and to the key facts; job and facts
     list calculate with the same terms. Without an entry the defaults remain; keywords, month
     names and types for the total from the language file (the test environment runs in `de`)."""
-    default = ai_round.features(_world(tmp_path / "default", monkeypatch).setting)
+    default = ai_features.features(_world(tmp_path / "default", monkeypatch).setting)
     german = wording_de.DEFAULTS
     assert default.value_documents == document_ai.Values(
         location=default.value_documents.location,
@@ -1719,7 +1728,7 @@ def test_facts_values_from_the_config(tmp_path, monkeypatch):
             }
         },
     )
-    built = ai_round.features(world.setting)
+    built = ai_features.features(world.setting)
     documents = built.value_documents
     assert documents.hints == ("Nur unterschriebene Fassungen zählen.",)
     assert (documents.case, documents.reference) == ("Auftrags", "Auftragsnummer")
@@ -2044,12 +2053,12 @@ def test_documents_without_a_stored_answer_are_no_work(tmp_path, monkeypatch):
     )
     location = locations.compose(world.setting)
     round_ = ai_round._Round(world.setting, location, world.ai.connector(), {})
-    round_.features = ai_round.features(world.setting)
+    round_.features = ai_features.features(world.setting)
     round_.book = world.book()
 
     for result, idle in (
-        (document_ai.Result(documents=2), True),
-        (document_ai.Result(documents=2, facts=1), False),
+        (document_ai.Result(), True),
+        (document_ai.Result(facts=1), False),
     ):
         monkeypatch.setattr(document_ai, "execute", lambda *a, _r=result, **m: _r)
         assert round_.agent.execute(item).idle is idle
@@ -2218,7 +2227,7 @@ def test_ai_run_is_in_the_command_table(capsys, monkeypatch):
     """Every command has a start part, and every start part sets up the log."""
     monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
     command = cli.COMMANDS["ai-run"]
-    assert callable(command.target) and isinstance(command.preamble, tuple) and command.help
+    assert callable(command.target) and command.help
     places.trap(monkeypatch, "vbkb.flows.ai_round.launch")
     assert cli.main(["ai-run", "--help"]) == 0
     assert capsys.readouterr().out.startswith("usage: vbkb ai-run ")
@@ -2278,7 +2287,7 @@ def test_quota_report_names_given_up_dossiers(world):
     with its line, not the other one."""
     world.case(3301)
     world.case(3302)
-    report = ai_round.quota_report(world.location.config, load=world.ai.load)
+    report = quota_report.quota_report(world.location.config, load=world.ai.load)
     assert "Aufgegebene Akten: keine" in report.text
 
     world.ai.behavior = lambda a: (
@@ -2289,7 +2298,7 @@ def test_quota_report_names_given_up_dossiers(world):
     world.round(NIGHT)
     world.round(NIGHT + timedelta(minutes=5))
 
-    text = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    text = quota_report.quota_report(world.location.config, load=world.ai.load).text
     name = world.entry(3301).header.dossier
     line = world.edit(3301).strip()
     assert "Aufgegebene Akten: keine" not in text
@@ -2308,7 +2317,7 @@ def test_quota_report_names_the_task_of_a_running_session(world):
         for task_type in ("key_facts", "other_task", None)
     ]
     try:
-        text = ai_round.quota_report(world.location.config, load=world.ai.load).text
+        text = quota_report.quota_report(world.location.config, load=world.ai.load).text
     finally:
         for login in logins:
             ai_ledger.logout(login)
@@ -2337,9 +2346,9 @@ def test_quota_report_backlog_and_forecast(tmp_path, monkeypatch):
     round_ = world.round(NIGHT)
     assert round_.end is END.WAIT and round_.category is CATEGORY.LEGACY
 
-    text = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    text = quota_report.quota_report(world.location.config, load=world.ai.load).text
     assert "Archive: 1 befüllt, 2 offen; fertig in etwa 14 Tagen" in text
-    without = ai_round.quota_report(world.location.config, load=lambda name: None).text
+    without = quota_report.quota_report(world.location.config, load=lambda name: None).text
     assert "KI-Anschluss: keiner — KI abgeschaltet" in without
 
 
@@ -2350,7 +2359,7 @@ def test_quota_report_counts_cases_before_the_cutoff_date_on_their_own(tmp_path,
     world.case(3302, time_=DORMANT - timedelta(days=1))
 
     def report() -> str:
-        return ai_round.quota_report(world.location.config, load=world.ai.load).text
+        return quota_report.quota_report(world.location.config, load=world.ai.load).text
 
     assert "Archive: 0 befüllt, 2 offen; " in report()
     world.location.config_change({"ai": {"legacy_prepare_from": DORMANT.date().isoformat()}})
@@ -2364,7 +2373,7 @@ def test_quota_report_english(world):
     world.case(3301)
     world.location.config_change({"language": "en"})
 
-    text = ai_round.quota_report(world.location.config, load=lambda name: None).text
+    text = quota_report.quota_report(world.location.config, load=lambda name: None).text
 
     assert text.startswith("AI quota — as of 2026-11-23 10:00")
     assert "AI connector: none — AI switched off" in text
@@ -2378,7 +2387,7 @@ def test_quota_report_running_not_prepared(tmp_path, monkeypatch):
     world = _world(tmp_path, monkeypatch)
 
     def report() -> str:
-        return ai_round.quota_report(world.location.config, load=world.ai.load).text
+        return quota_report.quota_report(world.location.config, load=world.ai.load).text
 
     assert "\nLaufend, noch nicht aufbereitet: keine\nNachzufüllen: keine\n" in report()
     world.case(3301)
@@ -2402,7 +2411,7 @@ def test_quota_report_to_be_refilled(tmp_path, monkeypatch):
     assert world.filled(3301) and world.filled(3302)
 
     def report() -> str:
-        return ai_round.quota_report(world.location.config, load=world.ai.load).text
+        return quota_report.quota_report(world.location.config, load=world.ai.load).text
 
     def lose(number: int, part: str) -> None:
         file = dossier_parts.parts_folder(world.dossier(number)) / f"{part}.json"
@@ -2455,7 +2464,7 @@ def test_not_possible_round_trip(world, language):
     # Next round: reads the line; the report shows the given-up dossier.
     world.ai.jobs.clear()
     world.round(DAY + timedelta(minutes=10))
-    text = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    text = quota_report.quota_report(world.location.config, load=world.ai.load).text
     name = world.entry(3301).header.dossier
     assert f"- {name}: {line}" in text
 
@@ -2553,7 +2562,7 @@ def test_nothing_given_up_is_open_any_more(tmp_path, monkeypatch):
     world = _given_up_documents(tmp_path, monkeypatch, count=2)
     work_dir = world.start.work_dir
     case = manifest.read(work_dir, world.dossier_id(3301))
-    version = ai_jobs.version(ai_round.features(world.setting).switch.facts_value)
+    version = ai_jobs.version(ai_features.features(world.setting).switch.facts_value)
     for file in case.files:
         ai_cache.facts_save(
             world.book(),
@@ -2632,7 +2641,7 @@ def test_dossier_session_succeeds_and_the_snippet_stays(tmp_path, monkeypatch):
     assert edit.startswith("Nicht möglich: ")
     assert errors.startswith("Nicht ausgewertet: 1 Dokument ")
     assert errors.strip() in world.pages(3301)[1]
-    report = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    report = quota_report.quota_report(world.location.config, load=world.ai.load).text
     assert edit.strip() in report and NOT_EVALUATED not in report
 
     _quote_added(world, 3301)  # a further core document: the initial fill counts anew
@@ -2771,7 +2780,7 @@ def _due_items(world: World, day: int) -> dict[domain.AiStep, task_list.Item]:
         world.setting,
         world.book(),
         now=FIRST_NIGHT + timedelta(days=day),
-        switch=ai_round.features(world.setting).switch,
+        switch=ai_features.features(world.setting).switch,
     )
     return {item.step: item for item in items.item}
 
@@ -2837,7 +2846,7 @@ def test_process_died_twice_stands_in_the_dossier(tmp_path, monkeypatch, step, w
     line = world.edit(3301)
     assert line == f"Nicht möglich: {what} — {CRASHED}.\n"
     assert all(line.strip() in page for page in world.pages(3301))
-    report = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    report = quota_report.quota_report(world.location.config, load=world.ai.load).text
     assert line.strip() in report
 
     written = _published(monkeypatch)
@@ -2870,7 +2879,7 @@ def test_process_died_once_writes_nothing(tmp_path, monkeypatch):
         world.setting,
         world.book(),
         now=FIRST_NIGHT + timedelta(days=2),
-        switch=ai_round.features(world.setting).switch,
+        switch=ai_features.features(world.setting).switch,
     )
     assert items.not_possible == ()
     _night(world, 2)
@@ -2923,7 +2932,7 @@ def test_key_facts_succeed_later_and_the_line_goes(tmp_path, monkeypatch):
     assert STEP.KEY_FACTS in world.ai.types()
     assert world.edit(3301) is None
     assert not any("Nicht möglich:" in page for page in world.pages(3301))
-    report = ai_round.quota_report(world.location.config, load=world.ai.load).text
+    report = quota_report.quota_report(world.location.config, load=world.ai.load).text
     assert line not in report
 
 

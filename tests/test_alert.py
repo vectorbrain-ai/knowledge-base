@@ -282,7 +282,7 @@ def test_ai_triggers_state_from_system_log(world):
     assert world.to(seconds=0) == [HEADER + "KI abgemeldet"]
     assert world.to(hours=23) == []
     assert world.to(hours=1) == [HEADER + "Erinnerung: KI abgemeldet"]
-    steps = [e.event for e in ledger.events(world.book(), trigger=TRIGGER.LOGOUT)]
+    steps = [e.event for e in ledger.events(world.book()) if e.trigger is TRIGGER.LOGOUT]
     assert steps == [EVENT.FAULT_DETECT]
     assert _mails(world) == [("logout", "new", True), ("logout", "reminder", True)]
 

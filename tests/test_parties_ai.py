@@ -544,7 +544,7 @@ def test_finding_with_an_unknown_occurrence_is_only_counted(
     with caplog.at_level(logging.WARNING):
         assert world.session(answer(CUSTOMER, found=[line])).result is RESULT.OK
     assert world.findings() == () and world.items()["parties"] == [CUSTOMER]
-    assert "1 finding(s)" in caplog.text and "Geheim" not in caplog.text
+    assert "1 line(s) of the findings" in caplog.text and "Geheim" not in caplog.text
 
 
 def test_known_finding_stands_in_the_job_and_is_not_entered_twice(world: World):
@@ -651,7 +651,9 @@ def test_missing_extract_calls_nothing(world: World):
 def test_missing_template_calls_nothing_and_stays_open(world: World, tmp_path: Path):
     """Missing template: no AI, error, the message names the template and the setting."""
     missing = tmp_path / "gives_it_not.md"
-    end = world.session(answer(CUSTOMER), values=parties_ai.Values(template=str(missing)))
+    end = world.session(
+        answer(CUSTOMER), values=dataclasses.replace(world.values, template=str(missing))
+    )
     assert end.result is RESULT.ERROR and world.jobs == []
     assert "gives_it_not.md" in end.reason and "features.parties.template" in end.reason
     assert world.items() is None and world.state()["parties_base"] is None
@@ -659,7 +661,7 @@ def test_missing_template_calls_nothing_and_stays_open(world: World, tmp_path: P
 
 def test_without_configured_template_no_request(world: World):
     """Without a configured template no request."""
-    end = world.session(answer(CUSTOMER), values=parties_ai.Values(template=""))
+    end = world.session(answer(CUSTOMER), values=dataclasses.replace(world.values, template=""))
     assert end.result is RESULT.ERROR and world.jobs == []
     assert "features.parties.template" in end.reason
 

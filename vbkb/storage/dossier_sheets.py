@@ -4,9 +4,8 @@ Creates the folders (never the memory itself), renames them or moves them to ano
 type, and writes or deletes the sheets that the program generates: page, web page,
 document index, parties and the list of logs and images (name configurable, `_<…>.md`).
 Only these sheets are written — what humans write belongs to `human_task` —, always
-whole and atomic, and only if the text changes. The page of a new dossier is created
-exclusively. Of the page only the header is read (for the lists), never back into the
-parts.
+whole and atomic, and only if the text changes. Of the page only the header is read (for
+the lists), never back into the parts.
 """
 
 import contextlib
@@ -259,6 +258,7 @@ def _name(name: str) -> str:
 def _parts(rel_path: str) -> list[str]:
     """The folder names in the memory for a path from the server with `/`. A name that Linux allows
     and Windows does not is cleaned like that of a file (`own_name`), each by itself."""
+    # Not `rel_path_text.beneath`: that refuses such names; why they are kept apart stands there.
     parts = rel_path.split("/")
     if rel_path_text.absolute(f"{rel_path}/") or not {"", ".", ".."}.isdisjoint(parts):
         raise ValueError(f"not a path below the folder: {rel_path!r}")
@@ -272,11 +272,6 @@ def _parts(rel_path: str) -> list[str]:
 def page(dossier_folder: Path) -> Path:
     """Location of the page of a dossier."""
     return Path(dossier_folder) / PAGE
-
-
-def page_create(dossier_folder: Path, text: str) -> bool:
-    """Creates the page of a new dossier if it is missing; an existing one stays (`False`)."""
-    return files.create(page(dossier_folder), text)
 
 
 def write(dossier_folder: Path, sheet: str, text: str) -> bool:

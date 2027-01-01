@@ -25,7 +25,7 @@ from tests.environment import access, places
 from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
-from vbkb.base import clock, log, rel_path_text
+from vbkb.base import clock, files, log, rel_path_text
 from vbkb.config import locations, module_directory, settings
 from vbkb.render import ai_jobs
 from vbkb.rules import document_rule, findings, tally_rule
@@ -35,6 +35,7 @@ from vbkb.storage import (
     dossier_parts,
     dossier_sheets,
     file_store,
+    human_task,
     inbox,
     ledger,
     manifest,
@@ -46,7 +47,6 @@ from vbkb.tasks import (
     dossier_assignment,
     dossier_publish,
     heartbeat,
-    parties_occurrences,
     reader,
     task_list,
     web_output,
@@ -89,9 +89,7 @@ class World:
             (folder / name).write_bytes(test_locations.as_bytes(content))
         return folder
 
-    def ingest(
-        self, kind: str, rel_path: str, features: case_read.Features | None = None
-    ) -> dossier_assignment.Assignment:
+    def ingest(self, kind: str, rel_path: str) -> dossier_assignment.Assignment:
         round_ = self.round
         root = self.general if kind == "Allgemein" else self.location.volume(kind)
         path = root.joinpath(*rel_path.split("/"))
@@ -101,14 +99,7 @@ class World:
         )
         (assignment,) = dossier_assignment.assign([folder], round_=round_, book=self.book)
         items = case_read.list_files(assignment.folder, round_=round_)
-        case_read.read(
-            assignment,
-            items,
-            round_=round_,
-            book=self.book,
-            run=_run(),
-            features=features or case_read.Features(),
-        )
+        case_read.read(assignment, items, round_=round_, book=self.book, run=_run())
         return assignment
 
     def write(self, **values) -> tuple[str, ...]:
@@ -421,10 +412,10 @@ def test_update_writes_case_web_page_and_overview(world):
 
 def test_dossier_pages_counts_the_written_ones(world):
     """The number of pages written is right; a second time nothing is written."""
+    ids = []
     for rel_path in ("6436 Torfeldaue", "6437 Ostau"):
         world.case("Projekt", rel_path)
-        world.ingest("Projekt", rel_path)
-    ids = None
+        ids.append(world.ingest("Projekt", rel_path).dossier_id)
     first = web_output.dossier_page_write(world.round, ids)
     secondary = web_output.dossier_page_write(world.round, ids)
     assert (first, secondary) == (2, 0)
@@ -1175,10 +1166,7 @@ def test_parties_to_catch_up_and_old_stock(world):
     world.case(
         "Projekt", "6223 Ostau", {"Brief.txt": "Muster GmbH\nHafenweg 1\n24103 Ostau\nGruss\n"}
     )
-    occurrences = parties_occurrences.values(
-        world.round, enabled=True, context_char=80, postal_code_pattern=r"\b\d{5}\b"
-    )
-    assignment = world.ingest("Projekt", "6223 Ostau", case_read.Features(parties=occurrences))
+    assignment = world.ingest("Projekt", "6223 Ostau")
     dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
 
     page = _ai_page(world, _ai(world))
@@ -1188,6 +1176,93 @@ def test_parties_to_catch_up_and_old_stock(world):
     world.location.config_change({"ai": {"legacy_prepare": True}})
     page = _ai_page(world, _ai(world))
     assert "1 befüllt, 0 offen; nichts offen" in page  # the files are older than the active days
+
+
+def _with_parties(world: World, rel_path: str, *, filled: bool) -> dossier_assignment.Assignment:
+    """A read-in dossier with occurrences of parties and without a list of them; the feature is
+    switched on."""
+    world.case("Projekt", rel_path, {"Brief.txt": f"Muster GmbH\nHafenweg 1\n24103 {rel_path}\n"})
+    assignment = world.ingest("Projekt", rel_path)
+    if filled:
+        dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
+    return assignment
+
+
+def test_ai_page_reads_only_the_state_and_of_filled_dossiers_the_parties(world, monkeypatch):
+    """Built at every tick over all dossiers: no text blocks, and manifest and parties list only
+    where parties can be due at all."""
+    world.location.config_change({"features": {"parties": {"enabled": True}}})
+    filled = _with_parties(world, "6223 Ostau", filled=True)
+    unfilled = _with_parties(world, "6224 Westau", filled=False)
+    _ai_page(world, _ai(world))  # the stock is remembered from here on
+    was_read = []
+    original = files.read_bytes
+
+    def read_bytes(path):
+        was_read.append(Path(path))
+        return original(path)
+
+    monkeypatch.setattr(files, "read_bytes", read_bytes)
+    assert "1 Beteiligte nachzuholen" in _ai_page(world, _ai(world))
+
+    def parts(assignment):
+        folder = dossier_parts.parts_folder(assignment.dossier)
+        return sorted(p.name for p in was_read if p.parent == folder)
+
+    assert parts(filled) == [f"{dossier_parts.PARTIES}.json", dossier_parts.STATE]
+    assert parts(unfilled) == [dossier_parts.STATE]
+    manifests = world.round.start.work_dir / manifest.MANIFEST_FOLDER
+    assert [p.stem for p in was_read if p.parent == manifests] == [filled.dossier_id]
+
+
+def test_task_list_is_not_asked_without_an_open_resting_case(world, monkeypatch):
+    """The page has just counted them: with none open, no dossier is read for the line of the
+    initial fills."""
+    world.location.config_change({"ai": {"legacy_prepare": True}})
+    assignment = _skeleton(world, active=False)
+    notes_read = []
+    original = human_task.note_read
+
+    def note_read(dossier, blocks):
+        notes_read.append(Path(dossier))
+        return original(dossier, blocks)
+
+    monkeypatch.setattr(human_task, "note_read", note_read)
+    no = _declining(domain.AiCategory.LEGACY, reason="nur im Zeitfenster")
+    assert "Archive warten" in _ai_page(world, _ai(world, no))
+    assert notes_read == [assignment.dossier]  # only the task list reads the notes
+    dossier_parts.change(assignment.dossier, lambda _: dossier_parts.Change(state={"base": []}))
+    notes_read.clear()
+    page = _ai_page(world, _ai(world, no))
+    assert "1 befüllt, 0 offen" in page and "Archive warten" not in page
+    assert notes_read == []
+
+
+def test_parties_list_broken_is_due_and_locked_leaves_the_dossier_out(world):
+    """A broken list counts as none. Not readable right now: the dossier does not count at all;
+    a locked text block, which the page does not need, changes nothing."""
+    world.location.config_change(
+        {"features": {"parties": {"enabled": True}}, "ai": {"legacy_prepare": True}}
+    )
+    assignment = _with_parties(world, "6223 Ostau", filled=True)
+    case = manifest.read(world.round.start.work_dir, assignment.dossier_id)
+    state = {"parties_base": manifest.occurrence_imprint(case)}
+    change = dossier_parts.Change(state=state, parts={dossier_parts.PARTIES: {"parties": []}})
+    dossier_parts.change(assignment.dossier, lambda _: change)
+    folder = dossier_parts.parts_folder(assignment.dossier)
+    listed = folder / f"{dossier_parts.PARTIES}.json"
+    page = _ai_page(world, _ai(world))
+    assert "0 Beteiligte nachzuholen" in page and "1 befüllt" in page
+    with access.locked(listed):
+        assert "0 befüllt" in _ai_page(world, _ai(world))
+    (folder / "edit.md").write_text("x", encoding="utf-8")
+    with access.locked(folder / "edit.md"):
+        assert "1 befüllt" in _ai_page(world, _ai(world))
+    huge_number = b'{"parties": ' + b"9" * 5000 + b"}"
+    for broken in (b"{", b"null", b"[]", b"\xff", huge_number):
+        listed.write_bytes(broken)
+        page = _ai_page(world, _ai(world))
+        assert "1 Beteiligte nachzuholen" in page and "1 befüllt" in page
 
 
 def _declining(

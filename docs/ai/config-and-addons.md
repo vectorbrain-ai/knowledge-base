@@ -44,7 +44,7 @@ package name (`catalog.CORE = "vbkb.render.wording"`) or gets it passed in. The 
 | `vbkb <command>` | `vbkb.cmd` / `vbkb.sh` → `python -m vbkb.cli` → `vbkb/cli/__init__.py` `main` | short-lived CLI process |
 | start of a long-running process | `settings.start(config)` | `service`, `ai-run`, `reconcile`, `run` |
 | each round | `module_directory.read(start)` / `module_directory.for_round(start)` | same processes, every round |
-| overall check | `overall_check.check(config, ai_load=..., quota_load=...)` | `vbkb check`, `vbkb set`, `vbkb reconcile` |
+| overall check | `overall_check.check(config, ai_load=...)` | `vbkb check`, `vbkb set`, `vbkb reconcile` |
 
 ## The three locations and the config path
 
@@ -102,7 +102,7 @@ Steps:
    `"Config %s: %s"`.
 3. `Settings.value(key)` returns a deep copy; an unknown key is `KeyError("not in the config register: …")`
    (programming error, not a config error). Helpers: `enabled(feature)` → `features.<feature>.enabled`,
-   `with_tag(key)` replaces `{tag}` with `company.tag`, `value_lists()`, `sources()` (sorted by
+   `value_lists()`, `sources()` (sorted by
    `order`), `source(kind)`, `worker()` (≤0 = all cores).
 4. There is no registration state in the process: the directory is rebuilt every round, so
    switching an add-on on/off takes effect at the next round. How the service and AI process

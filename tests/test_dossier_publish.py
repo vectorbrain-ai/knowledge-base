@@ -640,6 +640,30 @@ def test_web_page_shows_the_keywords_from_the_ai_store(tmp_path):
     assert "Fremdwort" not in html
 
 
+def test_web_page_fetches_only_its_own_keywords(tmp_path, monkeypatch):
+    """The store of the whole company is large; the page is written after every case read."""
+    round_ = _round(tmp_path)
+    dossier = _dossier(round_)
+    _manifest_write(round_, "Angebot.txt")
+    book = ledger.open_ledger(round_.start.log_folder)
+    try:
+        for total in (f"{1:064x}", "c" * 64, "d" * 64):
+            ai_cache.keywords_save(book, checksum=total, keywords=["Termin"], model="test")
+    finally:
+        ledger.close(book)
+    fetched = []
+    original = ledger.keyword_lines
+
+    def keyword_lines(*arguments):
+        lines = original(*arguments)
+        fetched.extend(line.checksum for line in lines)
+        return lines
+
+    monkeypatch.setattr(ledger, "keyword_lines", keyword_lines)
+    assert _html(dossier, round_) is True
+    assert fetched == [f"{1:064x}"]
+
+
 def test_new_keywords_rewrite_the_web_page(tmp_path):
     """If keywords are added, the web page changes at the next write."""
     round_ = _round(tmp_path)

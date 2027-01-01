@@ -191,11 +191,6 @@ def is_filled(state: Mapping[str, Any] | None) -> bool:
     return state is not None and isinstance(state.get("base"), list)
 
 
-def is_skeleton(state: Mapping[str, Any] | None) -> bool:
-    """Skeleton means: the dossier is there but not yet filled."""
-    return state is not None and not is_filled(state)
-
-
 def _field_valid(field: str, value: Any) -> bool:
     if field in ("num", "name", "folder_path"):
         return value is None or isinstance(value, str)
@@ -236,11 +231,17 @@ def read(dossier: PathLike, names: Iterable[str] = ()) -> Parts:
     folder = parts_folder(dossier)
     return Parts(
         state=state_read(dossier),
-        parts={name: _json_read(folder / f"{name}.json") for name in names},
+        parts={name: part_read(dossier, name) for name in names},
         inventory=_text_read(folder / _TEXT_BLOCK[INVENTORY]),
         edit=_text_read(folder / _TEXT_BLOCK[EDIT]),
         errors=_text_read(folder / _TEXT_BLOCK[ERRORS]),
     )
+
+
+def part_read(dossier: PathLike, name: str) -> dict[str, Any] | None:
+    """One JSON part of the dossier by name, without lock and without reading anything else."""
+    (name,) = _name_check([name])
+    return _json_read(parts_folder(dossier) / f"{name}.json")
 
 
 def errors_read(dossier: PathLike) -> str | None:

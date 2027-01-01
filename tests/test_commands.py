@@ -48,10 +48,9 @@ def _run(location: test_locations.Locations, *arguments: str) -> int:
 
 
 def test_run_is_in_the_command_table(capsys):
-    """Target, prefix arguments (list), help text."""
+    """Target and help text."""
     command = cli.COMMANDS["run"]
     assert callable(command.target)
-    assert isinstance(command.preamble, tuple)
     assert command.help
     assert cli.main([]) == 0
     assert "  run  " in capsys.readouterr().out
@@ -363,7 +362,7 @@ def test_service_is_in_the_command_table(capsys, monkeypatch):
     """Every command has a start part; help does no work."""
     monkeypatch.delenv(log.LOG_FILE_VARIABLE, raising=False)
     command = cli.COMMANDS["service"]
-    assert callable(command.target) and isinstance(command.preamble, tuple) and command.help
+    assert callable(command.target) and command.help
     places.trap(monkeypatch, "vbkb.flows.service.launch")
 
     assert cli.main(["service", "--help"]) == 0

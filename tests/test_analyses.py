@@ -69,6 +69,13 @@ def _text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
 
 
+def _header(dossier: Path, rel_path: str = "Vertrag/Bauvertrag.pdf") -> dict[str, str]:
+    """The fields in the head of the sheet exactly as they stand in the file."""
+    first, *lines = _text(analyses.path(dossier, rel_path)).split("\n")
+    assert first == "---"
+    return dict(line.split(": ", 1) for line in lines[: lines.index("---")])
+
+
 def _without_tmp(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.rglob("*") if p.name.endswith(".tmp"))
 
@@ -165,7 +172,6 @@ def test_sheet_of_a_member_is_found_again_and_deleted(dossier, member):
     _write(dossier, rel_path)
     (found,) = analyses.existing_one(dossier)
     assert found == analyses.Analysis(rel_path, analyses.path(dossier, rel_path))
-    assert analyses.header_read(dossier, rel_path)["source"] == rel_path
     assert analyses.delete(dossier, rel_path) is True
     assert analyses.existing_one(dossier) == []
 
@@ -237,25 +243,18 @@ def test_umlauts_and_a_lone_surrogate_do_not_fail(dossier):
     assert "Größe a\\udc80b" in text
 
 
-def test_read_head_returns_the_fields(dossier):
+def test_head_has_exactly_these_fields(dossier):
     _write(dossier)
-    header = analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")
-    assert header == {
+    assert _header(dossier) == {
         "type": "deep_scan",
-        "source": "Vertrag/Bauvertrag.pdf",
+        "source": '"Vertrag/Bauvertrag.pdf"',
         "kind": "text-pdf",
         "text_source": "pdftotext",
-        "truncated": False,
+        "truncated": "false",
         "scanned_at": "2026-12-07T02:14:09",
         "source_hash": HASH,
-        "tags": ["company", "deep_scan"],
+        "tags": "[company, deep_scan]",
     }
-
-
-def test_read_head_without_analysis_is_none_without_head_empty(dossier):
-    assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf") is None
-    (dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md").write_text("nur Text\n", encoding="utf-8")
-    assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf") == {}
 
 
 def test_new_analysis_replaces_the_old_one_completely(dossier):
@@ -263,7 +262,7 @@ def test_new_analysis_replaces_the_old_one_completely(dossier):
     _write(dossier, full_text="new", source_hash="b" * 64)
     text = _text(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md")
     assert "new" in text and "old" not in text
-    assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")["source_hash"] == "b" * 64
+    assert _header(dossier)["source_hash"] == "b" * 64
 
 
 @pytest.mark.parametrize("full_text", ["Größe", "a\udc80b"])
@@ -346,7 +345,7 @@ def test_abort_while_replacing_leaves_the_old_analysis_and_no_remnant(dossier, m
 def test_placeholder_has_reason_in_the_head_and_no_full_text(dossier):
     assert _placeholder(dossier) is True
     text = _text(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md")
-    header = analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")
+    header = _header(dossier)
     assert header["type"] == "deep_scan"
     assert header["reason"] == "crashed"
     assert header["source_hash"] == HASH
@@ -358,13 +357,13 @@ def test_placeholder_has_reason_in_the_head_and_no_full_text(dossier):
 
 def test_placeholder_without_kind_omits_the_field(dossier):
     _placeholder(dossier, kind=None)
-    assert "kind" not in analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")
+    assert "kind" not in _header(dossier)
 
 
 @pytest.mark.parametrize("reason", ["environment", "crashed", "timeout", "error"])
 def test_reason_from_the_four_values(dossier, reason):
     assert _placeholder(dossier, reason=reason) is True
-    assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")["reason"] == reason
+    assert _header(dossier)["reason"] == reason
 
 
 def test_other_reason_is_value_error(dossier):
@@ -378,7 +377,7 @@ def test_placeholder_replaces_old_analysis_with_full_text(dossier):
     assert _placeholder(dossier, source_hash="b" * 64) is True
     text = _text(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md")
     assert "alter Volltext" not in text
-    assert analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")["source_hash"] == "b" * 64
+    assert _header(dossier)["source_hash"] == "b" * 64
 
 
 def test_placeholder_does_not_replace_a_good_analysis_of_the_same_content(dossier):
@@ -392,7 +391,7 @@ def test_placeholder_does_not_replace_a_good_analysis_of_the_same_content(dossie
 def test_real_reading_overwrites_the_placeholder(dossier):
     _placeholder(dossier)
     _write(dossier, full_text="jetzt lesbar")
-    header = analyses.header_read(dossier, "Vertrag/Bauvertrag.pdf")
+    header = _header(dossier)
     assert "reason" not in header
     assert "jetzt lesbar" in _text(dossier / "Vertrag" / "Analysis_Bauvertrag.pdf.md")
 

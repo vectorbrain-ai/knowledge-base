@@ -552,11 +552,10 @@ def test_addon_line_write_and_read_with_id_from_the_sequence(table_ledger):
     ]
 
 
-def test_addon_lines_by_one_id(table_ledger):
+def test_addon_lines_in_the_order_of_the_sequence(table_ledger):
     first = ledger.addon_line_enter(table_ledger, COUNTER, {"quantity": "1"})
     secondary = ledger.addon_line_enter(table_ledger, COUNTER, {"quantity": "2"})
     assert ledger.addon_lines(table_ledger, COUNTER) == [first, secondary]
-    assert ledger.addon_lines(table_ledger, COUNTER, to=first.id) == [secondary]
 
 
 @pytest.mark.parametrize(
@@ -1107,7 +1106,6 @@ def test_again_appends_and_deletes_nothing(book, fake_clock):
     second = ledger.once_more_enter(book, dossier_id="akte-1", who="von Hand")
     assert second.request is None
     assert ledger.once_more_lines(book, dossier_id="akte-1") == [once_more, second]
-    assert ledger.once_more_lines(book, to=once_more.id) == [second]
     assert _raw(book.path, "SELECT count(*) FROM attempt") == [(len(old) + 2,)]
 
 
@@ -1270,11 +1268,8 @@ def test_filter_events(book):
         book, process="service", event="fault_detect", trigger="round", text="Absturz"
     )
     past = ledger.event_enter(book, process="ai", event="fault_past", trigger="logout")
-    assert ledger.events(book, process="ai") == [detect, run, past]
+    assert ledger.events(book) == [detect, run, round_, past]
     assert ledger.events(book, event="fault_detect") == [detect, round_]
-    assert ledger.events(book, trigger=domain.FaultTrigger.LOGOUT) == [detect, past]
-    assert ledger.events(book, to=run.id) == [round_, past]
-    assert ledger.events(book, process="ai", to=round_.id) == [past]
     with pytest.raises(ValueError):
         ledger.events(book, event="run_started")
 
@@ -1501,14 +1496,6 @@ def test_mail_enter_and_read_with_id_from_the_sequence(book, fake_clock):
         ("failed", "Server weg"),
         ("send", None),
     ]
-
-
-def test_mails_by_one_id_and_per_reason(book):
-    first = ledger.mail_enter(book, trigger="quota", mail_type="new", send=True)
-    secondary = ledger.mail_enter(book, trigger="ai_from", mail_type="new", send=True)
-    third = ledger.mail_enter(book, trigger="quota", mail_type="all_clear", send=True)
-    assert ledger.mails(book, to=first.id) == [secondary, third]
-    assert ledger.mails(book, trigger=domain.FaultTrigger.QUOTA) == [first, third]
 
 
 @pytest.mark.parametrize(

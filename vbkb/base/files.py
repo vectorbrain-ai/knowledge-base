@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from pathlib import Path, PurePath
 from typing import Any
 
-from vbkb.base import clock, long_rel_path
+from vbkb.base import clock, long_rel_path, rel_path_text
 
 PathLike = str | os.PathLike[str]
 
@@ -342,7 +342,6 @@ def folder_create(target: PathLike, content: Mapping[str, bytes | str]) -> None:
 
 
 def _rel_path_beneath(rel_path: str) -> PurePath:
-    part = PurePath(rel_path)
-    if not rel_path or not part.parts or part.anchor or ".." in part.parts:
+    if not rel_path_text.beneath(rel_path):
         raise ValueError(f"not a path below the folder: {rel_path!r}")
-    return part
+    return PurePath(rel_path)

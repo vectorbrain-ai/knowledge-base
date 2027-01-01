@@ -56,25 +56,21 @@ of the settings that apply now. `Admin.compare` shows what `Admin.restore` does,
 setting of an add-on that only today can be loaded is missing there, and a base that is only that of
 the backup is not in the stamp, so a change to it after the comparison is not noticed.
 
-**Actions** are the commands of an add-on that `ACTIONS` names, run in this process with the config
-of the interface; what they report in their own log is the answer, without the lines that only help
-at the command line (`log.COMMAND_LINE`). The question before a read
-pointer is the text `admin.confirm.<page>.read_pointer` of the add-on, otherwise the short help of
-the command. Every page names its actions (`actions`) and, if the add-on remembers them, the
-unknown senders (`senders`), their names exactly as they came: the interface shows them as text.
-One action runs at a time. It holds the lock of the requests like a save, but only until it opens a
-connection (`_Turn`): waiting for a server must not stop anybody. So an action that writes the
-config must not go to the network first; what the others write has locks of its own.
+**Actions** are the commands of an add-on that `actions.ACTIONS` names, run in this process with the
+config of the interface; what they report in their own log is the answer (`cli.admin.actions`). The
+question before a read pointer is the text `admin.confirm.<page>.read_pointer` of the add-on,
+otherwise the short help of the command. Every page names its actions (`actions`) and, if the add-on
+remembers them, the unknown senders (`senders`), their names exactly as they came: the interface
+shows them as text. One action runs at a time. It holds the lock of the requests like a save, but
+only until it opens a connection (`actions.Turn`). So an action that writes the config must not go
+to the network first; what the others write has locks of its own.
 """
 
 import contextlib
 import dataclasses
-import functools
 import hashlib
 import json
-import logging
 import re
-import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
@@ -84,7 +80,7 @@ from typing import Any, TypeVar
 from vbkb import domain
 from vbkb.base import catalog, clock, files, log, processes
 from vbkb.cli import settings_change
-from vbkb.cli.admin import dossier_editor, pages
+from vbkb.cli.admin import actions, dossier_editor, pages
 from vbkb.config import (
     admin_shape,
     backup,
@@ -111,17 +107,6 @@ PARTY_FIELDS = "features.parties.fields"
 SHAPE_KEYS = frozenset(
     {"dossier.page", "dossier.header_fields", "dossier.value_lists", PARTIES, PARTY_FIELDS}
 )
-# The commands of the add-ons that `Admin.action` may run: `<add-on>-<action>`, only the release is
-# called the same everywhere and gets the name of the add-on as its first argument.
-CHECK = "check"
-READ_POINTER = "read-pointer"
-LOOK_UP = "look-up"
-RELEASE = "release"
-ACTIONS = (CHECK, READ_POINTER, LOOK_UP, RELEASE)
-# What Python reports (`sys.audit`) when a connection is opened, whatever library does it.
-NETWORK = frozenset({"socket.getaddrinfo", "socket.connect"})
-# The switch that creates an existing read pointer anew.
-NEW = "--new"
 # The fixed texts of the interface, handed over under their keys.
 UI_TEXTS = "admin.ui."
 # The core sections with the choice, behind which the sections of the chosen part belong.
@@ -544,7 +529,7 @@ class Admin:
             detail = "another action is still running"
             return {"ok": False, "messages": [_message("action_running", action, detail=detail)]}
         try:
-            with contextlib.nullcontext() if lock is None else _Turn(lock):
+            with contextlib.nullcontext() if lock is None else actions.Turn(lock):
                 return self._act(addon, action, arguments, confirmed)
         finally:
             self._acting.release()
@@ -557,9 +542,9 @@ class Admin:
         def refused(code: str, detail: str | None) -> dict[str, Any]:
             return {"ok": False, "messages": [_message(code, action, detail=detail)]}
 
-        kind = _action_kind(addon, action)
+        kind = actions.action_kind(addon, action)
         if kind is None:
-            allowed = ", ".join(_action_name(addon, kind) for kind in ACTIONS)
+            allowed = ", ".join(actions.action_name(addon, kind) for kind in actions.ACTIONS)
             return refused("unknown_action", f"unknown action {action!r} (allowed: {allowed})")
         found, problem = _attempt(lambda: module_directory.read(settings.start(self.config)))
         if found is None:
@@ -570,11 +555,13 @@ class Admin:
         command = next((entry for entry in running.commands if entry.name == action), None)
         if command is None:
             return refused("unknown_action", f"add-on {addon!r} has no command {action!r}")
-        if not _arguments_fit(kind, arguments):
+        if not actions.arguments_fit(kind, arguments):
             return refused("bad_arguments", f"wrong arguments for {action!r}")
-        if kind == READ_POINTER and not confirmed:
+        if kind == actions.READ_POINTER and not confirmed:
             return {"confirm": _question(running, command)}
-        code, lines = _run(command.function, self.config, _command_line(kind, addon, arguments))
+        code, lines = actions.run(
+            command.function, self.config, actions.command_line(kind, addon, arguments)
+        )
         if code != 0 and not lines:
             return refused("no_output", f"return value {code}")
         return {"ok": code == 0, "lines": lines}
@@ -865,7 +852,7 @@ def _checked_page(
         page = dataclasses.replace(page, sections=(*others, last))
     found = _page(page, words, {"kind": offer.kind, "name": offer.name})
     commands = {command.name for command in offer.commands}
-    names = {kind: _action_name(offer.name, kind) for kind in ACTIONS}
+    names = {kind: actions.action_name(offer.name, kind) for kind in actions.ACTIONS}
     found["actions"] = {kind: name for kind, name in names.items() if name in commands}
     json.dumps(found)
     return found
@@ -1052,107 +1039,12 @@ def _purpose(name: str, offer: module_directory.Offer | None) -> str:
 # --- Actions ----------------------------------------------------------------------------------
 
 
-def _action_name(addon: str, kind: str) -> str:
-    return kind if kind == RELEASE else f"{addon}-{kind}"
-
-
-def _action_kind(addon: str, action: str) -> str | None:
-    """Which of `ACTIONS` this command of the add-on is, or none."""
-    return next((kind for kind in ACTIONS if _action_name(addon, kind) == action), None)
-
-
-def _arguments_fit(kind: str, arguments: Sequence[str]) -> bool:
-    if kind == RELEASE:
-        return len(arguments) == 2
-    return not arguments or (kind == READ_POINTER and list(arguments) == [NEW])
-
-
-def _command_line(kind: str, addon: str, arguments: Sequence[str]) -> list[str]:
-    """The arguments as the command expects them. Behind `--` an identifier or a name is never
-    taken for a switch, whatever it begins with."""
-    return ["--", addon, *arguments] if kind == RELEASE else list(arguments)
-
-
 def _question(addon: module_directory.Addon, command: module_directory.AddonCommand) -> str:
     """What the interface asks before the read pointer is created."""
     page = addon.admin_page
     words = _Words(addon.wording, page.texts if isinstance(page, domain.AdminPage) else {})
     name = page.name if isinstance(page, domain.AdminPage) else addon.name
     return words.get(f"admin.confirm.{name}.read_pointer") or words.get(command.help)
-
-
-class _Turn:
-    """The lock of the requests for this thread: held until the end of the block, or until the
-    thread opens a connection. By then a command has read its config, which sets language and
-    search path of the process."""
-
-    _here = threading.local()
-
-    def __init__(self, lock: threading.Lock) -> None:
-        self._lock = lock
-
-    def __enter__(self) -> None:
-        _listen()
-        self._lock.acquire()
-        self._here.turn = self
-
-    def __exit__(self, *_: object) -> None:
-        self.give_up()
-
-    @classmethod
-    def give_up(cls) -> None:
-        turn = getattr(cls._here, "turn", None)
-        if turn is not None:
-            cls._here.turn = None
-            turn._lock.release()
-
-
-@functools.cache
-def _listen() -> None:
-    """Lets `_Turn` hear of connections; only once, Python never lets go of an audit hook."""
-
-    def heard(event: str, _: object) -> None:
-        if event in NETWORK:
-            _Turn.give_up()
-
-    sys.addaudithook(heard)
-
-
-def _run(
-    function: Callable[[Sequence[str]], int], config: Path, arguments: Sequence[str]
-) -> tuple[int, list[str]]:
-    """Runs a command in this process; its return value and what its add-on reports meanwhile, not
-    the core below it."""
-    with _Collect(function.__module__.rpartition(".")[0]) as lines:
-        code = function(["--config", str(config), *arguments])
-    return code, lines
-
-
-class _Collect(logging.Handler):
-    """Collects what the modules of `package` log in this thread. Beside it the overview may be
-    asking the same add-on, and saving goes on: the loggers of the others stay untouched."""
-
-    def __init__(self, package: str) -> None:
-        super().__init__(logging.INFO)
-        self.lines: list[str] = []
-        self.thread_id = threading.get_ident()
-        self.package = logging.getLogger(package)
-        self.before = self.package.level
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if record.thread == self.thread_id and not getattr(record, log.COMMAND_LINE, False):
-            self.lines.append(record.getMessage())
-
-    def __enter__(self) -> list[str]:
-        # The lines of the command come at INFO, even where the log is not set up (yet).
-        if not self.package.isEnabledFor(logging.INFO):
-            self.package.setLevel(logging.INFO)
-        self.package.addHandler(self)
-        return self.lines
-
-    def __exit__(self, *_: object) -> None:
-        self.package.removeHandler(self)
-        self.package.setLevel(self.before)
 
 
 # --- Settings ---------------------------------------------------------------------------------

@@ -105,20 +105,17 @@ def maintain(
 # --- Web pages of the dossiers ----------------------------------------------------------------
 
 
-def dossier_page_write(
-    round_: settings.Settings, dossier_ids: Collection[str] | None = None
-) -> int:
-    """Writes `_Project.html` of the dossiers and free folders with a manifest (all or the named
-    ones); result: number of newly written pages. A page that fails costs the others
+def dossier_page_write(round_: settings.Settings, dossier_ids: Collection[str]) -> int:
+    """Writes `_Project.html` of the dossiers and free folders among `dossier_ids` with a
+    manifest; result: number of newly written pages. A page that fails costs the others
     nothing."""
     location = locations.compose(round_)
     directory = dossier_key.read_all(location)
     stock = manifest.stock(location.work_dir)
     values = dossier_publish.values(round_)
-    desired = set(stock) if dossier_ids is None else set(dossier_ids)
     general = (wording.text("web.general.title"), _page_general(round_))
     written = 0
-    for dossier_id in sorted(desired & set(stock)):
+    for dossier_id in sorted(set(dossier_ids) & set(stock)):
         discovery = directory.dossiers.get(dossier_id)
         if discovery is not None:
             dossier, back_refs = discovery.dossier, ()
@@ -298,14 +295,17 @@ def ai_page_content(
 ) -> web_pages.AiPage:
     """What the page shows: the core part of the heartbeat, per pending request the dossier
     with size and decline, the parties to be caught up, the waiting line of `legacy` (only
-    while the task list has an initial fill of a resting case, `task_list.initial_fills`; so
+    while the task list has an initial fill of a resting case, `task_list.initial_fill_waits`; so
     only with `ai.legacy_prepare`), the legacy (only with `ai.legacy_prepare`) and
     the display of the connector."""
     situation = heartbeat.ai_situation(round_, book, ai)
     wait = {w.category: w for w in situation.wait}
     dossiers = _ai_dossiers(round_, book, now)
     initial_fill = wait.get(domain.AiCategory.LEGACY)
-    if initial_fill is not None and task_list.initial_fills(round_, book, now=now) == 0:
+    # Without an open resting case there is none, and the task list need not read any dossier.
+    if initial_fill is not None and not (
+        dossiers.legacy.open and task_list.initial_fill_waits(round_, book, now=now)
+    ):
         initial_fill = None
     return web_pages.AiPage(
         condition=situation.condition,
@@ -359,8 +359,11 @@ def _ai_requests(
 
 def core_document_kb(round_: settings.Settings, dossier_id: str) -> int | None:
     """The text amount of the core documents of the case in KB (of each the beginning, UTF-8,
-    started KB counted whole), at most `ai.core_document_max_kb` as in the extract for the AI;
-    without a manifest empty."""
+    started KB counted whole), at most `ai.core_document_max_kb`; without a manifest empty."""
+    # An estimate of what `tasks.dossier_session._core_document` and `render.ai_jobs.core_extract`
+    # put into the job. Kept apart: those also add the passages on the keywords and leave out what
+    # is already incorporated, which needs the state of the dossier and a search through the whole
+    # texts. If the beginning or the limit changes, change both.
     case = manifest.read(round_.start.work_dir, dossier_id)
     if case is None:
         return None
@@ -385,7 +388,7 @@ def _ai_dossiers(round_: settings.Settings, book: ledger.Ledger, now: datetime) 
     cannot be read does not count (line in the log)."""
     active_days = round_.value("times.active_days")
     cutoff = time_rule.cutoff_from(round_.value)
-    names = [dossier_parts.PARTIES] if round_.enabled("parties") else []
+    with_parties = round_.enabled("parties")
     parties = filled = open_ = only_text = 0
     for entry in manifest.stock(round_.start.work_dir).values():
         header = entry.header
@@ -395,21 +398,15 @@ def _ai_dossiers(round_: settings.Settings, book: ledger.Ledger, now: datetime) 
         if folder is None:
             continue
         try:
-            parts = dossier_parts.read(folder, names)
-            case = manifest.read(round_.start.work_dir, header.dossier_id) if names else None
+            state = dossier_parts.state_read(folder)
+            is_filled = dossier_parts.is_filled(state)
+            if with_parties and is_filled and _parties_due(round_, folder, header, state):
+                parties += 1
         except OSError as error:
             _log.warning("[AI] AI quota page: %s not readable (%s)", header.dossier, error)
             continue
-        if parts.state is None:
+        if state is None:
             continue
-        is_filled = dossier_parts.is_filled(parts.state)
-        if is_filled and case is not None:
-            imprint = manifest.occurrence_imprint(case)
-            if imprint is not None and (
-                imprint != parts.state.get("parties_base")
-                or parts.parts.get(dossier_parts.PARTIES) is None
-            ):
-                parties += 1
         if time_rule.is_active(entry.newest, now, active_days):
             continue
         if is_filled:
@@ -427,6 +424,17 @@ def _ai_dossiers(round_: settings.Settings, book: ledger.Ledger, now: datetime) 
             only_text=None if cutoff is None else only_text,
         ),
     )
+
+
+def _parties_due(
+    round_: settings.Settings, folder: Path, header: manifest.Header, state: Mapping[str, Any]
+) -> bool:
+    """Whether the filled dossier has to catch up its parties: occurrences changed or no list. A
+    broken list counts as none; if the list or the manifest is not readable: `OSError`."""
+    listed = dossier_parts.part_read(folder, dossier_parts.PARTIES) is not None
+    case = manifest.read(round_.start.work_dir, header.dossier_id)
+    imprint = None if case is None else manifest.occurrence_imprint(case)
+    return imprint is not None and (imprint != state.get("parties_base") or not listed)
 
 
 def _forecast(book: ledger.Ledger, now: datetime, open_: int) -> str:
@@ -690,7 +698,9 @@ def dossier_structure(round_: settings.Settings) -> dict[str, Any]:
     if round_.enabled("parties"):
         structure["parties"] = {
             "file": f"{dossier_parts.PARTIES}.json",
-            "fields": [_field(_party_field(raw)) for raw in round_.value(page_shape.PARTIES)],
+            "fields": [
+                _field(page_shape.read_field(raw)) for raw in round_.value(page_shape.PARTIES)
+            ],
         }
     structure["value_lists"] = {name: list(values) for name, values in shape.value_lists.items()}
     structure["hint"] = HINT.format(
@@ -718,19 +728,6 @@ def _field(field: page_shape.Field) -> dict[str, Any]:
             "value_list": field.value_list,
             "subfields": [_field(under) for under in field.subfields],
         }
-    )
-
-
-def _party_field(raw: Mapping[str, Any]) -> page_shape.Field:
-    """A field of the parties from the config (all fields of the part `field` are filled)."""
-    return page_shape.Field(
-        name=raw["name"],
-        type=raw["type"],
-        value_list=raw["value_list"],
-        instruction=raw["instruction"],
-        caption=raw["caption"],
-        header=raw["header"],
-        subfields=tuple(_party_field(under) for under in raw["subfields"]),
     )
 
 

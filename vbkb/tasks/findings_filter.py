@@ -93,6 +93,7 @@ def answer_check(
     for number, data in was_read.entries.items():
         line = data.get("show", {})
         word = line.get("show", "").strip("`*. ").casefold()
+        # Stricter than `rules.facts_list.yes` on purpose: a no hides a contradiction.
         if word in ("yes", "no"):
             said[number] = findings.Judgement(
                 show=word == "yes", reason=line["reason"], checksum=checksum

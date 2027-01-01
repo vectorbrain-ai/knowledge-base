@@ -82,12 +82,6 @@ def pending(inbox: Path) -> frozenset[tuple[str, str, int]]:
     return frozenset(found)
 
 
-def next_request(inbox: Path, kind: domain.RequestType) -> domain.Request | None:
-    """The oldest request of this type; `None` if there is none."""
-    items = requests(inbox, kind)
-    return items[0] if items else None
-
-
 def acknowledge(inbox: Path, request: domain.Request) -> None:
     """Moves the request to `_done` beside it; one that has already been taken away is silent."""
     _to_done(_folder(inbox, request.type), request.file)

@@ -7,7 +7,7 @@ round (`once`).
 
 **Awake:** the process does not keep the machine awake for its whole life. Before every round and
 at every step of the pause (`times.daemon_s`, at most `clock.PAUSE_STEP_MAX_S`, by the wall
-clock) `Awake` asks the rule
+clock) `awake.Awake` asks the rule
 `time_rule.stay_awake` with the config read last — in continuous operation under Windows always
 yes, so the hold stays taken without a gap; in energy saving mode, and under Linux in continuous
 operation too, only the first round after the start or after waking (a gap far longer than a
@@ -77,36 +77,30 @@ request lies in the inbox. The awake hold is taken and released by the thread of
   otherwise cost the round one more dossier with each of them. *Refusal without others:* as above
   under 5, the round ends.
 - *End:* error before circuit breaker before refusal before "finished".
-
-**Quota report** (`quota_report`): core part (connector, AI faults, running sessions,
-requests, running cases not prepared yet with the text of their core documents, dossiers to be
-refilled, state and forecast of the dormant cases, given-up dossiers) and below it the display
-of the connector, unread; without a round, without writing anything.
 """
 
 import contextlib
 import dataclasses
 import enum
-import math
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 from vbkb import domain
 from vbkb.base import clock, locks, log, processes
-from vbkb.config import locations, module_directory, page_shape, settings
+from vbkb.config import locations, module_directory, settings
 from vbkb.flows import ai_agents, requests, run
-from vbkb.render import ai_jobs, side_sheets, wording
-from vbkb.rules import document_rule, facts_list, fault_state, tally_rule, time_rule
-from vbkb.storage import ai_ledger, dossier_parts, inbox, ledger, manifest
+from vbkb.flows import awake as awake_module
+from vbkb.render import side_sheets, wording
+from vbkb.rules import fault_state, tally_rule
+from vbkb.storage import dossier_parts, inbox, ledger, manifest
 from vbkb.tasks import (
+    ai_features,
     ai_session,
     circuit_breakers,
     document_ai,
     document_errors,
-    dossier_assignment,
     dossier_refill,
     dossier_session,
     feedback,
@@ -115,7 +109,6 @@ from vbkb.tasks import (
     parties_ai,
     start_check,
     task_list,
-    web_output,
 )
 
 AI_LOCK = "ai.lock"
@@ -128,8 +121,6 @@ PRELIMINARY_QUESTION_KB = 1
 LIST_AGE = timedelta(hours=1)
 # How long the round waits for its agents at most before it looks again (real time).
 STEP_S = 2
-# Period of the successful initial fills from which the report computes the forecast.
-REPORT_DAYS = 7
 
 Load = Callable[[str], domain.AiConnector | None]
 
@@ -215,134 +206,8 @@ class Output:
     text: str
 
 
-@_fixed
-class Features:
-    """Switches and values of the steps for a round."""
-
-    switch: task_list.Switch
-    value_documents: document_ai.Values
-    value_key_facts: key_facts.Values
-    value_parties: parties_ai.Values
-
-
 # Per category: until when the process does not ask again (refusal with time or recheck deadline).
 LockTime = dict[domain.AiCategory, datetime]
-
-
-def features(round_: settings.Settings) -> Features:
-    """The features of the AI work according to the config of the round.
-
-    Keywords are always read, facts if the page has a section with source "facts" (only for that
-    are they read), parties with their feature; the AI round runs if its process is started.
-
-    The parties get template, word for the case and fields from the config. The rules of the
-    facts list are built once and go to the task list and to the key facts, so that due date
-    and fingerprint compute the same; they come from `features.facts.*`. From the same section
-    the reading of the facts gets the allowed terms (the same four lists as the rules, so that job
-    and facts list compute with the same terms), word for the case, reference, hints, keywords
-    and the room for their places, the types for the follow-up reading of the total (also in the
-    task list, which makes up for one that was cut off), the month names and the date forms; the
-    key facts get word and hints."""
-    shape = page_shape.shape(round_)
-    rules = _rules(round_)
-    facts = _facts(round_)
-    value_documents = document_ai.Values(
-        location=facts_list._LOCATION,
-        lists=ai_jobs.Lists(
-            appointment_types=rules.appointment_types,
-            roles=rules.roles,
-            document_type=rules.document_type,
-            amount_type=rules.amount_type,
-        ),
-        case=facts.case,
-        reference=facts.reference,
-        hints=facts.hints,
-        keywords=facts.keywords,
-        total_from=facts.total_from,
-        months=facts.months,
-        date_patterns=facts.date_patterns,
-        core_room=task_list.core_room(round_),
-        passages_char=round_.value("features.facts.passages_char"),
-    )
-    return Features(
-        switch=task_list.Switch(
-            facts=bool(shape.snippet("facts")),
-            parties=round_.enabled("parties"),
-            rules=rules,
-            facts_value=value_documents.facts_value(),
-            words=value_documents.core_edition,
-            total_from=facts.total_from,
-        ),
-        value_documents=value_documents,
-        value_key_facts=key_facts.Values(rules=rules, case=facts.case, hints=facts.hints),
-        value_parties=parties_ai.Values(
-            template=round_.value("features.parties.template"),
-            fields=tuple(_field(raw) for raw in round_.value("features.parties.fields")),
-            case=round_.value("features.parties.case_genitive"),
-        ),
-    )
-
-
-def _rules(round_: settings.Settings) -> facts_list.Rules:
-    """The rules of the facts list from `features.facts.*`; empty term list = all allowed."""
-
-    def items(name: str) -> tuple[str, ...]:
-        return tuple(round_.value(f"features.facts.{name}"))
-
-    return facts_list.Rules(
-        single_role=items("single_role"),
-        own_roles=items("own_roles"),
-        legal_forms=items("legal_forms"),
-        similar=round_.value("features.facts.similar"),
-        without_fingerprint=items("without_fingerprint"),
-        appointment_types=items("appointment_types") or None,
-        roles=items("roles") or None,
-        document_type=items("document_type") or None,
-        amount_type=items("amount_type") or None,
-    )
-
-
-@dataclasses.dataclass(frozen=True, kw_only=True)
-class _Facts:
-    """The values of the job to the AI when reading the facts, once from the config."""
-
-    case: str
-    reference: str
-    hints: tuple[str, ...]
-    keywords: tuple[str, ...]
-    total_from: tuple[str, ...]
-    months: tuple[str, ...]
-    date_patterns: tuple[str, ...]
-
-
-def _facts(round_: settings.Settings) -> _Facts:
-    """The job values of the facts from `features.facts.*`."""
-
-    def items(name: str) -> tuple[str, ...]:
-        return tuple(round_.value(f"features.facts.{name}"))
-
-    return _Facts(
-        case=round_.value("features.facts.case"),
-        reference=round_.value("features.facts.reference"),
-        hints=items("hints"),
-        keywords=items("keywords"),
-        total_from=items("total_from"),
-        months=items("months"),
-        date_patterns=items("date_patterns"),
-    )
-
-
-def _field(raw: Mapping[str, Any]) -> page_shape.Field:
-    """A field of the parties from the config (all fields of the part `field` are filled)."""
-    return page_shape.Field(
-        name=raw["name"],
-        type=raw["type"],
-        value_list=raw["value_list"],
-        instruction=raw["instruction"],
-        caption=raw["caption"],
-        header=raw["header"],
-        subfields=tuple(_field(under) for under in raw["subfields"]),
-    )
 
 
 def lock_file(work_dir: Path) -> Path:
@@ -424,7 +289,7 @@ class _Loop:
     def running(self, rounds: int | None) -> list[Round]:
         running: list[Round] = []
         woke = True  # the first round after the start is held as a whole
-        with Awake() as awake:
+        with awake_module.Awake() as awake:
             while True:
                 awake.decide(self.last, woke=woke)
                 result = run_round(self.start, self.load, self.lock_time)
@@ -443,124 +308,6 @@ class _Loop:
         except domain.RunImpossible:
             pass  # the round has already reported it; the last config counts
         return self.last
-
-
-@dataclasses.dataclass
-class Awake:
-    """The awake hold of a long-lived loop (AI process, service): decided by
-    `time_rule.stay_awake` before every round and at every step of the pause, with the config
-    read last, so that switching the mode of operation works without a restart.
-
-    The hold stays taken as long as the decision stays yes: taken on no to yes, released on yes
-    to no, never released and taken again between two steps; the end of the block (also by an
-    exception) releases it. Where continuous operation does not hold the machine throughout
-    (`processes.held_in_continuous_operation`), the rule of energy saving mode decides there too.
-    `addon_end` gives the end of the last addon attempt for the afterglow (only the service has
-    one); it is asked only where that rule decides.
-
-    In energy saving mode, where waking is set up (`processes.wake_set_up`), it remembers
-    in the process (never on disk) the next planned wake time (`time_rule.next_wake`). Has it
-    passed when deciding, that counts as waking: the machine may have slept in a part of the
-    round that was not held, and the wake timer woke it there, where no gap of the pause shows.
-    A hold that could not be taken raises nothing (`processes.awake_held` warns); the next try comes
-    with the next change from no to yes."""
-
-    addon_end: Callable[[settings.Settings], datetime | None] | None = None
-    held: bool = dataclasses.field(init=False, default=False)
-    wake_at: datetime | None = dataclasses.field(init=False, default=None)
-    _stack: contextlib.ExitStack = dataclasses.field(
-        init=False, default_factory=contextlib.ExitStack
-    )
-
-    def __enter__(self) -> "Awake":
-        return self
-
-    def __exit__(self, *error: object) -> None:
-        self._stack.close()
-        self.held = False
-
-    def decide(self, round_: settings.Settings, *, woke: bool) -> bool:
-        """Takes or releases the hold according to the rule; returns the decision. A planned wake
-        time passed since the last decision counts as `woke`."""
-        saving = time_rule.energy_saving(time_rule.quiet_rest(round_.value))
-        woke = self.wake_passed(round_, saving=saving) or woke
-        may_sleep = saving or not processes.held_in_continuous_operation()
-        end = self.addon_end(round_) if may_sleep and self.addon_end is not None else None
-        awake = time_rule.stay_awake(
-            saving=may_sleep,
-            now=clock.now(),
-            last_addon_end=end,
-            afterglow=timedelta(minutes=round_.value("times.afterglow_min")),
-            woke=woke,
-        )
-        if awake and not self.held:
-            self._stack.enter_context(processes.awake_held())
-            self.held = True
-        elif not awake and self.held:
-            self._stack.close()
-            self.held = False
-        return awake
-
-    def wake_passed(self, round_: settings.Settings, *, saving: bool | None = None) -> bool:
-        """Whether the remembered wake time has passed (a log line); then, and every time, the
-        next one is remembered with the config `round_` (none outside energy saving mode or where
-        waking is not set up)."""
-        if saving is None:
-            saving = time_rule.energy_saving(time_rule.quiet_rest(round_.value))
-        now = clock.now()
-        planned = self.wake_at
-        passed = planned is not None and now >= planned
-        self.wake_at = None
-        if saving and processes.wake_set_up():
-            self.wake_at = time_rule.next_wake(now, time_rule.wake_from(round_.value))
-        if passed:
-            _log.info(
-                "Planned wake time %s passed; next round at once, held.", clock.time_fact(planned)
-            )
-        return passed
-
-    def pause(
-        self,
-        read: Callable[[], settings.Settings],
-        step: Callable[[settings.Settings], object] | None = None,
-        *,
-        worked: bool = False,
-    ) -> bool:
-        """The pause of one tick (`times.tick_s`) after a round, in steps of `times.daemon_s`, at
-        most `clock.PAUSE_STEP_MAX_S`, by the wall clock (`clock.sleep_until`); `read` reads the
-        config anew. Per step: if the gap since the previous step shows that the machine slept
-        (`clock.SLEPT_MIN_S`, measured against the step width), the pause ends at once and returns
-        True (the next round is the first after waking); otherwise `step` (the due daemons of
-        the service), then the decision for the next step. The last step is checked as well: a
-        sleep usually lasts far beyond the end of the pause. A planned wake time passed
-        (`wake_passed`) ends the pause in the same way. `worked`: the round before got work done,
-        the pause is held like the first round after waking. Tick and step width count from the
-        config read at the start of the pause."""
-        round_ = read()
-        step_s = min(round_.value("times.daemon_s"), clock.PAUSE_STEP_MAX_S)
-        slept_s = max(2 * step_s, clock.SLEPT_MIN_S)
-        deadline = clock.now() + timedelta(seconds=round_.value("times.tick_s"))
-        last = clock.now()
-        for number, gap in enumerate(clock.sleep_until(deadline, step_s)):
-            if gap.total_seconds() > slept_s:
-                return self.woke(gap)
-            if number:
-                round_ = read()
-            if self.wake_passed(round_):
-                return True
-            if step is not None:
-                step(round_)
-            self.decide(round_, woke=worked)
-            last = clock.now()
-        gap = clock.now() - last
-        return self.woke(gap) if gap.total_seconds() > slept_s else False
-
-    def woke(self, gap: timedelta) -> bool:
-        """The machine slept: a log line; the wake time that woke it is not reported again (the
-        next decision remembers the next one)."""
-        self.wake_at = None
-        _log.info("Machine woke after %d s asleep; next round at once.", gap.total_seconds())
-        return True
 
 
 # --- Round --------------------------------------------------------------------------------------
@@ -589,20 +336,12 @@ def run_round(start: settings.Start, load: Load, lock_time: LockTime | None = No
         return Round(end=End.FAILED, reason=reason)
 
 
-def agents_allowed(round_: settings.Settings, connector: domain.AiConnector) -> int:
-    """How many sessions may run side by side now: the number of the quota calculator, held
-    between 1 and `domain.AGENTS_AT_MOST`. If it names none, or none that is usable (line in the
-    log), one."""
-    number, unusable = _agents_number(round_, connector)
-    if unusable is not None:
-        _agents_unusable(unusable)
-    return number
-
-
 def _agents_number(
     round_: settings.Settings, connector: domain.AiConnector
 ) -> tuple[int, str | None]:
-    """The number as in `agents_allowed`, and what was not usable about that of the calculator."""
+    """How many sessions may run side by side now: the number of the quota calculator, held
+    between 1 and `domain.AGENTS_AT_MOST`; if it names none, or none that is usable, one. And
+    what was not usable about its number."""
     if connector.agents is None:
         return 1, None
     try:
@@ -671,7 +410,7 @@ class _Round:
         self.post = threading.Lock()
         self.book: ledger.Ledger | None = None
         self.run = ""
-        self.features: Features | None = None
+        self.features: ai_features.Features | None = None
         self.stock: dict[str, manifest.StockEntry] | None = None
         self.edit: list[Edit] = []
         self.worked = False
@@ -729,7 +468,7 @@ class _Round:
     def work(self) -> Round:
         now = clock.now()
         self.run = run.run_identifier(RUN_TYPE)
-        self.features = features(self.round)
+        self.features = ai_features.features(self.round)
         locked = self.locked(domain.AiCategory.REQUEST, now)
         if locked is not None:
             return self.end(End.WAIT, category=domain.AiCategory.REQUEST, until=locked)
@@ -1589,179 +1328,3 @@ def ai_reenable(config: Path) -> Output:
         return Output(possible=True, text=wording.text("ai_process.not_disabled"))
     _log.info("[AI] Switched back on by hand.")
     return Output(possible=True, text=wording.text("ai_process.reenabled", text=text))
-
-
-# --- Quota report -----------------------------------------------------------------------------
-
-
-def quota_report(config: Path, *, load: Load) -> Output:
-    """The report: core part and below it the display of the connector, unread. Reads all
-    dossiers and the ledger, runs no round and writes nothing."""
-    try:
-        start = settings.start(config)
-        round_, connector = settings_read(start, load)
-    except domain.RunImpossible as error:
-        return Output(possible=False, text=str(error) or type(error).__name__)
-    tables = connector.tables if connector is not None else ()
-    book = ledger.open_ledger(start.log_folder, tables=tables)
-    now = clock.now()
-    lines = [wording.text("ai_report.title", time=wording.date_time(now))]
-    lines.append(
-        wording.text("ai_report.connector", name=connector.name)
-        if connector is not None
-        else wording.text("ai_report.connector_none")
-    )
-    open_ones = fault_state.open_ones(ledger.fault_event(book))
-    for trigger in sorted(fault_state.HELLO_TRIGGERS | {domain.FaultTrigger.AI_FROM}):
-        fault = open_ones.get(trigger)
-        if fault is not None:
-            lines.append(wording.text("ai_report.fault", trigger=trigger, text=fault.text))
-    lines += _run_end(start.work_dir)
-    lines += _requests(locations.compose(round_).inbox)
-    lines += _dossier_part(round_, book, now)
-    lines.append("")
-    lines.append(
-        connector.display(round_) if connector is not None else wording.text("ai_report.no_display")
-    )
-    return Output(possible=True, text="\n".join(lines))
-
-
-def _run_end(work_dir: Path) -> list[str]:
-    """The running sessions with dossier, category, task (if the entry names it) and start."""
-    sessions = ai_ledger.run_end(work_dir)
-    if not sessions:
-        return [wording.text("ai_report.sessions_none")]
-    lines = [wording.text("ai_report.sessions")]
-    for session in sessions:
-        since = (
-            wording.text("ai_report.session_since", time=session.since)
-            if session.since is not None
-            else ""
-        )
-        dossier = session.dossier_id or wording.text("ai_report.without_dossier")
-        kind = ", ".join(filter(None, (_category(session.category), _task(session.task_type))))
-        lines.append(f"- {dossier} ({kind}){since}")
-    return lines
-
-
-def _category(category: str | None) -> str:
-    """The name of the category, or the category itself if it is none of the known ones."""
-    if category in list(domain.AiCategory):
-        return wording.text(f"ai.category.{category}")
-    return category or "?"
-
-
-def _task(task_type: str | None) -> str:
-    """The name of the AI step, or the task type itself if it is none of the steps."""
-    if task_type in list(domain.AiStep):
-        return wording.text(f"ai.step.{task_type}")
-    return task_type or ""
-
-
-def _requests(inbox_location: Path) -> list[str]:
-    located = inbox.requests(inbox_location, domain.RequestType.HUB)
-    if not located:
-        return [wording.text("ai_report.requests_none")]
-    return [wording.text("ai_report.requests", count=len(located))] + [
-        f"- {a.case}" for a in located
-    ]
-
-
-def _dossier_part(round_: settings.Settings, book: ledger.Ledger, now: datetime) -> list[str]:
-    """The running cases not prepared yet, the dossiers to be refilled, state and forecast of the
-    dormant cases and the given-up dossiers. Cases without documents are neither prepared nor
-    refilled, so the first two leave them out. Dormant cases from before the cutoff date count on
-    their own, not as open."""
-    active_days = round_.value("times.active_days")
-    cutoff = time_rule.cutoff_from(round_.value)
-    shape = page_shape.shape(round_)
-    names = [s.part for s in shape.snippet("ai")] + [dossier_parts.HEADER]
-    filled = open_ = only_text = running = running_kb = refill = 0
-    abandon: list[str] = []
-    for entry in manifest.stock(round_.start.work_dir).values():
-        if entry.header.dossier is None:
-            continue
-        folder = dossier_assignment.dossier_folder(round_, entry.header.type, entry.header.dossier)
-        if folder is None:
-            continue
-        try:
-            parts = dossier_parts.read(folder, names)
-            is_filled = dossier_parts.is_filled(parts.state)
-            is_running = time_rule.is_active(entry.newest, now, active_days)
-            lacking = is_filled and (
-                shape.missing("ai", parts.parts)
-                or shape.header_missing(parts.parts.get(dossier_parts.HEADER))
-                or dossier_refill.marked(parts.state, shape)
-            )
-            unprepared = is_running and parts.state is not None and not is_filled
-            if (lacking or unprepared) and _has_documents(round_, entry.header.dossier_id):
-                if lacking:
-                    refill += 1
-                else:
-                    running += 1
-                    size = web_output.core_document_kb(round_, entry.header.dossier_id)
-                    running_kb += size or 0
-        except OSError as error:
-            _log.warning("[AI] Report: %s not readable (%s)", entry.header.dossier, error)
-            continue
-        line = (parts.edit or "").strip()
-        if line.startswith(side_sheets.not_possible()):
-            abandon.append(f"- {entry.header.dossier}: {line}")
-        if parts.state is None or is_running:
-            continue
-        if is_filled:
-            filled += 1
-        elif time_rule.before_cutoff(entry.newest, cutoff):
-            only_text += 1
-        else:
-            open_ += 1
-    forecast = _forecast(round_, book, now, open_)
-    legacy = {"filled": filled, "open": open_, "forecast": forecast}
-    lines = [
-        _counted("ai_report.running", running, size=running_kb),
-        _counted("ai_report.refill", refill),
-        wording.text("ai_report.legacy", **legacy)
-        if cutoff is None
-        else wording.text("ai_report.legacy_cutoff", only_text=only_text, **legacy),
-    ]
-    lines += (
-        [wording.text("ai_report.abandoned_none")]
-        if not abandon
-        else [wording.text("ai_report.abandoned"), *abandon]
-    )
-    return lines
-
-
-def _has_documents(round_: settings.Settings, dossier_id: str) -> bool:
-    case = manifest.read(round_.start.work_dir, dossier_id)
-    return case is not None and document_rule.count_documents(case.files) > 0
-
-
-def _counted(key: str, count: int, **values: Any) -> str:
-    """The report line `key` for `count` dossiers: `key_none`, `key_one` or `key`."""
-    suffix = {0: "_none", 1: "_one"}.get(count, "")
-    return wording.text(key + suffix, count=count, **values)
-
-
-def _forecast(round_: settings.Settings, book: ledger.Ledger, now: datetime, open_: int) -> str:
-    """When the open dormant cases would be done, based on the successful initial fills of the
-    last `REPORT_DAYS` days."""
-    if open_ == 0:
-        return wording.text("ai_report.forecast.nothing_open")
-    if not round_.value("ai.legacy_prepare"):
-        return wording.text("ai_report.forecast.paused")
-    since = now - timedelta(days=REPORT_DAYS)
-    succeeded = sum(
-        1
-        for v in ledger.attempts(book, types=[domain.AttemptType.AI])
-        if v.result is domain.Result.OK
-        and v.unit.step is domain.AiStep.INITIAL_FILL
-        and v.end is not None
-        and v.end >= since
-    )
-    if succeeded == 0:
-        return wording.text("ai_report.forecast.unknown", days=REPORT_DAYS)
-    days = math.ceil(open_ * REPORT_DAYS / succeeded)
-    return wording.text(
-        "ai_report.forecast.day" if days == 1 else "ai_report.forecast.days", days=days
-    )

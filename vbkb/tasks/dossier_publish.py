@@ -25,7 +25,7 @@ and for the documents run.
 
 import dataclasses
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -147,10 +147,11 @@ def finding_place(
     rel_path: str, entry: domain.ManifestEntry | None, value: str = ""
 ) -> findings.Place:
     """The place with what the manifest says about its document (`None`: not in it)."""
+    # `tasks.key_facts` makes its places itself, with the date from the facts; the reason is there.
     return findings.Place(
         checksum=entry.checksum if entry else "",
         rel_path=rel_path,
-        date=(entry.date_mail or entry.date).date().isoformat() if entry else "",
+        date=document_rule.date_sent_or_file(entry).date().isoformat() if entry else "",
         value=value,
     )
 
@@ -162,8 +163,10 @@ def findings_accept(
     known: Sequence[findings.Known] = (),
     found_by: str,
     what: str,
+    unreadable: int = 0,
 ) -> findings.Accepted:
-    """The contradictions reported today; what drops out is only counted in the log under `what`."""
+    """The contradictions reported today; what drops out is only counted in the log under `what`,
+    together with the lines that were already `unreadable`."""
     found = findings.accept(
         reported,
         documents,
@@ -171,8 +174,12 @@ def findings_accept(
         found_by=found_by,
         day=clock.now().date().isoformat(),
     )
-    if found.dropped:
-        _log.warning("[AI] %s: %d finding(s) without evidence discarded.", what, found.dropped)
+    if discarded := unreadable + found.dropped:
+        _log.warning(
+            "[AI] %s: %d line(s) of the findings unreadable or without evidence, discarded.",
+            what,
+            discarded,
+        )
     return found
 
 
@@ -336,12 +343,16 @@ def _web_page_write(
     return dossier_sheets.write(dossier, dossier_sheets.WEB_PAGE, text)
 
 
-def _keywords(values: Values, files_: Iterable[domain.ManifestEntry]) -> dict[str, tuple[str, ...]]:
+def _keywords(
+    values: Values, files_: Collection[domain.ManifestEntry]
+) -> dict[str, tuple[str, ...]]:
     """The keywords of the contents of this case from the AI cache (a content without keywords
     with an empty list: it counts as done); without a log folder none."""
     if values.log_folder is None:
         return {}
-    cache = ai_cache.keywords_load(ledger.open_ledger(values.log_folder))
+    # Only the own case: the store of the whole company is large
+    own = {file.checksum for file in files_}
+    cache = ai_cache.keywords_load(ledger.open_ledger(values.log_folder), own)
     return {
         file.checksum: cache[file.checksum].keywords for file in files_ if file.checksum in cache
     }

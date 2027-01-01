@@ -83,7 +83,7 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import checksum, log
+from vbkb.base import checksum, log, text_form
 from vbkb.config import locations, page_shape, settings
 from vbkb.render import ai_jobs, side_sheets
 from vbkb.rules import document_rule, facts_list, findings, tally_rule, time_rule, word_places
@@ -388,15 +388,24 @@ def _night_items(
     return sorted(at_night, key=_order)
 
 
-def initial_fills(round_: settings.Settings, book: ledger.Ledger, *, now: datetime) -> int:
-    """How many initial fills of resting cases the task list would plan (level 6, same rule as
+def initial_fill_waits(round_: settings.Settings, book: ledger.Ledger, *, now: datetime) -> bool:
+    """Whether the task list would plan an initial fill of a resting case (level 6, same rule as
     `build`), at any time of day: without dossiers without documents and given-up ones; none
     without `ai.legacy_prepare` or from before the cutoff date. Those of running cases are
     maintenance and do not count.
     Dossier requests are not taken off. For the AI page: does an initial fill wait for the
-    brake?"""
+    brake? Asked at every tick, so it reads only dossiers that can have one, up to the first."""
+    if not round_.value("ai.legacy_prepare"):
+        return False
+    active_days = round_.value("times.active_days")
+    cutoff = time_rule.cutoff_from(round_.value)
+    stock = {
+        dossier_id: entry
+        for dossier_id, entry in manifest.stock(round_.start.work_dir).items()
+        if not time_rule.is_active(entry.newest, now, active_days)
+        and not time_rule.before_cutoff(entry.newest, cutoff)
+    }
     context = _Context.load(round_, book, switch=Switch(), run=None)
-    stock = manifest.stock(round_.start.work_dir)
 
     def dossier_read(dossier_id: str) -> "_Dossier | None":
         try:
@@ -404,17 +413,20 @@ def initial_fills(round_: settings.Settings, book: ledger.Ledger, *, now: dateti
         except domain.Environment:
             return None
 
-    items = _night_items(
-        round_,
-        context,
-        stock,
-        now=now,
-        categories=frozenset({domain.AiCategory.LEGACY}),
-        serve=set(),
-        allocate=set(),
-        dossier_read=dossier_read,
+    return any(
+        item.step is domain.AiStep.INITIAL_FILL
+        for dossier_id, entry in stock.items()
+        for item in _night_items(
+            round_,
+            context,
+            {dossier_id: entry},
+            now=now,
+            categories=frozenset({domain.AiCategory.LEGACY}),
+            serve=set(),
+            allocate=set(),
+            dossier_read=dossier_read,
+        )
     )
-    return sum(1 for i in items if i.step is domain.AiStep.INITIAL_FILL)
 
 
 def still_open(
@@ -892,13 +904,13 @@ def look_up_due(
     carry a type from `total_from`, have no amount and have not yet been looked up, as far as
     they have text. Looked up means asked, not amount found: every document is looked up at most
     once. The task list and `document_ai` both ask here, so that they mean the same documents."""
-    types = {facts_list.normal(kind) for kind in total_from}
+    types = {text_form.normal(kind) for kind in total_from}
     due = []
     for line in document_rule.documents(case.files):
         was_read = facts.get(line.checksum)
         if was_read is None or was_read.total_look_up:
             continue
-        if facts_list.normal(was_read.facts.get("document_type")) not in types:
+        if text_form.normal(was_read.facts.get("document_type")) not in types:
             continue
         if not _has_amount(was_read.facts.get("amounts")):
             due.append(line)
@@ -1239,6 +1251,22 @@ class _Ledger:
         return {v.dossier_id: v.id for v in self.reads}
 
     @functools.cached_property
+    def attempts_of(self) -> dict[str, list[domain.Attempt]]:
+        """Per dossier its attempts, in the order of the ledger."""
+        grouped = collections.defaultdict(list)
+        for v in self.attempts:
+            grouped[v.dossier_id].append(v)
+        return grouped
+
+    @functools.cached_property
+    def once_more_of(self) -> dict[str, list[domain.OnceMore]]:
+        """Per dossier its `once_more` lines, in the order of the ledger."""
+        grouped = collections.defaultdict(list)
+        for line in self.once_more:
+            grouped[line.dossier_id].append(line)
+        return grouped
+
+    @functools.cached_property
     def documents_failed(self) -> frozenset[str]:
         """The dossiers whose documents step ended often enough without success that it can be given
         up."""
@@ -1286,10 +1314,8 @@ class _Ledger:
         """Start of the last succeeded initial fill or update of the dossier."""
         succeeded = [
             v.beginning
-            for v in self.attempts
-            if v.dossier_id == dossier_id
-            and v.result is domain.Result.OK
-            and v.unit.step in _TEXT_SESSION
+            for v in self.attempts_of.get(dossier_id, ())
+            if v.result is domain.Result.OK and v.unit.step in _TEXT_SESSION
         ]
         return succeeded[-1] if succeeded else None
 
@@ -1298,10 +1324,8 @@ class _Ledger:
             kind=domain.AttemptType.AI,
             dossier_id=dossier_id,
             unit=domain.AttemptAi(step=step, inputs=inputs),
-            attempts=[
-                v for v in self.attempts if v.dossier_id == dossier_id and v.id not in self.excused
-            ],
-            once_more=[n for n in self.once_more if n.dossier_id == dossier_id],
+            attempts=[v for v in self.attempts_of.get(dossier_id, ()) if v.id not in self.excused],
+            once_more=self.once_more_of.get(dossier_id, []),
             events=self.detect,
             run=self.run,
         )
@@ -1310,8 +1334,6 @@ class _Ledger:
         if self.run is None:
             return False
         return any(
-            v.run == self.run
-            and v.dossier_id == dossier_id
-            and v.unit == domain.AttemptAi(step=step, inputs=inputs)
-            for v in self.attempts
+            v.run == self.run and v.unit == domain.AttemptAi(step=step, inputs=inputs)
+            for v in self.attempts_of.get(dossier_id, ())
         )

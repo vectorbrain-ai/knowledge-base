@@ -268,18 +268,6 @@ def dossiers_of_type(dossier_folder: Path, kind: str) -> tuple[DossierFolder, ..
     return tuple(result)
 
 
-def find(directory: Directory, text: str) -> tuple[Discovery, ...]:
-    """All dossiers whose dossier ID, number or folder name is exactly `text`."""
-    search = text.strip()
-    if not search:
-        return ()
-    return tuple(
-        discovery
-        for discovery in directory.dossiers.values()
-        if search in (discovery.key.dossier_id, discovery.key.number, discovery.key.folder_name)
-    )
-
-
 def _dossiers(folder: Path) -> list[Path]:
     """The subfolders of a dossier folder, sorted by name; if it is missing, none."""
     try:

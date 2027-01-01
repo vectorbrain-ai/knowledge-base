@@ -99,7 +99,12 @@ def _usable(
     found_on = (file.time or clock.now()).date().isoformat()
     result = []
     for item in findings.load({"findings": file.findings}):
-        if not all(rel_path_text.beneath(place.rel_path) for place in item.places):
+        # What the manifest knows is a file of the case: under Linux `1:50 Plan.pdf` is one,
+        # though `beneath` takes `1:` for a drive.
+        if not all(
+            _rel_path(place, documents) in documents or rel_path_text.beneath(place.rel_path)
+            for place in item.places
+        ):
             continue
         result.append(
             dataclasses.replace(
@@ -118,7 +123,12 @@ def _usable(
 
 def _place(place: findings.Place, documents: Mapping[str, domain.ManifestEntry]) -> findings.Place:
     """The place with what the manifest says about its document."""
-    rel_path = place.rel_path
-    if rel_path not in documents:
-        rel_path = rel_path_text.with_slash(rel_path)
+    rel_path = _rel_path(place, documents)
     return dossier_publish.finding_place(rel_path, documents.get(rel_path), place.value)
+
+
+def _rel_path(place: findings.Place, documents: Mapping[str, domain.ManifestEntry]) -> str:
+    """The path as reported if the manifest knows it so, otherwise written with `/`."""
+    if place.rel_path in documents:
+        return place.rel_path
+    return rel_path_text.with_slash(place.rel_path)

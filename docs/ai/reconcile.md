@@ -141,7 +141,7 @@ Location: `<memory>/<dossier.web_folder>/` (default web folder `Web`).
 | File | Content |
 |---|---|
 | `Reconcile/Reconcile_<YYYY-MM-DD>.md` | `report(header, entries)`: title `reconcile.report.title`, header bullet lines (begin, end, durations in s with locale decimal mark, folder count, dossier count, account of the file store, `nicht geprüft: …` or `—`, unreadable collection folders, error lines), then `## Wichtig` / `## Hinweise` (only with hits), one `### NL-xx · <n>` section each with `Beheben: <fix>` and a fenced `text` block (sentence line + data line `id | type | topic | extra | seit <date>`, `|` escaped), then `## Zusammenfassung`. German shown; actual text follows the configured language. A second run the same day replaces the report. |
-| `_reconcile.js` | One line `window.VBKB_RECONCILE = {JSON};` with `header` (`begin`, `end`, `duration.server/dossiers`, `folder`, `dossiers`, `dossier_all`, `not_check`, `unreadable`, `error`, `everything`), `report` (relative link from `web_folder.reconcile_ref`), `findings` (`identifier`, `weight`, `sentence`, `type`, `topic`, `extra`, `since`, `new`). U+2028/2029 and lone surrogates escaped. |
+| `_reconcile.js` | One line `window.VBKB_RECONCILE = {JSON};` with `header` (`begin`, `end`, `duration.server/dossiers`, `folder`, `dossiers`, `not_check`, `unreadable`, `error`), `report` (relative link from `web_folder.reconcile_ref`), `findings` (`identifier`, `weight`, `sentence`, `type`, `topic`, `extra`, `since`, `new`). U+2028/2029 and lone surrogates escaped. |
 
 `_reconcile.js` is the **only state** of the reconciliation. `previous` parses it (UTF-8, exact prefix and trailing `;`, all header fields, zone-less `begin`, valid findings) or returns `None` → everything new. `carry_forward`: a hit keeps the old `since` when identifier+type+topic+extra match, or when the extra changed but the topic had exactly one hit of that identifier in both nights; else `new=True`, `since=today`. Order: weight, identifier, most recent `since` first.
 
@@ -355,7 +355,7 @@ Structure test and permissions check can repeat themselves. The setup always set
 | `structure.check_enabled`, `structure.check_every_days` | `false`, 30 (min 1) | regular structure test |
 | `permissions.check_enabled`, `permissions.check_every_days` | `false`, 1 (min 1) | regular permissions check |
 | `mobile_upload.blocked_folders` | `true` | whether uploads from the road may go into locked folders; question 2 of the permissions check |
-| alert keys, `ai.connector`, `ai.quota` (default `budget`), add-on enable list | — | used by step 3/4 of the night and items 2, 5–7 of the overall check (`check(config, *, ai_load, quota_load, programs)`; the night passes only `ai_load`) |
+| alert keys, `ai.connector`, `ai.quota` (default `budget`), add-on enable list | — | used by step 3/4 of the night and items 2, 5–7 of the overall check (`check(config, *, ai_load, programs)`; the night passes only `ai_load`) |
 
 Setup-only: `-ReconcileAt` / `--reconcile-at` (time of day).
 
@@ -403,7 +403,8 @@ Setup-only: `-ReconcileAt` / `--reconcile-at` (time of day).
 | `vbkb/rules/area_overlap.py` | what a volume reads of another folder (`reach`), memory against original (`compared`), whether permissions change (`differs`) |
 | `vbkb/base/access_rights.py` | reading the permissions per system, who is left out, obstacles |
 | `vbkb/render/permissions_text.py` | verdicts, counts, short and full report |
-| `vbkb/storage/permissions_folder.py` | name and writing of the report, day of the newest one |
+| `vbkb/storage/permissions_folder.py` | name and writing of the report |
+| `vbkb/storage/report_folder.py` | for both checks: day in the name, never overwriting, day of the newest report |
 | `vbkb/rules/due.py` | when a regular check is due |
 | `vbkb/cli/__init__.py` | `reconcile_launch`, `config_check`, `_check`, `structure_launch`, `permissions_launch`, exit codes |
 | `vbkb/config/registry.py` | `reconcile.*`, `structure.*` and `permissions.*` defaults |

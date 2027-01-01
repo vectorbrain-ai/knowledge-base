@@ -162,10 +162,9 @@ def run_identifier(run_type: str) -> str:
 # --- Run by hand for one case -------------------------------------------------------------------
 
 
-def case(config: Path, search: str, *, features: case_read.Features | None = None) -> Result:
+def case(config: Path, search: str) -> Result:
     """Reads exactly the case for `search` (number, folder name or dossier ID), always and with
-    "once more" by hand. `features` empty means: the features of the config
-    (`case_read.from_round`)."""
+    "once more" by hand."""
     try:
         start = settings.start(config)
         round_ = module_directory.for_round(start)
@@ -183,7 +182,7 @@ def case(config: Path, search: str, *, features: case_read.Features | None = Non
         return Result(outcome=Outcome.OCCUPIED, notice=notice)
     try:
         with processes.awake_held():
-            return _locked(round_, location, search, features)
+            return _locked(round_, location, search)
     finally:
         locks.release(lock)
 
@@ -192,7 +191,6 @@ def _locked(
     round_: settings.Settings,
     location: locations.Locations,
     search: str,
-    features: case_read.Features | None,
 ) -> Result:
     """The run under the lock, between start and end in the system log."""
     book = ledger.open_ledger(round_.start.log_folder)
@@ -200,7 +198,7 @@ def _locked(
     _event(book, domain.Event.RUN_BEGIN, identifier)
     _log.info("Run %s: --case %s", identifier, search)
     try:
-        result = _one(round_, location, book, identifier, search, features)
+        result = _one(round_, location, book, identifier, search)
     except domain.RunImpossible as error:
         result = Result(outcome=Outcome.IMPOSSIBLE, notice=impossible_text(error), run=identifier)
     except Exception as error:
@@ -225,7 +223,6 @@ def _one(
     book: ledger.Ledger,
     identifier: str,
     search: str,
-    features: case_read.Features | None,
 ) -> Result:
     hit = find(round_, location, search)
     if not hit:
@@ -251,9 +248,7 @@ def _one(
             notice=wording.text("run.case.not_assigned", named=named, reason=assignment.reason),
             run=identifier,
         )
-    again = read_again(
-        assignment, round_=round_, book=book, run=identifier, who=FROM_HAND, features=features
-    )
+    again = read_again(assignment, round_=round_, book=book, run=identifier, who=FROM_HAND)
     if isinstance(again, Exception):
         environment = isinstance(again, domain.Environment)
         key = "run.case.read_error" if environment else "run.case.failed"
@@ -291,7 +286,6 @@ def read_again(
     who: str,
     request: str | None = None,
     once_more: bool = True,
-    features: case_read.Features | None = None,
 ) -> case_read.Result | Exception:
     """Reads an assigned case now, even if unchanged: list, "once more" by `who` (with
     `once_more`; for a request with its file name), read. If listing fails, nothing is entered.
@@ -307,9 +301,7 @@ def read_again(
         )
         errors_clear(round_, assignment)
     try:
-        return case_read.read(
-            assignment, items, round_=round_, book=book, run=run, features=features, again=True
-        )
+        return case_read.read(assignment, items, round_=round_, book=book, run=run, again=True)
     except Exception as error:
         return error
 
@@ -376,23 +368,15 @@ def _occupied(file: Path) -> str:
 # --- Sweep and poll -----------------------------------------------------------------------------
 
 
-def sweep(
-    config: Path,
-    *,
-    all_: bool = False,
-    one: bool = False,
-    features: case_read.Features | None = None,
-) -> Iteration:
+def sweep(config: Path, *, all_: bool = False, one: bool = False) -> Iteration:
     """Sweep by hand (`vbkb run`): all cases, with clean-up and folder directory. `all_`
     also reads unchanged ones, `one` only the next pending one."""
-    return _from_hand(config, time_rule.RUN_TYPE_SWEEP, all_=all_, one=one, features=features)
+    return _from_hand(config, time_rule.RUN_TYPE_SWEEP, all_=all_, one=one)
 
 
-def poll(
-    config: Path, *, one: bool = False, features: case_read.Features | None = None
-) -> Iteration:
+def poll(config: Path, *, one: bool = False) -> Iteration:
     """Poll by hand (`vbkb run --poll`): active, new and changed cases."""
-    return _from_hand(config, RUN_TYPE_POLL, one=one, features=features)
+    return _from_hand(config, RUN_TYPE_POLL, one=one)
 
 
 def _from_hand(config: Path, run_type: str, **more: Any) -> Iteration:
@@ -414,7 +398,6 @@ def traverse(
     all_: bool = False,
     one: bool = False,
     stop: Callable[[], bool] | None = None,
-    features: case_read.Features | None = None,
 ) -> Iteration:
     """A sweep (`time_rule.RUN_TYPE_SWEEP`) or poll (`RUN_TYPE_POLL`) with a round whose start check
     has already passed. `stop` says whether the run is to end before the next listing or case;
@@ -435,7 +418,6 @@ def traverse(
             all=all_,
             one=one,
             stop=stop,
-            features=features,
         )
         return walk.locked()
     finally:
@@ -456,7 +438,6 @@ class _Cycle:
     all: bool
     one: bool
     stop: Callable[[], bool] | None
-    features: case_read.Features | None
     was_read: list[dossier_assignment.Assignment] = dataclasses.field(default_factory=list)
     # Dossier IDs still without web output: read, or linked by the quote search
     unpublished: list[str] = dataclasses.field(default_factory=list)
@@ -663,12 +644,7 @@ class _Cycle:
         named = _named(assignment.folder)
         try:
             was_read = case_read.read(
-                assignment,
-                items,
-                round_=self.round,
-                book=book,
-                run=identifier,
-                features=self.features,
+                assignment, items, round_=self.round, book=book, run=identifier
             )
         except domain.Environment as error:
             _log.warning("%s: not read (%s) — next run.", named, error)

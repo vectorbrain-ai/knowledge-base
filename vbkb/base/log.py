@@ -217,15 +217,6 @@ def _line(level: str, text: str) -> str:
     return f"{stamp} {level} {__name__}: {text}\n"
 
 
-def swap_if_full(path: PathLike, *, max_bytes: int, archive: PathLike) -> bool:
-    """Swaps the log file if it is full (e.g. that of a service that is not running at the moment);
-    a file that is still open stays. Returns whether it was swapped."""
-    try:
-        return _swap_if_full(Path(path), max_bytes, Path(archive))
-    except PermissionError:
-        return False
-
-
 def _swap_if_full(path: Path, max_bytes: int, archive: Path) -> bool:
     if max_bytes <= 0:
         return False

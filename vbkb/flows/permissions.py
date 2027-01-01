@@ -75,6 +75,7 @@ def _impossible(notice: str) -> Result:
     return Result(outcome=Outcome.IMPOSSIBLE, notice=notice)
 
 
+# Same frame as `flows.structure_check._running`; why they are kept apart stands there.
 def _running(
     configs: Sequence[Path], ai_load: module_directory.Load | None, *, when_due: bool
 ) -> Result:

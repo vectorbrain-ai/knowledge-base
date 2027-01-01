@@ -199,12 +199,13 @@ def test_wrong_value_makes_the_run_impossible(tmp_path, wrong):
         _round(_locations(tmp_path, {"questions": wrong}))
 
 
-def test_when_switched_off_the_keys_are_unknown(tmp_path):
+def test_when_switched_off_the_keys_are_unknown(tmp_path, caplog):
     """Off means not loaded: Without `questions` in `features.addons` `questions.*` has no effect
     and comes back as an unknown key; the overall check does not check the addon."""
     locations = _locations(tmp_path, {"questions": {"citation_pattern": ["(offen"]}}, enabled=False)
-    state, _ = module_directory.read(settings.start(locations.config))
-    assert any("unknown key: questions " in w for w in state.warnings)
+    with caplog.at_level(logging.WARNING, logger="vbkb"):
+        module_directory.read(settings.start(locations.config))
+    assert any("unknown key: questions " in r.getMessage() for r in caplog.records)
     findings = overall_check.check(locations.config, programs={})
     assert not any(CITATION in b.text for b in findings)
 

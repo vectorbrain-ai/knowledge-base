@@ -106,7 +106,7 @@ def find(
             )
         if not text:
             continue
-        date = _date(entry, is_mail)
+        date = document_rule.date_sent_or_file(entry).date()
         for excerpt in _excerpts(text, pattern, char):
             block = blocks.get(excerpt.key)
             if block is None:
@@ -193,12 +193,6 @@ def _core(text: str, hit: _Hit) -> str:
     line = text[line_beginning : len(text) if line_end < 0 else line_end]
     beforehand = [z for z in text[:line_beginning].split("\n") if z.strip()][-_LINE_BEFOREHAND:]
     return "\n".join(_WHITESPACE.sub(" ", z).strip().casefold() for z in (*beforehand, line))
-
-
-def _date(entry: domain.ManifestEntry, is_mail: bool) -> date:
-    if is_mail and entry.date_mail is not None:
-        return entry.date_mail.date()
-    return entry.date.date()
 
 
 # --- Merging across files ----------------------------------------------------------------------

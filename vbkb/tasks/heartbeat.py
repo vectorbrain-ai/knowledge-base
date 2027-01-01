@@ -177,11 +177,9 @@ def ai_situation(round_: settings.Settings, book: ledger.Ledger, ai: Ai) -> AiSi
 
 
 def ai_decline(
-    round_: settings.Settings,
-    connector: domain.AiConnector,
-    size_kb: int = QUERY_KB,
+    round_: settings.Settings, connector: domain.AiConnector
 ) -> tuple[web_pages.AiWait, ...]:
-    """Per category the decline of the connector for a job of this size, if it says no.
+    """Per category the decline of the connector for a job of `QUERY_KB`, if it says no.
     Legacy is always asked: resting cases that are already prepared run in it even without
     `ai.legacy_prepare`."""
     categories = (
@@ -191,7 +189,7 @@ def ai_decline(
     )
     decline = []
     for category in categories:
-        release = connector.may_launch(round_, category, size_kb, None)
+        release = connector.may_launch(round_, category, QUERY_KB, None)
         if not release.allowed:
             decline.append(
                 web_pages.AiWait(category=category, until=release.until, reason=release.reason)
