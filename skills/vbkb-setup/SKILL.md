@@ -954,7 +954,9 @@ every command as the scan user, the setup too:
    `config.json` (`vbkb set language de --reason "new area" --config <file>`), before that `vbkb admin` refuses.
    From here on **every** command names it: `--config <file>`, only `vbkb check <file>` without the
    switch. Without it you change the first area. Steps 1 to 8 of "Scan machine" with this config; never copy
-   the config of another area: its allowlist, secrets file and mailbox would come along.
+   the config of another area: its allowlist, secrets file and mailbox would come along. What is to be
+   the same everywhere goes into the shared file first ("Settings shared by several areas"); then ask only
+   for what is left.
 5. **Checks**, as in step 6: `vbkb permissions` with the configs of **all** areas, `vbkb check`,
    `vbkb structure`.
 6. **Setup**, by the administrator, once the violations are settled and what was not checkable has been
@@ -976,6 +978,56 @@ for all has `mobile_upload`, propose `mobile_upload.blocked_folders` `false` the
 
 Take an area out: `-Remove -Area <name>` (Linux `--remove --area <name>`), only when asked; its folders and
 its config stay.
+
+## Settings shared by several areas
+
+"Change this for both", "keep the areas in step", "compare the two configs", and with every second area:
+what is to be the same everywhere stands once, in `<parent>/_Config/shared.json`. Each area names it in
+its `config.json` with `"base": "../shared.json"`. A value of the area's own wins over the shared one;
+sections are mixed key by key, lists are replaced as a whole. With one area there is no shared file.
+
+| | Settings |
+|---|---|
+| **Shared, without asking** | `times.*` (continuous operation or energy saving, quiet window, holidays, waking: it is one computer), paths of the programs and `machine.worker`, `language`, `company.name`, `features.alert.smtp.*`, limits for reading (`read.ocr_*`, `read.*_max_*`, `read.deadline_*`), `features.archives.*`, `structure.*`, `permissions.*` |
+| **Ask the administrator**, one question each | the **dossier** (`dossier.*`, `features.facts.*`, `features.parties.*`, `company.tag`; only as a whole); the **rules for reading** (the lists under `read.*`); **AI** provider and model (`ai.connector`, then its own keys: may the protected documents go to the same provider?); the **AI budget** (it counts per area, so two areas can use twice the amount) |
+| **Never shared** | memory, volumes, work and log folder, `machine.log_archive`, `machine.exchange`, `machine.secrets_file`; `storage.*`; `features.addons`, mail and Telegram with their allowlists; `features.alert.recipient`; `company.page_title`; `supplement.*` (learned terms can hold confidential names) |
+
+A key in none of the rows stays with the area. If a shared value would name a case, a person or a
+confidential folder, it stays with the area too.
+
+**Move settings there**, on a yes to the list of keys:
+
+1. Write down what applies now: `vbkb value <key> --config <file>` for every key, in every area that exists.
+   Copy each `config.json` to a file beside it.
+2. Here, and only here, you edit the JSON itself: `vbkb set` does not know `base`, cannot take a key out,
+   and would take a dossier structure moved into an empty file for a change and have all finished
+   dossiers written anew, at the cost of AI quota. First write `shared.json` complete, then in one go the
+   `config.json` with `base` and without the moved keys. After a no to "Names" the administrator does it.
+3. `dossier.page`, `dossier.header_fields`, `dossier.value_lists` and **`dossier.refill`** move together. An area
+   that keeps a `dossier.refill` of its own misses every later order from the shared file, without a
+   message: its finished dossiers stay as they were.
+4. Compare: every key from 1 has the same value as before, in every area. Then `vbkb check <file>` for each.
+   If one differs, put the copies back and say so.
+
+`shared.json` is for the scan user only, like the configs. The backups of the admin interface do not hold
+it, since it lies in another folder: copy it before a change.
+
+**Change a setting**
+
+- **For all:** `vbkb set <key> <value> --reason "…" --config <parent>/_Config/shared.json`. That the check then
+  misses memory, work and log folder is right for this file. For the dossier the preview first, as in
+  "Questions about a setting"; the orders reach every area. Afterwards `vbkb value <key> --config <file>` in
+  **every** area: where the old value still shows, the area has one of its own. Name it and ask whether it is
+  to go.
+- **For one area:** the same with its `config.json`; from then on it no longer follows the shared value, say
+  so. `vbkb admin` always saves into the config of the area, too.
+- `times.rest_days`, `times.quiet_window_*`, `times.wake_*` and `times.legacy_*` need the setup again, for
+  **each** area with its name and config.
+- **Not clear which is meant?** Ask: for all areas or only for this one?
+
+**Compare:** read the values of both with `vbkb value` and show three groups: shared, the same but entered
+twice, different. Propose the second group for the shared file; for the third ask whether it is meant to
+differ. Move nothing by yourself.
 
 ## From search only to dossiers
 

@@ -6,6 +6,7 @@ existing refill and key facts steps write it anew, and until then the old text s
 """
 
 import json
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 from tests import test_ai_round as rounds
 from tests.test_ai_round import DAY, DORMANT, END, FIRST_NIGHT, NIGHT, RESULT, STEP
 from vbkb import domain
+from vbkb.cli import settings_change
 from vbkb.storage import dossier_key, dossier_parts, human_task, ledger, manifest
 from vbkb.tasks import dossier_publish, dossier_refill, start_check, task_list
 
@@ -689,6 +691,50 @@ def test_inputs_without_entries_are_the_old_ones(world):
     (dossier_parts.parts_folder(world.dossier(3301)) / "key_figures.json").write_text("")
     items = task_list.build(world.setting, world.book(), now=NIGHT, switch=task_list.Switch()).item
     assert [i.inputs for i in items] == [task_list._total(["teil:key_figures"])]
+
+
+# --- Several areas with a shared base ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("own_orders", [False, True])
+def test_change_in_the_shared_base_reaches_finished_dossiers(tmp_path, monkeypatch, own_orders):
+    """The structure lies in the base two areas share and is changed there once: each area writes
+    the part anew in its finished dossiers. An area with a `dossier.refill` of its own does not
+    get the order, since its list replaces that of the base."""
+    page = [*rounds.PAGE, FIXED]
+    base = tmp_path / "shared.json"
+    base.write_text(json.dumps({"dossier": {"page": page}}), encoding="utf-8")
+
+    def night(area, day: int) -> None:
+        # Clock and quota calculator are patched globally, so each area brings its own.
+        area.fake_clock.insert(monkeypatch, rounds.clock)
+        quota = rounds.quota_example
+        monkeypatch.setitem(sys.modules, quota.MODULE, quota.as_module(area.ai.calculator()))
+        _night(area, day)
+
+    areas = []
+    for name in ("one", "two"):
+        area = rounds._world(tmp_path / name, monkeypatch)
+        config = json.loads(area.location.config.read_text(encoding="utf-8"))
+        config["dossier"].pop("page")
+        if own_orders:
+            config["dossier"]["refill"] = [{"part": "gone", "mark": "before"}]
+        area.location.config.write_text(json.dumps({"base": str(base), **config}), encoding="utf-8")
+        area.ai.behavior = _answer(key_figures="location: Nord", fixed="text: alt")
+        area.case(3301)
+        night(area, 0)
+        assert area.filled(3301)
+        areas.append(area)
+
+    changed = json.loads(json.dumps(page))
+    changed[-1]["snippet"][0]["fields"].append({"name": "more", "type": "text"})
+    settings_change.set_values(base, {"dossier.page": changed}, "test")
+
+    for area in areas:
+        area.ai.behavior = _answer(key_figures="location: Nord", fixed="text: neu\nmore: ja")
+        night(area, 1)
+        assert _part(area, 3301, "fixed")["text"] == ("alt" if own_orders else "neu")
+        ledger.close(area.book())
 
 
 # --- Ledger ------------------------------------------------------------------------------------

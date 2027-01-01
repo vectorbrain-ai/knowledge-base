@@ -664,6 +664,38 @@ die Passwörter (`machine.secrets_file`).
 Budget für sich; zusammen können sie also mehr verbrauchen, als in einem Bereich steht. Die Anmeldung
 bei der KI gilt für den ganzen Scan-Benutzer, also für alle Bereiche.
 
+#### Gemeinsame Einstellungen
+
+Was in allen Bereichen gleich sein soll, müssen Sie nicht mehrfach pflegen. Es steht einmal in einer
+gemeinsamen Datei, `_Config/shared.json`, und jede `config.json` verweist mit dieser Zeile darauf:
+
+```json
+"base": "../shared.json"
+```
+
+Ein Wert, der in der `config.json` eines Bereichs steht, geht dem gemeinsamen vor. Listen werden dabei ganz
+ersetzt, nicht ergänzt.
+
+| | Einstellungen |
+|---|---|
+| **Gemeinsam** | Dauerbetrieb oder Energiesparmodus, Nachtfenster, Ruhe- und Feiertage, Weckzeiten; Pfade der Programme; Sprache, Firmenname, Mailserver für Störmeldungen; Grenzwerte beim Lesen, regelmäßige Prüfungen |
+| **Ihre Entscheidung** | Aufbau der Akte (nur als Ganzes), Regeln für das Einlesen, KI-Anbieter und Modell, KI-Budget (es gilt je Bereich) |
+| **Immer getrennt** | Gedächtnis, Arbeits- und Log-Ordner, Briefkasten, Passwortdatei, Datenquellen, gesperrte Ordner, Zusatzmodule, Mail und Telegram mit ihren Freigabelisten, Empfänger der Störmeldungen, Seitentitel, angelernte Begriffe |
+
+Lassen Sie das den KI-Agenten auf dem Scan-Rechner machen: Er legt die Datei an und verschiebt die Werte. Danach
+genügt „ändere das für alle Bereiche“, „nur in der Buchhaltung“ oder „vergleiche die Anpassungen“.
+
+Von Hand ändern Sie einen gemeinsamen Wert mit `vbkb set … --config <ort der shared.json>`. Dass die Prüfung danach
+Gedächtnis, Arbeits- und Log-Ordner vermisst, ist bei dieser Datei richtig. Beachten Sie:
+
+- **Die Verwaltung** (`vbkb admin`) speichert immer in die Anpassung des Bereichs. Ein dort geänderter Wert folgt
+  dem gemeinsamen nicht mehr.
+- **Aufbau der Akte:** Steht in der `config.json` eines Bereichs ein eigenes `dossier.refill`, werden seine fertigen
+  Akten nach einer gemeinsamen Änderung nicht neu befüllt. Verschieben Sie diesen Eintrag mit dem Aufbau.
+- **Energiesparmodus, Nachtfenster und Weckzeiten:** Starten Sie nach einer Änderung die Einrichtung für jeden Bereich erneut.
+- **Sicherung:** Die Sicherungen der Verwaltung enthalten die gemeinsame Datei nicht. Kopieren Sie sie vor einer
+  Änderung.
+
 ### 4. Prüfen, bevor eingelesen wird
 
 ```sh
