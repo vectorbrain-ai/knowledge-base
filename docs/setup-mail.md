@@ -219,7 +219,7 @@ the mail; a folder is never created, nothing is overwritten.
    | `mobile_upload.file_type` | pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, jpeg, png, gif, tif, tiff, bmp, webp, heic, dwg, dxf, zip, eml, msg | accepted extensions (without dot). Office files with macros and executables are never accepted, even if listed; a ZIP file is stored but never unpacked; there is no virus check |
    | `mobile_upload.max_mb` | 50 | largest file in MB |
    | `mobile_upload.per_day` | 50 | filings per sender, channel and calendar day (0 = nothing is filed) |
-   | `mobile_upload.blocked_folders` | `true` | on = files may also go into folders that are blocked or excluded from reading in (the folder directory does not list them). Off = nothing is stored there; the sender is told that the folder does not exist, and only the log names the reason |
+   | `mobile_upload.blocked_folders` | `true` | on = files may also go into folders that are blocked or excluded from reading in (the folder directory does not list them). Off = nothing is stored there; the sender is told that the folder does not exist, and only the log names the reason. The program's own folders, such as the memory, are never a target, whatever this says |
    | `mobile_upload.locked` | `[]` | identifiers whose attachments are never filed |
 
    The AI has `questions.answer_time_s` seconds (default 180) to find the target.

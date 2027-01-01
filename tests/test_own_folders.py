@@ -17,7 +17,7 @@ from tests.environment import locations as test_locations
 from tests.environment.fake_clock import FakeClock
 from vbkb import domain
 from vbkb.addons.questions import send
-from vbkb.base import clock
+from vbkb.base import access_rights, clock
 from vbkb.config import locations, module_directory, settings
 from vbkb.flows import permissions, reconcile, run, structure_check
 from vbkb.render import permissions_text
@@ -205,6 +205,144 @@ def _link(link: Path, target: Path) -> None:
         importlib.import_module("_winapi").CreateJunction(str(target), str(link))
     else:
         link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("which", ["memory", "work_dir", "log_folder"])
+@pytest.mark.parametrize("ending", ["", "/../{name}"], ids=["same", "over dots"])
+def test_inbox_in_an_own_folder_does_not_take_it_away(tmp_path, fake_clock, which, ending):
+    """An own folder counts by its role, also if the inbox is entered as the same folder."""
+    world = World(tmp_path, TEXTS, NAME)
+    folder = world.memory if which == "memory" else world.volume / which
+    folder.mkdir(exist_ok=True)
+    exchange = f"{folder}{ending.format(name=folder.name)}"
+    world.location.config_change({"machine": {which: str(folder), "exchange": exchange}})
+    if which == "work_dir":
+        world.location.work_dir = folder
+    for _ in range(3):
+        world.sweep()
+        fake_clock.before_places(timedelta(days=1))
+    assert world.read_files() == READ
+    assert world.own() == list(dict.fromkeys([NAME, folder.name]))
+
+
+def test_inbox_beside_the_memory_over_dots_is_not_read_in(tmp_path, fake_clock):
+    world = World(tmp_path, TEXTS, NAME)
+    world.file("Austausch/Anfrage.txt")
+    inside = f"{world.memory}/Web/../_Requests"
+    for exchange, own in ((f"{world.memory}/../Austausch", [NAME, "Austausch"]), (inside, [NAME])):
+        world.location.config_change({"machine": {"exchange": exchange}})
+        assert world.own() == own
+        located = own_folders.own_by_path(_location(world), world.kind, world.volume)
+        assert [lock["rel_path"] for lock in located] == own
+        if own != [NAME]:
+            world.sweep()
+            assert world.read_files() == READ
+
+
+def test_work_folder_that_is_also_the_inbox_stays_a_work_folder(tmp_path):
+    """Only the inbox stops nothing if it is gone."""
+    gone = str(tmp_path / "gone" / "work")
+    world = World(tmp_path, TEXTS, NAME, log_folder=gone, exchange=gone)
+    with pytest.raises(domain.Environment):
+        world.own()
+
+
+# --- The same folder over a mount of its own (Linux) --------------------------------------------
+
+only_linux = pytest.mark.skipif(sys.platform == "win32", reason="Einhängetabelle nur unter Linux")
+
+
+class Mounted(World):
+    """The memory under a mount of its own beside the volume. Nobody can mount without being root:
+    the table is posed, and `show` puts what the memory holds to its place in the volume."""
+
+    def __init__(self, root: Path, source: dict, monkeypatch, *table: str) -> None:
+        root = Path(os.path.realpath(root))
+        super().__init__(root, source, NAME)
+        self.place = self.memory
+        self.memory = root / "own"
+        self.memory.mkdir()
+        self.location.config_change({"machine": {"memory": str(self.memory)}})
+        lines = ["259:2 / / ext4 /dev/sda1", *table]
+        fields = (line.split(" ") for line in lines)
+        text = "".join(f"1 1 {d} {r} {p} rw - {k} {s} rw\n" for d, r, p, k, s in fields)
+        text = text.format(volume=self.volume, own=self.memory, name=NAME)
+        self.tables = 0
+
+        def mounts() -> str:
+            self.tables += 1
+            return text
+
+        monkeypatch.setattr(access_rights, "mounts", mounts)
+
+    def show(self) -> None:
+        shutil.copytree(self.memory, self.place, dirs_exist_ok=True)
+
+
+TABLES = {
+    "only the memory": [
+        "0:63 / {volume} cifs //srv/Files",
+        "0:64 /{name} {own} cifs //srv/Files/{name}",
+    ],
+    "the share twice": [
+        "0:63 /Area {volume} cifs //srv/Files",
+        "0:64 /Area/{name} {own} cifs //srv/Files",
+    ],
+    "bind mount": ["259:2 {volume}/{name} {own} ext4 /dev/sda1"],
+    "nfs": ["0:63 / {volume} nfs4 srv:/f", "0:63 / {own} nfs4 srv:/f/{name}"],
+}
+
+
+@only_linux
+@pytest.mark.parametrize("table", TABLES.values(), ids=TABLES)
+@pytest.mark.parametrize(
+    "source", [{**CASES, "without_number": "as_case"}, TEXTS], ids=["cases", "only text"]
+)
+def test_memory_over_its_own_mount_is_never_read_in(
+    tmp_path, fake_clock, monkeypatch, source, table
+):
+    world = Mounted(tmp_path, source, monkeypatch, *table)
+    for night in range(4):
+        world.show()
+        assert bool(world.sweep().was_read) is (night == 0)
+        fake_clock.before_places(timedelta(days=1))
+        assert world.read_files() == READ
+    assert send.blocked(world.round, world.place / "Seite.md")
+
+
+@only_linux
+def test_memory_on_another_share_locks_nothing(tmp_path, fake_clock, monkeypatch):
+    table = ["0:63 / {volume} cifs //srv/Files", "0:64 /{name} {own} cifs //srv/Other/{name}"]
+    world = Mounted(tmp_path, TEXTS, monkeypatch, *table)
+    world.file(f"{NAME}/Echt.txt")
+    world.sweep()
+    assert world.own() == []
+    assert world.read_files() == {*READ, f"{NAME}/Echt.txt"}
+
+
+@only_linux
+def test_the_mount_table_is_asked_once_per_round(tmp_path, monkeypatch):
+    world = Mounted(tmp_path, TEXTS, monkeypatch, *TABLES["only the memory"])
+    round_ = world.round
+    own_folders.own(round_, world.kind, world.volume)
+    asked = world.tables
+    assert asked
+    for _ in range(50):
+        assert own_folders.own(round_, world.kind, world.volume)
+    assert world.tables == asked
+
+
+@only_linux
+def test_permissions_check_sees_the_memory_of_another_area_over_its_own_mount(
+    tmp_path, monkeypatch
+):
+    other = Mounted(tmp_path / "two", TEXTS, monkeypatch, *TABLES["only the memory"])
+    (tmp_path / "one").mkdir()
+    one = World(tmp_path / "one", TEXTS, NAME)
+    volumes = [{"type": "Allgemein", "path": str(other.volume)}]
+    one.location.config_change({"machine": {"volumes": volumes}})
+    found = _violations(one.location.config, other.location.config)
+    assert [reason for reason in found if str(other.memory) in reason]
 
 
 # --- The same folder under another name ---------------------------------------------------------

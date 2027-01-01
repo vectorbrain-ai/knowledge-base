@@ -484,6 +484,181 @@ def test_a_mount_line_that_is_not_understood_leaves_it_open(line: str) -> None:
     assert access_rights.file_system(f"{MOUNTS}{line}\n", "/home") is None
 
 
+def mounted(*lines: str) -> str:
+    """A mount table: each line as `device root point kind source`."""
+    fields = (line.split(" ") for line in ("259:2 / / ext4 /dev/sda1", *lines))
+    return "".join(f"1 1 {d} {r} {p} rw shared:1 - {k} {s} rw\n" for d, r, p, k, s in fields)
+
+
+SHARED = "0:63 / /mnt/share cifs //srv/Files"
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        # The memory alone, mounted for itself: where the path below the share stands.
+        ([SHARED, "0:64 /Memory /mnt/own cifs //srv/Files/Memory"], "Memory"),
+        ([SHARED, "0:64 / /mnt/own cifs //srv/Files/Memory"], "Memory"),
+        ([SHARED, "0:64 /Memory /mnt/own cifs //srv/Files"], "Memory"),
+        ([SHARED, "0:64 /A/Memory /mnt/own cifs //srv/Files/A/Memory/"], "A/Memory"),
+        # Mounted with equal options both are one file system, with the source of the first one.
+        ([SHARED, "0:63 /Memory /mnt/own cifs //srv/Files"], "Memory"),
+        (
+            [
+                "0:63 / /mnt/share cifs //srv/Files/Memory",
+                "0:63 /Memory /mnt/own cifs //srv/Files/Memory",
+            ],
+            "Memory",
+        ),
+        (
+            [
+                "0:63 / /mnt/share cifs //srv/Files/Memory",
+                "0:63 /Memory /mnt/else cifs //srv/Files/Memory",
+                "0:64 /Memory /mnt/own cifs //srv/Files/Memory",
+            ],
+            "Memory",
+        ),
+        # The volume is itself a folder of the share.
+        (
+            [
+                "0:63 /Area /mnt/share cifs //srv/Files/Area",
+                "0:64 /Area/Memory /mnt/own cifs //srv/Files/Area/Memory",
+            ],
+            "Memory",
+        ),
+        (
+            [
+                "0:63 / /mnt/share cifs //srv/Files/Area",
+                "0:64 /Area/Memory /mnt/own cifs //srv/Files/Area/Memory",
+            ],
+            "Memory",
+        ),
+        # Spellings: case of a share, masked characters, umlauts in both Unicode forms.
+        ([SHARED, "0:64 / /mnt/own smb3 //SRV/files/Memory"], "Memory"),
+        ([SHARED, r"0:64 / /mnt/own cifs //srv/Files/My\040Memory"], "My Memory"),
+        ([SHARED, r"0:64 / /mnt/own cifs \134\134srv\134Files\134Memory"], "Memory"),
+        ([SHARED, "0:64 / /mnt/own cifs //srv/Files/Gedächtnis"], "Gedächtnis"),
+        (
+            [
+                "0:63 / /mnt/share cifs //srv/Files/Büro",
+                "0:64 / /mnt/own cifs //srv/Files/Bu\u0308ro/Memory",
+            ],
+            "Memory",
+        ),
+        # Automatic mounts below the real ones; the last one counts.
+        (
+            [
+                "0:50 / /mnt/share autofs systemd-1",
+                SHARED,
+                "0:51 / /mnt/own autofs systemd-1",
+                "0:64 / /mnt/own cifs //srv/Files/Memory",
+            ],
+            "Memory",
+        ),
+        # NFS never shows a root, not even if both are one file system.
+        (
+            ["0:63 / /mnt/share nfs4 srv:/files", "0:63 / /mnt/own nfs4 srv:/files/Memory"],
+            "Memory",
+        ),
+        # Bind mounts.
+        (["259:2 /mnt/share/Memory /mnt/own ext4 /dev/sda1"], "Memory"),
+        (["8:1 /a /mnt/share xfs /dev/sdb1", "8:1 /a/b/c /mnt/own xfs /dev/sdb1"], "b/c"),
+        # The same folder.
+        ([SHARED, "0:64 / /mnt/own cifs //srv/Files"], ""),
+    ],
+)
+def test_path_below_another_mount(lines: list[str], expected: str) -> None:
+    table = mounted(*lines)
+    assert access_rights.path_below(table, "/mnt/share", "/mnt/own") == expected
+    deeper = f"{expected}/x y" if expected else "x y"
+    assert access_rights.path_below(table, "/mnt/share", "/mnt/own/x y") == deeper
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [SHARED, "0:64 /Memory /mnt/own cifs //srv/Other/Memory"],
+        [SHARED, "0:64 /Memory /mnt/own cifs //other/Files/Memory"],
+        [
+            "0:63 /Area /mnt/share cifs //srv/Files/Area",
+            "0:64 /Area2 /mnt/own cifs //srv/Files/Area2",
+        ],
+        ["0:63 /Area /mnt/share cifs //srv/Files/Area", "0:64 / /mnt/own cifs //srv/Files"],
+        # Whose path the source names cannot be told: an earlier mount of the same file system.
+        [
+            "0:63 /Area /mnt/share cifs //srv/Files/Gone",
+            "0:64 / /mnt/own cifs //srv/Files/Gone/Area/M",
+        ],
+        [SHARED, "0:64 / /mnt/own cifs //srv"],
+        [SHARED, "0:64 / /mnt/own nfs4 srv:/Files/Memory"],
+        ["0:63 / /mnt/share nfs4 srv:/files", "0:63 / /mnt/own nfs4 srv:/files2/Memory"],
+        ["0:63 / /mnt/share nfs4 srv:/files", "0:64 / /mnt/own nfs4 other:/files/Memory"],
+        ["0:63 / /mnt/share tmpfs tmpfs", "0:64 / /mnt/own tmpfs tmpfs"],
+        ["0:63 / /mnt/share fuse.x x", "0:64 /Memory /mnt/own fuse.x x"],
+        ["0:63 / /mnt/share autofs systemd-1", "0:64 / /mnt/own autofs systemd-1"],
+        ["8:1 / /mnt/share ext4 /dev/sdb1", "8:2 /Memory /mnt/own ext4 /dev/sdb2"],
+        ["8:1 /A /mnt/share ext4 /dev/sdb1", "8:1 /a/Memory /mnt/own ext4 /dev/sdb1"],
+        [],
+    ],
+)
+def test_another_origin_is_not_below(lines: list[str]) -> None:
+    assert access_rights.path_below(mounted(*lines), "/mnt/share", "/mnt/own") is None
+
+
+@pytest.mark.parametrize("line", ["51 43", "51 43 0:71 / /mnt/a rw", "- cifs x rw"])
+def test_a_line_that_is_not_understood_leaves_the_path_open(line: str) -> None:
+    table = mounted(SHARED, "0:64 / /mnt/own cifs //srv/Files/Memory")
+    assert access_rights.path_below(f"{table}{line}\n", "/mnt/share", "/mnt/own") is None
+    assert access_rights.path_below("", "/mnt/share", "/mnt/own") is None
+
+
+def test_under_windows_the_mount_table_is_not_asked(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(access_rights, "WINDOWS", True)
+    monkeypatch.setattr(access_rights, "mounts", lambda: pytest.fail("asked"))
+    assert access_rights.path_by_mount(tmp_path, tmp_path / "a") is None
+
+
+@only_linux
+def test_without_a_readable_mount_table_the_path_is_open(monkeypatch, tmp_path: Path) -> None:
+    def refused() -> str:
+        raise PermissionError
+
+    monkeypatch.setattr(access_rights, "mounts", refused)
+    assert access_rights.path_by_mount(tmp_path, tmp_path / "a") is None
+
+
+@only_linux
+def test_place_covered_by_another_mount_is_not_the_folder(monkeypatch, tmp_path: Path) -> None:
+    share, own = (Path(os.path.realpath(tmp_path)) / name for name in ("share", "own"))
+    lines = [f"0:63 / {share} cifs //srv/F", f"0:64 / {own} cifs //srv/F/M"]
+    monkeypatch.setattr(access_rights, "mounts", lambda: mounted(*lines))
+    assert access_rights.path_by_mount(share, own) == "M"
+    lines.append(f"0:65 / {share}/M tmpfs tmpfs")
+    assert access_rights.path_by_mount(share, own) is None
+
+
+@only_linux
+def test_a_folder_is_entered_before_the_table_is_read(monkeypatch, tmp_path: Path) -> None:
+    """An automatic mount shows only `autofs` until somebody steps in."""
+    share, own = (Path(os.path.realpath(tmp_path)) / name for name in ("share", "own"))
+    lines = {
+        share: f"0:63 / {share} cifs //srv/F",
+        own: f"0:64 / {own} cifs //srv/F/M",
+    }
+    entered: set[str] = set()
+    real = os.path.isdir
+    monkeypatch.setattr(os.path, "isdir", lambda path: entered.add(str(path)) or real(path))
+
+    def table() -> str:
+        return mounted(
+            *(f"0:5{n} / {p} autofs systemd-1" for n, p in enumerate(lines)),
+            *(line for p, line in lines.items() if f"{p}/." in entered),
+        )
+
+    monkeypatch.setattr(access_rights, "mounts", table)
+    assert access_rights.path_by_mount(share, own) == "M"
+
+
 def test_without_a_mount_the_file_system_is_unknown() -> None:
     assert access_rights.file_system("", "/home") is None
 

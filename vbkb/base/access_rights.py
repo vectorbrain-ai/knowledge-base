@@ -33,7 +33,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from vbkb.base import files, log, processes
+from vbkb.base import files, log, processes, rel_path_text
 
 WINDOWS = os.name == "nt"
 OTHER = "other"
@@ -62,6 +62,7 @@ _EVERYTHING_BELOW = _FILES_INHERIT | _FOLDERS_INHERIT
 _LISTS = 0x1 | 0x80000000 | 0x10000000
 
 _SHARES = frozenset({"cifs", "smb3"})
+_NFS = frozenset({"nfs", "nfs4"})
 _LOCAL = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs", "bcachefs", "tmpfs"})
 # Local too, but the mode does not tell everything: good for writing, not for the readers. ZFS may
 # carry NFSv4 lists, the others have no owner of their own.
@@ -236,6 +237,25 @@ def mount_kind(folder: Path) -> str | None:
         return None
 
 
+def path_by_mount(outer: Path, folder: Path) -> str | None:
+    """Under Linux the path of `folder` from `outer` if both lead to the same origin over different
+    mounts, which no comparison of the folders above shows; empty if they are the same folder.
+    `None` if it lies elsewhere, if the mount table does not tell, and under Windows."""
+    if WINDOWS:
+        return None
+    try:
+        root, place = _entered(outer), _entered(folder)
+        rel_path = path_below(mounts(), root, place)
+        if rel_path:
+            # Another mount may cover the place in `outer`; then something else lies there.
+            seen = _entered(Path(root, rel_path))
+            if path_below(mounts(), seen, place) != "":
+                return None
+        return rel_path
+    except (OSError, ValueError):
+        return None
+
+
 def closed_above(folder: Path) -> Path | None:
     """Under Linux the nearest folder above that does not let everyone pass: then the rights of the
     folder itself do not tell who gets there. Under Windows nobody is stopped above by default, and
@@ -361,23 +381,111 @@ def mounts() -> str:
     return os.fsdecode(Path("/proc/self/mountinfo").read_bytes())
 
 
-def file_system(table: str, path: str) -> str | None:
-    """The kind of the file system on which the absolute path lies. The deepest mount point counts,
-    and of several at the same place the last one, which covers the others. `None` if there is none
-    or a line is not understood."""
-    found, depth = None, -1
+@dataclass(frozen=True)
+class _Mount:
+    """A line of the mount table: `root` is the folder of the file system that is mounted at
+    `point`, `source` what was mounted."""
+
+    device: str
+    root: str
+    point: str
+    kind: str
+    source: str
+
+
+def _mounts_of(table: str) -> list[_Mount] | None:
+    """The lines of the mount table; `None` if one is not understood."""
+    found = []
     for line in table.split("\n"):  # `splitlines` would also cut at characters of a name.
         if not line:
             continue
-        mount, separator, source = line.partition(" - ")
+        mount, separator, origin = line.partition(" - ")
         fields = mount.split(" ")
         if not separator or len(fields) < 6:
             return None
-        point = re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), fields[4])
-        inside = path == point or path.startswith(point.rstrip("/") + "/")
-        if inside and len(point) >= depth:
-            found, depth = source.split(" ")[0], len(point)
+        kind, source = (*origin.split(" "), "")[:2]
+        root, point, source = (
+            re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), text)
+            for text in (fields[3], fields[4], source)
+        )
+        found.append(_Mount(fields[2], root, point, kind, source))
     return found
+
+
+def _mount_of(mounts_: Iterable[_Mount], path: str) -> _Mount | None:
+    """The mount on which the absolute path lies. The deepest mount point counts, and of several at
+    the same place the last one, which covers the others."""
+    found = None
+    for one in mounts_:
+        inside = path == one.point or path.startswith(one.point.rstrip("/") + "/")
+        if inside and (found is None or len(one.point) >= len(found.point)):
+            found = one
+    return found
+
+
+def file_system(table: str, path: str) -> str | None:
+    """The kind of the file system on which the absolute path lies. `None` if there is none or a
+    line is not understood."""
+    found = _mount_of(_mounts_of(table) or (), path)
+    return found.kind if found else None
+
+
+def path_below(table: str, outer: str, folder: str) -> str | None:
+    """The path of `folder` from `outer`, both absolute, by what the mount table says about their
+    origin; empty if both are the same folder, `None` if it lies elsewhere or is not known."""
+    mounts_ = _mounts_of(table) or []
+    above, below = _mount_of(mounts_, outer), _mount_of(mounts_, folder)
+    if above is None or below is None:
+        return None
+    roots, places = _origins(mounts_, above, outer), _origins(mounts_, below, folder)
+    for origin, root in roots.items():
+        if origin in places:
+            place = places[origin]
+            inside = _begins_with(place, root, exact=above.kind not in _SHARES)
+            return "/".join(place[len(root) :]) if inside else None
+    return None
+
+
+def _origins(mounts_: Iterable[_Mount], mount: _Mount, path: str) -> dict[str, tuple[str, ...]]:
+    """Where the path on this mount really lies: the folders from the top of its file system, and
+    for a network drive also those from its share or server, because the same share mounted twice
+    can be two file systems."""
+    root, inside = _names(mount.root), _names(path[len(mount.point) :])
+    if mount.kind in _NFS:  # shows `/` as root whatever is mounted; the source is complete
+        server, separator, export = mount.source.partition(":/")
+        origin = f"{mount.kind} {server.lower()}"
+        return {origin: (*_names(export), *root, *inside)} if separator else {}
+    found = {mount.device: (*root, *inside)}
+    if mount.kind in _SHARES:
+        server, share, *rest = (*_names(mount.source.replace("\\", "/")), "", "")
+        below = tuple(name for name in rest if name)
+        # Usually the root names the folder below the share as well. If no mount of this file system
+        # does, the root counts from that folder; with a root of its own besides, the source may be
+        # that of an earlier mount, and nobody knows.
+        if below and not any(
+            _begins_with(_names(one.root), below, exact=False)
+            for one in mounts_
+            if one.device == mount.device
+        ):
+            if root:
+                return found
+            root = below
+        if share:
+            found[f"//{rel_path_text.comparable(f'{server}/{share}')}"] = (*root, *inside)
+    return found
+
+
+def _names(path: str) -> tuple[str, ...]:
+    return tuple(name for name in path.split("/") if name)
+
+
+def _begins_with(names: tuple[str, ...], first: tuple[str, ...], *, exact: bool) -> bool:
+    """Whether the path leads through the folder `first`; on a share (not `exact`) neither case nor
+    Unicode form counts."""
+    start = names[: len(first)]
+    if exact:
+        return start == first
+    return rel_path_text.comparable_all(start) == rel_path_text.comparable_all(first)
 
 
 def of_mode(mode: int, uid: int, gid: int, *, own_uid: int) -> Rights:
@@ -401,10 +509,16 @@ def of_mode(mode: int, uid: int, gid: int, *, own_uid: int) -> Rights:
 
 def _mounted(folder: Path) -> tuple[str, str | None]:
     """The real path of the folder and the kind of its file system."""
-    path = os.path.realpath(folder)
-    # An automatic mount is only there after a step into the folder, not after asking for it.
-    os.path.isdir(os.path.join(path, "."))
+    path = _entered(folder)
     return path, file_system(mounts(), path)
+
+
+def _entered(folder: Path) -> str:
+    """The real path of the folder, after a step into it: an automatic mount is only there after
+    that, not after asking for it."""
+    path = os.path.realpath(folder)
+    os.path.isdir(os.path.join(path, "."))
+    return path
 
 
 def _linux_rights(folder: Path, *, inside: bool = False) -> Rights | None:

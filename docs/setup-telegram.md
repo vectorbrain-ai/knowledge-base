@@ -128,7 +128,7 @@ With `mobile_upload` switched on, released senders can send a document or photo 
    | `mobile_upload.file_type` | pdf, doc, docx, xls, xlsx, ppt, pptx, jpg, … (see `vbkb/addons/mobile_upload/config_reference.json`) | Accepted extensions, without dot. Office with macros and executables are never accepted even if listed; ZIP is stored but never unpacked. No virus check. |
    | `mobile_upload.max_mb` | 50 | Largest file |
    | `mobile_upload.per_day` | 50 | Uploads per identifier, channel and calendar day (0: nothing is filed) |
-   | `mobile_upload.blocked_folders` | `true` | On: files may also go into folders that are blocked or excluded from reading in (the folder directory does not list them). Off: nothing is stored there; the sender is told that the folder does not exist, and only the log names the reason. |
+   | `mobile_upload.blocked_folders` | `true` | On: files may also go into folders that are blocked or excluded from reading in (the folder directory does not list them). Off: nothing is stored there; the sender is told that the folder does not exist, and only the log names the reason. The program's own folders, such as the memory, are never a target, whatever this says. |
    | `mobile_upload.locked` | `[]` | Identifiers whose attachments are never filed |
 
    **Leave the folder directory on: `features.folder_directory.enabled` = `true`** (default on). The AI picks the target from `_Folder_Directory.txt` in the memory, and only this switch writes that file. Without it every file comes back as *not filed*. A folder is never created, an existing file is never overwritten.

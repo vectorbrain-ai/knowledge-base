@@ -834,6 +834,147 @@ def test_a_long_text_without_spaces_is_compared_quickly():
     assert time.perf_counter() - beginning < 2
 
 
+# --- The program's own folders ----------------------------------------------------------------
+
+MEMORY = "_Gedaechtnis"
+
+
+def memory_in_volume(world, *, may: bool | None = None, **machine: str) -> Path:
+    """The memory with the dossier and the inbox, in the volume that is read in."""
+    memory = world.folder(MEMORY)
+    for name in ("Projekt/1001", "_Requests"):
+        (memory / name).mkdir(parents=True)
+    change = {"machine": {"memory": str(memory), "exchange": str(memory / "_Requests"), **machine}}
+    if may is not None:
+        change["mobile_upload"] = {"blocked_folders": may}
+    world.a_places(change)
+    return memory
+
+
+def link(at: Path, to: Path) -> None:
+    """A link to a folder, under Windows a junction (needs no right)."""
+    if os.name == "nt":
+        importlib.import_module("_winapi").CreateJunction(str(to), str(at))
+    else:
+        at.symlink_to(to, target_is_directory=True)
+
+
+def refused_as_blocked(world) -> bool:
+    """Nothing stored anywhere, the answer for a missing folder, the reason only in the log."""
+    (line,) = world.lines("TARGET REFUSED")
+    missing = "gibt es in keinem Laufwerk" in world.answer()
+    return missing and line.endswith(": blocked") and world.files() == [] and not world.storage()
+
+
+@pytest.mark.parametrize("may", [None, True, False])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "{memory}/Projekt/1001",
+        f"{MEMORY}/Projekt/1001",
+        f"{MEMORY}/_Requests",
+        MEMORY,
+        f"Projekt/{MEMORY}/Projekt/1001",
+    ],
+)
+def test_the_memory_is_never_a_target(world, target, may):
+    """Whatever the switch says: what lies there is missing in the case and never read in."""
+    memory = memory_in_volume(world, may=may)
+    world.folder("1001")
+    world.message(world.attachment("foto.pdf"))
+    world.ai(target.format(memory=memory))
+    world.run()
+    assert refused_as_blocked(world)
+
+
+@pytest.mark.parametrize("may", [True, False])
+@pytest.mark.parametrize("name", ["work_dir", "log_folder", "exchange"])
+def test_work_log_and_inbox_are_never_a_target(world, name, may):
+    own = world.folder("Eigenes/Unten").parent
+    change = {"machine": {name: str(own)}, "mobile_upload": {"blocked_folders": may}}
+    world.a_places(change)
+    round_ = world.round()
+    volume = world.locations.volume("Projekt")
+    for way in ("Eigenes", "Eigenes/Unten"):
+        hits, barred = intake._hits(round_, [way], intake.send.volumes(round_))
+        assert hits == [] and barred.ways == [str(volume / way)]
+
+
+@pytest.mark.parametrize("may", [True, False])
+def test_the_memory_under_another_name_is_never_a_target(world, may):
+    memory = memory_in_volume(world, may=may)
+    link(world.locations.volume("Projekt") / "Anders", memory)
+    world.message(world.attachment("foto.pdf"))
+    world.ai("Anders/Projekt/1001")
+    world.run()
+    assert refused_as_blocked(world)
+
+
+@pytest.mark.parametrize("may", [True, False])
+def test_a_volume_in_the_memory_is_never_a_target(world, may):
+    """`vbkb check` reports it; until then the folder is still the memory."""
+    world.folder()
+    memory = world.locations.volume("Projekt").parent
+    world.a_places({"machine": {"memory": str(memory)}, "mobile_upload": {"blocked_folders": may}})
+    world.message(world.attachment("foto.pdf"))
+    world.ai(TARGET)
+    world.run()
+    assert refused_as_blocked(world)
+
+
+@pytest.mark.parametrize("may", [True, False])
+@pytest.mark.parametrize("target", ["Projekt/1001", "1001"])
+def test_the_way_from_the_memory_leads_into_the_case(world, target, may):
+    memory_in_volume(world, may=may)
+    folder = world.folder("1001")
+    world.message(world.attachment("foto.pdf"))
+    world.ai(target)
+    world.run()
+    assert world.files() == ["1001/foto.pdf"]
+    assert str(folder / "foto.pdf") in world.answer()
+
+
+def test_a_folder_blocked_by_a_person_stays_a_target_next_to_the_memory(world):
+    memory_in_volume(world)
+    folder = blocked_folder(world)
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    world.run()
+    assert (folder / "vertrag.pdf").read_bytes() == PDF
+
+
+@pytest.mark.parametrize("may", [True, False])
+def test_unknown_whether_it_is_the_memory_lets_the_message_wait(world, tmp_path, may):
+    """The server of the memory does not answer: the target may be the memory under another name."""
+    world.folder()
+    gone = {"machine": {"memory": str(tmp_path / "gone" / "memory")}}
+    world.a_places({**gone, "mobile_upload": {"blocked_folders": may}})
+    world.message(world.attachment("vertrag.pdf"))
+    world.ai(TARGET)
+    balance = world.run()
+    assert balance.abort and balance.mark == "10"
+    assert world.channel.sent == [] and world.files() == []
+
+
+@pytest.mark.parametrize("may", [True, False])
+def test_a_target_that_becomes_the_memory_before_storing_is_refused(world, monkeypatch, may):
+    memory = memory_in_volume(world, may=may)
+    folder = world.folder("1001")
+    from_file = checksum.from_file
+
+    def swapped(file):
+        folder.rmdir()
+        link(folder, memory / "Projekt" / "1001")
+        return from_file(file)
+
+    world.message(world.attachment("foto.pdf"))
+    world.ai("1001")
+    with monkeypatch.context() as during:
+        during.setattr(intake.checksum, "from_file", swapped)
+        world.run()
+    assert refused_as_blocked(world)
+
+
 # --- Blocked folders --------------------------------------------------------------------------
 
 

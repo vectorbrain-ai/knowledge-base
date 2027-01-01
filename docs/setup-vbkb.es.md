@@ -601,6 +601,13 @@ Para la lectura, indica el recurso compartido entero. vbkb se salta por sí solo
 Funciona igual con tres abogados que no deben ver los expedientes de los demás: cada uno tiene su propia carpeta
 principal, y en ella está su memoria.
 
+- **Si la carpeta de la memoria tiene además un recurso compartido propio**, indícala en vbkb igualmente a través del
+  recurso compartido que se lee (en el ejemplo, la carpeta «Memoria» dentro de «Contabilidad»). A través de su propio
+  recurso compartido, vbkb no la reconoce y se lee a sí mismo. Si no hay otra manera, pon la carpeta en «Carpetas
+  bloqueadas».
+- **Si los documentos están en un NAS con papelera** en el recurso compartido (`#recycle`, `@Recycle`), pon esa carpeta
+  en «Carpetas excluidas». Si no, vbkb vuelve a leer los archivos borrados.
+
 **Oculta la carpeta de la memoria** (Windows: Propiedades, «Oculto», solo para esta carpeta), para que nadie la borre
 o la mueva sin querer. No es una protección: quien puede abrir el recurso compartido puede seguir abriéndola.
 
@@ -736,6 +743,7 @@ también de ahí.
 
 Si el personal puede guardar archivos desde fuera, desactiva en la memoria de todos «Guardar en carpetas bloqueadas»
 (`mobile_upload.blocked_folders`). Si no, también se podrá hacer en un área que esté bloqueada allí.
+En su propia memoria, vbkb nunca guarda nada desde fuera, esté como esté el interruptor.
 
 ### En funcionamiento
 
@@ -1207,5 +1215,7 @@ reinicio); la ruta de la fuente de datos es entonces `/mnt/projects`.
 - `iocharset=utf8` mantiene intactas las diéresis y otros caracteres especiales en los nombres de
   archivo.
 - **Memoria en el servidor:** una línea propia solo para esa carpeta, sin `ro` y con un punto de montaje
-  propio. Allí el usuario necesita permiso de escritura.
+  propio. Allí el usuario necesita permiso de escritura. Si la carpeta está en el recurso compartido que se lee,
+  escribe el servidor igual en las dos líneas, no una vez el nombre y otra la dirección IP: así reconoce vbkb su
+  memoria y la deja fuera de la lectura.
 - **Comprobación de permisos:** necesita el programa `getcifsacl` (paquete `cifs-utils`).

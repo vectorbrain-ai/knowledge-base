@@ -170,17 +170,22 @@ def rel_path_read(text: str) -> tuple[str, str]:
     return rel_path, wording.text(f"questions.reason.{code}") if code else ""
 
 
-def blocked(round_: Any, path: Path) -> bool:
+def blocked(round_: Any, path: Path, *, own_only: bool = False) -> bool:
     """Whether reading in leaves out the file `path`, because the company blocked it or it is the
     program's own: a folder above it is on the exclusion list or blocklist of its volume or is an
     own folder (memory, inbox …), or its name is one to ignore. The volume is the deepest one that
     contains the file, as when reading in; if several are the same folder, the blocks of all
     count. The file need not exist, and it is not touched if a block hits its folder. If a volume
-    is not readable: `domain.Environment` (then nobody knows)."""
-    rules = round_.value("storage.sources")
+    is not readable: `domain.Environment` (then nobody knows).
+
+    `own_only`, for whoever wants to store something there: only the own folders count, without the
+    blocks of the company and the names to ignore. Then a volume in an own folder counts too, and
+    if it cannot be told for one of the volumes whether an own folder lies there:
+    `domain.Environment`."""
+    rules = () if own_only else round_.value("storage.sources")
     # Not `volumes`: there each path stands once, but two types may share it with their own blocks.
     all_ = {volume for source in locations.compose(round_).sources for volume in source.volumes}
-    locks = round_.value("storage.blocklist")
+    locks = () if own_only else round_.value("storage.blocklist")
     checkers = []
     by_company = False
     for volume in all_:
@@ -188,8 +193,8 @@ def blocked(round_: Any, path: Path) -> bool:
         # A volume that is gone does not stop the files of the others, unless the company blocked
         # something: then `folders_to` raises below.
         below = path.is_relative_to(volume.path)
-        blocklist = own_folders.blocklist(round_, volume.type, volume.path, sure=below)
-        checker = name_rule.checker(volume.type, volume.path, rules, blocklist)
+        own = own_folders.own(round_, volume.type, volume.path, sure=own_only or below)
+        checker = name_rule.checker(volume.type, volume.path, rules, [*locks, *own])
         if checker is not None:
             checkers.append((volume.path, checker))
     if checkers:
@@ -202,6 +207,12 @@ def blocked(round_: Any, path: Path) -> bool:
                 # A lock by identifier cannot be ruled out if the folder does not show its own.
                 if checker(folder) or (folder.denied and checker.lock_identifiers):
                     return True
+    if own_only:
+        location = locations.compose(round_)
+        places = (location.memory, location.work_dir, location.log_folder, location.inbox)
+        # One that is not entered yet lies nowhere. The same four as `own_folders._folders`.
+        entered = [place for place in places if place.is_absolute()]
+        return any(own_folders.lies_in(path.parent, place) for place in entered)
     return file_store.ignored(path, round_.value("read.ignore_file_names"))
 
 

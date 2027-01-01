@@ -22,14 +22,17 @@ that `accept` returns to the sender. The way:
    volume or its share). All volumes are searched;
    a folder reached over several of them counts once. If it exists in several places, the text of
    the message decides (`_meant`), not the AI, even if the AI names a drive: if the text does not
-   name exactly one of them, nothing is stored, and the answer names the places. With
-   `mobile_upload.blocked_folders` off, a folder blocked for reading in (`send.blocked`) counts as
-   missing, and only the log names the reason; if the message names its place, a free folder of
-   the same name is not taken instead.
+   name exactly one of them, nothing is stored, and the answer names the places. The program's own
+   folders (memory, inbox, work and log folder) are never a target, and with
+   `mobile_upload.blocked_folders` off no folder blocked for reading in (`send.blocked`): such a
+   folder counts as missing, and only the log names the reason; if the message names its place, a
+   free folder of the same name is not taken instead. If it cannot be told whether a folder is an
+   own one: `domain.Environment`, the message waits.
    A folder is never created.
 6. **Store** via `file_store.store` under the name as it came, as an attempt of the add-on type
-   `mobile_upload_storage` (identifier, channel, source, target, checksum). If something is
-   already there, it is never overwritten; if write rights are missing, the answer says so.
+   `mobile_upload_storage` (identifier, channel, source, target, checksum). Right before, it is
+   asked once more whether the folder is blocked. If something is already there, it is never
+   overwritten; if write rights are missing, the answer says so.
 
 Every storage and every rejection goes into the daemon's log with channel and identifier; a
 target that points out of the file store, as a warning.
@@ -281,14 +284,7 @@ def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
     if not hits and not barred.ways:
         hits, barred = _behind_place(message.round, rel_path, all_)
     if barred.ways:
-        _log.warning(
-            wording.LOG_TARGET_REFUSE.format(
-                channel=message.channel,
-                identifier=message.identifier,
-                target=target,
-                reason=wording.LOG_REASON_BLOCKED,
-            )
-        )
+        _log_blocked(message, target)
     drives = [str(volume.path) for volume in all_]
     text = _without_quote(message.text, [str(hit.folder) for hit in hits], drives)
     # A full path to a missing folder is no reason to take one of another drive.
@@ -305,10 +301,27 @@ def _target(message: _Message, raw: str) -> tuple[tuple[Path, Any] | None, str]:
             rel_path=hits[0].folder.relative_to(hits[0].volume.path).as_posix(),
             places=_PLACES.join(str(hit.folder) for hit in hits),
         )
-    return None, wording.text(
+    return None, _folder_missing(rel_path, all_)
+
+
+def _log_blocked(message: _Message, target: str) -> None:
+    _log.warning(
+        wording.LOG_TARGET_REFUSE.format(
+            channel=message.channel,
+            identifier=message.identifier,
+            target=target,
+            reason=wording.LOG_REASON_BLOCKED,
+        )
+    )
+
+
+def _folder_missing(rel_path: str, all_: Sequence[Any]) -> str:
+    """The reason for a missing folder, and for a blocked one: the sender cannot tell them apart."""
+    return wording.text(
         "mobile_upload.reason.folder_missing",
         rel_path=rel_path,
-        locations=_DRIVES.join(drives) or wording.text("mobile_upload.none_volume"),
+        locations=_DRIVES.join(str(volume.path) for volume in all_)
+        or wording.text("mobile_upload.none_volume"),
     )
 
 
@@ -339,7 +352,6 @@ def _hits(round_: Any, rel_paths: Sequence[str], all_: Sequence[Any]) -> tuple[l
     drive also counts from its volume on, under all volumes: the AI must not pick the drive."""
     hits: list[_Hit] = []
     barred = _Hit()
-    may_blocked = round_.value(key.BLOCKED_FOLDERS)
     # Under Windows no name has a colon; it would be a second spelling of a folder.
     ways = [Path(way) for way in rel_paths if os.name != "nt" or ":" not in way]
     for way in ways:  # grows while it runs
@@ -348,7 +360,7 @@ def _hits(round_: Any, rel_paths: Sequence[str], all_: Sequence[Any]) -> tuple[l
                 folder = base / way
                 if not folder.is_relative_to(volume.path):
                     continue
-                if not may_blocked and send.blocked(round_, folder / _ANY_FILE):
+                if _blocked(round_, folder):
                     hit = barred
                 elif file_store.folder_under(volume.path, folder):
                     hit = next((hit for hit in hits if _same(hit.folder, folder)), None)
@@ -363,6 +375,15 @@ def _hits(round_: Any, rel_paths: Sequence[str], all_: Sequence[Any]) -> tuple[l
                 if short.parts and short not in ways:
                     ways.append(short)
     return hits, barred
+
+
+def _blocked(round_: Any, folder: Path) -> bool:
+    """Whether nothing may be stored in the folder: always in the program's own ones, in those
+    blocked for reading in only if the setting says so."""
+    place = folder / _ANY_FILE
+    if send.blocked(round_, place, own_only=True):
+        return True
+    return not round_.value(key.BLOCKED_FOLDERS) and send.blocked(round_, place)
 
 
 def _same(one: Path, other: Path) -> bool:
@@ -472,6 +493,12 @@ def _a(message: _Message, file: Path, target: Path, volume: Any) -> tuple[str, i
             (key.CHECKSUM, total),
         )
     )
+    # Since the choice of the target a link may have changed.
+    if _blocked(message.round, target.parent):
+        _log_blocked(message, str(target.parent))
+        rel_path = target.parent.relative_to(volume.path).as_posix()
+        reason = _folder_missing(rel_path, send.volumes(message.round))
+        return _refuse(message, file, reason), 0
     try:
         with attempt.attempt(
             message.book,

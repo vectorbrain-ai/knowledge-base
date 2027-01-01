@@ -6,10 +6,11 @@ folders count as locked wherever `storage.blocklist` counts, without an entry by
 of `storage.blocklist`. Whoever needs the locks of a volume asks here, never the setting alone.
 
 A folder is recognized by its path and, over the server, also under another name (drive letter,
-share, short name, link). If the server does not answer and the path alone does not show it, nobody
-knows whether the volume holds an own folder: `domain.Environment`, never "none". Only the inbox
-stops nothing: if it is gone, its path alone counts. A typing error there must not stop the program,
-and an inbox that was read in is cleaned up as soon as it is recognized again.
+share, short name, link), under Linux also over a mount of its own, by the mount table. If the
+server does not answer and the path alone does not show it, nobody knows whether the volume holds an
+own folder: `domain.Environment`, never "none". Only the inbox stops nothing: if it is gone, its
+path alone counts. A typing error there must not stop the program, and an inbox that was read in is
+cleaned up as soon as it is recognized again.
 
 The locks carry the path alone, no identifier: that one may also be the identifier of a real folder
 (on another file system, in an old dossier key), whose texts would go. So a junction in the volume
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from vbkb import domain
-from vbkb.base import files, log
+from vbkb.base import access_rights, files, log
 from vbkb.config import locations, settings
 from vbkb.storage import file_store
 
@@ -63,8 +64,7 @@ def own(
     root = Path(root)
     location = locations.compose(round_)
     places: dict[str, None] = {}
-    for folder in _folders(location):
-        is_inbox = folder == location.inbox
+    for folder, is_inbox in _folders(location):
         try:
             if not (is_inbox and _inbox_gone(round_, folder)):
                 places.update(dict.fromkeys(_asked(round_, root, folder)))
@@ -93,17 +93,21 @@ def lies_in(folder: Path, outer: Path) -> bool:
 
 def own_by_path(location: locations.Locations, kind: str, root: Path) -> list[dict[str, Any]]:
     """Like `own`, by the paths alone, without asking the server."""
-    found = (_by_path(Path(root), folder) for folder in _folders(location))
+    found = (_by_path(Path(root), folder) for folder, _ in _folders(location))
     return [{"type": kind, "rel_path": path, "identifier": ""} for path in found if path]
 
 
-def _folders(location: locations.Locations) -> Iterator[Path]:
-    """The own folders; one that is not entered yet lies nowhere. The inbox usually lies in the
-    memory and is left out with it."""
-    for folder in (location.memory, location.work_dir, location.log_folder, location.inbox):
-        in_memory = folder == location.inbox and folder.is_relative_to(location.memory)
-        if folder.is_absolute() and not in_memory:
-            yield folder
+def _folders(location: locations.Locations) -> Iterator[tuple[Path, bool]]:
+    """The own folders and whether it is the inbox; one that is not entered yet lies nowhere. The
+    inbox usually lies in the memory and is left out with it; the others always count. A new own
+    folder also belongs into `send.blocked` (add-on questions)."""
+    for folder in (location.memory, location.work_dir, location.log_folder):
+        if folder.is_absolute():
+            yield folder, False
+    inbox, memory = location.inbox, location.memory
+    in_memory = memory.is_absolute() and _by_path(memory, inbox) is not None
+    if inbox.is_absolute() and not in_memory:
+        yield inbox, True
 
 
 def _of(round_: settings.Settings) -> _Answers:
@@ -147,7 +151,11 @@ def _places(outer: Path, folder: Path) -> Iterator[str]:
             rel_path = here.path.parent.relative_to(outer)
             yield rel_path.as_posix() if rel_path.parts else ""
     if not above:
-        _require_answer(folder)
+        by_mount = access_rights.path_by_mount(outer, folder)
+        if by_mount is None:
+            _require_answer(folder)
+        else:
+            yield by_mount
 
 
 def _require_answer(folder: Path) -> None:

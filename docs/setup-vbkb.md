@@ -574,6 +574,12 @@ Accounting/       the share as it is
 Enter the whole share to be read in. vbkb skips its own memory folder by itself. It works the same way with three
 lawyers who must not see each other's files: each has their own main folder, and their memory lies in it.
 
+- **If the memory folder also has a share of its own**, still enter it in vbkb by way of the share that is read in
+  (in the example the folder "Memory" in "Accounting"). By way of its own share vbkb does not recognize it and
+  reads itself in. If there is no other way, enter the folder under "Blocked folders".
+- **If the documents lie on a NAS with a recycle bin** in the share (`#recycle`, `@Recycle`), enter that folder
+  under "Excluded folders". Otherwise vbkb reads deleted files in again.
+
 **Hide the memory folder** (Windows: Properties, "Hidden", for this folder only), so that nobody deletes or moves it
 by accident. This is no protection: whoever may open the share can still open the folder.
 
@@ -705,6 +711,7 @@ alone decides. So every area needs **a bot, a mailbox, a password file and an al
 
 If employees can file documents from the road, switch off "Store in blocked folders" in the memory for all
 (`mobile_upload.blocked_folders`). Otherwise this is also possible in an area that is blocked there.
+vbkb never files anything from the road in its own memory, whatever the switch says.
 
 ### In operation
 
@@ -1160,5 +1167,7 @@ the path of the data source is then `/mnt/projects`.
   domain.
 - `iocharset=utf8` keeps umlauts and other special characters in file names intact.
 - **Memory on the server:** a line of its own just for this folder, without `ro` and with a mount point of
-  its own. There the user needs write permission.
+  its own. There the user needs write permission. If the folder lies in the share that is read in, write the
+  server the same way in both lines, not once the name and once the IP address: that is how vbkb recognizes its
+  memory and leaves it out when reading in.
 - **Permissions check:** it needs the program `getcifsacl` (package `cifs-utils`).

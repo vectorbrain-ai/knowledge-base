@@ -193,8 +193,8 @@ def _presence(folder: Path) -> bool | None:
 
 def ways(outer: Path, inner: Path) -> list[area_overlap.Way] | None:
     """The ways on which `inner` is reached from `outer`: none if it lies elsewhere, an empty way if
-    both are the same folder; also under another name (drive letter, share, link). `None` if that
-    cannot be told. A symbolic link below `outer` is no way, reading in does not follow it."""
+    both are the same folder; also under another name (drive letter, share, link, mount). `None` if
+    that cannot be told. A symbolic link below `outer` is no way, reading in does not follow it."""
     try:
         found = _split(outer, file_store.folders_to((outer,), inner / _ANY / _ANY))
     except domain.Environment:
@@ -203,6 +203,10 @@ def ways(outer: Path, inner: Path) -> list[area_overlap.Way] | None:
         if by_name or (_presence(outer) is False and _presence(inner)):
             return by_name
         return None
+    if not found:
+        by_mount = access_rights.path_by_mount(outer, inner)
+        if by_mount is not None:
+            return ways(outer, outer / by_mount)
     if not found and _presence(Path(inner.anchor)) is not True:
         return None
     kept: list[area_overlap.Way] = []

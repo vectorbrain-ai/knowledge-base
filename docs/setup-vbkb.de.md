@@ -586,6 +586,13 @@ Zum Einlesen tragen Sie die ganze Freigabe ein. Seinen eigenen Gedächtnisordner
 Genauso geht es bei drei Anwälten, die einander nicht in die Akten sehen dürfen: Jeder hat sein eigenes
 Hauptverzeichnis, und darin liegt sein Gedächtnis.
 
+- **Hat der Gedächtnisordner zusätzlich eine eigene Freigabe**, tragen Sie ihn in vbkb trotzdem über die
+  eingelesene Freigabe ein (im Beispiel der Ordner „Gedächtnis“ in „Buchhaltung“). Über seine eigene Freigabe
+  erkennt vbkb ihn nicht und liest sich selbst mit ein. Geht es nur so, tragen Sie den Ordner unter „Gesperrte
+  Ordner“ ein.
+- **Liegen die Dokumente auf einem NAS mit Papierkorb** in der Freigabe (`#recycle`, `@Recycle`), tragen Sie
+  diesen Ordner unter „Ausgenommene Ordner“ ein. Sonst liest vbkb gelöschte Dateien wieder ein.
+
 **Blenden Sie den Gedächtnisordner aus** (Windows: Eigenschaften, „Versteckt“, nur für diesen Ordner), damit ihn
 niemand versehentlich löscht oder verschiebt. Ein Schutz ist das nicht: Wer auf die Freigabe darf, kann ihn
 weiterhin öffnen.
@@ -726,6 +733,7 @@ jemand die Abteilung, nehmen Sie ihn auch dort heraus.
 
 Können Mitarbeiter von unterwegs Dateien ablegen, schalten Sie im Gedächtnis für alle „Ablage in gesperrte
 Ordner“ aus (`mobile_upload.blocked_folders`). Sonst ist das auch in einem dort gesperrten Bereich möglich.
+In sein eigenes Gedächtnis legt vbkb von unterwegs nie etwas ab, egal wie der Schalter steht.
 
 ### Im Betrieb
 
@@ -1192,5 +1200,7 @@ Neustart); dann ist der Pfad der Datenquelle `/mnt/projects`.
   Ihre Domäne betreut.
 - `iocharset=utf8` hält Umlaute und andere Sonderzeichen in Dateinamen heil.
 - **Gedächtnis auf dem Server:** eine eigene Zeile nur für diesen Ordner, ohne `ro` und mit einem eigenen
-  Einhängepunkt. Dort braucht der Benutzer Schreibrecht.
+  Einhängepunkt. Dort braucht der Benutzer Schreibrecht. Liegt der Ordner in der eingelesenen Freigabe, schreiben
+  Sie den Server in beiden Zeilen gleich, nicht einmal den Namen und einmal die IP-Adresse: Daran erkennt vbkb
+  sein Gedächtnis und lässt es beim Einlesen aus.
 - **Rechteprüfung:** Sie braucht das Programm `getcifsacl` (Paket `cifs-utils`).

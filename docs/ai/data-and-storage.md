@@ -219,7 +219,7 @@ The only module that touches the company's file store. Read-only except `store` 
 
 Rule: unreachable/unreadable raises `domain.Environment` — never a shorter or empty list, so nothing disappears silently. Times are local, truncated to the second (`_time`, also handles pre-1970 on Windows). The callers decide what is a case; this module knows no naming rule.
 
-`storage/own_folders.py` gives the locks of a volume: `blocklist(round_, type, root)` = `storage.blocklist` plus the program's own folders on this volume, `own(…)` only the latter. Whoever asks `name_rule.checker` takes the locks from here. Per volume, not per round: the checker compares by type only, so one list for all volumes would also lock a folder of the same name on another volume.
+`storage/own_folders.py` gives the locks of a volume: `blocklist(round_, type, root)` = `storage.blocklist` plus the program's own folders on this volume, `own(…)` only the latter. Whoever asks `name_rule.checker` takes the locks from here. Per volume, not per round: the checker compares by type only, so one list for all volumes would also lock a folder of the same name on another volume. Under Linux `access_rights.path_by_mount` finds an own folder that is reached over another mount than the volume.
 
 ## 7. Base layer (`vbkb/base/`)
 
@@ -235,7 +235,7 @@ Rule: unreachable/unreadable raises `domain.Environment` — never a shorter or 
 | `text_form.py` | Forms of a text for comparing: `normal` (lowercase, umlauts resolved, only letters and digits), `words` (the same, words kept apart), `amount_normal` (amount as a number with two decimals). Stored fingerprints depend on the exact results: a change makes the AI work on every dossier again. |
 | `variables.py` | `%NAME%` expansion in config texts (`$NAME` never). |
 | `processes.py` | Foreign programs with deadline over the whole process tree, detached start, keep-awake (`awake_held`), whether waking is set up (`wake_set_up`) and whether the machine is also held in the pauses of continuous operation (`held_in_continuous_operation`); see [service.md](service.md). |
-| `access_rights.py` | Who may open a folder, read only: `rights` (Windows access list, `getcifsacl` on a share under Linux, else the mode), `may_write`, `obstacle` (why there is no answer), `closed_above`, `covered`; see [reconcile.md](reconcile.md#permissions-check). |
+| `access_rights.py` | Who may open a folder, read only: `rights` (Windows access list, `getcifsacl` on a share under Linux, else the mode), `may_write`, `obstacle` (why there is no answer), `closed_above`, `covered`; also the path of a folder below another one over different mounts (`path_by_mount`, Linux); see [reconcile.md](reconcile.md#permissions-check). |
 | `catalog.py` | Display-text catalogs: one language file `<code>.py` with `TEXTS` per language in a package; installation languages = core language files in `vbkb.render.wording` (`CORE`: `de`, `en`, `en_gb`, `es`; code = `xx` or `xx_yy`); `use(language)` is the only state, default `en`; `Catalog` (`of_package`, `text`, `keys`, `has`) per part (core, each add-on, connector, calculator); missing key = `KeyError`, no fallback. |
 
 ### OS-specific parts behind `WINDOWS`

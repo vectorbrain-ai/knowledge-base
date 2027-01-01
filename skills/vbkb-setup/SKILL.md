@@ -66,8 +66,8 @@ Otherwise propose a free letter and, with the person's yes, connect it:
 
 Then go on with the letter. This holds for every place in this skill, also for the config of vbkb
 on the scan machine (`machine.memory`, `machine.volumes`): the program hands the memory to its own
-AI sessions, so a `\\server\share` path there fails the same way. Network drives have no recycle
-bin.
+AI sessions, so a `\\server\share` path there fails the same way. Windows puts nothing that is
+deleted on a network drive into its recycle bin; a NAS may keep one of its own in the share (step 5).
 
 **At every start of this skill**, also after "continue with the setup", first look for
 `setup.json` silently (the vbkb block in your rules, then the places above). On a computer that
@@ -162,6 +162,9 @@ Go through it in this order, one question per message, each point explained in o
    folder). Say that it is a **new, empty folder of the administrator's choice**; vbkb fills it.
    Proposal: `<parent>/memory` next to the code folder, or a folder on a share the workstations
    reach. It may lie in a share that is read in, vbkb skips its own memory; then recommend hiding it.
+   It is recognized only by way of that share: if the folder also has a share of its own, do not use that
+   one; if there is no other way, lock the folder (step 5). Linux with a mount of its own for the memory:
+   the same server name in both lines of `/etc/fstab`, not once the name and once the IP address.
 3. **Local folders of the scan machine:** `machine.work_dir`, `machine.log_folder`,
    `machine.secrets_file`: on this computer, not on the network, not in the memory, not in the
    code folder. Propose folders next to the code folder (`<parent>\work`, `<parent>\logs`,
@@ -183,7 +186,9 @@ Go through it in this order, one question per message, each point explained in o
 5. **Locks:** which folders must never be read (personnel, payroll, private)? If a whole disk is
    given (`D:\`), propose `System Volume Information` and `$RECYCLE.BIN` too, as far as they exist
    (hidden: `Test-Path 'D:\$RECYCLE.BIN'`): they are not readable, and the verdict of the structure
-   check would always be "not checkable". Written in step 6: per source `exclude` (paths from the
+   check would always be "not checkable". If the documents lie on a NAS, ask whether the share has a
+   recycle bin (`#recycle`, `@Recycle`) and propose it too: otherwise deleted files are read in again.
+   Written in step 6: per source `exclude` (paths from the
    root of the volume, `*` one folder, `**` any depth), and for single folders that must stay locked
    even after renaming `storage.blocklist` with `identifier`
    (`uv run --no-project python -c "import os,sys;print(os.stat(sys.argv[1]).st_ino)" "<folder>"`).
@@ -956,8 +961,8 @@ a time, with the administrator, and every command as the scan user, the setup to
      session records of the AI agent: only the scan user may open those. Go on only when no content is left.
 3. **Folders.** Propose the protected share the department already has: a new folder for the memory in it, beside
    the documents. No new network drive, nothing to copy; the whole share is the volume, vbkb skips its own
-   memory. Recommend hiding this folder (Windows: attribute "Hidden", this folder only), so that nobody deletes
-   it by accident, and say that this is no protection. Another place is fine too if only the same people
+   memory (how it recognizes it: scan machine, step 2; recycle bin of a NAS: step 5).
+   Recommend hiding this folder (Windows: attribute "Hidden", this folder only), so that nobody deletes it by accident, and say that this is no protection. Another place is fine too if only the same people
    can open it. Work folder, log folder, config folder and `machine.secrets_file` are new ones for this area,
    local, for the scan user only; the check does not look at the last two. The administrator creates them
    and sets all permissions.

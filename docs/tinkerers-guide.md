@@ -184,7 +184,7 @@ No folder is ever created.
 | `mobile_upload.file_type` | pdf, docx, xlsx, jpg, … | accepted extensions; macros and executables never, ZIP is never unpacked |
 | `mobile_upload.max_mb` | 50 | largest file |
 | `mobile_upload.per_day` | 50 | uploads per sender, channel and day |
-| `mobile_upload.blocked_folders` | `true` | files may also go into [excluded or blocked folders](#excluding-folders); off = the sender is told the folder does not exist |
+| `mobile_upload.blocked_folders` | `true` | files may also go into [excluded or blocked folders](#excluding-folders); off = the sender is told the folder does not exist. The program's own folders, such as the memory, are never a target |
 | `mobile_upload.locked` | `[]` | identifiers that may no longer upload (lost phone) |
 
 A phone gone missing: `vbkb storage-take-back <identifier> --since <time>` locks the identifier
