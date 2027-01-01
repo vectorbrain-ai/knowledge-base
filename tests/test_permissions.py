@@ -726,7 +726,11 @@ def set_entries(world, folder: Path, *entries: str) -> None:
 
 
 ONLY_HERE, FOLDERS, FILES_AND_FOLDERS = 0, 2, 3
-SHUT_OUT = "ausgesperrt, am Gedächtnis aber nicht: " + BOOKS
+WITHOUT_EFFECT = (
+    "aber nicht oder nicht wirksam (die Sperre steht dort hinter einer Erlaubnis oder gilt nur für"
+    " den Ordner selbst): " + BOOKS
+)
+SHUT_OUT = "ausgesperrt, am Gedächtnis " + WITHOUT_EFFECT
 TOO_LATE = "hinter einer Erlaubnis für andere"
 NAMES = "gilt aber nicht für die Dateien darin"
 
@@ -849,6 +853,40 @@ def test_the_same_access_list_at_memory_and_original_is_nothing(world, one, entr
         set_entries(world, folder, *entries)
     found = [e for e in permissions.running([one]).report.entries if e.question == 3]
     assert {e.verdict for e in found if e.path == server} == {NOTHING}
+
+
+@pytest.mark.parametrize(
+    ("entries", "narrower", "said"),
+    [
+        # A group only for what is below the folder
+        ([allow(STAFF), allow(BOOKS, 11)], [allow(STAFF)], BOOKS),
+        # Refused at the folder alone, further down at everything
+        ([deny(BOOKS, ONLY_HERE), allow(ALL)], [deny(BOOKS), allow(ALL)], SHUT_OUT),
+    ],
+)
+def test_narrower_folder_below_the_same_access_list_is_named(world, one, entries, narrower, said):
+    """Its readers look like those of the volume, which is fine only by having the same list."""
+    server = world.root / "server"
+    personal = world.folder("server", "Personal", "2026").parent
+    for folder in (world.root / "one" / "memory", server):
+        set_entries(world, folder, *entries)
+    set_entries(world, personal, *narrower)
+    ((_, path, reason),) = results(one, question=3)
+    assert path == personal and said in reason
+
+
+def test_folders_that_inherit_the_same_access_list_have_no_line(world, one):
+    """The system enters the owner for the placeholder, so their list is not quite the same."""
+    creator, administrators, inherited = "S-1-3-0", "S-1-5-32-544", 0x10
+    server = world.root / "server"
+    for folder in (world.root / "one" / "memory", server):
+        set_entries(world, folder, allow(STAFF), allow(creator, 11))
+    for name in ("A", "B", "C"):
+        passed_on = [allow(administrators, inherited), allow(creator, 11 | inherited)]
+        set_entries(world, server / name, allow(STAFF, 3 | inherited), *passed_on)
+    entries = permissions.running([one]).report.entries
+    assert [e.verdict for e in entries if e.path == server and e.question == 3] == [NOTHING]
+    assert [e for e in entries if e.below] == []
 
 
 def test_folder_that_shows_only_names_below_an_open_one_is_named(world, one):
@@ -1106,7 +1144,12 @@ def test_exchange_folder_with_accounts_of_another_kind(world, moved):
 @pytest.mark.parametrize(
     ("inbox_list", "memory_list", "verdict", "said"),
     [
-        ([allow(ALL), deny(BOOKS)], [deny(BOOKS), allow(ALL)], VIOLATION, "Briefkasten aber nicht"),
+        (
+            [allow(ALL), deny(BOOKS)],
+            [deny(BOOKS), allow(ALL)],
+            VIOLATION,
+            "Briefkasten " + WITHOUT_EFFECT,
+        ),
         ([allow(STAFF), deny(BOOKS)], [deny(BOOKS), allow(ALL)], NOT_CHECKABLE, "Am Briefkasten"),
         ([allow(ALL)], [allow(ALL, FOLDERS)], NOT_CHECKABLE, "In den Briefkasten kommen sie"),
         ([allow(CREATOR_GROUP)], [allow(BOOKS)], NOT_CHECKABLE, "im Briefkasten"),
@@ -1120,13 +1163,13 @@ def test_exchange_folder_with_accounts_of_another_kind(world, moved):
             [deny(BOOKS, ONLY_HERE), allow(ALL)],
             [deny(BOOKS), allow(ALL)],
             VIOLATION,
-            "Briefkasten aber nicht",
+            "Briefkasten " + WITHOUT_EFFECT,
         ),
         (
             [allow(ALL)],
             [deny(BOOKS, ONLY_HERE), allow(ALL)],
             VIOLATION,
-            "Briefkasten aber nicht",
+            "Briefkasten " + WITHOUT_EFFECT,
         ),
     ],
 )

@@ -925,7 +925,10 @@ TEXTS: dict[str, str] = {
     ),
     "permissions.reason.refused_here": "Expressly refused: {who}.",
     "permissions.reason.uncovered": "Get into the memory, but may not open this folder: {who}.",
-    "permissions.reason.not_refused": "Expressly refused here, but not at the memory: {who}.",
+    "permissions.reason.not_refused": (
+        "Expressly refused here, but not at the memory, or not effectively (the refusal there"
+        " comes after a permission or applies only to the folder itself): {who}."
+    ),
     "permissions.reason.unknown_account": (
         "An account without a name may be the scan user itself. If so, enter it here on its own as"
         " well, with the right to read; whatever is still reported after that is someone else."
@@ -934,7 +937,8 @@ TEXTS: dict[str, str] = {
         "Get into the inbox, but may not open the memory: {who}."
     ),
     "permissions.reason.exchange.not_refused": (
-        "Expressly refused at the memory, but not at the inbox: {who}."
+        "Expressly refused at the memory, but not at the inbox, or not effectively (the refusal"
+        " there comes after a permission or applies only to the folder itself): {who}."
     ),
     "permissions.reason.exchange.closed_above": (
         "{reason} But the folder {above} above the inbox does not let everyone pass; who can"

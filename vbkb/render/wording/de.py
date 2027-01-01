@@ -961,7 +961,8 @@ TEXTS: dict[str, str] = {
         "Kommen ins Gedächtnis, dürfen diesen Ordner aber nicht öffnen: {who}."
     ),
     "permissions.reason.not_refused": (
-        "Hier ausdrücklich ausgesperrt, am Gedächtnis aber nicht: {who}."
+        "Hier ausdrücklich ausgesperrt, am Gedächtnis aber nicht oder nicht wirksam (die Sperre"
+        " steht dort hinter einer Erlaubnis oder gilt nur für den Ordner selbst): {who}."
     ),
     "permissions.reason.unknown_account": (
         "Ein Konto ohne Namen kann der Scan-Benutzer selbst sein. Tragen Sie ihn dann hier auch"
@@ -971,7 +972,8 @@ TEXTS: dict[str, str] = {
         "Kommen in den Briefkasten, dürfen das Gedächtnis aber nicht öffnen: {who}."
     ),
     "permissions.reason.exchange.not_refused": (
-        "Am Gedächtnis ausdrücklich ausgesperrt, am Briefkasten aber nicht: {who}."
+        "Am Gedächtnis ausdrücklich ausgesperrt, am Briefkasten aber nicht oder nicht wirksam (die"
+        " Sperre steht dort hinter einer Erlaubnis oder gilt nur für den Ordner selbst): {who}."
     ),
     "permissions.reason.exchange.closed_above": (
         "{reason} Der Ordner {above} über dem Briefkasten lässt aber nicht jeden durch; wer ihn"

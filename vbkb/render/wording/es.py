@@ -29,7 +29,7 @@ DEFAULTS: dict[str, object] = {
         r"(?<![\d\-])(?P<day>\d{1,2})-(?P<month>\d{1,2})-(?P<year>\d{4})(?![\d\-])",
     ],
     # Between the start and the end of a period without a year at its start; dashes always count.
-    "features.facts.range_words": ["a", "al", "hasta"],
+    "features.facts.range_words": ["a", "al", "hasta", "hasta el"],
     "features.facts.keywords": ["Plazo", "Cita", "Total", "Importe", "Fecha"],
     "features.facts.total_from": ["Oferta propia"],
     "features.facts.own_roles": ["Empresa propia"],
@@ -945,7 +945,8 @@ TEXTS: dict[str, str] = {
         "Llegan a la memoria, pero no pueden abrir esta carpeta: {who}."
     ),
     "permissions.reason.not_refused": (
-        "Con acceso denegado expresamente aquí, pero no en la memoria: {who}."
+        "Con acceso denegado expresamente aquí, pero no en la memoria, o allí sin efecto (la"
+        " denegación va detrás de un permiso o vale solo para la propia carpeta): {who}."
     ),
     "permissions.reason.unknown_account": (
         "Una cuenta sin nombre puede ser el propio usuario de escaneo. En ese caso, añádelo"
@@ -956,7 +957,8 @@ TEXTS: dict[str, str] = {
         "Llegan al buzón, pero no pueden abrir la memoria: {who}."
     ),
     "permissions.reason.exchange.not_refused": (
-        "Con acceso denegado expresamente en la memoria, pero no en el buzón: {who}."
+        "Con acceso denegado expresamente en la memoria, pero no en el buzón, o allí sin efecto"
+        " (la denegación va detrás de un permiso o vale solo para la propia carpeta): {who}."
     ),
     "permissions.reason.exchange.closed_above": (
         "{reason} Pero la carpeta {above}, por encima del buzón, no deja pasar a todos; no se puede"

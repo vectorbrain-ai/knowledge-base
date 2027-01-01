@@ -336,6 +336,7 @@ def _starts(language: str, text: str, **values: Any) -> tuple[date, ...]:
         ("es", "15 de marzo al 2 de abril de 2026", date(2026, 3, 15)),
         ("es", "15/3 a 17/3/2026", date(2026, 3, 15)),
         ("es", "15-3 hasta 17-3-2026", date(2026, 3, 15)),
+        ("es", "15 hasta el 17 de marzo de 2026", date(2026, 3, 15)),
     ],
 )
 def test_start_of_a_period_takes_the_year_of_its_end(language, text, start):
@@ -419,6 +420,14 @@ def test_marks_support_the_start_of_a_period():
     marks = _marks("Montage 28.12.-03.01.2027", read_day=None, change=None)
     assert marks.allowed == {date(2026, 12, 28), date(2027, 1, 3)}
     assert marks.months == {(2026, 12), (2027, 1)}
+
+
+def test_spanish_period_with_hasta_el_supports_both_days():
+    defaults = LANGUAGES["es"].DEFAULTS
+    names = ("months", "date_patterns", "range_words")
+    values = {name: defaults[f"features.facts.{name}"] for name in names}
+    marks = _marks("15 de marzo hasta el 17 de marzo de 2026", read_day=None, change=None, **values)
+    assert marks.allowed == {date(2026, 3, 15), date(2026, 3, 17)}
 
 
 def test_starts_of_periods_make_no_timeline():

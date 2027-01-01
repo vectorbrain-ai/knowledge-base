@@ -863,6 +863,12 @@ def _tree(
     known = {str(volume.path): top}
     looked_at = 1  # the volume itself
 
+    def only_by_list(rights: access_rights.Rights, above: access_rights.Rights) -> bool:
+        """Whether the folder above is fine only by having the access list of the memory, and this
+        one has another: then the same readers do not mean the same result."""
+        listed = () if memory.rights is None else memory.rights.entries
+        return bool(listed) and above.entries == listed != rights.entries
+
     def leave_out(folder: name_rule.FolderImage) -> bool:
         nonlocal looked_at
         if checker is not None and checker(folder):
@@ -870,7 +876,12 @@ def _tree(
         looked_at += 1
         path = Path(folder.path)
         above, rights = known[str(path.parent)], access_rights.rights(path)
-        if rights is not None and above is not None and not area_overlap.differs(rights, above):
+        if (
+            rights is not None
+            and above is not None
+            and not only_by_list(rights, above)
+            and not area_overlap.differs(rights, above)
+        ):
             known[str(path)] = above  # Most folders inherit: one object for all of them.
             return False
         known[str(path)] = above if rights is None else rights
