@@ -247,6 +247,21 @@ the work folder (or to `--report <new file>`). The word lists `structure.office_
 beginning of a longer one). It cannot recognise confidential folders: what has to stay out, you
 enter yourself.
 
+**Check the permissions**, also before the first reading in: `vbkb permissions`. It compares who may
+open the memory with who may open the originals, changes nothing and writes its report into the folder
+`permissions` in the log folder. Run it as the scan user, because it answers for the account it runs
+under. "Nothing found" is no proof. More in the setup guide:
+[The permissions check](setup-vbkb.md#the-permissions-check).
+
+**Both checks can repeat themselves:** `structure.check_enabled` and `permissions.check_enabled` switch
+that on (off by default), `structure.check_every_days` (30) and `permissions.check_every_days` (1) set
+the interval. Nobody gets a message; look into the reports.
+
+**A memory of its own for a department** that the others do not see:
+[Setting up a protected area](setup-vbkb.md#setting-up-a-protected-area). Settings that are the same in
+all areas can stand once in a shared file, see
+[Shared settings](setup-vbkb.md#shared-settings).
+
 ## The web pages on your own web server
 
 The start page, case pages and document index in the memory (folder `dossier.web_folder`,

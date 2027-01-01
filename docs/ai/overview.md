@@ -278,7 +278,7 @@ Each package docstring names its layer; imports only go downwards. Details:
 | Full-text sheets `Analysis_<file>.md`, why pages are missing in them | [ingest.md](ingest.md#full-text-sheets) |
 | Structure test before the first reading in (`vbkb structure`), its regular run | [reconcile.md](reconcile.md#structure-test) |
 | Permissions check and its report (`vbkb permissions`, `Permissions_<date>.md`): violation, "not checkable", subfolders with narrower permissions | [reconcile.md](reconcile.md#permissions-check) |
-| Areas: several memories on one scan computer, protected departments | [service.md](service.md#areas) |
+| Areas: several memories on one scan computer, protected departments, settings they share (`_Config/shared.json`) | [service.md](service.md#areas) |
 | Contradictions: how they arise, are settled and filtered | [ai-round.md](ai-round.md), [requests.md](requests.md#findings-of-the-workstations), [rendering.md](rendering.md) |
 | Inbox file format, deep scan vs dossier request, `_done`, notice states | [requests.md](requests.md) |
 | Night report, NL-xx rules, `vbkb check`, start check | [reconcile.md](reconcile.md) |

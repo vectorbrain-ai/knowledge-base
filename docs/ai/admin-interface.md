@@ -153,7 +153,7 @@ file of the dossier (`<part>.json`) that the AI writes in one go, with its own i
 | misc | the extra field every snippet gets |
 | parties | switch, search for places in the text, fields of the parties list |
 | How the AI reads documents | allowed terms, "What matters to your company", comparing and looking up |
-| search patterns | date forms and months, postal code, mail address (fixed, only shown) |
+| search patterns | date forms and months, words for periods, postal code, mail address (fixed, only shown) |
 | value lists | one entry per list; one that a field uses cannot be removed |
 | predecessor, start page, technical | the settings of these sections |
 | More settings | only if there are any: settings of the page that no other branch shows, such as those an add-on brings with `into="dossier"` (a section with a view or passwords of its own stands below the tree) |

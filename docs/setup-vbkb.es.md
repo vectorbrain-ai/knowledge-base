@@ -251,6 +251,30 @@ resto está así a propósito.
 
 > **La prueba de estructura no reconoce las carpetas confidenciales.** Lo que no se debe leer nunca lo tienes que indicar tú mismo, y antes de la primera lectura.
 
+Si quieres, la prueba se repite sola: en la administración, en la página «Fuentes de datos», en «Prueba de
+estructura». Cada vez recorre todos los nombres; con un servidor de archivos grande, elige un intervalo largo.
+
+### La comprobación de permisos
+
+Quien puede abrir la memoria puede leer todo lo que contiene. La comprobación de permisos muestra dónde alguien
+puede abrir la memoria, pero no la carpeta de la que procede el contenido: por ejemplo, una subcarpeta que solo
+puede leer contabilidad. El comando es `vbkb permissions`. No cambia nada y escribe su informe en la carpeta de
+registros. Antes de ejecutarlo, crea la carpeta vacía para la memoria con sus permisos; si no, no hay con qué
+comparar.
+
+- **Infracción:** resuélvela antes de que se lea nada. Si es una subcarpeta con permisos más estrechos, tienes
+  cuatro opciones: bloquear la carpeta; quitarle allí al usuario de escaneo el permiso de lectura; compartir la
+  memoria solo con quienes pueden leerlo todo; o llevar el contenido a una carpeta principal propia y crear para
+  ella un [área protegida](#crear-un-área-protegida).
+- **No comprobable:** al lado pone el motivo. Comprueba tú mismo ese lugar en el servidor de archivos o el NAS.
+- **Nada encontrado:** buena señal, pero no una prueba. La comprobación no ve quién es miembro de un grupo ni qué
+  permisos tiene cada archivo.
+
+Las preguntas sobre el informe las responde el agente de IA. La comprobación se hace periódicamente si la activas
+en la administración, en la página «Equipo y carpetas». No recibes entonces ningún aviso; mira el informe. Si en
+ese momento no se puede acceder a una unidad o a una memoria, no hay informe; la comprobación lo vuelve a intentar
+al día siguiente.
+
 ## Funcionamiento continuo
 
 Durante la primera ejecución, el agente de IA te pide que arranques tú mismo el funcionamiento
@@ -531,6 +555,229 @@ la memoria.
 de datos propia. Esa carpeta necesita su propio bloqueo. Las reglas que hay detrás están en el anexo
 («Excluir carpetas: las reglas»).
 
+## Crear un área protegida
+
+Si un departamento debe tener una memoria que los demás no vean, por ejemplo contabilidad, crea para él un área
+propia. Funciona en el mismo equipo de escaneo, pero tiene su propia configuración, su propia memoria y sus
+propios procesos. También la estructura del expediente puede ser distinta. Hasta unas cuatro áreas se manejan
+bien.
+
+**Condición:** cada área necesita una carpeta principal propia. vbkb no puede convertir en área una
+carpeta de acceso restringido dentro de una unidad común, ni traslada los permisos de archivos o notas sueltos.
+
+> **Quien es administrador en el equipo de escaneo o inicia sesión como usuario de escaneo ve todas las áreas.**
+
+Lo más fácil es decirle al agente de IA del equipo de escaneo «crea un área protegida». Los permisos los pones
+siempre tú.
+
+Para todos los comandos de aquí, inicia sesión como **usuario de escaneo**, también para la instalación, y abre la
+carpeta del código. Si no, la comprobación de permisos vale para la cuenta equivocada y las tareas se ejecutan con
+ella. En Windows, en PowerShell, es siempre `.\vbkb.cmd` en lugar de `vbkb`.
+
+### 1. Limpiar la memoria de todos
+
+Solo hace falta si ya existe una memoria para todos. Esta no debe leer la carpeta protegida, y lo que ya ha leído
+de ella tiene que desaparecer. **Ni bloquear ni mover borra los expedientes, y la comprobación de permisos no los
+ve.** Por eso, mueve los documentos solo después de este paso.
+
+1. **Bloquear:** en la configuración de esa memoria, pon en «Carpetas bloqueadas» la carpeta en la que están hoy los
+   documentos. Si la nueva carpeta principal va a estar en una unidad que se lee allí, bloquéala también, antes de
+   crearla. Si ya has movido los documentos, bloquea también el lugar antiguo. Si la carpeta es allí una unidad por
+   sí misma, vale el párrafo que hay debajo de esta lista.
+2. **Esperar una pasada completa:** se hace de noche; enseguida, con `vbkb run --sweep`, y además
+   `--config <ruta del config.json>` si la configuración de esa memoria no está en el lugar habitual (mira el
+   paso 3). No está terminada hasta que pone «Barrido terminado». Borra los textos de los documentos y las carpetas
+   en las que solo se puede buscar.
+3. **Borrar expedientes:** el expediente de cada caso bloqueado se queda, con todo lo que ha escrito la IA y con las
+   notas. Los encuentras buscando `excluded:` en la memoria (cabecera de `_Project.md`). Guarda en un lugar
+   protegido las notas que aún necesites y borra la carpeta entera del expediente.
+   **Si solo estaba protegida una subcarpeta de un caso,** su expediente no lleva ninguna marca y aun así puede
+   tener contenido de ella. Bórralo también; la siguiente pasada completa lo vuelve a crear sin la subcarpeta. Borra
+   además sus archivos en `_Requests/findings` y `_Requests/findings/_done`, que contienen valores de los
+   documentos. Su nombre empieza por el identificador del expediente (`dossier_id` en `_Parts/key.json`; míralo
+   antes de borrar).
+4. **Comprobar:** busca en toda la carpeta de la memoria, en los nombres de archivo **y en el contenido de los
+   archivos**, el nombre de uno de esos casos y una palabra sin tildes ni diéresis que solo aparezca en un documento
+   del área. El contenido de los archivos, en Linux: `grep -rIl "<palabra>" <memoria>`; en Windows, en PowerShell:
+
+   ```powershell
+   Get-ChildItem -LiteralPath "\\?\<memoria>" -Recurse -File -Force | Select-String -SimpleMatch "<palabra>" -List | ForEach-Object Path
+   ```
+
+   El `\\?\` es necesario; si no, pueden faltar archivos con rutas largas. Si la memoria está en un recurso
+   compartido, escribe aquí `\\?\UNC\servidor\recurso\…` en lugar de `\\servidor\recurso\…`.
+
+   La palabra ya no debe aparecer en ningún sitio. El nombre aún puede aparecer: hasta 30 días en
+   `Web/Activity.html`, y además en `Web/Reconcile`, en `_Requests` y como referencia en otro expediente. Si el
+   propio nombre es confidencial, quítalo también de ahí.
+
+**El buzón está fuera de la memoria** (ajuste «Buzón», `machine.exchange`): entonces esa carpeta ocupa el lugar de
+`_Requests`. En los puntos 3 y 4, borra y busca también allí.
+
+**La carpeta es allí una unidad por sí misma:** no la quites enseguida; si no, la pasada no limpia nada. Si su fuente
+de datos tiene **solo esa unidad**, pon en ella `**` en «Carpetas excluidas». Si tiene varias, `**` vaciaría también
+las otras: bloquea entonces una a una todas las carpetas del nivel superior de esa unidad (las carpetas con el mismo
+nombre en las otras unidades de la fuente quedan bloqueadas también). Sigue con los puntos 2 y 3. Solo después quita
+la unidad. Si bloqueaste las carpetas una a una, borra por último también su carpeta «… (archivos sueltos)» en la
+memoria.
+
+Piensa también en la papelera, las versiones anteriores y las copias de seguridad del servidor: quien llegue a ellas
+aún encuentra los expedientes antiguos. También en el equipo de escaneo quedan textos y nombres: en la carpeta de
+trabajo, en la carpeta de registros, en la carpeta de «Registros antiguos», si has puesto una, y en los registros de
+sesiones del agente de IA (con Claude Code, `~/.claude/projects`). Solo el usuario de escaneo debe poder abrir esas
+carpetas; lo comprueba la [comprobación de permisos](#la-comprobación-de-permisos). Con opencode, mira tú mismo los
+registros: la comprobación no sabe dónde están.
+
+### 2. Carpetas y permisos
+
+Crea en el servidor de archivos una carpeta principal, y en ella una carpeta para los documentos y, al lado, otra
+para la memoria:
+
+```
+Contabilidad/
+  Documentos/     se lee
+  Memoria/        aquí escribe vbkb
+```
+
+La memoria no puede estar **dentro** de la carpeta que se lee; la instalación lo rechaza.
+
+- **Carpeta principal:** acceso solo para el grupo del departamento y el usuario de escaneo. El usuario de escaneo es
+  el mismo para todas las áreas; necesita permiso de lectura en los documentos y de escritura en la memoria.
+- **Quien puede ver varias áreas**, por ejemplo la dirección, recibe permiso de lectura en cada una de esas memorias y
+  en los documentos correspondientes.
+- **Carpeta de trabajo, carpeta de registros, carpeta de la configuración y archivo de contraseñas:** propios de cada
+  área, en el disco del equipo de escaneo, solo para el usuario de escaneo. En la carpeta de trabajo están los textos
+  de todos los documentos. La comprobación de permisos no mira la configuración ni el archivo de contraseñas. Linux:
+  `chmod 700 <carpeta>`; Windows: desactiva la herencia y quita a los demás usuarios. Si has puesto una carpeta propia
+  para «Registros antiguos», vale para ella lo mismo que para la carpeta de registros.
+- **Buzón**, si lo has sacado de la memoria: una carpeta propia por área, que solo pueda abrir quien también puede
+  abrir la memoria. Contiene valores de los documentos. La comprobación de permisos compara las dos.
+- **Equipo de escaneo con Linux:** la memoria necesita un montaje propio con permiso de escritura. Para que otros
+  usuarios del equipo no puedan leerla, añade a los dos montajes `file_mode=0600,dir_mode=0700`
+  ([anexo](#montar-un-recurso-compartido-de-windows-en-linux)).
+
+Pon primero los permisos y mueve después los documentos. Mira luego una subcarpeta: las carpetas movidas pueden
+conservar sus permisos antiguos, más abiertos.
+
+### 3. Configuración
+
+Cada área tiene su propio `config.json` en una carpeta propia, por ejemplo `_Config/contabilidad/config.json`. Crea
+primero esa carpeta. El primer comando crea entonces el archivo, el segundo abre su administración:
+
+```sh
+vbkb set machine.memory "<ruta de la memoria nueva>" --reason "área nueva" --config <ruta del config.json>
+vbkb admin --config <ruta del config.json>
+```
+
+No copies la configuración de otra área: vendrían con ella su lista de autorizados, su archivo de contraseñas y su
+buzón de correo. Cada comando a mano necesita `--config`; si no, vale para la configuración del lugar habitual
+(`_Config/pipeline/config.json`, junto a la carpeta del código).
+
+Indica la carpeta de trabajo, la carpeta de registros y las fuentes de datos del área, un archivo propio para las
+contraseñas (`machine.secrets_file`) y, si no debe ser inglés, el idioma.
+
+**IA:** los documentos van al proveedor de IA que elijas en esta configuración. Cada área cuenta su presupuesto por
+separado; juntas pueden gastar, por tanto, más de lo que pone en un área. El inicio de sesión en la IA vale para todo
+el usuario de escaneo, es decir, para todas las áreas.
+
+#### Ajustes comunes
+
+Lo que debe ser igual en todas las áreas no tienes que mantenerlo varias veces. Está una sola vez en un archivo común,
+`_Config/shared.json`, y cada `config.json` remite a él con esta línea:
+
+```json
+"base": "../shared.json"
+```
+
+Un valor que esté en el `config.json` de un área tiene prioridad sobre el común. Las listas se sustituyen enteras, no
+se completan.
+
+| | Ajustes |
+|---|---|
+| **Comunes** | funcionamiento continuo o modo de ahorro de energía, ventana de reposo, días de reposo y festivos, horas de despertar; rutas de los programas; idioma, nombre de la empresa, servidor de correo para los avisos de avería; límites de la lectura, comprobaciones periódicas |
+| **Tú decides** | estructura del expediente (solo entera), reglas de lectura, proveedor de IA y modelo, presupuesto de IA (vale por área) |
+| **Siempre separados** | memoria, carpetas de trabajo y de registros, buzón, archivo de contraseñas, fuentes de datos, carpetas bloqueadas, complementos, correo y Telegram con sus listas de autorizados, destinatarios de los avisos de avería, título de la página, términos aprendidos |
+
+Deja que lo haga el agente de IA del equipo de escaneo: crea el archivo y traslada los valores. Después basta con
+«cambia esto en todas las áreas», «solo en contabilidad» o «compara las configuraciones».
+
+A mano, un valor común se cambia con `vbkb set … --config <ruta del shared.json>`. Que la comprobación eche en falta
+después la memoria y las carpetas de trabajo y de registros es correcto en este archivo. Ten en cuenta:
+
+- **La administración** (`vbkb admin`) guarda siempre en la configuración del área. Un valor cambiado allí ya no sigue
+  al común.
+- **Estructura del expediente:** si en el `config.json` de un área hay un `dossier.refill` propio, sus expedientes
+  terminados no se vuelven a rellenar después de un cambio común. Traslada esa entrada junto con la estructura.
+- **Modo de ahorro de energía, ventana de reposo y horas de despertar:** después de un cambio, vuelve a ejecutar la
+  instalación en cada área.
+- **Copia de seguridad:** las copias de seguridad de la administración no incluyen el archivo común. Cópialo antes de
+  cambiarlo.
+
+### 4. Comprobar antes de leer nada
+
+```sh
+vbkb permissions --config <ruta del primero> --config <ruta del segundo>
+vbkb check <ruta del config.json>
+vbkb structure --config <ruta del config.json>
+```
+
+Indica siempre **todas** las áreas a la [comprobación de permisos](#la-comprobación-de-permisos): también compara si un
+área lee carpetas de otra. Resuelve ahora cada infracción y, donde ponga «no comprobable», míralo primero tú mismo. La
+comprobación no detiene nada, y lo que se ha leído una vez se queda en la memoria.
+
+### 5. Instalación
+
+**Linux:**
+
+```sh
+./vbkb_setup.sh --setup --area Contabilidad --config <ruta del config.json>
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup -Area Contabilidad -Config <ruta del config.json>
+```
+
+Después empieza la lectura. El nombre puede contener letras sin tildes ni diéresis (tampoco la ñ), cifras, `_` y `-`.
+Aparece al final de los servicios y las tareas (`vbkb-service-Contabilidad`). La primera área no necesita nombre.
+Indica otra vez el nombre y la configuración en cada instalación posterior; si no, vale para el área sin nombre.
+Si la configuración ya pertenece a otra área, el script no instala nada y te dice cuál es.
+
+### 6. Prueba final
+
+Solo esta prueba demuestra que el área está cerrada:
+
+- Una persona de la empresa que no pertenece al área inicia sesión en su equipo. No debe poder abrir ni los documentos
+  ni la memoria.
+- Busca en la memoria de todos un caso de esta área y pregunta por él al agente de IA de allí. Ninguno de los dos debe
+  encontrar contenido. Si lo encuentran, el paso 1 no está terminado.
+- Con correo o Telegram: alguien que no está en la lista de autorizados pregunta y no recibe información.
+
+### Correo y Telegram
+
+En un área nueva, los dos están desactivados. Desde fuera no valen los permisos del servidor de archivos; allí solo
+decide la lista de autorizados. Por eso, cada área necesita **un bot, un buzón de correo, un archivo de contraseñas y una
+lista de autorizados propios** (`telegram.whitelist`, `mail.whitelist`). Si alguien cambia de departamento, quítalo
+también de ahí.
+
+Si el personal puede guardar archivos desde fuera, desactiva en la memoria de todos «Guardar en carpetas bloqueadas»
+(`mobile_upload.blocked_folders`). Si no, también se podrá hacer en un área que esté bloqueada allí.
+
+### En funcionamiento
+
+- **Actualizar** vale para todas las áreas a la vez. Si un área no se puede instalar, por ejemplo porque su
+  configuración no se puede leer, todas se quedan en el estado anterior.
+- **Quitar un área:** en Linux, `./vbkb_setup.sh --remove --area Contabilidad`; en Windows, el script con
+  `-Remove -Area Contabilidad`. Sus programas se detienen; la configuración, la memoria y las carpetas de trabajo y de
+  registros se quedan. Al final, el script te indica las opciones con las que puedes volver a instalarla.
+- **Bloqueado o borrado más tarde:** también entonces el expediente se queda en la memoria. Si el contenido tiene que
+  desaparecer, procede como en el paso 1.
+- **Nombres confidenciales:** una carpeta que el usuario de escaneo no puede abrir puede aparecer aun así con su nombre
+  en el directorio de carpetas. Si el propio nombre es confidencial, bloquea la carpeta.
+- **Varias memorias en un puesto de trabajo:** por ahora, los skills y el asistente de correo trabajan con una sola
+  memoria.
+
 ## Funcionamiento continuo, modo de ahorro de energía
 
 vbkb tiene dos modos de funcionamiento. Puedes cambiar en cualquier momento; lo más fácil es decirle al
@@ -682,16 +929,17 @@ funcionando (diez minutos como máximo; si entonces aún funciona algo, se inter
 como está), cambia el código y las bibliotecas, vuelve a configurar los servicios o las tareas, renueva
 la documentación en la memoria y arranca vbkb de nuevo. En Linux, systemd termina lo que siga
 funcionando 90 segundos después de la parada. Los extras instalados, como el reconocimiento de voz, se
-quedan; lo que estaba desactivado sigue desactivado. Tarda unos minutos. No lo interrumpas.
+quedan; lo que estaba desactivado sigue desactivado, salvo las tareas de la prueba de estructura y de la
+comprobación de permisos: en ellas decide el ajuste. Tarda unos minutos. No lo interrumpas.
 
 **Vuelta atrás:** antes del primer paso, el script lo comprueba todo; si algo no encaja, por ejemplo
 porque se han cambiado archivos en la carpeta del código, no cambia nada. Si después falla un paso o
 pulsas Ctrl+C, recupera por sí solo el estado anterior y dice el motivo. Si tampoco eso sale bien,
 muestra los pasos para hacerlo a mano. Si la actualización se corta del todo, por ejemplo por un
-reinicio, vbkb queda parado hasta que vuelvas a ejecutar la instalación (`--setup` o `-Setup`); antes,
-ejecuta `uv sync --frozen` en la carpeta del código, con `--extra` para cada extra. Si tienes un lugar
-propio para la configuración o una hora propia para la conciliación, vuelve a indicar ambos en la
-instalación (Linux `--config`, `--reconcile-at`; Windows `-Config`, `-ReconcileAt`).
+reinicio, vbkb queda parado hasta que vuelvas a ejecutar la instalación (`--setup` o `-Setup`); si
+tienes varias áreas, una vez por cada una, con `--area` o `-Area`. Antes, ejecuta `uv sync --frozen` en la
+carpeta del código, con `--extra` para cada extra. Si tienes un lugar propio para la configuración o
+una hora propia para la conciliación, vuelve a indicar ambos en la instalación (Linux `--config`, `--reconcile-at`; Windows `-Config`, `-ReconcileAt`).
 
 **Renovar los skills.** Después dile al agente de IA del equipo de escaneo **«publish the skills»**
 (publica los skills). El skill de instalación se compara primero con el código, se renueva si
@@ -760,10 +1008,9 @@ todos los expedientes terminados. Eso consume cuota de IA.
 
 1. **Detén primero el equipo antiguo** y no vuelvas a arrancar vbkb en él; dos equipos de escaneo no se dan
    cuenta el uno del otro. Quita el funcionamiento continuo en la carpeta del código (Linux
-   `./vbkb_setup.sh --remove`, Windows el script de la Parte 1 con `-Remove` en lugar de `-Setup`). Lo que
-   siga funcionando, termínalo tú mismo: en Linux con
-   `systemctl --user stop vbkb-service.service vbkb-ai.service`, en Windows el `python.exe` de vbkb en el
-   Administrador de tareas.
+   `./vbkb_setup.sh --remove`, Windows el script de la Parte 1 con `-Remove` en lugar de `-Setup`); con
+   varias áreas, para cada una. Eso detiene también los programas en marcha. Si en Windows el script nombra
+   algo que sigue funcionando, termínalo en el Administrador de tareas.
 2. **Copia al equipo nuevo**, antes de instalar nada allí: la carpeta de registros, la carpeta de
    configuración `_Config` y el archivo con las contraseñas. Llévate también la carpeta de trabajo; si no, el
    equipo de escaneo vuelve a leer todos los casos. Copia la memoria solo si está en el equipo antiguo.
@@ -802,6 +1049,7 @@ Si la ruta también ha cambiado en los puestos de trabajo, di allí otra vez «i
 | `vbkb admin` | Abrir la administración en el navegador |
 | `vbkb check` | Comprueba la configuración, los complementos, el conector de IA, los programas y los lugares; no cambia nada |
 | `vbkb structure` | La prueba de estructura: antes de la primera lectura o después de reorganizar tus carpetas, muestra qué faltaría o se leería mal. Solo lee nombres; el informe completo está en la carpeta de trabajo (`--report <archivo>`: en otro lugar) |
+| `vbkb permissions` | La comprobación de permisos: muestra quién puede abrir la memoria, pero no el original. Con varias áreas, indica cada una con `--config <archivo>`; el informe está en la carpeta de registros de la primera |
 | `vbkb run --case <n.º>` / `--sweep` / `--poll` | Leer a mano: un caso, todos, o solo lo nuevo y lo cambiado |
 | `vbkb ai-run --once` / `--quota-report` | Una ronda de IA / mostrar el presupuesto o la cuota |
 | `vbkb ai-agent` | Elegir el agente de IA y, con opencode, el modelo (`--show`: solo mostrar) |
@@ -815,7 +1063,8 @@ Si la ruta también ha cambiado en los puestos de trabajo, di allí otra vez «i
 
 En Linux, la instalación enlaza `vbkb` en `~/.local/bin`; en Windows, `vbkb` es el archivo
 `vbkb.cmd` de la carpeta del código (`.\vbkb.cmd check`). `vbkb` sin comando muestra todos los
-comandos, también los de los complementos. Qué significa un ajuste y qué más se puede ajustar:
+comandos, también los de los complementos. Con varias áreas, añade `--config <archivo>` (con `vbkb check`,
+solo `<archivo>`). Qué significa un ajuste y qué más se puede ajustar:
 pregúntale a tu agente de IA; con el skill `vbkb-setup` tiene toda la documentación y todos los
 ajustes.
 
@@ -973,3 +1222,6 @@ reinicio); la ruta de la fuente de datos es entonces `/mnt/projects`.
   lleve tu dominio.
 - `iocharset=utf8` mantiene intactas las diéresis y otros caracteres especiales en los nombres de
   archivo.
+- **Memoria en el servidor:** una línea propia solo para esa carpeta, sin `ro` y con un punto de montaje
+  propio. Allí el usuario necesita permiso de escritura.
+- **Comprobación de permisos:** necesita el programa `getcifsacl` (paquete `cifs-utils`).

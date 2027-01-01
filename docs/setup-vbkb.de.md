@@ -267,6 +267,8 @@ Rechten an, sonst fehlt der Vergleich.
 
 Fragen zum Bericht beantwortet der KI-Agent. Regelmäßig läuft die Prüfung, wenn Sie sie in der Verwaltung auf
 der Seite „Rechner und Ordner“ einschalten. Eine Meldung bekommen Sie dann nicht; sehen Sie in den Bericht.
+Ist dabei ein Laufwerk oder ein Gedächtnis nicht erreichbar, entsteht kein Bericht; am nächsten Tag versucht
+es die Prüfung wieder.
 
 ## Dauerbetrieb
 
@@ -545,8 +547,8 @@ dafür einen eigenen Bereich ein. Er läuft auf demselben Scan-Rechner, hat aber
 eigenes Gedächtnis und eigene Prozesse. Auch der Aufbau der Akte kann ein anderer sein. Bis etwa vier Bereiche
 sind gut zu handhaben.
 
-**Bedingung:** Jeder Bereich braucht ein eigenes Hauptverzeichnis. Gesperrte Ordner innerhalb eines
-gemeinsamen Laufwerks und Rechte je Datei oder Notiz bildet vbkb nicht ab.
+**Bedingung:** Jeder Bereich braucht ein eigenes Hauptverzeichnis. Ein Ordner mit engeren Rechten innerhalb
+eines gemeinsamen Laufwerks kann kein Bereich werden, und Rechte je Datei oder Notiz übernimmt vbkb nicht.
 
 > **Wer auf dem Scan-Rechner Administrator ist oder sich als Scan-Benutzer anmeldet, sieht alle Bereiche.**
 
@@ -725,6 +727,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup -Are
 Danach beginnt das Einlesen. Der Name darf Buchstaben ohne Umlaute, Ziffern, `_` und `-` enthalten. Er steht
 am Ende der Dienste und Aufgaben (`vbkb-service-Buchhaltung`). Der erste Bereich braucht keinen Namen. Nennen
 Sie Namen und Anpassung bei jeder späteren Einrichtung wieder, sonst gilt sie dem Bereich ohne Namen.
+Gehört die Anpassung schon einem anderen Bereich, richtet das Skript nichts ein und nennt ihn.
 
 ### 6. Schlusstest
 
@@ -752,7 +755,7 @@ Ordner“ aus (`mobile_upload.blocked_folders`). Sonst ist das auch in einem dor
   Anpassung nicht lesbar ist, bleibt es für alle beim alten Stand.
 - **Einen Bereich entfernen:** Linux `./vbkb_setup.sh --remove --area Buchhaltung`, Windows das Skript mit
   `-Remove -Area Buchhaltung`. Seine Programme werden angehalten; Anpassung, Gedächtnis, Arbeits- und
-  Log-Ordner bleiben liegen.
+  Log-Ordner bleiben liegen. Am Schluss nennt das Skript die Angaben, mit denen Sie ihn wieder einrichten.
 - **Später gesperrt oder gelöscht:** Auch dann bleibt die Akte im Gedächtnis. Muss der Inhalt weg, gehen Sie vor
   wie in Schritt 1.
 - **Vertrauliche Namen:** Ein Ordner, den der Scan-Benutzer nicht öffnen darf, kann trotzdem mit seinem Namen im

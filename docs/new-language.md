@@ -30,7 +30,7 @@ no fallback to English.
   `{count}`) exactly as they are; translate only the text around them. Double braces
   (`{{time}}`, texts of the admin interface) stay double.
 - `DEFAULTS` — settings that depend on the language: month names and date forms for finding
-  dates in documents, postal code pattern, legal forms of companies (`ltd`, `gmbh` …), keywords
+  dates in documents, words for periods (`to`, `until` …), postal code pattern, legal forms of companies (`ltd`, `gmbh` …), keywords
   for deadlines and amounts, role names, the names of the AI skills, and in `questions` the
   patterns that recognise quoted mail headers (`On … wrote:`). These are regular expressions and
   lists; adapt them to how documents in your language actually look. A company can still

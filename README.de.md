@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Lizenz: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Stand: offene Beta 0.9.1.0" src="https://img.shields.io/badge/status-open%20beta%200.9.1.0-orange">
+  <img alt="Stand: offene Beta 0.9.2.0" src="https://img.shields.io/badge/status-open%20beta%200.9.2.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests unter Windows und Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -40,7 +40,7 @@ eigenen Server.
 [Zwei Arten der Einrichtung](#zwei-arten-der-einrichtung).
 
 > [!NOTE]
-> **Offene Beta, Version 0.9.1.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
+> **Offene Beta, Version 0.9.2.0.** Geprüft unter Windows 11 und Ubuntu LTS mit opencode und Claude Code.
 > Einstellungen und Formate im Gedächtnis können sich vor 1.0 noch ändern — lesen Sie vor jedem
 > Update die Versionshinweise. Einen Fehler gefunden?
 > [Melden Sie ihn](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Fragen und
@@ -129,7 +129,13 @@ Telegram darauf zu.
 - **Läuft überall.** Ein PC, ein Heimserver oder der Dateiserver der Firma, Windows oder Linux.
   Derselbe Dienst für eine Person oder ein ganzes Büro.
 - **Ein Test vor dem ersten Einlesen.** Der Strukturtest sieht sich nur die Namen Ihrer Ordner und
-  Dateien an und sagt Ihnen, was fehlen oder falsch gelesen würde.
+  Dateien an und sagt Ihnen, was fehlen oder falsch gelesen würde. Auf Wunsch wiederholt er sich
+  regelmäßig.
+- **Geschützte Bereiche.** Eine Abteilung wie die Buchhaltung kann ein eigenes Gedächtnis haben, das
+  die anderen nicht sehen. Getrennt werden sie durch die Zugriffsrechte Ihres Servers, und die
+  Rechteprüfung zeigt, wo jemand ein Gedächtnis öffnen könnte, aber nicht die Originale. Sie meldet,
+  sie garantiert nichts. Siehe
+  [Geschützten Bereich einrichten](docs/setup-vbkb.de.md#geschützten-bereich-einrichten).
 - **Eine Akte je Vorgang.** Eckdaten, Beteiligte, Termine, Beträge, offene Punkte und ein
   Dokumentindex.
 - **Zeigt Widersprüche.** Fällt der KI auf, dass Dokumente sich widersprechen, zeigt die

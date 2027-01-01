@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="Licencia: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Estado: beta abierta 0.9.1.0" src="https://img.shields.io/badge/status-open%20beta%200.9.1.0-orange">
+  <img alt="Estado: beta abierta 0.9.2.0" src="https://img.shields.io/badge/status-open%20beta%200.9.2.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Pruebas en Windows y Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -40,7 +40,7 @@ servidor.
 [Dos formas de instalarlo](#dos-formas-de-instalarlo).
 
 > [!NOTE]
-> **Beta abierta, versión 0.9.1.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
+> **Beta abierta, versión 0.9.2.0.** Probado en Windows 11 y Ubuntu LTS con opencode y Claude Code.
 > Los ajustes y los formatos de la memoria aún pueden cambiar antes de la 1.0: lee las notas de la versión
 > antes de actualizar. ¿Has encontrado un fallo?
 > [Avísanos](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose). Las preguntas
@@ -129,7 +129,11 @@ Telegram.
 - **Funciona en cualquier sitio.** Un PC, un servidor doméstico o el servidor de archivos de la
   empresa, Windows o Linux. El mismo servicio para una persona o para toda una oficina.
 - **Una prueba antes de la primera lectura.** La prueba de estructura solo mira los nombres de tus
-  carpetas y archivos y te dice qué faltaría o se leería mal.
+  carpetas y archivos y te dice qué faltaría o se leería mal. Si quieres, se repite periódicamente.
+- **Áreas protegidas.** Un departamento, como contabilidad, puede tener una memoria propia que los
+  demás no ven. Las separan los permisos de acceso de tu servidor, y la comprobación de permisos
+  muestra dónde alguien podría abrir una memoria, pero no los originales. Avisa, no garantiza nada.
+  Mira [Crear un área protegida](docs/setup-vbkb.es.md#crear-un-área-protegida).
 - **Un expediente por caso.** Datos clave, partes, fechas, importes, puntos abiertos y un índice
   de documentos.
 - **Señala las contradicciones.** Cuando la IA nota que unos documentos no coinciden, la página del

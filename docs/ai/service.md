@@ -565,18 +565,33 @@ permissions check see several.
   alphabetically.
 - **Another config** under a name that is already set up is refused; first `--remove` with that
   area, then the setup. Forgetting `--area` means the area without a name: with none
-  there it is set up in addition; with one there another config is refused, and without `--config`
-  only that first area is set up again.
+  there it is set up in addition, unless another area already uses this config; with one there
+  another config is refused, and without `--config` only that first area is set up again.
+- **The config of another area** is refused too, also when it is only the usual place because
+  `--config` is missing: two areas on one config would block each other. Only areas with a service
+  task/unit of this code folder count. To rename an area, first remove it, then set it up under the
+  new name. Windows compares the path as written, Linux resolves links. An update does not check
+  this.
 - **Refused locations**: a memory or log folder below a volume, even below a locked folder of it;
   work and log folder on the network.
 - **Remove**: `--remove --area NAME` / `-Remove -Area NAME` stops the programs of this area and takes
   out its tasks/units; config, memory, work and log folder stay. The permissions task, and under
   Linux the command `vbkb` in `~/.local/bin`, go with the last area. Windows waits up to
-  `-WaitSeconds` and names what still runs.
+  `-WaitSeconds` and names what still runs. With several areas a call that also names `--config` is
+  refused before anything stops if that is not the config of the area meant, or if this area is not
+  set up; the message lists the areas with their configs. At the end it prints the switches that set
+  the area up again, with its name and, if its tasks/units name one, its config.
 - **By hand** every command needs the config of the area (`--config FILE`, `vbkb check FILE`);
   without it the one in the usual place is used.
 - **Shared by all areas**: the scan user with its login to the AI, the network drives and the
   computer. A quota calculator counts only the sessions of its own area.
+- **Shared settings**: what is the same everywhere can stand once in `_Config/shared.json`, which the
+  config of each area names with `"base": "../shared.json"`; its own values win
+  ([config-and-addons.md](config-and-addons.md#how-loadload-validates)). `vbkb set` and `vbkb admin`
+  write only the file they are called with, so a value for all areas is set with `--config` and the
+  shared file. Which settings belong there: skill `vbkb-setup`, "Settings shared by several areas".
+  The shared file lies in another folder than the configs, so no backup of the admin interface holds
+  it.
 
 ## Update by script
 

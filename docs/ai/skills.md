@@ -99,8 +99,8 @@ folder until `vbkb_setup.sh --setup` links the command.
 **Names of folders and files.** The company's files may lie beside the code folder, so until the
 administrator has answered whether the AI may see names, the skill lists nothing outside the code
 and config folder; it never opens a file of the company. After a no, the administrator runs
-everything that needs or prints names: the structure check, every `vbkb check`, `vbkb set` and
-`vbkb ai-run --quota-report`, the first reading (`vbkb run --sweep --one`), a clean-up. Lists that
+everything that needs or prints names: the structure check, `vbkb permissions`, every `vbkb check`,
+`vbkb set` and `vbkb ai-run --quota-report`, the first reading (`vbkb run --sweep --one`), a clean-up. Lists that
 hold names the skill writes with `<NAME>` in their place; the administrator fills in a copy and
 sets it. The administrator reports back without names. A paragraph in the rules block (section 8)
 keeps this for later conversations. The daily work with the other skills is free of it.
@@ -249,6 +249,14 @@ that type. Every folder is read anew. Once the dossiers are there, the old entri
 hand, or a search finds every document twice: the skill picks them by the first line of the files
 in `<work_dir>/manifests` (`dossier` null, the old `type`, `folder_path` on this drive) and, on a
 yes, deletes their folders in the memory and their manifests; nothing on the file server.
+
+**A protected area** (`vbkb-setup`, sections "A protected area" and "Settings shared by several
+areas"): a further memory on the same scan machine that the others do not see
+([service.md](service.md#areas)). Order: clean the memory for all first, then folders and
+permissions (only the administrator sets them), a config of its own, `vbkb permissions` over all
+areas, the setup with `-Area` / `--area`, publishing, a final test by people. With the second area
+what is to be the same everywhere moves into `_Config/shared.json`; the skill edits that JSON
+itself, because `vbkb set` cannot take a key out of a config.
 
 **Trial copy**, for whoever does not know yet how the dossiers should look: the folder structure of
 the company without files and without locked folders, plus a few real cases, with a config, memory

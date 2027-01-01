@@ -478,7 +478,9 @@ part, and again after every update of the code (`docs/setup-vbkb.md`, "Updating"
 2. Write the template `<memory>/Skills/_Template/setup.json`: `assets/setup.template.json`
    with `sources` from the `setup.json` of the scan machine, each entry with `type`, `name`,
    `purpose`, `scan_machine_path` (its path here) and `path: ""`. Everything else stays empty.
-   If `machine.exchange` is set, `inbox_moved: true`.
+   If `machine.exchange` is set, `inbox_moved: true`. For a further area read its present template first
+   (none yet: only the sources of this area) and keep those `sources`, changed only by what is new or
+   replaced; the `setup.json` of the scan machine names only the first area. `machine.exchange` is then that of its config (`--config`).
 3. Write `<memory>/Skills/_stand.txt` (one line, `yyyy-MM-dd HH:mm`, then the git commit of the
    code if there is one). The workstations compare it.
 
@@ -875,7 +877,9 @@ administrator switches off the automatic sleep there.
    only, locks, proposal, structure check. The service reads a new source in by itself as soon as it
    is in the config, so do step 6 on a copy: copy `config.json` into the work folder and add
    `--config <copy>` to every `vbkb value`, `vbkb set` and `vbkb structure` (the check:
-   `vbkb check <copy>`). Only when the findings are settled and the overview is confirmed, set the
+   `vbkb check <copy>`). If the copy names a `base`, edit it there by hand (`vbkb set` does not know it), in
+   the copy only, to the full path of `shared.json`, with `/`.
+   Only when the findings are settled and the overview is confirmed, set the
    same values in the real config, in the order of "Write" in step 6; `vbkb check`. `vbkb permissions`
    takes the copy too, instead of the real config, never both. After a no to
    "Names" the administrator does all of this, on the copy and in the real config ("Values with a
@@ -883,6 +887,7 @@ administrator switches off the automatic sleep there.
    The first source with cases: before that also step 8, afterwards the test case of step 11. The
    first one for search only: afterwards the test folder of step 11.
 2. The new entry with `purpose` and its path into `sources` of the scan machine's `setup.json`.
+   For a further area not there, only into the template of its memory (3).
 3. Publish (section above): it writes the template anew, now with the new source.
 4. Say: "Every workstation needs the path of the new source: there say 'set up this workstation'
    once more; it asks only for the new source." Without it, `vbkb-navigation` on a workstation
@@ -913,9 +918,9 @@ administrator switches off the automatic sleep there.
 ## A protected area
 
 "Set up a protected area", "accounting gets its own memory": a further memory on this scan machine that
-the others do not see. The guide is `docs/setup-vbkb.de.md`, "Geschützten Bereich einrichten" (German only
-for now), the technique `docs/ai/service.md`, "Areas". One area at a time, with the administrator, and
-every command as the scan user, the setup too:
+the others do not see. The guide is `docs/setup-vbkb.md`, "Setting up a protected area" (German:
+`setup-vbkb.de.md`, Spanish: `setup-vbkb.es.md`), the technique `docs/ai/service.md`, "Areas". One area at
+a time, with the administrator, and every command as the scan user, the setup too:
 
 1. **Does it fit?** The department needs a main folder of its own. A locked folder inside a shared drive is
    not turned into an area: say so, and that its content has to move first. Say too that whoever is
@@ -951,7 +956,8 @@ every command as the scan user, the setup too:
    config folder and `machine.secrets_file` are new ones for this area, local, for the scan user only; the
    check does not look at the last two. The administrator creates them and sets all permissions.
 4. **Config.** The folder `<parent>/_Config/<area>/` must exist; the first `vbkb set` writes its
-   `config.json` (`vbkb set language de --reason "new area" --config <file>`), before that `vbkb admin` refuses.
+   `config.json` (`vbkb set machine.memory <path> --reason "new area" --config <file>`; a value that is the
+   default anyway, such as `language en`, writes nothing), before that `vbkb admin` refuses.
    From here on **every** command names it: `--config <file>`, only `vbkb check <file>` without the
    switch. Without it you change the first area. Steps 1 to 8 of "Scan machine" with this config; never copy
    the config of another area: its allowlist, secrets file and mailbox would come along. What is to be
@@ -964,7 +970,9 @@ every command as the scan user, the setup too:
    here too (one case read as a test, the AI waits), only the call is another one:
    `powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup -Area <name> -Config <file>`,
    Linux `./vbkb_setup.sh --setup --area <name> --config <file>` (name: letters without umlauts, digits,
-   `_`, `-`). Reading in starts at once. If the script says that the tasks use another config, stop and
+   `_`, `-`). As long as the AI waits here, `setup_state` in `setup.json` is `"written"` and `progress`
+   names the area and the path of its config: only so does "continue with the setup" find it.
+   "Check" is then for this area: its config, its memory, its task `vbkb-service-<name>`. Reading in starts at once. If the script says that the tasks use another config, or that another area already uses this one, stop and
    show it.
 7. **Publish** into this memory; its template names only the sources of this area. `setup.json` of the scan
    machine stays that of the first area. The skills work with one memory per workstation so far.
@@ -989,7 +997,7 @@ sections are mixed key by key, lists are replaced as a whole. With one area ther
 | | Settings |
 |---|---|
 | **Shared, without asking** | `times.*` (continuous operation or energy saving, quiet window, holidays, waking: it is one computer), paths of the programs and `machine.worker`, `language`, `company.name`, `features.alert.smtp.*`, limits for reading (`read.ocr_*`, `read.*_max_*`, `read.deadline_*`), `features.archives.*`, `structure.*`, `permissions.*` |
-| **Ask the administrator**, one question each | the **dossier** (`dossier.*`, `features.facts.*`, `features.parties.*`, `company.tag`; only as a whole); the **rules for reading** (the lists under `read.*`); **AI** provider and model (`ai.connector`, then its own keys: may the protected documents go to the same provider?); the **AI budget** (it counts per area, so two areas can use twice the amount) |
+| **Ask the administrator**, one question each | the **dossier** (`dossier.*`, `features.facts.*`, `features.parties.*`, `company.tag`; only as a whole); the **rules for reading** (the lists under `read.*`); **AI** provider and model (`ai.connector` and `ai.quota`, always together, then the connector's own keys: may the protected documents go to the same provider?); the **AI budget** (`quota_budget.*` or `quota_brake.*`; it counts per area, so two areas can use twice the amount) |
 | **Never shared** | memory, volumes, work and log folder, `machine.log_archive`, `machine.exchange`, `machine.secrets_file`; `storage.*`; `features.addons`, mail and Telegram with their allowlists; `features.alert.recipient`; `company.page_title`; `supplement.*` (learned terms can hold confidential names) |
 
 A key in none of the rows stays with the area. If a shared value would name a case, a person or a
@@ -999,10 +1007,12 @@ confidential folder, it stays with the area too.
 
 1. Write down what applies now: `vbkb value <key> --config <file>` for every key, in every area that exists.
    Copy each `config.json` to a file beside it.
-2. Here, and only here, you edit the JSON itself: `vbkb set` does not know `base`, cannot take a key out,
+2. Here, and only here, you edit the JSON of a real config itself: `vbkb set` does not know `base`, cannot take a key out,
    and would take a dossier structure moved into an empty file for a change and have all finished
-   dossiers written anew, at the cost of AI quota. First write `shared.json` complete, then in one go the
-   `config.json` with `base` and without the moved keys. After a no to "Names" the administrator does it.
+   dossiers written anew, at the cost of AI quota. First write `shared.json` complete, with the values as
+   they stand in the `config.json`, never from `vbkb value`: it mixes the learned terms (`supplement.*`)
+   into the lists under `read.*`. Then in one go the `config.json` with `base` and without the moved keys.
+   After a no to "Names" the administrator does it.
 3. `dossier.page`, `dossier.header_fields`, `dossier.value_lists` and **`dossier.refill`** move together. An area
    that keeps a `dossier.refill` of its own misses every later order from the shared file, without a
    message: its finished dossiers stay as they were.
@@ -1014,11 +1024,15 @@ it, since it lies in another folder: copy it before a change.
 
 **Change a setting**
 
-- **For all:** `vbkb set <key> <value> --reason "…" --config <parent>/_Config/shared.json`. That the check then
+- **For all:** `vbkb set <key> <value> --reason "…" --config <parent>/_Config/shared.json`. Read a list
+  before with this `--config` too, never with that of an area: its learned terms would come along. That the check then
   misses memory, work and log folder is right for this file. For the dossier the preview first, as in
-  "Questions about a setting"; the orders reach every area. Afterwards `vbkb value <key> --config <file>` in
+  "Questions about a setting". Afterwards `vbkb value <key> --config <file>` in
   **every** area: where the old value still shows, the area has one of its own. Name it and ask whether it is
-  to go.
+  to go. After a change to the structure compare `dossier.refill` too: an area that follows the shared
+  structure but has a list of its own lacks the new orders, and its finished dossiers would stay as they were. Add them to its list with the same
+  `mark`, in place of an older one for the same `part` (`vbkb set dossier.refill --value-file <file>
+  --reason "…" --config <config of the area>`).
 - **For one area:** the same with its `config.json`; from then on it no longer follows the shared value, say
   so. `vbkb admin` always saves into the config of the area, too.
 - `times.rest_days`, `times.quiet_window_*`, `times.wake_*` and `times.legacy_*` need the setup again, for
@@ -1044,7 +1058,7 @@ copy (below).
      they hang on the type. Leave the old ones: they hold for every drive of that source. Take one
      out only if `vbkb check` says that it matches nothing, and on a yes. If the search-only source
      has no drive left, it goes out last, with its locks.
-   - In `setup.json` the new entry replaces the old one of this drive.
+   - In `setup.json` (a further area: in the template of its memory) the new entry replaces the old one of this drive.
 2. **Wait until the dossiers are there:** at least two nights, and `<memory>/<new type>` holds as many
    as the overview "How you file" counted. Until then the old entries stay: the search still needs them.
    If this drive was the first of the search-only source, the folders of the next one lose the drive

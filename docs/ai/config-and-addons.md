@@ -114,9 +114,11 @@ Steps:
 
 - Missing file → `RunImpossible("The config is missing: …")`; unreadable / not a JSON object /
   not UTF-8 / locked → `"The config is not readable: …"`.
-- `"base": "<file>"`: loaded first; a name without path resolves next to the config
+- `"base": "<file>"`: loaded first; a name or relative path counts from the folder of the config
   (`%NAME%` expanded). Exactly one level: `base` inside the base is dropped with a warning.
-  Mixing: objects key by key, lists and scalars replace entirely.
+  Mixing: objects key by key, lists and scalars replace entirely. Several areas share settings
+  this way: `_Config/shared.json`, named as `"base": "../shared.json"`
+  ([service.md](service.md#areas)).
 - Walk keys recursively (`_section`). Keys starting with `_` are comments. A registry key → typed
   check (`_value`). A prefix of registry keys → must be an object (section). Anything else →
   warning `"unknown key: <name> (has no effect)"`.
@@ -126,7 +128,8 @@ Steps:
   objects, fields per part; missing fields take field defaults; unknown fields warn),
   `figure_list`, `day` (one date as `YYYY-MM-DD`, empty = none), `data_list` (list of such dates),
   `date_patterns` (regexes; `{month_name}`
-  placeholder; must have groups `day`, `year` and exactly one of `month`/`month_name`).
+  placeholder; must have groups `day`, `year` and exactly one of `month`/`month_name`; the start of
+  a period without a year is read by the regex of its end, see `features.facts.range_words`, a `list`).
   Limits `smallest`/`largest` are inclusive; the single values in `also_allowed` are valid
   outside them (`load._limits`).
 - Missing keys take their default (`registry.default_value`). Language-dependent defaults come
@@ -177,7 +180,7 @@ value in `DEFAULTS[<key>]` of `vbkb/render/wording/<code>.py`. Current such keys
 `dossier.misc_caption`, `features.parties.postal_code_pattern`, `features.parties.fields`,
 `features.facts.own_roles`, `features.facts.legal_forms`, `features.facts.without_fingerprint`,
 `features.facts.keywords`, `features.facts.total_from`, `features.facts.months`,
-`features.facts.date_patterns`.
+`features.facts.date_patterns`, `features.facts.range_words`.
 
 Some keys and where their effect is (all keys with limits and defaults: `docs/configuration.md`):
 

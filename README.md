@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="COPYING.LESSER"><img alt="License: LGPL-3.0" src="https://img.shields.io/badge/license-LGPL--3.0-blue"></a>
-  <img alt="Status: open beta 0.9.1.0" src="https://img.shields.io/badge/status-open%20beta%200.9.1.0-orange">
+  <img alt="Status: open beta 0.9.2.0" src="https://img.shields.io/badge/status-open%20beta%200.9.2.0-orange">
   <a href="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml"><img alt="Tests on Windows and Ubuntu" src="https://github.com/vectorbrain-ai/knowledge-base/actions/workflows/tests.yml/badge.svg"></a>
 </p>
 
@@ -38,7 +38,7 @@ server.
 [Two ways to set it up](#two-ways-to-set-it-up).
 
 > [!NOTE]
-> **Open beta, version 0.9.1.0.** Tested on Windows 11 and Ubuntu LTS with opencode and Claude Code.
+> **Open beta, version 0.9.2.0.** Tested on Windows 11 and Ubuntu LTS with opencode and Claude Code.
 > Settings and memory formats may still change before 1.0 — read the release notes before you
 > update.
 > Found a bug? [Report it](https://github.com/vectorbrain-ai/knowledge-base/issues/new/choose).
@@ -123,7 +123,11 @@ up to date, as a service — and you reach it with your AI, by mail and by Teleg
 - **Runs anywhere.** One PC, a home server or the company's file server, Windows or Linux. The same
   service for one person or a whole office.
 - **A test before the first reading.** The structure test looks only at the names of your folders and
-  files and tells you what would be missed or read wrongly.
+  files and tells you what would be missed or read wrongly. If you like, it repeats itself regularly.
+- **Protected areas.** A department such as accounting can have a memory of its own that the others do
+  not see. The access rights of your server keep them apart, and the permissions check shows where
+  someone could open a memory but not the originals. It reports, it does not guarantee. See
+  [Setting up a protected area](docs/setup-vbkb.md#setting-up-a-protected-area).
 - **One dossier per case.** Key facts, parties, dates, amounts, open points and a document index.
 - **Points out contradictions.** Where the AI notices that documents disagree, the case page shows
   both values and where they come from. You tell your AI which one applies, and the matter is

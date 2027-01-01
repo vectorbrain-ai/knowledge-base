@@ -239,6 +239,30 @@ rest is meant to be that way.
 
 > **The structure test does not recognize confidential folders.** You have to name what must never be read yourself, and before anything is read in for the first time.
 
+If you like, the test repeats itself: in the administration on the page "Data sources" under "Structure
+check". It lists all names every time; choose a long interval for a large file server.
+
+### The permissions check
+
+Everyone who may open the memory can read everything in it. The permissions check shows where somebody may
+open the memory but not the folder the content comes from: a subfolder, for example, that only accounting
+may read. The command is `vbkb permissions`. It changes nothing and writes its report into the log folder.
+Before you run it, create the empty folder for the memory with its permissions, otherwise there is nothing
+to compare.
+
+- **Violation:** settle it before anything is read in. If it is a subfolder with narrower permissions, you
+  have four options: block the folder; take the read permission there away from the scan user; share the
+  memory only with those who may read everything; or move the content into a main folder of its own and set
+  up a [protected area](#setting-up-a-protected-area) for it.
+- **Not checkable:** the reason stands beside it. Check the place yourself on the file server or NAS.
+- **Nothing found:** a good sign, but no proof. The check does not see who is a member of a group or which
+  permissions single files have.
+
+The AI agent answers questions about the report. The check runs regularly if you switch it on in the
+administration on the page "Computer and folders". You do not get a message then; look into the report.
+If a drive or a memory is out of reach at that moment, there is no report; the check tries again the next
+day.
+
 ## Continuous operation
 
 During the first run the AI agent asks you to start continuous operation yourself, in the code
@@ -507,6 +531,221 @@ stays. If you block a whole case only later, its dossier, the notes and the part
 its own. That folder needs its own block. The rules behind it are in the appendix ("Excluding folders:
 the rules").
 
+## Setting up a protected area
+
+If a department is to have a memory that the others do not see, accounting for example, you set up an area of
+its own for it. It runs on the same scan machine, but has its own config, its own memory and its own
+processes. The structure of the dossier can be different too. Up to about four areas are easy to manage.
+
+**Condition:** every area needs a main folder of its own. vbkb cannot turn a folder with restricted access
+inside a shared drive into an area, and it does not carry over permissions for single files or notes.
+
+> **Whoever is an administrator on the scan machine or signs in as the scan user sees all areas.**
+
+The easiest way is to tell the AI agent on the scan machine "set up a protected area". You always set the
+permissions yourself.
+
+For all commands here, sign in as the **scan user**, for the setup too, and open the code folder. Otherwise
+the permissions check applies to the wrong account, and the tasks run under it. On Windows, in PowerShell, it
+is `.\vbkb.cmd` instead of `vbkb` everywhere.
+
+### 1. Cleaning up the memory that everyone uses
+
+Only needed if there already is a memory for all. It must not read the protected folder, and what it has
+already read from it has to go. **Neither blocking nor moving deletes the dossiers, and the permissions check
+does not see them.** So move the documents only after this step.
+
+1. **Block:** in the config of this memory, enter under "Blocked folders" the folder in which the documents
+   lie today. If the new main folder will lie in a drive that is read there, block it as well, before you
+   create it. If you have already moved the documents, block the old place too. If the folder is itself a
+   drive there, the paragraph below this list applies.
+2. **Wait for a full pass:** it runs at night; `vbkb run --sweep` starts it at once, with
+   `--config <path of the config.json>` if the config of this memory is not in the usual place (see step 3).
+   It is done only at "Sweep finished". It deletes the texts of the documents and the folders that can only be
+   searched.
+3. **Delete dossiers:** the dossier of every blocked case stays, with everything the AI has written, and the
+   notes. You find them by searching the memory for `excluded:` (head of `_Project.md`). Save notes you still
+   need in a protected place and delete the whole folder of the dossier.
+   **If only a subfolder of a case was protected,** its dossier carries no mark and can still hold content from
+   it. Delete it too; the next full pass creates it anew without the subfolder. Also delete its files in
+   `_Requests/findings` and `_Requests/findings/_done`, they hold values from the documents. Their names begin
+   with the identifier of the dossier (`dossier_id` in `_Parts/key.json`; look it up before deleting).
+4. **Look:** search the whole folder of the memory, file names **and file contents**, for the name of one of
+   these cases and for a word without umlauts or accents that appears only in a document of this area. File
+   contents on Linux: `grep -rIl "<word>" <memory>`, on Windows in PowerShell:
+
+   ```powershell
+   Get-ChildItem -LiteralPath "\\?\<memory>" -Recurse -File -Force | Select-String -SimpleMatch "<word>" -List | ForEach-Object Path
+   ```
+
+   The `\\?\` is part of it, otherwise files with long paths can be missing. If the memory is on a share, write
+   `\\?\UNC\server\share\…` here instead of `\\server\share\…`.
+
+   The word must not appear anywhere any more. The name can still appear: for up to 30 days in
+   `Web/Activity.html`, also in `Web/Reconcile`, under `_Requests` and as a reference in another dossier. If the
+   name itself is confidential, remove it there too.
+
+**The inbox lies outside the memory** (setting "Inbox", `machine.exchange`): then this folder takes the place of
+`_Requests`. In points 3 and 4, delete and search there too.
+
+**The folder is itself a drive there:** do not take it out right away, otherwise the full pass cleans up nothing.
+If its data source has **only this one drive**, enter `**` for it under "Excluded folders". If it has several,
+`**` would empty the others too: then block every top folder of this drive one by one (folders of the same name
+on the other drives of the source are blocked with them). Go on with points 2 and 3. Only after that take the
+drive out. If you blocked the folders one by one, finally delete its folder "… (loose files)" in the memory too.
+
+Think of the recycle bin, previous versions and backups of the server as well: whoever gets at them still finds
+the old dossiers. Texts and names also remain on the scan machine: in the work folder, in the log folder, in the
+folder for "Old logs" if one is entered, and in the session records of the AI agent (with Claude Code
+`~/.claude/projects`). Make sure that only the scan user can open these folders; the
+[permissions check](#the-permissions-check) checks that. With opencode, check the records yourself: the
+permissions check does not know where they are.
+
+### 2. Folders and permissions
+
+Create a main folder on the file server, in it one folder for the documents and beside it one for the memory:
+
+```
+Accounting/
+  Documents/      is read in
+  Memory/         vbkb writes here
+```
+
+The memory must not lie **in** the folder that is read in; the setup refuses that.
+
+- **Main folder:** access only for the group of the department and the scan user. The scan user is the same for
+  all areas; it needs read permission for the documents and write permission in the memory.
+- **Whoever may see several areas**, the management for example, gets read permission for each of these memories
+  and the documents that go with them.
+- **Work folder, log folder, folder of the config and password file:** separate ones for each area, on the disk
+  of the scan machine, for the scan user only. The work folder holds the texts of all documents. The permissions
+  check does not look at config and password file. Linux: `chmod 700 <folder>`; Windows: switch off inheritance
+  and take the other users out. If you have entered a folder of its own for "Old logs", the same applies to it
+  as to the log folder.
+- **Inbox**, if you have moved it out of the memory: a folder of its own for each area, which only those may open
+  who may also open the memory. It holds values from the documents. The permissions check compares the two.
+- **Scan machine on Linux:** the memory needs a mount of its own with write permission. So that other users of
+  the computer cannot read along, add `file_mode=0600,dir_mode=0700` to both mounts
+  ([appendix](#mounting-a-windows-share-under-linux)).
+
+Set the permissions first and then move the documents. Afterwards look at a subfolder: folders that were moved
+can keep their old, more open permissions.
+
+### 3. Config
+
+Every area has its own `config.json` in a folder of its own, for example `_Config/accounting/config.json`.
+Create this folder first. The first command then creates the file, the second opens the administration for it:
+
+```sh
+vbkb set machine.memory "<path of the new memory>" --reason "new area" --config <path of the config.json>
+vbkb admin --config <path of the config.json>
+```
+
+Do not copy the config of another area: its allowlist, password file and mailbox would come along. Every command
+by hand needs `--config`, otherwise it applies to the config in the usual place
+(`_Config/pipeline/config.json` next to the code folder).
+
+Enter work folder, log folder and data sources of the area, a file of its own for the passwords
+(`machine.secrets_file`) and, if it is not to be English, the language.
+
+**AI:** the documents go to the AI provider you choose in this config. Every area has its own budget count;
+together they can therefore use more than is entered in one area. The sign-in to the AI applies to the whole
+scan user, so to all areas.
+
+#### Shared settings
+
+What is to be the same in all areas you do not have to keep up several times. It stands once in a shared file,
+`_Config/shared.json`, and every `config.json` points to it with this line:
+
+```json
+"base": "../shared.json"
+```
+
+A value in the `config.json` of an area takes precedence over the shared one. Lists are replaced as a whole, not
+added to.
+
+| | Settings |
+|---|---|
+| **Shared** | continuous operation or energy saving mode, quiet window, rest days and holidays, wake times; paths of the programs; language, company name, mail server for fault mails; limits for reading, regular checks |
+| **Your decision** | structure of the dossier (only as a whole), rules for reading in, AI provider and model, AI budget (it applies per area) |
+| **Always separate** | memory, work and log folder, inbox, password file, data sources, blocked folders, add-ons, mail and Telegram with their allowlists, recipients of the fault mails, page title, learned terms |
+
+Let the AI agent on the scan machine do this: it creates the file and moves the values. After that, "change this
+for all areas", "only in accounting" or "compare the configs" is enough.
+
+By hand you change a shared value with `vbkb set … --config <path of the shared.json>`. For this file it
+is normal that the check then reports memory, work folder and log folder as missing. Bear in mind:
+
+- **The administration** (`vbkb admin`) always saves into the config of the area. A value changed there no longer
+  follows the shared one.
+- **Structure of the dossier:** if the `config.json` of an area has a `dossier.refill` of its own, its finished
+  dossiers are not filled anew after a shared change. Move this entry along with the structure.
+- **Energy saving mode, quiet window and wake times:** after a change, run the setup again for every area.
+- **Backup:** the backups of the administration do not contain the shared file. Copy it before a change.
+
+### 4. Checking before anything is read in
+
+```sh
+vbkb permissions --config <path of the first> --config <path of the second>
+vbkb check <path of the config.json>
+vbkb structure --config <path of the config.json>
+```
+
+Always name **all** areas to the [permissions check](#the-permissions-check): it also compares whether one area
+reads folders of another. Settle every violation now, and where it says "not checkable", look for yourself first.
+The check stops nothing, and what has been read in once stays in the memory.
+
+### 5. Setup
+
+**Linux:**
+
+```sh
+./vbkb_setup.sh --setup --area Accounting --config <path of the config.json>
+```
+
+**Windows:**
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\vbkb_setup.ps1 -Setup -Area Accounting -Config <path of the config.json>
+```
+
+After that the reading begins. The name may contain letters without umlauts or accents, digits, `_` and `-`. It
+stands at the end of the services and tasks (`vbkb-service-Accounting`). The first area needs no name. Give name
+and config again in every later setup, otherwise it applies to the area without a name. If the config already
+belongs to another area, the script sets nothing up and names that area.
+
+### 6. Final test
+
+Only this test shows that the area is sealed:
+
+- An employee who does not belong to it signs in at their computer. They must not be able to open the documents or
+  the memory.
+- In the memory for all, search for a case from this area, and ask the AI agent there about it. Neither of them
+  should find any content. Otherwise step 1 is not finished.
+- With mail or Telegram: someone who is not on the allowlist asks and gets no information.
+
+### Mail and Telegram
+
+Both are off in a new area. On the road the permissions of the file server do not apply; there the allowlist
+alone decides. So every area needs **a bot, a mailbox, a password file and an allowlist of its own**
+(`telegram.whitelist`, `mail.whitelist`). If someone changes department, take them out there too.
+
+If employees can file documents from the road, switch off "Store in blocked folders" in the memory for all
+(`mobile_upload.blocked_folders`). Otherwise this is also possible in an area that is blocked there.
+
+### In operation
+
+- **Updating** applies to all areas at once. If one area cannot be set up, for example because its config is not
+  readable, all of them stay on the old version.
+- **Removing an area:** Linux `./vbkb_setup.sh --remove --area Accounting`, Windows the script with
+  `-Remove -Area Accounting`. Its programs are stopped; config, memory, work and log folder stay.
+  At the end the script names the switches with which you set it up again.
+- **Blocked or deleted later:** then too the dossier stays in the memory. If the content has to go, proceed as in
+  step 1.
+- **Confidential names:** a folder that the scan user may not open can still appear with its name in the folder
+  directory. If the name itself is confidential, block the folder.
+- **Several memories at one workstation:** the skills and the mail assistant work with one memory so far.
+
 ## Continuous operation, energy saving mode
 
 vbkb has two operating modes. You can switch at any time; the easiest way is to tell the AI agent on
@@ -650,14 +889,16 @@ The script fetches the latest published version. It stops vbkb, waits until noth
 any more (ten minutes at most; if something still runs then, it breaks off and leaves the code as it
 is), swaps the code and the libraries, sets up the services or tasks again, renews the docs in the
 memory and starts vbkb again. On Linux, systemd ends whatever still runs 90 seconds after the stop.
-Installed extras, such as speech recognition, stay; what was switched off stays switched off. This
-takes a few minutes. Do not interrupt it.
+Installed extras, such as speech recognition, stay; what was switched off stays switched off, except for
+the tasks of the structure test and the permissions check: for them the setting decides. This takes a
+few minutes. Do not interrupt it.
 
 **The way back:** before the first step the script checks everything; if something is not right, for
 example because files in the code folder were changed, it changes nothing. If a step fails after that,
 or if you press Ctrl+C, it restores the old state by itself and names the reason. If that fails too, it
 shows the steps to do by hand. If the update is cut off completely, for example by a restart, vbkb
-stands still until you run the setup again (`--setup` or `-Setup`); before that, run `uv sync --frozen`
+stands still until you run the setup again (`--setup` or `-Setup`), with several areas for each one, with
+`--area` or `-Area`; before that, run `uv sync --frozen`
 in the code folder, with `--extra` for every extra. If you have a config location of your own or a time
 of your own for the reconcile, name both again in the setup (Linux `--config`, `--reconcile-at`;
 Windows `-Config`, `-ReconcileAt`).
@@ -728,9 +969,9 @@ documents of all finished dossiers once more. This uses AI quota.
 
 1. **Stop the old computer first**, and do not start vbkb there again; two scan machines do not notice each
    other. Take out continuous operation in the code folder (Linux `./vbkb_setup.sh --remove`, Windows the
-   script from Part 1 with `-Remove` instead of `-Setup`). Whatever is still running, end it yourself: on
-   Linux with `systemctl --user stop vbkb-service.service vbkb-ai.service`, on Windows the `python.exe` of
-   vbkb in Task Manager.
+   script from Part 1 with `-Remove` instead of `-Setup`), with several areas for each one. This also stops
+   the running programs. If the script on Windows names something that is still running, end it in Task
+   Manager.
 2. **Copy to the new computer**, before you set anything up there: the log folder, the config folder
    `_Config` and the file with the passwords. Take the work folder along too, otherwise the scan machine
    reads all cases in again. Copy the memory only if it is on the old computer.
@@ -769,6 +1010,7 @@ If the path has changed at the workstations too, say "set up this workstation" t
 | `vbkb admin` | Open the administration in the browser |
 | `vbkb check` | Checks config, add-ons, AI connector, programs and places; changes nothing |
 | `vbkb structure` | The structure test: shows, before the first reading in or after you rearrange your filing, what would be missing or read wrongly. Reads only names; the full report is in the work folder (`--report <file>`: in another place) |
+| `vbkb permissions` | The permissions check: shows who may open the memory but not the original. With several areas, name each one with `--config <file>`; the report is in the log folder of the first |
 | `vbkb run --case <no>` / `--sweep` / `--poll` | Ingest by hand: one case, all, or only the new and changed |
 | `vbkb ai-run --once` / `--quota-report` | One AI round / show the budget or quota |
 | `vbkb ai-agent` | Choose the AI agent and, for opencode, the model (`--show`: only show) |
@@ -782,7 +1024,8 @@ If the path has changed at the workstations too, say "set up this workstation" t
 
 On Linux the setup links `vbkb` into `~/.local/bin`; on Windows `vbkb` is the file `vbkb.cmd` in
 the code folder (`.\vbkb.cmd check`). `vbkb` without a command lists all commands, including
-those of the add-ons. What a setting means and what else can be set: ask your AI agent — with the
+those of the add-ons. With several areas, add `--config <file>` (with `vbkb check` only `<file>`).
+What a setting means and what else can be set: ask your AI agent — with the
 skill `vbkb-setup` it has the complete documentation and every setting.
 
 # Appendix – For technicians
@@ -933,3 +1176,6 @@ the path of the data source is then `/mnt/projects`.
   Kerberos (`sec=krb5`) and an entry in Active Directory — set that up with whoever runs your
   domain.
 - `iocharset=utf8` keeps umlauts and other special characters in file names intact.
+- **Memory on the server:** a line of its own just for this folder, without `ro` and with a mount point of
+  its own. There the user needs write permission.
+- **Permissions check:** it needs the program `getcifsacl` (package `cifs-utils`).
