@@ -21,7 +21,7 @@ from vbkb import domain
 from vbkb.base import log
 from vbkb.config import locations, settings
 from vbkb.rules import name_rule
-from vbkb.storage import file_store, web_folder
+from vbkb.storage import file_store, own_folders, web_folder
 
 _log = log.logger(__name__)
 _fixed = dataclasses.dataclass(frozen=True, kw_only=True)
@@ -44,7 +44,6 @@ def maintain(round_: settings.Settings) -> Outcome:
         return Outcome.REMOVE if web_folder.folder_directory_remove(memory) else Outcome.DISABLED
     location = locations.compose(round_)
     rules = round_.value("storage.sources")
-    blocklist = round_.value("storage.blocklist")
     depth = round_.value("features.folder_directory.depth")
     volumes: list[tuple[str, str]] = []
     entries: list[tuple[str, str]] = []
@@ -56,6 +55,7 @@ def maintain(round_: settings.Settings) -> Outcome:
             # The source of the free folders also names the case volumes that hold some.
             for volume in source.own_volumes:
                 volumes.append((volume.type, str(volume.path)))
+                blocklist = own_folders.blocklist(round_, volume.type, volume.path)
                 walk = _Walk(
                     type=volume.type,
                     rule=rule,

@@ -161,7 +161,7 @@ Go through it in this order, one question per message, each point explained in o
 2. **Memory:** `machine.memory`, the folder the workstations will read (network share or local
    folder). Say that it is a **new, empty folder of the administrator's choice**; vbkb fills it.
    Proposal: `<parent>/memory` next to the code folder, or a folder on a share the workstations
-   reach. Never below a folder of the file server.
+   reach. It may lie in a share that is read in, vbkb skips its own memory; then recommend hiding it.
 3. **Local folders of the scan machine:** `machine.work_dir`, `machine.log_folder`,
    `machine.secrets_file`: on this computer, not on the network, not in the memory, not in the
    code folder. Propose folders next to the code folder (`<parent>\work`, `<parent>\logs`,
@@ -949,12 +949,18 @@ a time, with the administrator, and every command as the scan user, the setup to
    - **Look:** search the whole memory folder, file contents too, for the name of one of these cases and for a
      word that stands only in a document of this area. The word must not be found anywhere. The name can
      remain in `Web/Activity.html` (30 days), `Web/Reconcile/`, under `_Requests` and as a reference in
-     another dossier; name the places, the administrator decides. Mention recycle bin, previous versions
-     and backups of the server. Go on only when no content is left.
-3. **Folders.** In the main folder one folder for the documents and one beside it for the memory, never the
-   memory inside what is read (the setup refuses that). Work folder, log folder,
-   config folder and `machine.secrets_file` are new ones for this area, local, for the scan user only; the
-   check does not look at the last two. The administrator creates them and sets all permissions.
+     another dossier; name the places, the administrator decides. With `machine.exchange` set, that folder
+     stands in place of `_Requests`. Under Windows search with the prefix `\\?\` (share: `\\?\UNC\server\share\…`),
+     otherwise files with long paths are missing. Mention recycle bin, previous versions and backups of the
+     server, and that texts and names also remain on this computer, in the work and log folder and in the
+     session records of the AI agent: only the scan user may open those. Go on only when no content is left.
+3. **Folders.** Propose the protected share the department already has: a new folder for the memory in it, beside
+   the documents. No new network drive, nothing to copy; the whole share is the volume, vbkb skips its own
+   memory. Recommend hiding this folder (Windows: attribute "Hidden", this folder only), so that nobody deletes
+   it by accident, and say that this is no protection. Another place is fine too if only the same people
+   can open it. Work folder, log folder, config folder and `machine.secrets_file` are new ones for this area,
+   local, for the scan user only; the check does not look at the last two. The administrator creates them
+   and sets all permissions.
 4. **Config.** The folder `<parent>/_Config/<area>/` must exist; the first `vbkb set` writes its
    `config.json` (`vbkb set machine.memory <path> --reason "new area" --config <file>`; a value that is the
    default anyway, such as `language en`, writes nothing), before that `vbkb admin` refuses.

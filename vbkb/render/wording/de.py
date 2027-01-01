@@ -489,6 +489,11 @@ TEXTS: dict[str, str] = {
     "check.path_incomplete": (
         "{name} ist kein vollständiger Pfad: „{text}“ — mit Laufwerk oder Wurzel angeben"
     ),
+    "check.volume_in_memory": (
+        "Datenquelle {type} ({path}) liegt im Gedächtnis ({memory}) oder ist derselbe Ordner — so "
+        "liest sich das Gedächtnis selbst ein. Nehmen Sie für beide getrennte Ordner; das "
+        "Gedächtnis darf in der Datenquelle liegen, aber nicht umgekehrt."
+    ),
     "check.volume_in_volume": (
         "Datenquelle {inner} ({inner_path}) liegt in der Datenquelle {outer} ({outer_path}) — "
         "die Dateien darin können doppelt gelesen werden. Tragen Sie den Ordner bei {outer} "

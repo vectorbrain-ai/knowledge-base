@@ -67,7 +67,7 @@ from vbkb.base import clock, locks, log, processes
 from vbkb.config import locations, module_directory, settings
 from vbkb.render import wording
 from vbkb.rules import change, name_rule, time_rule
-from vbkb.storage import dossier_key, file_store, ledger, manifest
+from vbkb.storage import dossier_key, file_store, ledger, manifest, own_folders
 from vbkb.tasks import (
     case_read,
     clean_up,
@@ -792,11 +792,11 @@ def _candidates(round_: settings.Settings, location: locations.Locations) -> Ite
     folders; collection folders regardless of `starting_at_year` and `only_known`. The loose files
     of an `only_text` volume come after its folders: a real folder of the same name wins."""
     rules = round_.value("storage.sources")
-    blocklist = round_.value("storage.blocklist")
     for source in location.sources:
         rule = name_rule.source_from(rules, source.type)
         for volume in source.own_volumes:
             walk = _Walk(location=location, rules=rules, source=source, rule=rule, volume=volume)
+            blocklist = own_folders.blocklist(round_, volume.type, volume.path)
             checker = name_rule.checker(volume.type, volume.path, rules, blocklist)
             for folder in file_store.subfolder(volume.path):
                 if checker is not None and checker(folder):

@@ -34,9 +34,9 @@ construye las páginas igualmente; solo quedan vacías las partes del expediente
 El equipo de escaneo necesita **permiso de lectura** en el servidor de archivos y **permiso de
 escritura** en la memoria. La memoria es una carpeta nueva y vacía que tú eliges, por ejemplo
 `C:\vbkb\memory` o una carpeta en un recurso compartido al que lleguen los puestos de trabajo;
-vbkb la llena. No pongas nunca la memoria ni la carpeta de registros debajo de una carpeta del servidor
-de archivos: el equipo de escaneo se leería a sí mismo. La carpeta de trabajo y la de registros van en
-el propio equipo de escaneo, no en la red.
+vbkb la llena. También puede estar en un recurso compartido que se lee: vbkb se salta su propia memoria. La
+carpeta de trabajo y la de registros van en el propio equipo de escaneo, no en la red ni debajo de una
+carpeta que se lee.
 
 # Parte 1 – El equipo de escaneo
 
@@ -256,11 +256,18 @@ estructura». Cada vez recorre todos los nombres; con un servidor de archivos gr
 
 ### La comprobación de permisos
 
-Quien puede abrir la memoria puede leer todo lo que contiene. La comprobación de permisos muestra dónde alguien
-puede abrir la memoria, pero no la carpeta de la que procede el contenido: por ejemplo, una subcarpeta que solo
-puede leer contabilidad. El comando es `vbkb permissions`. No cambia nada y escribe su informe en la carpeta de
-registros. Antes de ejecutarlo, crea la carpeta vacía para la memoria con sus permisos; si no, no hay con qué
-comparar.
+**Pregúntate primero si lo necesitas.** El caso más sencillo: todos los empleados ya pueden leer todo lo que
+quieres que se lea, también cada subcarpeta. Entonces comparte la memoria con esos mismos empleados y no tienes
+que ocuparte más de los permisos.
+
+Si no es así: quien puede abrir la memoria puede leer todo lo que contiene. La comprobación de permisos muestra
+dónde alguien puede abrir la memoria, pero no la carpeta de la que procede el contenido: por ejemplo, una
+subcarpeta que solo puede leer contabilidad. El comando es `vbkb permissions`. No cambia nada y escribe su
+informe en la carpeta de registros.
+
+La comprobación compara quién puede abrir la memoria con quién puede abrir los originales. Para eso, la carpeta
+de la memoria ya tiene que existir. Créala antes de la primera comprobación, todavía vacía, y establece quién
+puede abrirla.
 
 - **Infracción:** resuélvela antes de que se lea nada. Si es una subcarpeta con permisos más estrechos, tienes
   cuatro opciones: bloquear la carpeta; quitarle allí al usuario de escaneo el permiso de lectura; compartir la
@@ -568,78 +575,41 @@ carpeta de acceso restringido dentro de una unidad común, ni traslada los permi
 > **Quien es administrador en el equipo de escaneo o inicia sesión como usuario de escaneo ve todas las áreas.**
 
 Lo más fácil es decirle al agente de IA del equipo de escaneo «crea un área protegida». Los permisos los pones
-siempre tú.
+siempre tú. En la administración en el navegador no puedes crear un área, pero sí cambiar sus ajustes más
+adelante.
 
 Para todos los comandos de aquí, inicia sesión como **usuario de escaneo**, también para la instalación, y abre la
 carpeta del código. Si no, la comprobación de permisos vale para la cuenta equivocada y las tareas se ejecutan con
 ella. En Windows, en PowerShell, es siempre `.\vbkb.cmd` en lugar de `vbkb`.
 
-### 1. Limpiar la memoria de todos
+Si la memoria de todos ya ha leído los documentos del departamento, lee primero el
+[anexo](#quitar-contenido-de-una-memoria).
 
-Solo hace falta si ya existe una memoria para todos. Esta no debe leer la carpeta protegida, y lo que ya ha leído
-de ella tiene que desaparecer. **Ni bloquear ni mover borra los expedientes, y la comprobación de permisos no los
-ve.** Por eso, mueve los documentos solo después de este paso.
+### 1. Carpetas y permisos
 
-1. **Bloquear:** en la configuración de esa memoria, pon en «Carpetas bloqueadas» la carpeta en la que están hoy los
-   documentos. Si la nueva carpeta principal va a estar en una unidad que se lee allí, bloquéala también, antes de
-   crearla. Si ya has movido los documentos, bloquea también el lugar antiguo. Si la carpeta es allí una unidad por
-   sí misma, vale el párrafo que hay debajo de esta lista.
-2. **Esperar una pasada completa:** se hace de noche; enseguida, con `vbkb run --sweep`, y además
-   `--config <ruta del config.json>` si la configuración de esa memoria no está en el lugar habitual (mira el
-   paso 3). No está terminada hasta que pone «Barrido terminado». Borra los textos de los documentos y las carpetas
-   en las que solo se puede buscar.
-3. **Borrar expedientes:** el expediente de cada caso bloqueado se queda, con todo lo que ha escrito la IA y con las
-   notas. Los encuentras buscando `excluded:` en la memoria (cabecera de `_Project.md`). Guarda en un lugar
-   protegido las notas que aún necesites y borra la carpeta entera del expediente.
-   **Si solo estaba protegida una subcarpeta de un caso,** su expediente no lleva ninguna marca y aun así puede
-   tener contenido de ella. Bórralo también; la siguiente pasada completa lo vuelve a crear sin la subcarpeta. Borra
-   además sus archivos en `_Requests/findings` y `_Requests/findings/_done`, que contienen valores de los
-   documentos. Su nombre empieza por el identificador del expediente (`dossier_id` en `_Parts/key.json`; míralo
-   antes de borrar).
-4. **Comprobar:** busca en toda la carpeta de la memoria, en los nombres de archivo **y en el contenido de los
-   archivos**, el nombre de uno de esos casos y una palabra sin tildes ni diéresis que solo aparezca en un documento
-   del área. El contenido de los archivos, en Linux: `grep -rIl "<palabra>" <memoria>`; en Windows, en PowerShell:
-
-   ```powershell
-   Get-ChildItem -LiteralPath "\\?\<memoria>" -Recurse -File -Force | Select-String -SimpleMatch "<palabra>" -List | ForEach-Object Path
-   ```
-
-   El `\\?\` es necesario; si no, pueden faltar archivos con rutas largas. Si la memoria está en un recurso
-   compartido, escribe aquí `\\?\UNC\servidor\recurso\…` en lugar de `\\servidor\recurso\…`.
-
-   La palabra ya no debe aparecer en ningún sitio. El nombre aún puede aparecer: hasta 30 días en
-   `Web/Activity.html`, y además en `Web/Reconcile`, en `_Requests` y como referencia en otro expediente. Si el
-   propio nombre es confidencial, quítalo también de ahí.
-
-**El buzón está fuera de la memoria** (ajuste «Buzón», `machine.exchange`): entonces esa carpeta ocupa el lugar de
-`_Requests`. En los puntos 3 y 4, borra y busca también allí.
-
-**La carpeta es allí una unidad por sí misma:** no la quites enseguida; si no, la pasada no limpia nada. Si su fuente
-de datos tiene **solo esa unidad**, pon en ella `**` en «Carpetas excluidas». Si tiene varias, `**` vaciaría también
-las otras: bloquea entonces una a una todas las carpetas del nivel superior de esa unidad (las carpetas con el mismo
-nombre en las otras unidades de la fuente quedan bloqueadas también). Sigue con los puntos 2 y 3. Solo después quita
-la unidad. Si bloqueaste las carpetas una a una, borra por último también su carpeta «… (archivos sueltos)» en la
-memoria.
-
-Piensa también en la papelera, las versiones anteriores y las copias de seguridad del servidor: quien llegue a ellas
-aún encuentra los expedientes antiguos. También en el equipo de escaneo quedan textos y nombres: en la carpeta de
-trabajo, en la carpeta de registros, en la carpeta de «Registros antiguos», si has puesto una, y en los registros de
-sesiones del agente de IA (con Claude Code, `~/.claude/projects`). Solo el usuario de escaneo debe poder abrir esas
-carpetas; lo comprueba la [comprobación de permisos](#la-comprobación-de-permisos). Con opencode, mira tú mismo los
-registros: la comprobación no sabe dónde están.
-
-### 2. Carpetas y permisos
-
-Crea en el servidor de archivos una carpeta principal, y en ella una carpeta para los documentos y, al lado, otra
-para la memoria:
+**Lo más fácil es usar el recurso compartido protegido que ya existe** y crear en él una carpeta nueva para la
+memoria. No necesitas ninguna unidad de red nueva ni tienes que copiar nada:
 
 ```
-Contabilidad/
-  Documentos/     se lee
-  Memoria/        aquí escribe vbkb
+Contabilidad/     el recurso compartido, tal como está
+  Facturas/
+  Nóminas/
+  Memoria/        nueva, aquí escribe vbkb
 ```
 
-La memoria no puede estar **dentro** de la carpeta que se lee; la instalación lo rechaza.
+Para la lectura, indica el recurso compartido entero. vbkb se salta por sí solo su propia carpeta de la memoria.
+Funciona igual con tres abogados que no deben ver los expedientes de los demás: cada uno tiene su propia carpeta
+principal, y en ella está su memoria.
+
+**Oculta la carpeta de la memoria** (Windows: Propiedades, «Oculto», solo para esta carpeta), para que nadie la borre
+o la mueva sin querer. No es una protección: quien puede abrir el recurso compartido puede seguir abriéndola.
+
+La memoria también puede estar en otro lugar, por ejemplo en una unidad de red propia. Entonces solo deben poder
+abrirla las mismas personas que los documentos. Si la trasladas allí más tarde, saca la carpeta antigua del recurso
+compartido; si no, también se lee.
+
+Si ya existe una memoria para todos, no debe leer esta carpeta principal. Si la carpeta está en una unidad que se lee
+allí, ponla en «Carpetas bloqueadas», en la configuración de esa memoria, antes de seguir.
 
 - **Carpeta principal:** acceso solo para el grupo del departamento y el usuario de escaneo. El usuario de escaneo es
   el mismo para todas las áreas; necesita permiso de lectura en los documentos y de escritura en la memoria.
@@ -656,18 +626,21 @@ La memoria no puede estar **dentro** de la carpeta que se lee; la instalación l
   usuarios del equipo no puedan leerla, añade a los dos montajes `file_mode=0600,dir_mode=0700`
   ([anexo](#montar-un-recurso-compartido-de-windows-en-linux)).
 
-Pon primero los permisos y mueve después los documentos. Mira luego una subcarpeta: las carpetas movidas pueden
-conservar sus permisos antiguos, más abiertos.
+Si aún no hay una carpeta principal propia, créala, pon primero los permisos y mueve después los documentos. Mira
+luego una subcarpeta: las carpetas movidas pueden conservar sus permisos antiguos, más abiertos.
 
-### 3. Configuración
+### 2. Configuración
 
 Cada área tiene su propio `config.json` en una carpeta propia, por ejemplo `_Config/contabilidad/config.json`. Crea
 primero esa carpeta. El primer comando crea entonces el archivo, el segundo abre su administración:
 
 ```sh
-vbkb set machine.memory "<ruta de la memoria nueva>" --reason "área nueva" --config <ruta del config.json>
+vbkb set machine.memory "<ruta de la memoria nueva>" --reason "área para contabilidad creada" --config <ruta del config.json>
 vbkb admin --config <ruta del config.json>
 ```
+
+Detrás de `--reason` solo va un motivo para el registro de cambios; escribe lo que quieras. El área recibe su nombre
+en el paso 4.
 
 No copies la configuración de otra área: vendrían con ella su lista de autorizados, su archivo de contraseñas y su
 buzón de correo. Cada comando a mano necesita `--config`; si no, vale para la configuración del lugar habitual
@@ -713,7 +686,7 @@ después la memoria y las carpetas de trabajo y de registros es correcto en este
 - **Copia de seguridad:** las copias de seguridad de la administración no incluyen el archivo común. Cópialo antes de
   cambiarlo.
 
-### 4. Comprobar antes de leer nada
+### 3. Comprobar antes de leer nada
 
 ```sh
 vbkb permissions --config <ruta del primero> --config <ruta del segundo>
@@ -725,7 +698,7 @@ Indica siempre **todas** las áreas a la [comprobación de permisos](#la-comprob
 área lee carpetas de otra. Resuelve ahora cada infracción y, donde ponga «no comprobable», míralo primero tú mismo. La
 comprobación no detiene nada, y lo que se ha leído una vez se queda en la memoria.
 
-### 5. Instalación
+### 4. Instalación
 
 **Linux:**
 
@@ -744,14 +717,14 @@ Aparece al final de los servicios y las tareas (`vbkb-service-Contabilidad`). La
 Indica otra vez el nombre y la configuración en cada instalación posterior; si no, vale para el área sin nombre.
 Si la configuración ya pertenece a otra área, el script no instala nada y te dice cuál es.
 
-### 6. Prueba final
+### 5. Prueba final
 
 Solo esta prueba demuestra que el área está cerrada:
 
 - Una persona de la empresa que no pertenece al área inicia sesión en su equipo. No debe poder abrir ni los documentos
   ni la memoria.
 - Busca en la memoria de todos un caso de esta área y pregunta por él al agente de IA de allí. Ninguno de los dos debe
-  encontrar contenido. Si lo encuentran, el paso 1 no está terminado.
+  encontrar contenido. Si lo encuentran, [quítalo de allí](#quitar-contenido-de-una-memoria).
 - Con correo o Telegram: alguien que no está en la lista de autorizados pregunta y no recibe información.
 
 ### Correo y Telegram
@@ -772,7 +745,7 @@ Si el personal puede guardar archivos desde fuera, desactiva en la memoria de to
   `-Remove -Area Contabilidad`. Sus programas se detienen; la configuración, la memoria y las carpetas de trabajo y de
   registros se quedan. Al final, el script te indica las opciones con las que puedes volver a instalarla.
 - **Bloqueado o borrado más tarde:** también entonces el expediente se queda en la memoria. Si el contenido tiene que
-  desaparecer, procede como en el paso 1.
+  desaparecer, procede como se describe en el [anexo](#quitar-contenido-de-una-memoria).
 - **Nombres confidenciales:** una carpeta que el usuario de escaneo no puede abrir puede aparecer aun así con su nombre
   en el directorio de carpetas. Si el propio nombre es confidencial, bloquea la carpeta.
 - **Varias memorias en un puesto de trabajo:** por ahora, los skills y el asistente de correo trabajan con una sola
@@ -1194,6 +1167,17 @@ sigue bloqueada aunque se le cambie el nombre. En la administración, ambas cosa
 Las dos valen para la lectura y para el envío de originales. Quien pregunta por un archivo bloqueado
 recibe la misma respuesta que si no existiera. Si una carpeta que está debajo de un bloqueo está
 registrada como fuente propia, el bloqueo no vale allí; vuelve a indicarlo en esa fuente.
+
+## Quitar contenido de una memoria
+
+Si una memoria que puede abrir más gente ya ha leído documentos confidenciales, no basta con bloquear o mover la
+carpeta: **los expedientes terminados se quedan en la memoria, y la comprobación de permisos no los ve.**
+
+Deja que lo haga el agente de IA del equipo de escaneo, mejor ya al crear el
+[área protegida](#crear-un-área-protegida): bloquea la carpeta, hace que la siguiente pasada completa borre los
+textos, te muestra los expedientes que quedan y después busca restos. Solo borra expedientes con tu sí. Mueve los
+documentos solo después, y piensa también en la papelera, las versiones anteriores y las copias de seguridad del
+servidor.
 
 ## Montar un recurso compartido de Windows en Linux
 

@@ -85,8 +85,13 @@ function global:Read-Bench {
         if ($t) { $global:Tasks[$t.TaskName] = $t }
     }
 }
+function global:Write-BenchLog([string]$Line) {
+    # Not Add-Content: it wants to read too and fails ("stream was not readable") while a test
+    # reads the log, a retry included, because it leaves its own handle open.
+    [IO.File]::AppendAllText($env:STAND_IN_LOG, "$Line`r`n", [Text.Encoding]::ASCII)
+}
 function global:Save-Bench([string]$Line) {
-    Add-Content -LiteralPath $env:STAND_IN_LOG -Value $Line -Encoding ascii
+    Write-BenchLog $Line
     ConvertTo-Json -Depth 6 -InputObject @($global:Tasks.Values) |
         Set-Content -LiteralPath $env:STAND_IN_TASKS -Encoding UTF8
 }
@@ -1217,21 +1222,48 @@ def test_without_a_readable_config_it_sets_nothing_up(tmp_path):
 
 
 @only_windows
-@pytest.mark.parametrize("key", ["memory", "log_folder"])
-def test_memory_or_log_dir_under_a_file_store_root(location, key):
-    """Taken out of the start check of the service: if the memory or the log dir lies under a
-    volume of the file store, the scan machine reads itself in."""
+def test_log_dir_under_a_file_store_root(location):
+    """Taken out of the start check of the service."""
     under = location.volume(location.types[0]) / "_vbkb"
     under.mkdir()
-    location.config_change({"machine": {key: str(under)}})
+    location.config_change({"machine": {"log_folder": str(under)}})
 
     result = _script("-Setup", "-DryRun", "-Config", str(location.config))
 
     output = _output(result)
     assert result.returncode == 1, output
-    assert f"machine.{key} lies under the volume" in output
+    assert "machine.log_folder lies under the volume" in output
     assert "Nothing set up" in output
     assert not (location.memory / docs_task.FOLDER).exists()
+
+
+@only_windows
+def test_memory_under_a_file_store_root_is_fine(location):
+    """The program leaves its own folders out when reading in."""
+    under = location.volume(location.types[0]) / "_vbkb"
+    under.mkdir()
+    location.config_change({"machine": {"memory": str(under)}})
+
+    result = _script("-Config", str(location.config))
+
+    assert result.returncode == 0, _output(result)
+    assert "Locations fine" in _output(result)
+
+
+@only_windows
+@pytest.mark.parametrize("below", ["", "Daten"], ids=["the memory itself", "in the memory"])
+def test_file_store_root_in_the_memory(location, below):
+    root = location.memory / below
+    root.mkdir(exist_ok=True)
+    kind = location.types[0]
+    location.config_change({"machine": {"volumes": [{"type": kind, "path": str(root)}]}})
+
+    result = _script("-Setup", "-DryRun", "-Config", str(location.config))
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "is machine.memory or lies in it" in output
+    assert "Nothing set up" in output
 
 
 @only_windows
@@ -1267,14 +1299,14 @@ def test_umlauts_in_the_path_are_compared_correctly(tmp_path):
         config={"ai": {"connector": "claude", "quota": "brake"}},
         example=False,
     )
-    under = location.volume(location.types[0]) / "Gedächtnis"
+    under = location.volume(location.types[0]) / "Protokolle Büro"
     under.mkdir()
-    location.config_change({"machine": {"memory": str(under)}})
+    location.config_change({"machine": {"log_folder": str(under)}})
 
     result = _script("-Config", str(location.config))
 
     assert result.returncode == 1, _output(result)
-    assert "machine.memory lies under the volume" in _output(result)
+    assert "machine.log_folder lies under the volume" in _output(result)
 
 
 @only_windows
@@ -1712,8 +1744,7 @@ def test_dry_run_only_with_setup_or_removal(location):
 
 # The setup script of the new state: it notes how it is called and with what the tasks look like.
 NEW_SETUP = r"""
-Add-Content -LiteralPath $env:STAND_IN_LOG -Encoding ascii -Value (
-    "setup hold=$env:VBKB_SETUP_HOLD " + ($args -join '|'))
+Write-BenchLog ("setup hold=$env:VBKB_SETUP_HOLD " + ($args -join '|'))
 Write-Output 'new setup says hello'
 if ($env:STAND_IN_WAITS -eq 'setup') { Start-Sleep -Seconds 60 }
 if ($env:STAND_IN_FAILS_FOR -and $args -contains $env:STAND_IN_FAILS_FOR) { exit 7 }

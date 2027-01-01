@@ -472,6 +472,11 @@ TEXTS: dict[str, str] = {
     "check.path_incomplete": (
         "{name} no es una ruta completa: «{text}» — indícala con unidad o raíz"
     ),
+    "check.volume_in_memory": (
+        "La fuente de datos {type} ({path}) está dentro de la memoria ({memory}) o es la misma "
+        "carpeta: así la memoria se lee a sí misma. Usa carpetas distintas; la memoria puede estar "
+        "dentro de la fuente de datos, pero no al revés."
+    ),
     "check.volume_in_volume": (
         "La fuente de datos {inner} ({inner_path}) está dentro de la fuente de datos {outer} "
         "({outer_path}): sus archivos pueden leerse dos veces. Añade la carpeta en «Carpetas "

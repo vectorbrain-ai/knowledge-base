@@ -188,13 +188,12 @@ def test_the_same_config_twice_is_one_area(world):
     assert len(result.report.areas) == 1 and result.report.violations == 0
 
 
-@pytest.mark.parametrize("where", ["missing", "memory", "volume"])
+@pytest.mark.parametrize("where", ["missing", "memory"])
 def test_no_place_for_the_report(world, where):
     volume = world.folder("server", "a").parent
     log_folder = {
         "missing": world.root / "gone",
         "memory": world.folder("one", "memory", "log"),
-        "volume": world.folder("server", "log"),
     }[where]
     config = world.area(
         "one",
@@ -210,6 +209,21 @@ def test_no_place_for_the_report(world, where):
     assert by_hand.outcome is FINISHED and "Kein Bericht gespeichert" in by_hand.notice
     assert by_task.outcome is IMPOSSIBLE
     assert files_below(world.root) == before
+
+
+def test_log_folder_in_a_volume_holds_the_report_unless_another_area_reads_it(world):
+    """An area leaves its own folders out when reading in, but does not know those of another."""
+    volume = world.folder("server", "a").parent
+    log_folder = world.folder("server", "log")
+    one = world.area("one", volume, machine={"log_folder": str(log_folder)})
+    other = world.area("two", volume)
+
+    both = permissions.running([one, other])
+    assert "Kein Bericht gespeichert" in both.notice and files_below(log_folder) == set()
+
+    alone = permissions.running([one])
+    assert "Kein Bericht gespeichert" not in alone.notice
+    assert (log_folder / "permissions" / "Permissions_2026-05-10.md").is_file()
 
 
 def test_no_report_where_a_junction_reads_it_in(world):
@@ -335,11 +349,10 @@ def test_same_volume_twice_is_a_violation_on_both_sides(world):
     assert [(area, path) for area, path, _ in found] == [(0, server), (1, server)]
 
 
-def test_volume_reads_its_own_memory_and_lies_in_a_work_folder(world):
+def test_volume_leaves_its_own_places_out_and_lies_in_a_work_folder(world):
     config = world.area("one", world.root / "one", world.folder("one", "work_dir", "v", "x").parent)
     found = results(config, question=2)
-    whole = [reason for _, path, reason in found if path == world.root / "one"]
-    assert len(whole) == 3  # memory, work and log folder
+    assert [reason for _, path, reason in found if path == world.root / "one"] == []
     (inside,) = [reason for _, path, reason in found if path.name == "v"]
     assert inside.startswith("Liegt in: Arbeitsordner")
 

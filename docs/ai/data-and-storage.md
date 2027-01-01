@@ -83,7 +83,7 @@ Data types, grouped:
 
 ## 4. Where data lives
 
-Three locations come from the config at start (`config/settings.py`, `LOCATIONS = ("machine.memory", "machine.work_dir", "machine.log_folder")`); see [config-and-addons.md](config-and-addons.md). The file store (volumes per `storage.sources` type) is read-only except for mobile upload.
+Three locations come from the config at start (`config/settings.py`, `LOCATIONS = ("machine.memory", "machine.work_dir", "machine.log_folder")`); see [config-and-addons.md](config-and-addons.md). The file store (volumes per `storage.sources` type) is read-only except for mobile upload. The memory may lie on a volume, next to the documents; reading in leaves it out (`storage/own_folders.py`). A volume must not be the memory or lie in it: both setup scripts refuse that and `vbkb check` warns (`check.volume_in_memory`). The log folder never lies on a volume; work and log folder stay on the scan computer.
 
 | Location | Contents | Owner module(s) |
 |---|---|---|
@@ -218,6 +218,8 @@ The only module that touches the company's file store. Read-only except `store` 
 - `remove(path, to, *, root)`: copy out exclusively, compare checksum, unlink original.
 
 Rule: unreachable/unreadable raises `domain.Environment` — never a shorter or empty list, so nothing disappears silently. Times are local, truncated to the second (`_time`, also handles pre-1970 on Windows). The callers decide what is a case; this module knows no naming rule.
+
+`storage/own_folders.py` gives the locks of a volume: `blocklist(round_, type, root)` = `storage.blocklist` plus the program's own folders on this volume, `own(…)` only the latter. Whoever asks `name_rule.checker` takes the locks from here. Per volume, not per round: the checker compares by type only, so one list for all volumes would also lock a folder of the same name on another volume.
 
 ## 7. Base layer (`vbkb/base/`)
 

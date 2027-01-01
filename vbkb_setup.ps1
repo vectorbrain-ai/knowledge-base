@@ -262,9 +262,10 @@ function Test-IsNetworkPath([string]$Path) {
 }
 
 function Test-Locations([string]$ConfigFile = $Config) {
-    # Memory and log folder never under a root of the file store (otherwise the scan machine
-    # reads itself in); work and log folder on this machine, not on the network (locks,
-    # ledger). A value that is not set reports nothing.
+    # The memory may lie in the file store, the program leaves it out when reading in; but no root
+    # of the file store may be the memory or lie in it (otherwise the scan machine reads itself in).
+    # The log folder never under a root; work and log folder on this machine, not on the network
+    # (locks, ledger). A value that is not set reports nothing.
     $values = @{}
     foreach ($key in @('memory', 'log_folder', 'work_dir', 'volumes')) {
         $r = Get-Value "machine.$key" $ConfigFile
@@ -283,17 +284,18 @@ function Test-Locations([string]$ConfigFile = $Config) {
             $volumes += @{ Type = [string]$entry.type; Path = [string]$entry.path }
         }
     }
-    foreach ($key in @('memory', 'log_folder')) {
-        $location = $values[$key]
-        if (-not $location) {
-            continue
+    $memory = $values['memory']
+    $logs = $values['log_folder']
+    foreach ($volume in $volumes) {
+        if ($memory -and (Test-IsUnder $volume.Path $memory)) {
+            $messages += "The volume $($volume.Type) ($($volume.Path)) is machine.memory or lies " +
+                "in it: $memory - the memory may lie in the file store, but not the other way " +
+                'round, otherwise the scan machine reads itself in.'
         }
-        foreach ($volume in $volumes) {
-            if (Test-IsUnder $location $volume.Path) {
-                $messages += "machine.$key lies under the volume $($volume.Type) " +
-                    "($($volume.Path)): $location - memory and log folder belong next to the " +
-                    'file store, never below it, otherwise the scan machine reads itself in.'
-            }
+        if ($logs -and (Test-IsUnder $logs $volume.Path)) {
+            $messages += "machine.log_folder lies under the volume $($volume.Type) " +
+                "($($volume.Path)): $logs - the log folder belongs on this machine, never in " +
+                'the file store.'
         }
     }
     foreach ($key in @('work_dir', 'log_folder')) {

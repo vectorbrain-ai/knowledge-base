@@ -227,10 +227,11 @@ filesystem_type() {
 }
 
 check_locations() {
-    # Memory and log folder never under a volume of the file store (otherwise the scan machine
-    # reads itself in); work and log folder on this machine, not on the network (locks,
+    # The memory may lie in the file store, the program leaves it out when reading in; but no volume
+    # may be the memory or lie in it (otherwise the scan machine reads itself in). The log folder
+    # never under a volume; work and log folder on this machine, not on the network (locks,
     # ledger). A value that is not set reports nothing. The messages land in MESSAGES.
-    local key location kind type rest object i
+    local key location memory logs type rest object i
     local object_pattern='\{([^{}]*)\}'
     local -A values=()
     local -a kinds=() roots=()
@@ -250,19 +251,18 @@ check_locations() {
         kinds+=("$(json_field "$object" type)")
         roots+=("$(json_field "$object" path)")
     done
-    for key in memory log_folder; do
-        location=${values[$key]}
-        if [[ -z $location ]]; then
-            continue
-        fi
-        for i in "${!roots[@]}"; do
-            if is_under "$location" "${roots[$i]}"; then
-                kind=${kinds[$i]}
-                MESSAGES+=("machine.$key lies under the volume $kind (${roots[$i]}): $location -\
- memory and log folder belong next to the file store, never below it, otherwise the scan\
+    memory=${values[memory]}
+    logs=${values[log_folder]}
+    for i in "${!roots[@]}"; do
+        if [[ -n $memory && -n ${roots[$i]} ]] && is_under "${roots[$i]}" "$memory"; then
+            MESSAGES+=("The volume ${kinds[$i]} (${roots[$i]}) is machine.memory or lies in it:\
+ $memory - the memory may lie in the file store, but not the other way round, otherwise the scan\
  machine reads itself in.")
-            fi
-        done
+        fi
+        if [[ -n $logs ]] && is_under "$logs" "${roots[$i]}"; then
+            MESSAGES+=("machine.log_folder lies under the volume ${kinds[$i]} (${roots[$i]}): $logs -\
+ the log folder belongs on this machine, never in the file store.")
+        fi
     done
     for key in work_dir log_folder; do
         location=${values[$key]}

@@ -182,7 +182,8 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
     "addons.questions.wording": frozenset({"base.catalog"}),
     # Sending originals: files only read through the file store, the volumes from the
     # locations, the place of a case from the key of its dossier, the name of the loose files from
-    # the assignment, what is blocked from the name rule (the checker of reading in), foreign paths
+    # the assignment, what is blocked from the name rule (the checker of reading in) with the locks
+    # of the volume (the program's own folders among them), foreign paths
     # through `rel_path_text`, `fragen_versand` in the ledger (checksum, log.
     "addons.questions.send": frozenset(
         {
@@ -190,6 +191,7 @@ ADDON_RELEASE: dict[str, frozenset[str]] = {
             "storage.dossier_key",
             "storage.file_store",
             "storage.ledger",
+            "storage.own_folders",
             "config.locations",
             "rules.name_rule",
             "base.log",

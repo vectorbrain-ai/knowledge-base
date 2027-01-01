@@ -826,26 +826,51 @@ def test_remove_as_dry_run_changes_nothing(bench):
 # --- Check of the locations -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("key", ["memory", "log_folder"])
-def test_memory_under_volume_is_refused(bench, key):
-    """If the memory or the log folder lies under a volume of the file store, the scan machine
-    reads itself in."""
+def test_log_folder_under_volume_is_refused(bench):
     volume = bench.location.volume(bench.location.types[0])
     under = volume / "_vbkb"
     under.mkdir()
-    bench.location.config_change({"machine": {key: str(under)}})
+    bench.location.config_change({"machine": {"log_folder": str(under)}})
 
     result = bench.run("--setup")
 
     output = _output(result)
     assert result.returncode == 1, output
     kind = bench.location.types[0]
-    assert f"machine.{key} lies under the volume {kind} ({volume}): {under}" in output
+    assert f"machine.log_folder lies under the volume {kind} ({volume}): {under}" in output
     assert "Nothing set up." in output
     assert not bench.units.exists()
     assert not bench.link.exists() and not bench.link.is_symlink()
     assert bench.calls("systemctl") == []
     assert not (under / docs_task.FOLDER).exists()
+
+
+def test_memory_under_volume_is_fine(bench):
+    """The program leaves its own folders out when reading in."""
+    under = bench.location.volume(bench.location.types[0]) / "_vbkb"
+    under.mkdir()
+    bench.location.config_change({"machine": {"memory": str(under)}})
+
+    result = bench.run()
+
+    assert result.returncode == 0, _output(result)
+    assert "Locations fine." in _output(result)
+
+
+@pytest.mark.parametrize("below", ["", "Daten"], ids=["the memory itself", "in the memory"])
+def test_volume_in_the_memory_is_refused(bench, below):
+    root = bench.location.memory / below
+    root.mkdir(exist_ok=True)
+    kind = bench.location.types[0]
+    bench.location.config_change({"machine": {"volumes": [{"type": kind, "path": str(root)}]}})
+
+    result = bench.run("--setup")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert f"The volume {kind} ({root}) is machine.memory or lies in it" in output
+    assert "Nothing set up." in output
+    assert bench.calls("systemctl") == []
 
 
 def test_a_neighbor_with_the_same_beginning_is_not_below(bench):

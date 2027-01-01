@@ -45,6 +45,7 @@ from vbkb.storage import (
     human_task,
     ledger,
     manifest,
+    own_folders,
     text_cache,
 )
 from vbkb.tasks import (
@@ -149,7 +150,7 @@ def list_files(
         volume.type,
         volume.path,
         round_.value("storage.sources"),
-        round_.value("storage.blocklist"),
+        own_folders.blocklist(round_, volume.type, volume.path),
     )
     return file_store.file_list(
         Path(folder.path),

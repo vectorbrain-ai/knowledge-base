@@ -49,7 +49,7 @@ from vbkb.config import (
 )
 from vbkb.render import wording
 from vbkb.rules import area_overlap, name_rule
-from vbkb.storage import file_store
+from vbkb.storage import file_store, own_folders
 from vbkb.tasks import alert, start_check
 
 # Programs of the config → what is missing on this machine without them
@@ -233,8 +233,8 @@ def _not_check(reason: str) -> str:
 
 
 def _locations(round_: settings.Settings) -> Findings:
-    """First the paths; if all are complete, the start check, the exclusions, volumes lying in one
-    another and volumes with the same name."""
+    """First the paths; if all are complete, the start check, the exclusions, volumes lying in the
+    memory or in one another and volumes with the same name."""
     values = {name: round_.value(name) for name in (*settings.LOCATIONS, EXCHANGE, VOLUMES)}
     incomplete = list(_incomplete_paths(values))
     yield from _warnings(incomplete)
@@ -247,7 +247,10 @@ def _locations(round_: settings.Settings) -> Findings:
     for line in start_check.check(location):
         yield _finding(line, domain.Severity.FAULT)
     yield from _warnings(_excludes(round_.value(SOURCES), values[VOLUMES]))
-    yield from _warnings(_nested(round_.value(SOURCES), values[VOLUMES], round_.value(BLOCKLIST)))
+    yield from _warnings(_in_memory(location, values[VOLUMES]))
+    yield from _warnings(
+        _nested(round_.value(SOURCES), values[VOLUMES], round_.value(BLOCKLIST), location)
+    )
     yield from _warnings(_same_label(round_.value(SOURCES), values[VOLUMES]))
 
 
@@ -277,10 +280,26 @@ def _excludes(
                 yield f"Exclusion without a folder: {kind} {entry} — matches no folder"
 
 
+def _in_memory(
+    location: locations.Locations, volumes: Iterable[Mapping[str, Any]]
+) -> Iterator[str]:
+    """For each volume that is the memory or lies in it, a message: only the other way round, with
+    the memory in the volume, the program can leave the memory out."""
+    for entry in volumes:
+        if own_folders.lies_in(Path(entry["path"]), location.memory):
+            yield wording.text(
+                "check.volume_in_memory",
+                type=entry["type"],
+                path=entry["path"],
+                memory=location.memory,
+            )
+
+
 def _nested(
     sources: Iterable[name_rule.Source],
     volumes: Iterable[Mapping[str, Any]],
-    blocklist: Iterable[name_rule.Source],
+    blocklist: Sequence[name_rule.Source],
+    location: locations.Locations,
 ) -> Iterator[str]:
     """For each volume lying in another one that reads it too (neither excluded nor locked
     there), a message. Compares the paths as text, without asking the server."""
@@ -297,7 +316,8 @@ def _nested(
             if inside == root or not inside.is_relative_to(root):
                 continue
             way = [area_overlap.Step(inside.relative_to(root).as_posix())]
-            if area_overlap.kept_out(outer, way, sources, blocklist):
+            own = own_folders.own_by_path(location, outer, Path(outer_path))
+            if area_overlap.kept_out(outer, way, sources, [*blocklist, *own]):
                 continue
             yield wording.text(
                 "check.volume_in_volume",

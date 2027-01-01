@@ -61,6 +61,7 @@ from vbkb.storage import (
     file_store,
     inbox,
     manifest,
+    own_folders,
 )
 from vbkb.tasks import case_read, dossier_assignment, dossier_publish
 
@@ -88,18 +89,21 @@ def in_sweep(round_: settings.Settings) -> Result:
     """Cleans up the whole stock, dossiers and free folders; errors go out unchanged."""
     location = locations.compose(round_)
     rules = round_.value("storage.sources")
-    blocklist = round_.value("storage.blocklist")
     excluded: list[str] = []
     release: list[str] = []
     figure = 0
     directory = dossier_key.read_all(location)
     stay: list[dossier_key.Discovery] = []
+    checkers: dict[tuple[str, PurePath], name_rule.Checker | None] = {}
     for discovery in directory.dossiers.values():
         key = discovery.key
         if key.path is None or key.folder_name is None:
             continue
         own = case_read.volume_root(discovery.type, key.folder_name, key.path, round_=round_)
-        checker = name_rule.checker(own.type, own.path, rules, blocklist)
+        whose = (own.type, own.path)
+        if whose not in checkers:
+            checkers[whose] = _checker(round_, *whose)
+        checker = checkers[whose]
         if checker is not None and checker.match(key.folder_name, key.folder_identifier):
             if _exclude(round_, location.inbox, discovery.dossier, key.dossier_id):
                 excluded.append(key.dossier_id)
@@ -132,6 +136,13 @@ def in_sweep(round_: settings.Settings) -> Result:
         units=units,
         analyses=figure + in_units,
     )
+
+
+def _checker(round_: settings.Settings, kind: str, root: Path) -> name_rule.Checker | None:
+    """The checker for this volume, also if it is not reachable: then an own folder that only the
+    server could recognize stays unknown, and its texts wait for the next sweep."""
+    blocklist = own_folders.blocklist(round_, kind, root, sure=False)
+    return name_rule.checker(kind, root, round_.value("storage.sources"), blocklist)
 
 
 def _blocked_subfolders(memory: Path, folder: str, checker: name_rule.Checker) -> int:
@@ -343,8 +354,8 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
     """Removes the free folders that are gone and cleans the blocked subfolders of the others;
     returns the names of the removed ones and the number of analyses deleted in the others."""
     rules = round_.value("storage.sources")
-    blocklist = round_.value("storage.blocklist")
     checker: dict[tuple[str, PurePath], name_rule.Checker | None] = {}
+    by_person: dict[tuple[str, PurePath], name_rule.Checker | None] = {}
     listed: _Listed = {}
     remove: dict[str, Path] = {}
     excluded: set[str] = set()
@@ -375,7 +386,8 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
         reading = _reading(header, volume, round_, location)
         whose = (reading.type, reading.path)
         if whose not in checker:
-            checker[whose] = name_rule.checker(*whose, rules, blocklist)
+            checker[whose] = _checker(round_, *whose)
+            by_person[whose] = name_rule.checker(*whose, rules, round_.value("storage.blocklist"))
         lock = checker[whose]
         folder = "/".join(header.folder_path.relative_to(reading.path).parts)
         root = round_.start.memory / (source["dossier_folder"] or source["type"])
@@ -395,7 +407,9 @@ def _units(round_: settings.Settings, location: locations.Locations) -> tuple[tu
             )
         ):
             remove[dossier_id] = root
-            if blocked:
+            # Nobody locked what is only a folder of the program: what a person wrote stays.
+            person = by_person[whose]
+            if blocked and (dossier_id in former or (person is not None and person.match(folder))):
                 excluded.add(dossier_id)
     # After a change of the name only in case, the new entry lies in the same folder.
     staying: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -509,8 +523,9 @@ def _known_files(round_: settings.Settings, dossier_ids: Iterable[str]) -> set[t
 
 
 def _by_hand(name: str, memory: Path) -> bool:
-    """Whether the folder of this free folder that is gone or called differently today must stay,
-    because a person has put something into it or a file in it cannot be read; a warning says so."""
+    """Whether the folder of this free folder that is gone, called differently today or a folder of
+    the program itself must stay, because a person has put something into it or a file in it cannot
+    be read; a warning says so."""
     foreign = dossier_sheets.free_folder_foreign(
         memory,
         [analysis.path for analysis in analyses.existing_one(memory, skipped=[])],
@@ -519,9 +534,9 @@ def _by_hand(name: str, memory: Path) -> bool:
     )
     if foreign:
         _log.warning(
-            "Free folder %s is no longer on the server or is called differently today, but not "
-            "removed: its folder in the memory holds files that the program did not write or "
-            "cannot read.",
+            "Free folder %s is no longer on the server, is called differently today or is now a "
+            "folder of the program itself, but not removed: its folder in the memory holds files "
+            "that the program did not write or cannot read.",
             name,
         )
     return foreign

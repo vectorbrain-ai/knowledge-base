@@ -31,9 +31,9 @@ indiziert und baut die Seiten — nur die von der KI geschriebenen Teile der Akt
 
 Der Scan-Rechner braucht **Leserecht** auf dem Dateiserver und **Schreibrecht** im Gedächtnis. Das
 Gedächtnis ist ein neuer, leerer Ordner Ihrer Wahl, etwa `C:\vbkb\memory` oder ein Ordner auf einer
-Freigabe, die die Arbeitsplätze erreichen; vbkb füllt ihn. Legen Sie Gedächtnis und Log-Ordner nie
-unter einen Ordner des Dateiservers — sonst liest der Scan-Rechner sich selbst ein. Arbeits- und
-Log-Ordner gehören auf den Scan-Rechner selbst, nicht ins Netz.
+Freigabe, die die Arbeitsplätze erreichen; vbkb füllt ihn. Er darf auch in einer Freigabe liegen, die
+eingelesen wird: Sein eigenes Gedächtnis überspringt vbkb. Arbeits- und Log-Ordner gehören auf den
+Scan-Rechner selbst, nicht ins Netz und nicht unter einen Ordner, der eingelesen wird.
 
 # Teil 1 – Der Scan-Rechner
 
@@ -251,11 +251,18 @@ Auf Wunsch wiederholt sich der Test von selbst: in der Verwaltung auf der Seite 
 
 ### Die Rechteprüfung
 
-Jeder, der das Gedächtnis öffnen darf, kann alles lesen, was darin steht. Die Rechteprüfung zeigt, wo
-jemand das Gedächtnis öffnen darf, aber nicht den Ordner, aus dem der Inhalt stammt: etwa einen
+**Fragen Sie sich zuerst, ob Sie das überhaupt brauchen.** Der einfachste Fall: Alles, was Sie einlesen
+wollen, dürfen ohnehin alle Mitarbeiter lesen, auch jeden Unterordner. Dann geben Sie das Gedächtnis
+denselben Mitarbeitern frei und brauchen sich mit den Rechten nicht weiter zu befassen.
+
+Sonst gilt: Jeder, der das Gedächtnis öffnen darf, kann alles lesen, was darin steht. Die Rechteprüfung
+zeigt, wo jemand das Gedächtnis öffnen darf, aber nicht den Ordner, aus dem der Inhalt stammt: etwa einen
 Unterordner, den nur die Buchhaltung lesen darf. Der Befehl heißt `vbkb permissions`. Er ändert nichts und
-schreibt seinen Bericht in den Log-Ordner. Legen Sie vorher den leeren Ordner für das Gedächtnis mit seinen
-Rechten an, sonst fehlt der Vergleich.
+schreibt seinen Bericht in den Log-Ordner.
+
+Die Prüfung vergleicht, wer das Gedächtnis öffnen darf und wer die Originale. Dafür muss es den Ordner für
+das Gedächtnis schon geben. Legen Sie ihn vor der ersten Prüfung an, noch leer, und stellen Sie ein, wer ihn
+öffnen darf.
 
 - **Verstoß:** Beheben Sie ihn, bevor eingelesen wird. Ist es ein Unterordner mit engeren Rechten, haben Sie
   vier Möglichkeiten: den Ordner sperren; dem Scan-Benutzer dort das Leserecht nehmen; das Gedächtnis nur
@@ -553,77 +560,43 @@ eines gemeinsamen Laufwerks kann kein Bereich werden, und Rechte je Datei oder N
 > **Wer auf dem Scan-Rechner Administrator ist oder sich als Scan-Benutzer anmeldet, sieht alle Bereiche.**
 
 Am einfachsten sagen Sie dem KI-Agenten auf dem Scan-Rechner „richte einen geschützten Bereich ein“. Die
-Rechte setzen Sie immer selbst.
+Rechte setzen Sie immer selbst. In der Verwaltung im Browser können Sie einen Bereich nicht anlegen, aber
+später einstellen.
 
 Melden Sie sich für alle Befehle hier als **Scan-Benutzer** an, auch für die Einrichtung, und öffnen Sie den
 Code-Ordner. Sonst gilt die Rechteprüfung für das falsche Konto, und die Aufgaben laufen darunter. Unter Windows
 heißt es in PowerShell überall `.\vbkb.cmd` statt `vbkb`.
 
-### 1. Das Gedächtnis für alle bereinigen
+Hat das Gedächtnis für alle die Dokumente der Abteilung schon eingelesen, lesen Sie zuerst den
+[Anhang](#eingelesenes-aus-einem-gedächtnis-entfernen).
 
-Nur nötig, wenn es schon ein Gedächtnis für alle gibt. Es darf den geschützten Ordner nicht lesen, und was es
-daraus schon gelesen hat, muss weg. **Weder Sperren noch Verschieben löscht die Akten, und die Rechteprüfung
-sieht sie nicht.** Verschieben Sie die Dokumente darum erst nach diesem Schritt.
+### 1. Ordner und Rechte
 
-1. **Sperren:** Tragen Sie in der Anpassung dieses Gedächtnisses unter „Gesperrte Ordner“ den Ordner ein, in dem
-   die Dokumente heute liegen. Liegt das neue Hauptverzeichnis in einem Laufwerk, das dort gelesen wird,
-   sperren Sie es ebenso, bevor Sie es anlegen. Haben Sie die Dokumente schon verschoben, sperren Sie auch den
-   alten Ort. Ist der Ordner dort selbst ein Laufwerk, gilt der Absatz unter dieser Liste.
-2. **Einen Durchlauf abwarten:** Er läuft nachts, sofort geht es mit `vbkb run --sweep`, dazu `--config <ort der config.json>`,
-   wenn die Anpassung dieses Gedächtnisses nicht am üblichen Ort liegt (siehe Schritt 3). Fertig ist er erst bei
-   „Sweep fertig“. Er löscht die Texte der Dokumente und die Ordner, die nur durchsuchbar sind.
-3. **Akten löschen:** Die Akte jedes gesperrten Vorgangs bleibt liegen, mit allem, was die KI geschrieben hat,
-   und den Notizen. Sie finden sie, wenn Sie im Gedächtnis nach `excluded:` suchen (Kopf der `_Project.md`).
-   Sichern Sie Notizen, die Sie noch brauchen, an einem geschützten Ort und löschen Sie den ganzen Ordner der
-   Akte.
-   **War nur ein Unterordner eines Vorgangs geschützt,** trägt dessen Akte keinen Vermerk und kann trotzdem
-   Inhalt daraus enthalten. Löschen Sie auch sie; der nächste Durchlauf legt sie ohne den Unterordner neu an.
-   Löschen Sie dazu ihre Dateien in `_Requests/findings` und `_Requests/findings/_done`, sie enthalten Werte aus
-   den Dokumenten. Ihr Name beginnt mit der Kennung der Akte (`dossier_id` in `_Parts/key.json`; vor dem Löschen
-   nachsehen).
-4. **Nachsehen:** Suchen Sie im ganzen Ordner des Gedächtnisses, in Dateinamen **und Dateiinhalten**, nach dem
-   Namen eines dieser Vorgänge und nach einem Wort ohne Umlaute, das nur in einem Dokument des Bereichs vorkommt.
-   Dateiinhalte unter Linux: `grep -rIl "<wort>" <gedächtnis>`, unter Windows in PowerShell:
-
-   ```powershell
-   Get-ChildItem -LiteralPath "\\?\<gedächtnis>" -Recurse -File -Force | Select-String -SimpleMatch "<wort>" -List | ForEach-Object Path
-   ```
-
-   Das `\\?\` gehört dazu, sonst können Dateien mit langen Pfaden fehlen. Liegt das Gedächtnis auf einer Freigabe,
-   schreiben Sie statt `\\server\freigabe\…` hier `\\?\UNC\server\freigabe\…`.
-
-   Das Wort darf nirgends mehr stehen. Der Name kann noch vorkommen: bis 30 Tage in `Web/Activity.html`,
-   dazu in `Web/Reconcile`, unter `_Requests` und als Verweis in einer anderen Akte. Ist schon der Name
-   vertraulich, entfernen Sie ihn auch dort.
-
-**Der Briefkasten liegt außerhalb des Gedächtnisses** (Einstellung „Briefkasten“, `machine.exchange`): Dann steht
-dieser Ordner an der Stelle von `_Requests`. Löschen und suchen Sie bei Punkt 3 und 4 auch dort.
-
-**Der Ordner ist dort selbst ein Laufwerk:** Nehmen Sie es nicht gleich heraus, sonst räumt der Durchlauf nichts
-auf. Hat seine Datenquelle **nur dieses eine Laufwerk**, tragen Sie bei ihr unter „Ausgenommene Ordner“ `**` ein.
-Hat sie mehrere, würde `**` auch die anderen leeren: Sperren Sie dann jeden obersten Ordner dieses Laufwerks
-einzeln (gleichnamige Ordner auf den anderen Laufwerken der Quelle sind mit gesperrt). Weiter mit Punkt 2 und 3.
-Erst danach nehmen Sie das Laufwerk heraus. Haben Sie einzeln gesperrt, löschen Sie zuletzt noch seinen Ordner
-„… (lose Dateien)“ im Gedächtnis.
-
-Denken Sie auch an Papierkorb, Vorgängerversionen und Sicherungen des Servers: Wer dort herankommt, findet die
-alten Akten noch. Auch auf dem Scan-Rechner bleiben Texte und Namen zurück: im Arbeitsordner, im Log-Ordner, im
-Ordner für „Alte Protokolle“, falls eingetragen, und in den Sitzungsprotokollen des KI-Agenten (bei Claude Code
-`~/.claude/projects`). Diese Ordner darf nur der Scan-Benutzer öffnen können; das prüft die
-[Rechteprüfung](#die-rechteprüfung). Bei opencode sehen Sie die Protokolle selbst nach, ihren Ort kennt sie nicht.
-
-### 2. Ordner und Rechte
-
-Legen Sie auf dem Dateiserver ein Hauptverzeichnis an, darin einen Ordner für die Dokumente und daneben einen
-für das Gedächtnis:
+**Am einfachsten nehmen Sie die geschützte Freigabe, die es schon gibt,** und legen darin einen neuen Ordner für
+das Gedächtnis an. Sie brauchen kein neues Netzlaufwerk und müssen nichts umkopieren:
 
 ```
-Buchhaltung/
-  Dokumente/      wird eingelesen
-  Gedächtnis/     hier schreibt vbkb
+Buchhaltung/      die Freigabe, wie sie ist
+  Lohn/
+  Rechnungen/
+  Gedächtnis/     neu, hier schreibt vbkb
 ```
 
-Das Gedächtnis darf nicht **in** dem Ordner liegen, der eingelesen wird; das lehnt die Einrichtung ab.
+Zum Einlesen tragen Sie die ganze Freigabe ein. Seinen eigenen Gedächtnisordner überspringt vbkb dabei von selbst.
+Genauso geht es bei drei Anwälten, die einander nicht in die Akten sehen dürfen: Jeder hat sein eigenes
+Hauptverzeichnis, und darin liegt sein Gedächtnis.
+
+**Blenden Sie den Gedächtnisordner aus** (Windows: Eigenschaften, „Versteckt“, nur für diesen Ordner), damit ihn
+niemand versehentlich löscht oder verschiebt. Ein Schutz ist das nicht: Wer auf die Freigabe darf, kann ihn
+weiterhin öffnen.
+
+Das Gedächtnis darf auch an einem anderen Ort liegen, etwa auf einem eigenen Netzlaufwerk. Öffnen dürfen es dann
+nur dieselben Personen wie die Dokumente. Ziehen Sie es später dorthin um, nehmen Sie den alten Ordner aus der
+Freigabe, sonst wird er mit eingelesen.
+
+Gibt es schon ein Gedächtnis für alle, darf es dieses Hauptverzeichnis nicht lesen. Liegt das Verzeichnis in einem
+Laufwerk, das dort eingelesen wird, tragen Sie es in der Anpassung dieses Gedächtnisses unter „Gesperrte Ordner“
+ein, bevor Sie weitermachen.
 
 - **Hauptverzeichnis:** Zugriff nur für die Gruppe der Abteilung und den Scan-Benutzer. Der Scan-Benutzer ist
   für alle Bereiche derselbe; er braucht Leserecht auf die Dokumente und Schreibrecht im Gedächtnis.
@@ -641,19 +614,23 @@ Das Gedächtnis darf nicht **in** dem Ordner liegen, der eingelesen wird; das le
   Benutzer des Rechners nicht mitlesen, ergänzen Sie bei beiden Einbindungen `file_mode=0600,dir_mode=0700`
   ([Anhang](#windows-freigabe-unter-linux-einhängen)).
 
-Setzen Sie erst die Rechte, und verschieben Sie dann die Dokumente. Sehen Sie danach an einem Unterordner nach:
-Verschobene Ordner können ihre alten, offeneren Rechte behalten.
+Gibt es noch kein eigenes Hauptverzeichnis, legen Sie es an, setzen erst die Rechte und verschieben dann die
+Dokumente. Sehen Sie danach an einem Unterordner nach: Verschobene Ordner können ihre alten, offeneren Rechte
+behalten.
 
-### 3. Anpassung
+### 2. Anpassung
 
 Jeder Bereich hat eine eigene `config.json` in einem eigenen Ordner, zum Beispiel
 `_Config/buchhaltung/config.json`. Legen Sie zuerst diesen Ordner an. Der erste Befehl erzeugt dann die Datei,
 der zweite öffnet die Verwaltung dazu:
 
 ```sh
-vbkb set language de --reason "neuer Bereich" --config <ort der config.json>
+vbkb set language de --reason "Bereich für die Buchhaltung angelegt" --config <ort der config.json>
 vbkb admin --config <ort der config.json>
 ```
+
+Hinter `--reason` steht nur eine Begründung für das Änderungsprotokoll, Sie können sie frei wählen. Seinen Namen
+bekommt der Bereich erst in Schritt 4.
 
 Kopieren Sie nicht die Anpassung eines anderen Bereichs: Dessen Freigabeliste, Passwortdatei und Postfach kämen
 mit. Jeder Befehl von Hand braucht `--config`, sonst gilt er für die Anpassung am üblichen Ort
@@ -698,7 +675,7 @@ Gedächtnis, Arbeits- und Log-Ordner vermisst, ist bei dieser Datei richtig. Bea
 - **Sicherung:** Die Sicherungen der Verwaltung enthalten die gemeinsame Datei nicht. Kopieren Sie sie vor einer
   Änderung.
 
-### 4. Prüfen, bevor eingelesen wird
+### 3. Prüfen, bevor eingelesen wird
 
 ```sh
 vbkb permissions --config <ort des ersten> --config <ort des zweiten>
@@ -710,7 +687,7 @@ Nennen Sie der [Rechteprüfung](#die-rechteprüfung) immer **alle** Bereiche: Si
 Ordner eines anderen mitliest. Beheben Sie jeden Verstoß jetzt, und sehen Sie bei „nicht prüfbar“ erst selbst
 nach. Die Prüfung hält nichts an, und was einmal eingelesen ist, bleibt im Gedächtnis.
 
-### 5. Einrichten
+### 4. Einrichten
 
 **Linux:**
 
@@ -729,14 +706,15 @@ am Ende der Dienste und Aufgaben (`vbkb-service-Buchhaltung`). Der erste Bereich
 Sie Namen und Anpassung bei jeder späteren Einrichtung wieder, sonst gilt sie dem Bereich ohne Namen.
 Gehört die Anpassung schon einem anderen Bereich, richtet das Skript nichts ein und nennt ihn.
 
-### 6. Schlusstest
+### 5. Schlusstest
 
 Erst dieser Test zeigt, dass der Bereich dicht ist:
 
 - Ein Mitarbeiter, der nicht dazugehört, meldet sich an seinem Rechner an. Er darf weder die Dokumente noch das
   Gedächtnis öffnen können.
 - Suchen Sie im Gedächtnis für alle nach einem Vorgang aus diesem Bereich, und fragen Sie den KI-Agenten dort
-  danach. Beide dürfen keinen Inhalt finden. Sonst ist Schritt 1 nicht fertig.
+  danach. Beide dürfen keinen Inhalt finden. Sonst
+  [entfernen Sie ihn dort](#eingelesenes-aus-einem-gedächtnis-entfernen).
 - Mit Mail oder Telegram: Jemand, der nicht auf der Freigabeliste steht, fragt und bekommt keine Auskunft.
 
 ### Mail und Telegram
@@ -757,7 +735,7 @@ Ordner“ aus (`mobile_upload.blocked_folders`). Sonst ist das auch in einem dor
   `-Remove -Area Buchhaltung`. Seine Programme werden angehalten; Anpassung, Gedächtnis, Arbeits- und
   Log-Ordner bleiben liegen. Am Schluss nennt das Skript die Angaben, mit denen Sie ihn wieder einrichten.
 - **Später gesperrt oder gelöscht:** Auch dann bleibt die Akte im Gedächtnis. Muss der Inhalt weg, gehen Sie vor
-  wie in Schritt 1.
+  wie im [Anhang](#eingelesenes-aus-einem-gedächtnis-entfernen) beschrieben.
 - **Vertrauliche Namen:** Ein Ordner, den der Scan-Benutzer nicht öffnen darf, kann trotzdem mit seinem Namen im
   Ordnerverzeichnis stehen. Ist schon der Name vertraulich, sperren Sie den Ordner.
 - **Mehrere Gedächtnisse an einem Arbeitsplatz:** Die Skills und der Mailassistent arbeiten bisher mit einem
@@ -1175,6 +1153,18 @@ gesperrt. In der Verwaltung steht beides auf der Seite „Datenquellen“ („Au
 Beides gilt für das Einlesen und für das Verschicken von Originalen. Wer nach einer gesperrten Datei
 fragt, bekommt dieselbe Antwort, als gäbe es sie nicht. Ist ein Ordner unterhalb einer Sperre als eigene
 Quelle eingetragen, gilt die Sperre dort nicht; tragen Sie sie bei dieser Quelle noch einmal ein.
+
+## Eingelesenes aus einem Gedächtnis entfernen
+
+Hat ein Gedächtnis, das mehr Leute öffnen dürfen, vertrauliche Dokumente schon eingelesen, genügt es nicht, den
+Ordner zu sperren oder zu verschieben: **Die fertigen Akten bleiben im Gedächtnis, und die Rechteprüfung sieht
+sie nicht.**
+
+Lassen Sie das den KI-Agenten auf dem Scan-Rechner machen, am besten gleich beim Einrichten des
+[geschützten Bereichs](#geschützten-bereich-einrichten): Er sperrt den Ordner, lässt den nächsten Durchlauf die
+Texte löschen, zeigt Ihnen die übrigen Akten und sucht danach nach Resten. Akten löscht er nur mit Ihrem Ja.
+Verschieben Sie die Dokumente erst danach, und denken Sie auch an Papierkorb, Vorgängerversionen und Sicherungen
+des Servers.
 
 ## Windows-Freigabe unter Linux einhängen
 

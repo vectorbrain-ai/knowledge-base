@@ -36,7 +36,7 @@ from vbkb.base import catalog, clock, files, log, processes
 from vbkb.config import load, locations, settings
 from vbkb.render import structure_report, wording
 from vbkb.rules import due, name_rule, structure_pattern
-from vbkb.storage import file_store, structure_folder
+from vbkb.storage import file_store, own_folders, structure_folder
 from vbkb.tasks import case_read, overall_check
 
 # Folders of Windows at the top of a drive; they are no filing.
@@ -285,15 +285,24 @@ def _without_content(
 
 def _tree(volume: locations.Volume, round_: settings.Settings) -> structure_pattern.Tree:
     """The names of a volume; if it is not reachable, only its root with the reason."""
-    checker = name_rule.checker(
-        volume.type,
-        volume.path,
-        round_.value("storage.sources"),
-        round_.value("storage.blocklist"),
-    )
+    whose = (volume.type, volume.path)
     ignore = case_read.ignored(round_)
+    own: set[Path] = set()
     try:
-        root, *below = file_store.names(volume.path, ignore=ignore, excluded=checker)
+        sources = round_.value("storage.sources")
+        blocklist = own_folders.blocklist(round_, *whose, sure=False)
+        checker = name_rule.checker(*whose, sources, blocklist)
+        mine = name_rule.checker(*whose, (), own_folders.own(round_, *whose, sure=False))
+
+        def excluded(folder: name_rule.FolderImage) -> bool:
+            if mine is not None and mine(folder):
+                own.add(Path(folder.path))
+                return True
+            return checker is not None and checker(folder)
+
+        root, *below = file_store.names(volume.path, ignore=ignore, excluded=excluded)
+        # The program's own folders are no folders of the company: the report does not name them.
+        below = [entry for entry in below if volume.path / entry.rel_path not in own]
         locked = checker is not None and checker(file_store.folder(volume.path))
     except domain.Environment as error:
         root, below = file_store.NamesOf("", reason=log.error_text(error.__cause__ or error)), []

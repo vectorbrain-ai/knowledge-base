@@ -60,7 +60,7 @@ from vbkb.addons.questions import channel, state, wording
 from vbkb.base import checksum, clock, log, rel_path_text
 from vbkb.config import locations
 from vbkb.rules import name_rule
-from vbkb.storage import dossier_key, file_store, ledger
+from vbkb.storage import dossier_key, file_store, ledger, own_folders
 from vbkb.tasks import dossier_assignment
 
 MB = 1_000_000
@@ -171,22 +171,31 @@ def rel_path_read(text: str) -> tuple[str, str]:
 
 
 def blocked(round_: Any, path: Path) -> bool:
-    """Whether reading in leaves out the file `path` because the company blocked it: a folder above
-    it is on the exclusion list or blocklist of its volume, or its name is one to ignore. The
-    volume is the deepest one that contains the file, as when reading in; if several are the same
-    folder, the blocks of all count. The file need not exist, and it is not touched if a block
-    hits its folder. If a volume is not readable: `domain.Environment` (then nobody knows)."""
+    """Whether reading in leaves out the file `path`, because the company blocked it or it is the
+    program's own: a folder above it is on the exclusion list or blocklist of its volume or is an
+    own folder (memory, inbox …), or its name is one to ignore. The volume is the deepest one that
+    contains the file, as when reading in; if several are the same folder, the blocks of all
+    count. The file need not exist, and it is not touched if a block hits its folder. If a volume
+    is not readable: `domain.Environment` (then nobody knows)."""
     rules = round_.value("storage.sources")
-    blocklist = round_.value("storage.blocklist")
     # Not `volumes`: there each path stands once, but two types may share it with their own blocks.
     all_ = {volume for source in locations.compose(round_).sources for volume in source.volumes}
-    checkers = [
-        (volume.path, checker)
-        for volume in all_
-        if (checker := name_rule.checker(volume.type, volume.path, rules, blocklist)) is not None
-    ]
+    locks = round_.value("storage.blocklist")
+    checkers = []
+    by_company = False
+    for volume in all_:
+        by_company |= name_rule.checker(volume.type, volume.path, rules, locks) is not None
+        # A volume that is gone does not stop the files of the others, unless the company blocked
+        # something: then `folders_to` raises below.
+        below = path.is_relative_to(volume.path)
+        blocklist = own_folders.blocklist(round_, volume.type, volume.path, sure=below)
+        checker = name_rule.checker(volume.type, volume.path, rules, blocklist)
+        if checker is not None:
+            checkers.append((volume.path, checker))
     if checkers:
-        for folder in file_store.folders_to({volume.path for volume in all_}, path):
+        # Own folders alone: only the volumes they lie on are asked.
+        asked = {volume.path for volume in all_} if by_company else {root for root, _ in checkers}
+        for folder in file_store.folders_to(asked, path):
             for root, checker in checkers:
                 if root != folder.volume:
                     continue

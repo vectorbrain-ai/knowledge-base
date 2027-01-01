@@ -572,8 +572,8 @@ permissions check see several.
   task/unit of this code folder count. To rename an area, first remove it, then set it up under the
   new name. Windows compares the path as written, Linux resolves links. An update does not check
   this.
-- **Refused locations**: a memory or log folder below a volume, even below a locked folder of it;
-  work and log folder on the network.
+- **Refused locations**: a log folder below a volume, even below a locked folder of it; a volume that
+  is the memory or lies in it; work and log folder on the network. The memory may lie on a volume.
 - **Remove**: `--remove --area NAME` / `-Remove -Area NAME` stops the programs of this area and takes
   out its tasks/units; config, memory, work and log folder stay. The permissions task, and under
   Linux the command `vbkb` in `~/.local/bin`, go with the last area. Windows waits up to

@@ -5,8 +5,9 @@ An area is a config with its memory; several of them are compared, each with eac
 1. **Does the scan user get there?** Reading the volumes; writing into memory, work and log folder
    and the one for old logs.
 2. **Is every folder read into the right memory?** A volume must not read a folder of another area
-   (or a place of the program, its own too), and two areas must not share a place. What reading in
-   leaves out is said by the exclusions and locks (`area_overlap.reach`), nothing else counts.
+   (or a place of the program), and two areas must not share a place. What reading in leaves out
+   is said by the exclusions and locks (`area_overlap.reach`), the own places of the area among
+   them (`own_folders`); nothing else counts.
    Junctions in a volume are followed for this question, because reading in follows them.
 3. **Is the memory open only to those who may open the original?** The memory against every volume
    and every folder below it; work and log folder, the one for old logs and the session folders of
@@ -32,7 +33,7 @@ from vbkb.base import access_rights, clock, files, log
 from vbkb.config import load, locations, module_directory, settings
 from vbkb.render import permissions_text, wording
 from vbkb.rules import area_overlap, name_rule
-from vbkb.storage import file_store
+from vbkb.storage import file_store, own_folders
 from vbkb.tasks import overall_check
 
 MEMORY = "memory"
@@ -77,9 +78,10 @@ class Area:
     def sources(self) -> Sequence[name_rule.Source]:
         return self.round_.value("storage.sources")
 
-    @property
-    def blocklist(self) -> Sequence[name_rule.Source]:
-        return self.round_.value("storage.blocklist")
+    def blocklist(self, volume: locations.Volume) -> Sequence[name_rule.Source]:
+        """The locks of a volume, those for the own folders included. One that the server would
+        have to recognize is missing if it does not answer; then `ways` cannot tell either."""
+        return own_folders.blocklist(self.round_, volume.type, volume.path, sure=False)
 
     @property
     def volumes(self) -> tuple[locations.Volume, ...]:
@@ -229,6 +231,7 @@ def _split(outer: Path, above: Iterator[file_store.Above]) -> list[area_overlap.
 
 def _by_name(outer: Path, inner: Path) -> list[area_overlap.Way]:
     """Like `ways`, by the written and the resolved names alone."""
+    # Related to `storage.own_folders._by_path`, which never asks the server: it resolves no link.
     for resolve in (os.path.abspath, _resolved):
         root, folder = (Path(os.path.normcase(resolve(path))) for path in (outer, inner))
         if folder == root:
@@ -247,7 +250,8 @@ def _resolved(path: Path) -> str:
 
 
 def _reach(one: Area, volume: locations.Volume, folder: Path) -> area_overlap.Reach:
-    return area_overlap.reach(volume.type, ways(volume.path, folder), one.sources, one.blocklist)
+    way = ways(volume.path, folder)
+    return area_overlap.reach(volume.type, way, one.sources, one.blocklist(volume))
 
 
 # --- The place of the report --------------------------------------------------------------------
@@ -478,7 +482,7 @@ def _through(
             ]
             for way in behind
         ]
-    return area_overlap.reach(volume.type, behind, one.sources, one.blocklist)
+    return area_overlap.reach(volume.type, behind, one.sources, one.blocklist(volume))
 
 
 def _into(
@@ -496,7 +500,7 @@ def _into(
 
 def _junctions(one: Area, volume: locations.Volume) -> list[tuple[str, Path]]:
     """The junctions in the volume that reading in follows: path from the volume, and full."""
-    checker = name_rule.checker(volume.type, volume.path, one.sources, one.blocklist)
+    checker = name_rule.checker(volume.type, volume.path, one.sources, one.blocklist(volume))
     try:
         return [
             (entry.rel_path, volume.path / entry.rel_path)
@@ -857,7 +861,7 @@ def _tree(
     Judged is every folder whose rights differ from those of the nearest folder above whose rights
     are known, at the top `top`; the search goes on below it. A folder the scan user cannot open is
     no violation, for it is not read in."""
-    checker = name_rule.checker(volume.type, volume.path, one.sources, one.blocklist)
+    checker = name_rule.checker(volume.type, volume.path, one.sources, one.blocklist(volume))
     results: dict[Path, Result] = {}
     targets: dict[Path, str] = {}
     known = {str(volume.path): top}

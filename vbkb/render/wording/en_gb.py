@@ -476,6 +476,11 @@ TEXTS: dict[str, str] = {
     "check.path_incomplete": (
         "{name} is not a complete path: “{text}” — enter it with a drive or root"
     ),
+    "check.volume_in_memory": (
+        "Data source {type} ({path}) lies inside the memory ({memory}) or is the same folder — the "
+        "memory reads itself in that way. Use separate folders; the memory may lie inside the data "
+        "source, but not the other way round."
+    ),
     "check.volume_in_volume": (
         "Data source {inner} ({inner_path}) lies inside data source {outer} ({outer_path}) — "
         "the files in it may be read twice. Enter the folder under “Excluded folders” of {outer}."

@@ -42,7 +42,15 @@ from vbkb.base import clock, log, processes
 from vbkb.config import locations, module_directory, settings
 from vbkb.render import reconcile_report, wording
 from vbkb.rules import account_rule, name_rule, reconcile_rule, tally_rule
-from vbkb.storage import dossier_key, dossier_parts, file_store, ledger, manifest, web_folder
+from vbkb.storage import (
+    dossier_key,
+    dossier_parts,
+    file_store,
+    ledger,
+    manifest,
+    own_folders,
+    web_folder,
+)
 from vbkb.tasks import alert, archives, case_read, dossier_assignment, overall_check
 
 Load = Callable[[str], domain.AiConnector | None]
@@ -243,9 +251,11 @@ class _Night:
         to their cases, and the number of files directly in each folder entered. Locked and excluded
         ones are in it (marked), they are not entered."""
         rule = name_rule.source_from(self.rules_of_sources, volume.type)
-        checker = name_rule.checker(volume.type, volume.path, self.rules_of_sources, self.blocklist)
+        whose = (volume.type, volume.path)
         items = _List()
         try:
+            blocklist = own_folders.blocklist(self.round, *whose, sure=False)
+            own = own_folders.own(self.round, *whose, sure=False)
             top = file_store.subfolder(volume.path)
             here = file_store.folder(volume.path)
             loose = len(case_read.loose_files(volume.path, round_=self.round))
@@ -253,6 +263,9 @@ class _Night:
             items.reason = log.error_text(error)
             _log.warning("[Reconcile] %s — %s not checked.", items.reason, volume.type)
             return items
+        checker = name_rule.checker(*whose, self.rules_of_sources, blocklist)
+        # The program's own folders are no folders of the company: they are not even counted.
+        mine = name_rule.checker(*whose, (), own)
         locked = checker is not None and checker(here)
         if rule is not None and rule["only_text"]:
             if loose:
@@ -263,15 +276,16 @@ class _Night:
                 reconcile_rule.LooseFiles(type=volume.type, rel_path="", count=loose)
             )
         for folder in top:
+            if mine is not None and mine(folder):
+                continue
             locked = checker is not None and checker(folder)
             items.folder.append(_Entry(folder=folder, rel_path=folder.name, locked=locked))
             collect = None
             if rule is not None and not rule["only_text"]:
                 collect = name_rule.collection_folder(folder.name, rule)
             if collect is not None and not locked:
-                items.beneath(
-                    volume.type, folder, folder.name, collect.depth, checker, round_=self.round
-                )
+                where = (volume.type, folder, folder.name, collect.depth)
+                items.beneath(*where, checker, mine, round_=self.round)
         return items
 
     # --- Account --------------------------------------------------------------------------------
@@ -600,6 +614,7 @@ class _List:
         rel_path: str,
         depth: int,
         checker: name_rule.Checker | None,
+        mine: name_rule.Checker | None,
         *,
         round_: settings.Settings,
     ) -> None:
@@ -617,11 +632,13 @@ class _List:
             return
         self.loose.append(reconcile_rule.LooseFiles(type=kind, rel_path=rel_path, count=loose))
         for child in under:
+            if mine is not None and mine(child):
+                continue
             locked = checker is not None and checker(child)
             child_rel_path = f"{rel_path}/{child.name}"
             self.folder.append(_Entry(folder=child, rel_path=child_rel_path, locked=locked))
             if not locked:
-                self.beneath(kind, child, child_rel_path, depth - 1, checker, round_=round_)
+                self.beneath(kind, child, child_rel_path, depth - 1, checker, mine, round_=round_)
 
 
 # --- Values from the state --------------------------------------------------------------------
