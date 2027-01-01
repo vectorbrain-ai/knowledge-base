@@ -533,6 +533,7 @@ def test_load_does_not_change_the_file(tmp_path):
 MARKED = {
     "features.facts.months",
     "features.facts.date_patterns",
+    "features.facts.range_words",
     "features.facts.keywords",
     "features.facts.total_from",
     "features.facts.own_roles",

@@ -1710,6 +1710,7 @@ def test_facts_values_from_the_config(tmp_path, monkeypatch):
         months=tuple(german["features.facts.months"]),
         total_from=tuple(german["features.facts.total_from"]),
         date_patterns=tuple(german["features.facts.date_patterns"]),
+        range_words=tuple(german["features.facts.range_words"]),
     )
 
     world = _world(
@@ -2541,6 +2542,71 @@ def test_documents_failed_twice_stand_in_the_dossier(tmp_path, monkeypatch):
 
     assert _night(world, 2) == []
     assert world.errors(3301) == line and world.pages(3301) == (page, web)
+
+
+def _case_with_month(world: World, number: int, month: str) -> None:
+    files = {"Vertrag 0.txt": f"Vertrag 0 zu {number}. Lieferung {month} 2026\n"}
+    world.location.case_create("Projekt", f"{number}_Halle", files, time=CHANGE)
+    result = run_module.case(world.location.config, str(number))
+    assert result.outcome is run_module.Outcome.WAS_READ, result.notice
+
+
+@pytest.mark.parametrize("month", ["JUN\u0130", "JUNI"])
+def test_failed_date_calculation_stands_in_the_dossier(tmp_path, monkeypatch, month):
+    """The dates of "JUN\u0130 2026" cannot be calculated: two nights, then the dossier says so; the
+    AI is never asked. With "JUNI 2026" the document is evaluated in the first night."""
+    world = _documents_world(tmp_path, monkeypatch)
+    _case_with_month(world, 3301, month)
+
+    if month == "JUNI":
+        assert len(_night(world, 0)) == 1
+        assert _night(world, 1) == [] and world.errors(3301) is None
+        return
+    assert _night(world, 0) == [] and world.errors(3301) is None
+    assert _night(world, 1) == []
+    line = world.errors(3301)
+    assert line == (
+        "Nicht ausgewertet: 1 Dokument oder Notiz. Die Auswertung dieser Akte ist zweimal "
+        "gescheitert (25.11.2026, die KI-Sitzung ist mit einem Fehler abgebrochen) und ruht "
+        "deshalb. Stichwörter und Angaben daraus fehlen. Bitte einmal anfordern, dass "
+        "der Vorgang neu gelesen wird. Kommt diese Zeile danach "
+        "wieder, bitte den Administrator informieren.\n"
+    )
+    assert all(line.strip() in page for page in world.pages(3301))
+    attempts = [v.result for v in world.attempts() if v.unit.step is STEP.DOCUMENTS]
+    assert attempts == [RESULT.ERROR] * 2
+    assert _night(world, 2) == [] and world.errors(3301) == line
+
+
+@pytest.mark.parametrize("month", ["JUN\u0130", "JUNI"])
+def test_failed_date_calculation_holds_up_neither_request_nor_other_dossiers(world, month):
+    """Without facts on the page the documents are the last step of a request for a filled dossier.
+    If their dates cannot be calculated, the request ends after two attempts and the night work of
+    another dossier goes on."""
+    world.ai.behavior = lambda job: (
+        domain.AiAnswer(text="=== 1\nkeywords: Lieferung\n=== end")
+        if job.task_type == document_ai.TASK_TYPE
+        else None
+    )
+    _case_with_month(world, 3301, month)
+    world.round(NIGHT - timedelta(days=1))
+    assert world.filled(3301)
+    world.fake_clock.places(DAY)
+    world.case(3302)
+    world.request(3301)
+    run_module.case(world.location.config, "3301")
+
+    world.round(DAY + timedelta(minutes=5))
+    world.round(DAY + timedelta(minutes=10))
+
+    assert world.located() == []
+    good = month == "JUNI"
+    end = "ist aufbereitet" if good else "nicht möglich"
+    assert world.title(3301) == f"Akte 3301 {end}"
+    assert (world.errors(3301) is None) is good
+    assert world.ai.types().count(document_ai.TASK_TYPE) == good
+    world.round(NIGHT)
+    assert world.filled(3302)
 
 
 def test_documents_succeed_later_and_the_snippet_goes(tmp_path, monkeypatch):

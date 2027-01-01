@@ -3,6 +3,7 @@
 TEXTS: dict[str, str] = {
     # Namen der Grenzen, Wochentage, Zeit an einem anderen Tag
     "quota_brake.limit": "Grenze {name}",
+    "quota_brake.limit_name.week": "Woche",
     "quota_brake.weekday.0": "Mo",
     "quota_brake.weekday.1": "Di",
     "quota_brake.weekday.2": "Mi",

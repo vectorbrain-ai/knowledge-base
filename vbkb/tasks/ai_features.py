@@ -59,6 +59,7 @@ def features(round_: settings.Settings) -> Features:
         total_from=total_from,
         months=items("months"),
         date_patterns=items("date_patterns"),
+        range_words=items("range_words"),
         core_room=task_list.core_room(round_),
         passages_char=value("passages_char"),
     )

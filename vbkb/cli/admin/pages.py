@@ -396,6 +396,7 @@ PAGES: tuple[domain.AdminPage, ...] = (
                 fields=(
                     _field("features.facts.date_patterns", advanced=True),
                     _field("features.facts.months", advanced=True),
+                    _field("features.facts.range_words", advanced=True),
                     _field("features.parties.postal_code_pattern", advanced=True),
                 ),
                 advanced=True,

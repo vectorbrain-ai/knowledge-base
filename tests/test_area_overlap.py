@@ -11,10 +11,17 @@ EVERYONE = "S-1-1-0"
 STAFF = "S-1-5-21-1-2-3-1101"
 BOOKS = "S-1-5-21-1-2-3-1102"
 OWNER = "S-1-3-4"
+CREATOR_GROUP = "S-1-3-1"
 
 
-def rights(readers=(), denied=()) -> Rights:
-    return Rights(tuple(Reader(r, r) for r in readers), tuple(Reader(d, d) for d in denied))
+def rights(readers=(), denied=(), late=(), names_only=()) -> Rights:
+    return Rights(
+        tuple(Reader(r, r) for r in readers),
+        tuple(Reader(d, d) for d in denied),
+        tuple((Reader(first, first), Reader(then, then)) for first, then in late),
+        tuple(Reader(n, n) for n in names_only),
+        tuple(Reader(n, n) for n in names_only),
+    )
 
 
 def source(*exclude: str) -> list[dict]:
@@ -67,6 +74,57 @@ def test_what_reading_in_reaches(ways, sources, blocklist, expected):
         (rights([STAFF]), rights(["gid:7"]), [], [], [(Doubt.KINDS, STAFF)]),
         (rights(["other"]), rights(), ["other"], [], []),
         (rights(["other"]), rights(["other"], ["gid:7"]), [], ["gid:7"], []),
+        # The refusal at the memory comes too late for those who belong to both groups
+        (
+            rights([STAFF], [BOOKS], late=[(STAFF, BOOKS)]),
+            rights([STAFF], [BOOKS]),
+            [],
+            [],
+            [(Doubt.ORDER, BOOKS)],
+        ),
+        (
+            rights([STAFF], [BOOKS], late=[(STAFF, BOOKS)]),
+            rights([STAFF], [BOOKS], late=[(STAFF, BOOKS)]),
+            [],
+            [],
+            [],
+        ),
+        # Let in for certain, although the refusal reaches further than the entry before it
+        (
+            rights([USERS], [BOOKS], late=[(USERS, BOOKS)]),
+            rights([USERS], [BOOKS]),
+            [],
+            [BOOKS],
+            [],
+        ),
+        # The original shows only the names
+        (rights([USERS]), rights([USERS], names_only=[USERS]), [], [], [(Doubt.FILES, USERS)]),
+        (rights([STAFF]), rights([USERS], names_only=[USERS]), [], [], [(Doubt.FILES, STAFF)]),
+        (rights([STAFF]), rights([USERS, STAFF], names_only=[USERS]), [], [], []),
+        (
+            rights([USERS], names_only=[USERS]),
+            rights([USERS], names_only=[USERS]),
+            [],
+            [],
+            [],
+        ),
+        # Both at once
+        (
+            rights([STAFF], [BOOKS], late=[(STAFF, BOOKS)]),
+            rights([USERS], [BOOKS], names_only=[USERS]),
+            [],
+            [],
+            [(Doubt.FILES, STAFF), (Doubt.ORDER, BOOKS)],
+        ),
+        # Whoever creates a folder brings his group along
+        (
+            rights([CREATOR_GROUP]),
+            rights([BOOKS]),
+            [],
+            [],
+            [(Doubt.CREATOR_GROUP, CREATOR_GROUP)],
+        ),
+        (rights([CREATOR_GROUP]), rights([USERS]), [], [], []),
     ],
 )
 def test_memory_against_original(memory, original, uncovered, not_refused, doubts):
@@ -85,6 +143,8 @@ def test_memory_against_original(memory, original, uncovered, not_refused, doubt
         (rights([STAFF, BOOKS]), rights([STAFF]), True),  # narrower
         (rights([STAFF]), rights([BOOKS]), True),
         (rights([USERS]), rights([USERS], [BOOKS]), True),
+        (rights([USERS]), rights([USERS], names_only=[USERS]), True),
+        (rights([STAFF], [BOOKS], late=[(STAFF, BOOKS)]), rights([STAFF], [BOOKS]), True),
     ],
 )
 def test_other_rights_than_the_folder_above(above, folder, expected):

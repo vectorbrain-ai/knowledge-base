@@ -17,7 +17,7 @@ from tests import connector_example
 from tests.environment import locations as test_locations
 from tests.environment import playback
 from tests.environment.fake_clock import FakeClock
-from tests.test_date_rule import GERMAN_DATES, GERMAN_MONTHS
+from tests.test_date_rule import GERMAN_DATES, GERMAN_MONTHS, GERMAN_RANGE_WORDS
 from vbkb import domain
 from vbkb.base import checksum, clock
 from vbkb.config import registry, settings
@@ -690,6 +690,29 @@ def test_run_month_appointment_proven_in_the_text_stays(world):
     assert [t["from"] for t in appointments] == ["2025-05"]
 
 
+def test_run_period_without_a_year_at_its_start_stays(world):
+    world.dossier()
+    total = world.file("Vertrag/v.txt", "Montage 15.03.-17.03.2026, Pause 28.12. bis 03.01.2027")
+    world.run(
+        regular(
+            facts={
+                "appointments": [
+                    {"type": "Montage", "from": "2026-03-15", "until": "2026-03-17"},
+                    {"type": "Pause", "from": "2026-12-28", "until": "2027-01-03"},
+                    # The year of the end taken for the start: not in the document.
+                    {"type": "Pause", "from": "2027-12-28", "until": "2027-01-03"},
+                ]
+            }
+        ),
+        values=dataclasses.replace(VALUES, range_words=GERMAN_RANGE_WORDS),
+    )
+    appointments = world.facts()[total].facts["appointments"]
+    assert [(t["from"], t["until"]) for t in appointments] == [
+        ("2026-03-15", "2026-03-17"),
+        ("2026-12-28", "2027-01-03"),
+    ]
+
+
 def test_only_an_entry_with_text_counts(world):
     world.dossier()
     total = world.file("Mails/m.msg", "Rumpf der Mail")
@@ -1020,6 +1043,36 @@ def test_follow_up_cut_off_in_the_last_document_counts(world):
     assert [facts[t].facts.get("document_type") for t in (a, b, c)] == ["Rechnung", None, "Vertrag"]
     assert facts[b].facts == {} and facts[c].facts["numbers"] == [] and world.open() == 0
     assert [v.result for v in world.attempts()] == [domain.Result.OK] * 2
+
+
+@pytest.mark.parametrize("month", ["JUN\u0130", "JUNI"])
+def test_failed_date_calculation_is_a_counted_attempt_without_the_ai(world, month):
+    """The date rules stumble over "JUN\u0130 2026": a failed attempt like any other, given up after
+    two, and the AI is never asked. With "JUNI 2026" the month counts as proven."""
+    world.dossier()
+    total = world.file("D/a.txt", f"Lieferung {month} 2026")
+    switch = task_list.Switch(facts=True, facts_value=VALUES.facts_value())
+
+    def items(run: str) -> list[task_list.Item]:
+        built = task_list.build(world.round, world.book, now=NIGHT, switch=switch, run=run)
+        return [p for p in built.item if p.step is domain.AiStep.DOCUMENTS and p.end is None]
+
+    if month == "JUNI":
+        [item] = items(RUN)
+        appointment = {"type": "Lieferung", "from": "2026-06"}
+        world.run(regular(facts={"appointments": [appointment]}), inputs=item.inputs)
+        assert [v.result for v in world.attempts()] == [domain.Result.OK]
+        assert len(world.jobs) == 1 and items(RUN_2) == []
+        [kept] = world.facts()[total].facts["appointments"]
+        assert kept["from"] == "2026-06"
+        return
+    for run in (RUN, RUN_2):
+        [item] = items(run)
+        with pytest.raises(KeyError):
+            world.run(run=run, inputs=item.inputs)
+    assert [v.result for v in world.attempts()] == [domain.Result.ERROR] * 2
+    assert items("ki_runde-20261125T230000-abcdef") == []
+    assert world.jobs == [] and world.facts() == {} and world.keywords() == {}
 
 
 def test_cut_off_follow_up_ends_after_two_attempts(world):

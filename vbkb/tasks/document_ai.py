@@ -100,6 +100,7 @@ class Values:
     keywords: tuple[str, ...] = ()
     months: tuple[str, ...] = ()
     date_patterns: tuple[str, ...] = ()
+    range_words: tuple[str, ...] = ()
     year_from: int = date_rule.YEAR_FROM
     year_until: int = date_rule.YEAR_UNTIL
     timeline_starting_at: int = 15
@@ -721,6 +722,7 @@ def _mark_from(condition: _Run, entry: _Entry, document: ai_jobs.Document) -> da
         document.text,
         months=values.months,
         date_patterns=values.date_patterns,
+        range_words=values.range_words,
         year_from=values.year_from,
         year_until=values.year_until,
         timeline_starting_at=values.timeline_starting_at,
@@ -798,7 +800,14 @@ def _questions(
         notes=kind == _NOTES,
     )
     to_total = {e.total: e for e in entries}
-    allowed = {d.checksum: _mark_from(condition, to_total[d.checksum], d) for d in documents}
+    allowed: dict[str, date_rule.Marks] = {}
+
+    def ai_job() -> domain.AiJob:
+        # Inside the attempt: dates that cannot be calculated count as a failure
+        for document in documents:
+            entry = to_total[document.checksum]
+            allowed[document.checksum] = _mark_from(condition, entry, document)
+        return domain.AiJob(task_type=TASK_TYPE, text=job.text)
 
     def evaluate(text: str) -> dict[str, set[str]]:
         answer = _answered(text, job, again=parts is not None, what="Documents")
@@ -847,7 +856,7 @@ def _questions(
         inputs=condition.inputs,
         category=condition.category,
         run=condition.run,
-        job=lambda: domain.AiJob(task_type=TASK_TYPE, text=job.text),
+        job=ai_job,
         evaluate=evaluate,
         names=condition.names,
     )

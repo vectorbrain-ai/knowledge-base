@@ -16,6 +16,9 @@ under Linux the own user is not recognized: the identity on the server is not kn
 
 An entry for "whoever is the owner" (OWNER RIGHTS) counts under Windows for the owner of the folder.
 On a share under Linux the owner is not known reliably; there the entry stays a reader of its own.
+
+An entry for "the group of whoever creates something" (CREATOR GROUP) lets nobody into the folder
+itself; what is created in it is opened by it to a group not known here.
 """
 
 import ctypes
@@ -27,7 +30,7 @@ import re
 import shutil
 import stat
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from vbkb.base import files, log, processes
@@ -39,17 +42,22 @@ DEADLINE_S = 30.0
 
 _EVERYONE = "S-1-1-0"
 OWNER_RIGHTS = "S-1-3-4"
+CREATOR_GROUP = "S-1-3-1"
 _BROAD = frozenset({"S-1-5-11", "S-1-5-32-545"})  # authenticated users, users
 # System, administrators, creator owner, domain administrators.
 _HARMLESS = re.compile(r"S-1-5-18|S-1-5-32-544|S-1-3-0|S-1-5-21-\d+-\d+-\d+-512")
 # Accounts and groups: service accounts, local and domain ones, built-in groups, services, Entra.
-_ACCOUNT = re.compile(r"S-1-5-(11|19|20|(21|32|80)-[\d-]+)|S-1-12-1-[\d-]+")
+# The group of whoever creates a folder is one of them too.
+_ACCOUNT = re.compile(r"S-1-5-(11|19|20|(21|32|80)-[\d-]+)|S-1-12-1-[\d-]+|S-1-3-1")
 _GUEST = re.compile(r"S-1-5-32-546|S-1-5-21-\d+-\d+-\d+-(501|514)")
 
 _ALLOWED = 0
 _DENIED = 1
 _INHERIT_ONLY = 0x8
+_INHERITED = 0x10
+_FILES_INHERIT = 0x1
 _FOLDERS_INHERIT = 0x2
+_EVERYTHING_BELOW = _FILES_INHERIT | _FOLDERS_INHERIT
 # FILE_LIST_DIRECTORY, GENERIC_READ, GENERIC_ALL.
 _LISTS = 0x1 | 0x80000000 | 0x10000000
 
@@ -77,10 +85,17 @@ class Reader:
 @dataclass(frozen=True)
 class Rights:
     """`readers`: who may open the folder, without the harmless ones; `denied`: who is expressly
-    refused."""
+    refused. `late`: who of the readers is let in before whom of the refused; whoever belongs to
+    both gets in. `names_only`: those of the readers whose right is passed on to folders, but not
+    to files. `partly`: those whose right does not reach everything below. `entries`: the access
+    list all this comes from, where there is one, to recognize the same list elsewhere."""
 
     readers: tuple[Reader, ...]
     denied: tuple[Reader, ...]
+    late: tuple[tuple[Reader, Reader], ...] = ()
+    names_only: tuple[Reader, ...] = ()
+    partly: tuple[Reader, ...] = field(default=(), compare=False)
+    entries: tuple[tuple[str, int, int], ...] = field(default=(), compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -126,8 +141,13 @@ def may_write(folder: Path) -> bool | None:
 
 def covered(reader: Reader, by: Rights) -> bool:
     """Whether `by` lets the reader in too, by the identities alone. A refusal in `by` that hits
-    only a part of the reader (a member of the group) is not seen."""
-    if any(_includes(entry.identity, reader.identity) for entry in by.denied):
+    only a part of the reader (a member of the group) is not seen. An entry of his own helps against
+    the refusal of a broader group that comes later, if it reaches everything below."""
+    if refused(reader, by) and (
+        reader.identity == OWNER_RIGHTS
+        or reader in by.partly
+        or reader not in let_in_before(reader, by)
+    ):
         return False
     return any(_includes(entry.identity, reader.identity) for entry in by.readers)
 
@@ -135,6 +155,16 @@ def covered(reader: Reader, by: Rights) -> bool:
 def refused(reader: Reader, by: Rights) -> bool:
     """Whether `by` expressly refuses the reader, by the identities alone."""
     return any(_includes(entry.identity, reader.identity) for entry in by.denied)
+
+
+def let_in_before(reader: Reader, by: Rights) -> tuple[Reader, ...]:
+    """Who is let in by `by` before every refusal that hits the reader."""
+    before = [
+        [first for first, then in by.late if then == entry]
+        for entry in by.denied
+        if _includes(entry.identity, reader.identity)
+    ]
+    return tuple(one for one in before[0] if all(one in some for some in before)) if before else ()
 
 
 def gets_everywhere(reader: Reader) -> bool:
@@ -152,7 +182,16 @@ def of_a_list(reader: Reader) -> bool:
 def own_user_hidden(rights_: Rights) -> bool:
     """Whether the own user of this process may be among the readers without being recognized: on a
     share under Linux."""
+    # `nameless_account` asks nearly the same for one reader; kept apart because here the whole
+    # answer stays open, there only a sentence is added to a violation.
     return not WINDOWS and any(of_a_list(reader) for reader in rights_.readers)
+
+
+def nameless_account(reader: Reader) -> bool:
+    """Whether this is an account or group of a computer or a domain whose name is not known here.
+    It may be the own user: a server without a domain knows him by another identity."""
+    # See `own_user_hidden`.
+    return reader.name == reader.identity and reader.identity.startswith("S-1-5-21-")
 
 
 class Obstacle(enum.StrEnum):
@@ -231,24 +270,66 @@ def _includes(group: str, identity: str) -> bool:
 # --- Access list -----------------------------------------------------------------------------
 
 
-def _evaluated(
-    entries: Iterable[_Entry], *, inside: bool = False
-) -> tuple[list[str], list[str]] | None:
-    """The identities that may list the folder and those that are refused. The system goes through
-    the entries in order, so the first one decides. `None` for an entry of an unknown kind, such as
-    one with a condition."""
+def _evaluated(entries: Iterable[_Entry], *, inside: bool = False) -> Rights | None:
+    """The rights by these entries, with the identities as names. The system goes through the
+    entries in order, so the first one decides. `None` for an entry of an unknown kind, such as one
+    with a condition."""
     readers: list[str] = []
     denied: list[str] = []
+    late: list[tuple[str, str]] = []
+    passed_on: dict[str, int] = {}  # To what the entries so far that let someone in are passed on.
+    elsewhere: list[str] = []  # Refused so far, but not for what is asked here.
+    partly: set[str] = set()
+    listed: list[tuple[str, int, int]] = []
+
+    def fully(one: str, hit: str, below: int) -> bool:
+        """Whether `one` is let in to everything a refusal now would keep `hit` from."""
+        before = any(_includes(group, hit) for group in elsewhere)
+        return not before and not below & ~passed_on[one]
+
     for entry in entries:
-        counts = entry.flags & _FOLDERS_INHERIT if inside else not entry.flags & _INHERIT_ONLY
-        if not counts or not entry.mask & _LISTS:
+        if not entry.mask & _LISTS:
+            continue
+        below = entry.flags & _EVERYTHING_BELOW
+        if entry.kind == _ALLOWED:
+            passed_on[entry.identity] = passed_on.get(entry.identity, 0) | below
+        listed.append((entry.identity, entry.kind, entry.flags & ~_INHERITED))
+        if not _counts(entry, inside=inside):
+            if entry.kind == _DENIED:
+                elsewhere.append(entry.identity)
             continue
         if entry.kind not in (_ALLOWED, _DENIED):
             return None
         if _EVERYONE in denied or entry.identity in readers or entry.identity in denied:
             continue
-        (readers if entry.kind == _ALLOWED else denied).append(entry.identity)
-    return [identity for identity in readers if not _HARMLESS.fullmatch(identity)], denied
+        if entry.kind == _ALLOWED:
+            readers.append(entry.identity)
+            continue
+        hit = entry.identity
+        # Without effect if all it hits were let in before.
+        if any(_includes(one, hit) and fully(one, hit, below) for one in readers):
+            continue
+        denied.append(hit)
+        late += [(one, hit) for one in readers]
+        partly |= {one for one in readers if _includes(hit, one) and not fully(one, one, below)}
+    shown = {one: Reader(one, one) for one in (*readers, *denied)}
+    others = [one for one in readers if not _HARMLESS.fullmatch(one)]
+    return Rights(
+        tuple(shown[one] for one in others),
+        tuple(shown[one] for one in denied),
+        tuple((shown[first], shown[then]) for first, then in late if first in others),
+        tuple(shown[one] for one in others if passed_on[one] == _FOLDERS_INHERIT),
+        tuple(shown[one] for one in others if one in partly or passed_on[one] != _EVERYTHING_BELOW),
+        tuple(listed),
+    )
+
+
+def _counts(entry: _Entry, *, inside: bool) -> bool:
+    """Whether the entry is for the folder itself or, with `inside`, for new folders in it."""
+    if entry.identity == CREATOR_GROUP:
+        # Nobody at the folder itself. Its files count too: they are open without the folder.
+        return inside and bool(entry.flags & _EVERYTHING_BELOW)
+    return bool(entry.flags & _FOLDERS_INHERIT if inside else not entry.flags & _INHERIT_ONLY)
 
 
 def of_getcifsacl(text: str, *, inside: bool = False) -> Rights | None:
@@ -269,11 +350,7 @@ def of_getcifsacl(text: str, *, inside: bool = False) -> Rights | None:
                 return None
             kind, flags, mask = (int(number, 16) for number in match.groups()[1:])
             entries.append(_Entry(match[1], kind, flags, mask))
-    found = _evaluated(entries, inside=inside) if entries else None
-    if found is None:
-        return None
-    readers, denied = (tuple(Reader(sid, sid) for sid in sids) for sids in found)
-    return Rights(readers, denied)
+    return _evaluated(entries, inside=inside) if entries else None
 
 
 # --- Linux -----------------------------------------------------------------------------------
@@ -510,11 +587,15 @@ def _windows_rights(folder: Path, *, inside: bool = False) -> Rights | None:
         _kernel32.LocalFree(descriptor)
     if found is None:
         return None
-    readers, denied = found
     own = _own_sid()
+    named = {one: _windows_reader(one.identity) for one in (*found.readers, *found.denied)}
     return Rights(
-        tuple(_windows_reader(sid) for sid in readers if sid != own),
-        tuple(_windows_reader(sid) for sid in denied),
+        tuple(named[one] for one in found.readers if one.identity != own),
+        tuple(named[one] for one in found.denied),
+        tuple((named[first], named[then]) for first, then in found.late if first.identity != own),
+        tuple(named[one] for one in found.names_only if one.identity != own),
+        tuple(named[one] for one in found.partly if one.identity != own),
+        tuple(one for one in found.entries if one[0] != own),
     )
 
 

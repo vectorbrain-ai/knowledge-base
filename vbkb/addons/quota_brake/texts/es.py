@@ -3,6 +3,7 @@
 TEXTS: dict[str, str] = {
     # Nombres de los límites, días de la semana, hora en otro día
     "quota_brake.limit": "Límite {name}",
+    "quota_brake.limit_name.week": "semanal",
     "quota_brake.weekday.0": "lun",
     "quota_brake.weekday.1": "mar",
     "quota_brake.weekday.2": "mié",

@@ -7,7 +7,7 @@ Which folders reading in leaves out is said by the name rule alone; it is not re
 
 import enum
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import PurePath
 
 from vbkb.base import access_rights
@@ -83,6 +83,9 @@ class Doubt(enum.StrEnum):
 
     OWNER = "owner"  # an entry for the owner, who is not known
     KINDS = "kinds"  # local accounts here, those of a server there
+    CREATOR_GROUP = "creator_group"  # an entry for the group of whoever creates a folder
+    ORDER = "order"  # refused at the memory too, but only after others are let in
+    FILES = "files"  # may list the original, but the right is not passed on to the files
 
 
 @dataclass(frozen=True)
@@ -108,11 +111,22 @@ def compared(memory: access_rights.Rights, original: access_rights.Rights) -> Co
     uncovered: list[access_rights.Reader] = []
     not_refused: list[access_rights.Reader] = []
     doubts: list[tuple[Doubt, access_rights.Reader]] = []
+    names = replace(original, readers=original.names_only)
+    files_too = replace(
+        original, readers=tuple(one for one in original.readers if one not in original.partly)
+    )
     for reader in memory.readers:
         if access_rights.covered(reader, original):
-            continue
-        if reader.identity == access_rights.OWNER_RIGHTS:
+            if (
+                reader not in memory.names_only
+                and access_rights.covered(reader, names)
+                and not access_rights.covered(reader, files_too)
+            ):
+                doubts.append((Doubt.FILES, reader))
+        elif reader.identity == access_rights.OWNER_RIGHTS:
             doubts.append((Doubt.OWNER, reader))
+        elif reader.identity == access_rights.CREATOR_GROUP:
+            doubts.append((Doubt.CREATOR_GROUP, reader))
         elif _other_kind(reader, original):
             doubts.append((Doubt.KINDS, reader))
         else:
@@ -120,25 +134,46 @@ def compared(memory: access_rights.Rights, original: access_rights.Rights) -> Co
     for reader in original.denied:
         if reader.identity == access_rights.OWNER_RIGHTS:
             doubts.append((Doubt.OWNER, reader))
-        elif (
-            access_rights.gets_everywhere(reader)
-            or access_rights.refused(reader, memory)
-            or reader in uncovered
-        ):
+        elif access_rights.gets_everywhere(reader) or reader in uncovered:
             continue
+        elif access_rights.refused(reader, memory):
+            at_original = access_rights.let_in_before(reader, original)
+            before = access_rights.let_in_before(reader, memory)
+            first = tuple(one for one in before if one not in at_original)
+            if access_rights.covered(reader, access_rights.Rights(first, ())):
+                not_refused.append(reader)
+            elif first:
+                doubts.append((Doubt.ORDER, reader))
         elif _other_kind(reader, memory):
             doubts.append((Doubt.KINDS, reader))
         else:
             not_refused.append(reader)
+    if memory.entries and memory.entries == original.entries:
+        # The same access list lets the same people in, whatever its entries look like one by one.
+        # Open stays only for whom a placeholder stands.
+        open_ = (Doubt.OWNER, Doubt.CREATOR_GROUP)
+        return Comparison(doubts=tuple(one for one in doubts if one[0] in open_))
     return Comparison(tuple(uncovered), tuple(not_refused), tuple(doubts))
 
 
 def differs(folder: access_rights.Rights, above: access_rights.Rights) -> bool:
-    """Whether other readers may open the folder than the one above it, or others are refused; the
-    order of the entries does not matter."""
-    return any(
-        {reader.identity for reader in mine} != {reader.identity for reader in theirs}
-        for mine, theirs in ((folder.readers, above.readers), (folder.denied, above.denied))
+    """Whether other readers may open the folder than the one above it, others are refused, a
+    refusal comes after others, or others get only the names. Beyond that the order of the entries
+    does not matter."""
+    return _identities(folder) != _identities(above)
+
+
+def same_entered(one: access_rights.Rights, other: access_rights.Rights) -> bool:
+    """Whether the same are let in and refused at both, whatever the order and the reach."""
+    return _identities(one)[:2] == _identities(other)[:2]
+
+
+def _identities(rights: access_rights.Rights) -> tuple[set[str] | set[tuple[str, str]], ...]:
+    return (
+        {reader.identity for reader in rights.readers},
+        {reader.identity for reader in rights.denied},
+        {(first.identity, then.identity) for first, then in rights.late},
+        {reader.identity for reader in rights.names_only},
     )
 
 

@@ -24,6 +24,7 @@ ANONYMOUS = "S-1-5-7"
 AUTHENTICATED = "S-1-5-11"
 SYSTEM = "S-1-5-18"
 OWNER_RIGHTS = "S-1-3-4"
+CREATOR_GROUP = "S-1-3-1"
 ADMINISTRATORS = "S-1-5-32-544"
 USERS = "S-1-5-32-545"
 GUESTS = "S-1-5-32-546"
@@ -306,6 +307,143 @@ def test_share_output_that_is_not_understood_is_none(text: str) -> None:
     assert access_rights.of_getcifsacl(text) is None
 
 
+def allowed(identity: str, flags: str = "0x3") -> str:
+    return f"{identity}:0x0/{flags}/{LIST}"
+
+
+def refusal(identity: str, flags: str = "0x3") -> str:
+    return f"{identity}:0x1/{flags}/{LIST}"
+
+
+def pairs(found: Rights) -> list[tuple[str, str]]:
+    return [(first.identity, then.identity) for first, then in found.late]
+
+
+def test_a_refusal_after_an_entry_that_lets_in_the_same_people_has_no_effect() -> None:
+    """An own entry for the users comes before an inherited refusal."""
+    for broad in (USERS, AUTHENTICATED, EVERYONE):
+        found = access_rights.of_getcifsacl(share(allowed(broad), refusal(GROUP, "0x13")))
+        assert found == of((broad,))
+    found = access_rights.of_getcifsacl(share(refusal(GROUP), allowed(USERS)))
+    assert found == of((USERS,), (GROUP,))
+
+
+@pytest.mark.parametrize("flags", ["0x0", "0x2"])
+def test_a_refusal_that_reaches_further_than_the_entry_before_it_stays(flags: str) -> None:
+    """The group may list the folder, but not open the files in it."""
+    found = access_rights.of_getcifsacl(share(allowed(USERS, flags), refusal(GROUP)))
+    assert identities(found.denied) == [GROUP]
+    assert pairs(found) == [(USERS, GROUP)]
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([allowed(GROUP), refusal(USERS)], True),
+        ([allowed(USERS), refusal(EVERYONE)], True),
+        ([refusal(USERS), allowed(GROUP)], False),
+        ([allowed(GROUP), refusal(OTHER_GROUP), refusal(USERS)], True),
+        # Let in at the folder alone, or kept from what is below before that
+        ([allowed(GROUP, "0x0"), refusal(USERS)], False),
+        ([allowed(GROUP, "0x2"), refusal(EVERYONE)], False),
+        ([refusal(GROUP, "0xb"), allowed(GROUP), refusal(USERS)], False),
+    ],
+)
+def test_an_entry_of_its_own_helps_against_a_later_refusal(entries, expected: bool) -> None:
+    found = access_rights.of_getcifsacl(share(*entries))
+    assert access_rights.covered(found.readers[0], found) is expected
+
+
+def test_owner_rights_before_a_refusal_cover_no_other_owner() -> None:
+    found = access_rights.of_getcifsacl(share(allowed(OWNER_RIGHTS), refusal(EVERYONE)))
+    assert not access_rights.covered(reader(OWNER_RIGHTS), found)
+
+
+@pytest.mark.parametrize("before", [GROUP, EVERYONE])
+def test_a_refusal_stays_if_one_only_for_below_stands_before_the_entry(before: str) -> None:
+    text = share(refusal(before, "0xb"), allowed(USERS), refusal(GROUP, "0x13"))
+    assert identities(access_rights.of_getcifsacl(text).denied) == [GROUP]
+
+
+def test_an_entry_in_two_parts_reaches_as_far_as_both() -> None:
+    """Windows splits an entry with general rights: one for the folder, one for what is below."""
+    text = share(allowed(USERS, "0x0"), allowed(USERS, "0xb"), refusal(GROUP))
+    assert access_rights.of_getcifsacl(text) == of((USERS,))
+
+
+def test_a_refusal_after_an_entry_for_others_is_remembered_with_them() -> None:
+    text = share(allowed(SYSTEM), allowed(ADMINISTRATORS), allowed(GROUP), refusal(OTHER_GROUP))
+    found = access_rights.of_getcifsacl(text)
+    assert identities(found.denied) == [OTHER_GROUP]
+    assert pairs(found) == [(GROUP, OTHER_GROUP)]
+    found = access_rights.of_getcifsacl(share(refusal(OTHER_GROUP), allowed(GROUP)))
+    assert found.late == ()
+
+
+def test_who_is_let_in_before_every_refusal_of_a_reader() -> None:
+    text = share(refusal(OTHER_GROUP), allowed(GROUP), refusal(USERS))
+    found = access_rights.of_getcifsacl(text)
+    assert access_rights.let_in_before(reader(OTHER_GROUP), found) == ()
+    assert access_rights.let_in_before(reader(f"{DOMAIN}-1008"), found) == (reader(GROUP),)
+    assert access_rights.let_in_before(reader(GROUP), of((USERS,))) == ()
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ([allowed(USERS)], []),
+        ([allowed(USERS, "0x2")], [USERS]),  # "List folder contents"
+        ([allowed(USERS, "0x12")], [USERS]),  # inherited
+        ([allowed(USERS, "0x0")], []),  # only this folder: to pass through
+        ([allowed(USERS, "0x2"), allowed(USERS, "0x9")], []),  # besides, the files
+        ([allowed(USERS, "0x0"), allowed(USERS, "0xa")], [USERS]),
+        ([allowed(SYSTEM, "0x2")], []),
+        ([refusal(USERS, "0x2")], []),
+    ],
+)
+def test_who_may_list_but_gets_no_right_to_the_files(entries: list[str], expected) -> None:
+    found = access_rights.of_getcifsacl(share(*entries))
+    assert identities(found.names_only) == expected
+
+
+def test_creator_group_counts_only_for_what_is_created_in_the_folder() -> None:
+    text = share(allowed(CREATOR_GROUP), allowed(GROUP))
+    assert access_rights.of_getcifsacl(text) == of((GROUP,))
+    assert identities(access_rights.of_getcifsacl(text, inside=True).readers) == [
+        CREATOR_GROUP,
+        GROUP,
+    ]
+    text = share(allowed(CREATOR_GROUP, "0x0"))
+    assert access_rights.of_getcifsacl(text, inside=True) == Rights((), ())
+    # Only for the files: nobody else sees the folder, but the files created in it are open.
+    text = share(allowed(CREATOR_GROUP, "0x1"))
+    found = access_rights.of_getcifsacl(text, inside=True)
+    assert identities(found.readers) == [CREATOR_GROUP]
+
+
+@only_windows
+def test_order_and_reach_of_a_real_list(folder: Path) -> None:
+    set_list(
+        folder,
+        f"D:P(A;OICI;FA;;;SY)(A;CI;0x1200a9;;;{GROUP})(D;OICI;FR;;;{OTHER_GROUP})"
+        f"(A;OICI;FR;;;{USERS})(D;OICI;FR;;;{DOMAIN}-1008)",
+    )
+    found = access_rights.rights(folder)
+    assert identities(found.readers) == [GROUP, USERS]
+    assert identities(found.denied) == [OTHER_GROUP]
+    assert pairs(found) == [(GROUP, OTHER_GROUP)]
+    assert identities(found.names_only) == [GROUP]
+
+
+@only_windows
+def test_the_own_user_makes_no_refusal_late(folder: Path, monkeypatch) -> None:
+    monkeypatch.setattr(access_rights, "_own_sid", lambda: GROUP)
+    set_list(folder, f"D:P(A;CI;FA;;;{GROUP})(D;OICI;FR;;;{OTHER_GROUP})")
+    found = access_rights.rights(folder)
+    assert (found.readers, found.late, found.names_only) == ((), (), ())
+    assert identities(found.denied) == [OTHER_GROUP]
+
+
 # --- Linux ------------------------------------------------------------------------------------
 
 MOUNTS = r"""43 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
@@ -542,6 +680,11 @@ def test_a_share_without_an_answer_cannot_be_determined(on_linux, tmp_path: Path
         (GROUP, of(("other",)), False),
         (OWNER_RIGHTS, of((OWNER_RIGHTS,)), False),
         (OWNER_RIGHTS, of((EVERYONE,)), True),
+        # An entry of its own helps only before the refusal of the broader group
+        (GROUP, of((GROUP,), (USERS,)), False),
+        (CREATOR_GROUP, of((USERS,)), True),
+        (CREATOR_GROUP, of((AUTHENTICATED,)), True),
+        (CREATOR_GROUP, of((GROUP,)), False),
     ],
 )
 def test_covered(identity: str, by: Rights, expected: bool) -> None:

@@ -21,6 +21,7 @@ folder. Nothing is created and nothing is remembered; no name goes to the log.
 """
 
 import enum
+import itertools
 import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -662,17 +663,27 @@ def _against_memory(folder: Path, memory: Path) -> Result:
     not_checkable = permissions_text.Verdict.NOT_CHECKABLE
     if _presence(memory) is False:
         return not_checkable, _text("reason.no_memory_yet")
-    original = _all_rights(memory)
-    if original is None:
+    at_memory = _read(memory)
+    if at_memory is None:
         return not_checkable, _text("reason.memory_rights", reason=_rights_reason(memory))
     if not folder.is_dir():
         return not_checkable, _missing(EXCHANGE)
-    rights = _all_rights(folder)
-    if rights is None:
+    at_folder = _read(folder)
+    if at_folder is None:
         return not_checkable, _rights_reason(folder)
+    rights = _joined(at_folder)
+    original = _joined(at_memory, folder_alone=True)
     found = area_overlap.compared(rights, original)
-    # By the entries alone, a refusal can hit a reader of the same folder.
-    if found.violated and area_overlap.differs(rights, original):
+    # By the entries alone, a refusal can hit a reader of the same folder. So with the same entered
+    # at both it counts only for those who get in here past a refusal, or whose refusal here does
+    # not reach below.
+    below = _joined(at_memory)
+    gets_in = any(access_rights.covered(one, rights) for one in found.uncovered) or any(
+        access_rights.refused(one, rights) or access_rights.refused(one, below)
+        for one in found.not_refused
+    )
+    same = area_overlap.same_entered(_joined(at_folder, folder_alone=True), original)
+    if found.violated and (gets_in or not same):
         reason = " ".join(filter(None, (_leak(found, "exchange."), _doubts(found, "exchange."))))
         above = access_rights.closed_above(folder)
         if above is not None:
@@ -740,12 +751,46 @@ def _open(
 
 def _all_rights(folder: Path) -> access_rights.Rights | None:
     """Who may open the folder or, by the rights passed on, the folders in it."""
+    read = _read(folder)
+    return None if read is None else _joined(read)
+
+
+_Read = tuple[access_rights.Rights, access_rights.Rights]
+"""The rights of a folder and those it passes on to the folders in it."""
+
+
+def _read(folder: Path) -> _Read | None:
     own, inside = access_rights.rights(folder), access_rights.rights(folder, inside=True)
-    if own is None or inside is None:
-        return None
+    return None if own is None or inside is None else (own, inside)
+
+
+def _joined(read: _Read, *, folder_alone: bool = False) -> access_rights.Rights:
+    """Who may open the folder or the folders in it. Refused is only who is refused in it too, if
+    anyone gets further at all; with `folder_alone` also who is refused at the folder alone."""
+    own, inside = read
     known = {reader.identity for reader in own.readers}
     more = tuple(reader for reader in inside.readers if reader.identity not in known)
-    return access_rights.Rights(own.readers + more, own.denied)
+    # A local file system under Linux passes nothing on: nobody gets past the folder itself.
+    everyone_refused = folder_alone or not inside.readers
+    denied = tuple(r for r in own.denied if everyone_refused or access_rights.refused(r, inside))
+    late = []
+    for reader in denied:
+        by = [one for one in read if access_rights.refused(reader, one)]
+        before = [access_rights.let_in_before(reader, one) for one in by]
+        # With `folder_alone` this is what others are measured by: let in is who is so at both.
+        late += [
+            (first, reader)
+            for first in dict.fromkeys(itertools.chain(*before))
+            if not folder_alone or all(first in some for some in before)
+        ]
+    return access_rights.Rights(
+        own.readers + more,
+        denied,
+        tuple(late),
+        tuple(dict.fromkeys(own.names_only + inside.names_only)),
+        tuple(dict.fromkeys(own.partly + inside.partly)),
+        own.entries,
+    )
 
 
 def _judged(memory: _Memory, folder: Path, original: access_rights.Rights | None) -> Result:
@@ -783,6 +828,9 @@ def _leak(found: area_overlap.Comparison, of: str = "") -> str:
     texts = []
     if found.uncovered:
         texts.append(_text(f"reason.{of}uncovered", who=_names(found.uncovered)))
+        # Not at the exchange folder: the entry would belong to the memory, not to the original.
+        if not of and any(map(access_rights.nameless_account, found.uncovered)):
+            texts.append(_text("reason.unknown_account"))
     if found.not_refused:
         texts.append(_text(f"reason.{of}not_refused", who=_names(found.not_refused)))
     return " ".join(texts)

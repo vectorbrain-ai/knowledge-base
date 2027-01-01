@@ -2716,6 +2716,64 @@ def test_without_config_the_usual_place_counts(update_bench, usual):
 
 
 @only_windows
+@pytest.mark.parametrize("trial", [True, False])
+@pytest.mark.parametrize(("area", "other"), [("", "North"), ("North", ""), ("North", "South")])
+def test_setup_refuses_the_config_of_another_area(bench, location, area, other, trial):
+    """Two areas on one config: the service of the second would end at the lock of the first."""
+    config = location.config
+    same = str(config.parent / "x" / ".." / config.name).upper().replace("\\", "/")
+    bench.write_tasks([_task(name, "Ready", config=same) for name in _of_area(other)])
+    arguments = ["-Setup", "-Config", str(config)]
+    if area:
+        arguments += ["-Area", area]
+    if trial:
+        arguments.append("-DryRun")
+
+    result = bench.run(SCRIPT, *arguments)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "Nothing set up" in output
+    which = f"the area {other}" if other else "the area without a name"
+    assert f"{which} already uses the config {config}.".lower() in output.lower()
+    assert (f"-Setup -Area {area} -Config FILE" if area else "-Setup -Config FILE") in output
+    assert (f"-Remove -Area {other}." if other else "-Remove.") in output
+    assert bench.calls() == []
+    assert list(location.memory.iterdir()) == []
+
+
+@only_windows
+def test_setup_of_a_further_area_without_config_is_refused_at_the_usual_place(update_bench):
+    place = locations.config_default(update_bench.code)
+    update_bench.write_tasks([_task("vbkb-service", "Ready", update_bench.code, config=None)])
+
+    result = update_bench.run(update_bench.code / SCRIPT.name, "-Setup", "-Area", "North")
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert f"already uses the config {place}." in output
+    assert update_bench.calls() == []
+
+
+@only_windows
+@pytest.mark.parametrize("case", ["no service", "other folder"])
+def test_only_an_own_service_task_makes_an_area_with_a_config(bench, location, tmp_path, case):
+    """A reconcile task added by hand is no area: a company without areas must not notice."""
+    own = [_task(name, "Ready", config=location.config) for name in _of_area("")]
+    further = {
+        "no service": _task("vbkb-reconcile-noon", "Ready", config=location.config),
+        "other folder": _task(
+            "vbkb-service-North", "Ready", code=tmp_path / "other", config=location.config
+        ),
+    }[case]
+    bench.write_tasks([*own, further])
+
+    result = bench.run(SCRIPT, "-Setup", "-Config", str(location.config))
+
+    assert result.returncode == 0, _output(result)
+
+
+@only_windows
 @pytest.mark.parametrize("area", ["", "North"])
 def test_messages_about_waking_name_the_task_of_the_area(bench, tmp_path, area):
     """Also among the wake timers of Windows: the one of another area is not this one."""
@@ -2877,6 +2935,28 @@ def test_update_from_a_state_without_the_checks_adds_them(update_bench):
 
     assert result.returncode == 0, _output(result)
     assert update_bench.states() == before | dict.fromkeys(checks, "Ready")
+
+
+@only_windows
+@pytest.mark.parametrize("fails", [False, True])
+def test_update_and_way_back_pass_with_two_areas_on_one_config(update_bench, fails):
+    """With the real setup script, which refuses this when called by hand."""
+    tasks = _two_areas(update_bench)
+    for task in tasks:
+        arguments = task["Actions"][0]["Arguments"]
+        task["Actions"][0]["Arguments"] = arguments.replace(_area_config("North"), _area_config(""))
+    update_bench.write_tasks(tasks)
+    new = update_bench.release_with_the_script()
+    before = update_bench.states()
+
+    result = update_bench.update(**({"STAND_IN_DOCS_CODE": "4"} if fails else {}))
+
+    output = _output(result)
+    assert result.returncode == (1 if fails else 0), output
+    assert ("old state is back" in output) is fails
+    assert "already uses" not in output
+    assert update_bench.head() == (update_bench.old if fails else new)
+    assert update_bench.states() == before
 
 
 def _follow_by_hand(bench: _UpdateBench, output: str) -> None:
@@ -3124,6 +3204,66 @@ def test_removal_takes_one_area_out_and_the_shared_task_with_the_last(update_ben
 
 
 @only_windows
+@pytest.mark.parametrize("trial", [True, False])
+@pytest.mark.parametrize(("area", "named"), [("", "North"), ("North", ""), ("South", "North")])
+def test_removal_refuses_the_config_of_another_area(update_bench, area, named, trial):
+    """A forgotten -Area would stop the area without a name, though another one was meant."""
+    _two_areas(update_bench)
+    before = update_bench.states()
+    arguments = ["-Remove", "-Config", _area_config(named)]
+    if area:
+        arguments += ["-Area", area]
+    if trial:
+        arguments.append("-DryRun")
+
+    result = update_bench.run(update_bench.code / SCRIPT.name, *arguments)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "Nothing taken out: " in output
+    reason = "is not set up" if area == "South" else "does not run with the config"
+    assert reason in output
+    lines = output.splitlines()
+    assert f"  (without a name): {_area_config('')}" in lines
+    assert f"  North: {_area_config('North')}" in lines
+    assert "-Remove -Area NAME" in output
+    assert update_bench.calls() == []
+    assert update_bench.states() == before
+
+
+@only_windows
+def test_removal_with_the_config_of_its_area_names_the_call_to_set_it_up_again(update_bench):
+    script = update_bench.code / SCRIPT.name
+    _two_areas(update_bench)
+    spelling = _area_config("North").upper().replace("\\", "/")
+
+    first = update_bench.run(script, "-Remove", "-Area", "North", "-Config", spelling)
+
+    assert first.returncode == 0, _output(first)
+    call = f'Set up again with -Setup -Area North -Config "{_area_config("North")}"'
+    assert _output(first).splitlines()[-1].endswith(call)
+    assert set(update_bench.states()) == {*_of_area(""), PERMISSIONS}
+
+    # The only area: as before, also with a config that has moved since.
+    last = update_bench.run(script, "-Remove", "-Config", PLACE)
+
+    assert last.returncode == 0, _output(last)
+    assert _output(last).splitlines()[-1].endswith("Set up again with -Setup.")
+    assert update_bench.states() == {}
+
+
+@only_windows
+def test_removal_of_the_area_without_a_name_names_its_config_if_others_stay(update_bench):
+    _two_areas(update_bench)
+
+    result = update_bench.run(update_bench.code / SCRIPT.name, "-Remove")
+
+    assert result.returncode == 0, _output(result)
+    call = f'Set up again with -Setup -Config "{_area_config("")}"'
+    assert _output(result).splitlines()[-1].endswith(call)
+
+
+@only_windows
 def test_removal_leaves_tasks_of_another_code_folder_alone(update_bench, tmp_path):
     other = tmp_path / "other"
     foreign = [
@@ -3177,12 +3317,19 @@ def test_removal_ends_only_the_programs_of_its_area(update_bench, area):
 
 
 @only_windows
-def test_removal_says_what_still_runs(update_bench):
-    """The lock in the work folder tells. The tasks go all the same, so nothing starts anew."""
+@pytest.mark.parametrize("area", ["", "North"])
+def test_removal_says_what_still_runs(update_bench, area):
+    """The lock in the work folder tells. The tasks go all the same, so nothing starts anew; and
+    the call that sets them up again stands here too, no task names the config any more."""
+    arguments, again = ["-Remove", "-WaitSeconds", "1"], "-Setup."
+    if area:
+        update_bench.write_tasks(_area_tasks(area, update_bench.code))
+        arguments += ["-Area", area]
+        again = f'-Setup -Area {area} -Config "{_area_config(area)}"'
     lock = locks.take(update_bench.work / run.RUNNING / service.SERVICE_LOCK)
     assert lock is not None
     try:
-        result = update_bench.run(update_bench.code / SCRIPT.name, "-Remove", "-WaitSeconds", "1")
+        result = update_bench.run(update_bench.code / SCRIPT.name, *arguments)
     finally:
         locks.release(lock)
 
@@ -3190,6 +3337,7 @@ def test_removal_says_what_still_runs(update_bench):
     assert result.returncode == 1, output
     assert service.SERVICE_LOCK in output
     assert "Task Manager" in output
+    assert output.splitlines()[-1].endswith(f"Set up again with {again}")
     assert update_bench.states() == {}
 
 

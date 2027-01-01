@@ -343,6 +343,14 @@ function Get-DefaultConfig {
     return Join-Path (Split-Path -Parent $CodeDir) '_Config\pipeline\config.json'
 }
 
+function Get-ConfigPath([string]$File) {
+    # Which config is meant, to compare two of them: the full path, without one the usual place.
+    if (-not $File) {
+        $File = Get-DefaultConfig
+    }
+    return [IO.Path]::GetFullPath($File)
+}
+
 function Get-PresentTask {
     # The tasks with the names of this script (every area, also the names up to 0.8.0) as they are
     # now, in the order of $Kinds. Own: they start something in this code folder. Config: the one
@@ -410,20 +418,14 @@ function Get-AreaConfig($Present, [string]$AreaName) {
 
 function Test-OtherConfig {
     # Before a setup: with -Area forgotten it would silently take the tasks of one area over for
-    # the config of another.
-    $new = $Config
-    if (-not $new) {
-        $new = Get-DefaultConfig
-    }
-    $new = [IO.Path]::GetFullPath($new)
-    foreach ($task in @(Get-PresentTask | Where-Object { $_.Own -and $_.Kind.PerArea -and
+    # the config of another. And two areas on one config: the service of the second would end at
+    # the lock of the first, the reconcile run twice.
+    $new = Get-ConfigPath $Config
+    $present = @(Get-PresentTask)
+    foreach ($task in @($present | Where-Object { $_.Own -and $_.Kind.PerArea -and
                 $_.Area -eq $Area })) {
-        $old = $task.Config
-        if (-not $old) {
-            $old = Get-DefaultConfig
-        }
-        $old = [IO.Path]::GetFullPath($old)
-        if ((Get-NormalPath $old) -eq (Get-NormalPath $new)) {
+        $old = Get-ConfigPath $task.Config
+        if ($old -eq $new) {
             continue
         }
         $removal = '-Remove'
@@ -433,7 +435,28 @@ function Test-OtherConfig {
         Exit-WithMessage ("Nothing set up${AreaText}: the task $($task.Name) is there with another " +
             "config.`n  Present:   $old`n  This call: $new`n" +
             "For a further area next to it: -Setup -Area NAME, with a name of its own.`n" +
-            "To give the present tasks the other config: first $removal, then -Setup again.") 1
+            "To give the present tasks the other config: first $removal, then this call again.") 1
+    }
+    # Only the service task counts, every area has one: a task added by hand is no area.
+    foreach ($task in @($present | Where-Object { $_.Own -and $_.Kind.Name -eq 'service' -and
+                $_.Area -ne $Area })) {
+        $old = Get-ConfigPath $task.Config
+        if ($old -ne $new) {
+            continue
+        }
+        $other = 'the area without a name'
+        $removal = '-Remove'
+        if ($task.Area) {
+            $other = "the area $($task.Area)"
+            $removal += " -Area $($task.Area)"
+        }
+        $call = '-Setup'
+        if ($Area) {
+            $call += " -Area $Area"
+        }
+        Exit-WithMessage ("Nothing set up${AreaText}: $other already uses the config $old.`n" +
+            "Every area needs a config of its own: $call -Config FILE.`n" +
+            "To give the area another name, first take the present one out: $removal.") 1
     }
 }
 
@@ -822,11 +845,45 @@ function Invoke-Remove {
     $present = @(Get-PresentTask)
     $areas = @(Get-OwnArea $present)
     $others = @($areas | Where-Object { $_ -ne $Area })
+    $areaConfig = Get-AreaConfig $present $Area
+    if ($Config -and $others.Count -gt 0) {
+        # With -Area forgotten the wrong area would stand still.
+        $named = Get-ConfigPath $Config
+        $reason = ''
+        if ($areas -notcontains $Area) {
+            $reason = 'is not set up'
+        } elseif ((Get-ConfigPath $areaConfig) -ne $named) {
+            $reason = "does not run with the config $named"
+        }
+        if ($reason) {
+            $which = 'the area without a name'
+            if ($Area) {
+                $which = "the area $Area"
+            }
+            $lines = @($areas | ForEach-Object {
+                    $name = if ($_) { $_ } else { '(without a name)' }
+                    "  ${name}: $(Get-ConfigPath (Get-AreaConfig $present $_))`n" })
+            Exit-WithMessage ("Nothing taken out: $which $reason. Set up are:`n$(-join $lines)" +
+                'Name the area instead of the config: -Remove -Area NAME, for the one without a ' +
+                'name only -Remove.') 1
+        }
+    }
+    # The whole call, read before the tasks are gone.
+    $again = '-Setup.'
+    if ($Area -or $others.Count -gt 0) {
+        $again = '-Setup'
+        if ($Area) {
+            $again += " -Area $Area"
+        }
+        if ($areaConfig) {
+            $again += ' -Config ' + (Format-Quoted $areaConfig)
+        }
+    }
     $left = @()
     if (-not $DryRun) {
         $workDir = ''
         if ($areas -contains $Area) {
-            $r = Get-Value 'machine.work_dir' (Get-AreaConfig $present $Area)
+            $r = Get-Value 'machine.work_dir' $areaConfig
             if ($r.Code -eq 0) {
                 $workDir = $r.Value
             } else {
@@ -870,9 +927,9 @@ function Invoke-Remove {
     }
     if ($left.Count -gt 0) {
         Exit-WithMessage ("Still running after $WaitSeconds s${AreaText}: $($left -join ', '). " +
-            'End it in the Task Manager.') 1
+            "End it in the Task Manager. Set up again with $again") 1
     }
-    Exit-WithMessage "Nothing of it runs any more$AreaText. Set up again with -Setup." 0
+    Exit-WithMessage "Nothing of it runs any more$AreaText. Set up again with $again" 0
 }
 
 function Wait-ForMemory([string]$File) {

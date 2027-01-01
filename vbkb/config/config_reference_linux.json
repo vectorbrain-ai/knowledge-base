@@ -661,8 +661,14 @@
       "_date_patterns": "List of regular expressions for a date. Date forms in the text besides YYYY-MM-DD, each a regular expression with the groups `day`, `year` and `month` (number) or `month_name`; `{month_name}` stands for the month names and their abbreviations. Default: from the language file.",
       "date_patterns": [
         "(?<![\\d.])(?P<day>\\d{1,2})(?:st|nd|rd|th)?(?:\\s+day\\s+of)?\\s+(?P<month_name>{month_name})\\b\\.?,?\\s+(?P<year>\\d{4})(?!\\d)",
-        "(?<![\\w.])(?P<month_name>{month_name})\\b\\.?\\s+(?P<day>\\d{1,2})(?:st|nd|rd|th)?,?\\s+(?P<year>\\d{4})(?!\\d)",
+        "(?<![\\w.])(?P<month_name>{month_name})\\b\\.?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?\\s*[\\-–—]\\s*)?(?P<day>\\d{1,2})(?:st|nd|rd|th)?,?\\s+(?P<year>\\d{4})(?!\\d)",
         "(?<![\\d/])(?P<month>\\d{1,2})/(?P<day>\\d{1,2})/(?P<year>\\d{4})(?![\\d/])"
+      ],
+      "_range_words": "List of texts. Words between the start and the end of a period by which a start without a year is recognized, as in “15 to 17 March 2026”. Dashes always count; empty = only dashes. Default: from the language file.",
+      "range_words": [
+        "to",
+        "until",
+        "through"
       ]
     },
     "quote_search": {

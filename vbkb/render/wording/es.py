@@ -28,6 +28,8 @@ DEFAULTS: dict[str, object] = {
         r"(?<![\d/])(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})(?![\d/])",
         r"(?<![\d\-])(?P<day>\d{1,2})-(?P<month>\d{1,2})-(?P<year>\d{4})(?![\d\-])",
     ],
+    # Between the start and the end of a period without a year at its start; dashes always count.
+    "features.facts.range_words": ["a", "al", "hasta"],
     "features.facts.keywords": ["Plazo", "Cita", "Total", "Importe", "Fecha"],
     "features.facts.total_from": ["Oferta propia"],
     "features.facts.own_roles": ["Empresa propia"],
@@ -945,6 +947,11 @@ TEXTS: dict[str, str] = {
     "permissions.reason.not_refused": (
         "Con acceso denegado expresamente aquí, pero no en la memoria: {who}."
     ),
+    "permissions.reason.unknown_account": (
+        "Una cuenta sin nombre puede ser el propio usuario de escaneo. En ese caso, añádelo"
+        " también aquí por separado con permiso de lectura; lo que se siga notificando después es"
+        " otra persona."
+    ),
     "permissions.reason.exchange.uncovered": (
         "Llegan al buzón, pero no pueden abrir la memoria: {who}."
     ),
@@ -959,12 +966,40 @@ TEXTS: dict[str, str] = {
         "El buzón y la memoria tienen tipos de cuentas distintos (locales y del servidor) y no se"
         " pueden comparar: {who}."
     ),
+    "permissions.reason.exchange.doubt.creator_group": (
+        "Por la entrada CREATOR GROUP (S-1-3-1), el grupo principal del usuario de escaneo también"
+        " puede leer las carpetas nuevas del buzón; desde aquí no se sabe quién pertenece a él."
+        " Quita la entrada en el buzón si no hace falta."
+    ),
+    "permissions.reason.exchange.doubt.order": (
+        "Con acceso denegado en la memoria: {who}. En el buzón esta denegación va detrás de un"
+        " permiso para otros; quien pertenece a ambos entra. Pon la denegación en la propia"
+        " carpeta del buzón."
+    ),
+    "permissions.reason.exchange.doubt.files": (
+        "Pueden ver el contenido de la memoria, pero el permiso no vale para sus archivos; no se"
+        " puede averiguar si pueden abrirlos. Al buzón sí llegan: {who}."
+    ),
     "permissions.reason.doubt.owner": (
         "Una entrada se refiere al propietario de la carpeta, que desde aquí no se conoce ({who})."
     ),
     "permissions.reason.doubt.kinds": (
         "La memoria y el original tienen tipos de cuentas distintos (locales y del servidor) y no"
         " se pueden comparar: {who}."
+    ),
+    "permissions.reason.doubt.creator_group": (
+        "Por la entrada CREATOR GROUP (S-1-3-1), el grupo principal del usuario de escaneo también"
+        " puede leer las carpetas nuevas de la memoria; desde aquí no se sabe quién pertenece a"
+        " él. Quita la entrada en la memoria si no hace falta."
+    ),
+    "permissions.reason.doubt.order": (
+        "Con acceso denegado aquí: {who}. En la memoria esta denegación va detrás de un permiso"
+        " para otros; quien pertenece a ambos entra. Pon la denegación en la propia carpeta de la"
+        " memoria."
+    ),
+    "permissions.reason.doubt.files": (
+        "Pueden ver el contenido de esta carpeta, pero el permiso no vale para sus archivos; no se"
+        " puede averiguar si pueden abrirlos. A la memoria sí llegan: {who}."
     ),
     "permissions.reason.closed_folder": (
         "El usuario de escaneo no puede abrir la carpeta. Su contenido falta en la memoria; su"
@@ -2593,6 +2628,11 @@ TEXTS: dict[str, str] = {
         "Nombres de meses con los que se reconocen las fechas en el texto. Por defecto: del "
         "archivo de idioma."
     ),
+    "config.features.facts.range_words": (
+        "Palabras entre el inicio y el fin de un periodo con las que se reconoce un inicio sin "
+        "año, por ejemplo «15 al 17 de marzo de 2026». Los guiones valen siempre; vacío = solo "
+        "guiones. Por defecto: del archivo de idioma."
+    ),
     "config.features.quote_search.enabled": (
         "Para un sucesor, por ejemplo un pedido, el equipo de escaneo busca el antecesor, por "
         "ejemplo la oferta, y anota el enlace en los expedientes. Para ello deben estar indicados "
@@ -3419,6 +3459,7 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.case": "Palabra para el caso",
     "admin.label.features.facts.months": "Nombres de los meses",
     "admin.label.features.facts.date_patterns": "Formas de fecha",
+    "admin.label.features.facts.range_words": "Palabras para periodos",
     # Page notices
     "admin.page.notices.title": "Respuesta a las peticiones",
     "admin.page.notices.intro": (

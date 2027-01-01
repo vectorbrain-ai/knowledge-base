@@ -21,14 +21,18 @@ DEFAULTS: dict[str, object] = {
         "December",
     ],
     # Date forms besides ISO (fixed in the code): "3 March 2026", "19th February 2026", "3rd day
-    # of March 2026", "10 Mar 2026"; "March 3, 2026"; American "03/03/2026" (month first).
+    # of March 2026", "10 Mar 2026"; "March 3, 2026", "March 15-17, 2026" (its end);
+    # American "03/03/2026" (month first).
     "features.facts.date_patterns": [
         r"(?<![\d.])(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:\s+day\s+of)?\s+"
         r"(?P<month_name>{month_name})\b\.?,?\s+(?P<year>\d{4})(?!\d)",
-        r"(?<![\w.])(?P<month_name>{month_name})\b\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s+"
-        r"(?P<year>\d{4})(?!\d)",
+        r"(?<![\w.])(?P<month_name>{month_name})\b\.?\s+"
+        r"(?:\d{1,2}(?:st|nd|rd|th)?\s*[\-–—]\s*)?"
+        r"(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s+(?P<year>\d{4})(?!\d)",
         r"(?<![\d/])(?P<month>\d{1,2})/(?P<day>\d{1,2})/(?P<year>\d{4})(?![\d/])",
     ],
+    # Between the start and the end of a period without a year at its start; dashes always count.
+    "features.facts.range_words": ["to", "until", "through"],
     "features.facts.keywords": ["Deadline", "Appointment", "Total", "Amount", "Date"],
     "features.facts.total_from": ["Own quote"],
     "features.facts.own_roles": ["Own company"],
@@ -922,6 +926,10 @@ TEXTS: dict[str, str] = {
     "permissions.reason.refused_here": "Expressly refused: {who}.",
     "permissions.reason.uncovered": "Get into the memory, but may not open this folder: {who}.",
     "permissions.reason.not_refused": "Expressly refused here, but not at the memory: {who}.",
+    "permissions.reason.unknown_account": (
+        "An account without a name may be the scan user itself. If so, enter it here on its own as"
+        " well, with the right to read; whatever is still reported after that is someone else."
+    ),
     "permissions.reason.exchange.uncovered": (
         "Get into the inbox, but may not open the memory: {who}."
     ),
@@ -936,12 +944,39 @@ TEXTS: dict[str, str] = {
         "Inbox and memory carry different kinds of accounts (local ones and those of the server),"
         " they cannot be compared: {who}."
     ),
+    "permissions.reason.exchange.doubt.creator_group": (
+        "Through the entry CREATOR GROUP (S-1-3-1), the primary group of the scan user may also"
+        " read new folders in the inbox; who belongs to it is not known from here. Remove the"
+        " entry at the inbox if it is not needed."
+    ),
+    "permissions.reason.exchange.doubt.order": (
+        "Refused at the memory: {who}. At the inbox this refusal comes after a permission for"
+        " others; whoever belongs to both gets in. Set the refusal at the folder of the inbox"
+        " itself."
+    ),
+    "permissions.reason.exchange.doubt.files": (
+        "May list the memory, but the permission does not apply to the files in it; whether they"
+        " can open the files cannot be determined. They do get into the inbox: {who}."
+    ),
     "permissions.reason.doubt.owner": (
         "One entry is for the owner of the folder, who is not known from here ({who})."
     ),
     "permissions.reason.doubt.kinds": (
         "Memory and original carry different kinds of accounts (local ones and those of the"
         " server), they cannot be compared: {who}."
+    ),
+    "permissions.reason.doubt.creator_group": (
+        "Through the entry CREATOR GROUP (S-1-3-1), the primary group of the scan user may also"
+        " read new folders in the memory; who belongs to it is not known from here. Remove the"
+        " entry at the memory if it is not needed."
+    ),
+    "permissions.reason.doubt.order": (
+        "Refused here: {who}. At the memory this refusal comes after a permission for others;"
+        " whoever belongs to both gets in. Set the refusal at the memory folder itself."
+    ),
+    "permissions.reason.doubt.files": (
+        "May list this folder, but the permission does not apply to the files in it; whether they"
+        " can open the files cannot be determined. They do get into the memory: {who}."
     ),
     "permissions.reason.closed_folder": (
         "The scan user may not open the folder. Its content is missing from the memory, its name"
@@ -2463,6 +2498,11 @@ TEXTS: dict[str, str] = {
     "config.features.facts.months": (
         "Month names by which dates are recognized in the text. Default: from the language file."
     ),
+    "config.features.facts.range_words": (
+        "Words between the start and the end of a period by which a start without a year is "
+        "recognized, as in “15 to 17 March 2026”. Dashes always count; empty = only "
+        "dashes. Default: from the language file."
+    ),
     "config.features.quote_search.enabled": (
         "For a successor, such as an order, the scan computer searches for the predecessor, such "
         "as the quote, and enters the link in the dossiers. Both case types must be entered for "
@@ -3251,6 +3291,7 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.case": "Word for the case",
     "admin.label.features.facts.months": "Month names",
     "admin.label.features.facts.date_patterns": "Date forms",
+    "admin.label.features.facts.range_words": "Words for periods",
     # Page notices
     "admin.page.notices.title": "Feedback on requests",
     "admin.page.notices.intro": (

@@ -437,7 +437,10 @@ def time_fact(moment: datetime, now: datetime) -> str:
     )
 
 
-def _title(name: str) -> str:
+def title(name: str) -> str:
+    """The shown name of a limit; the stored name stays the key. An unknown one shows as it is."""
+    if name == "week":
+        name = wording.text(f"{defaults.ADDON}.limit_name.week")
     return wording.text(f"{defaults.ADDON}.limit", name=name)
 
 
@@ -481,7 +484,7 @@ def decide(
     rejecting = _rejecting(state, now)
     if rejecting is not None:
         until, name = rejecting
-        return _no(until, wording.text("quota_brake.rejects", title=_title(name)))
+        return _no(until, wording.text("quota_brake.rejects", title=title(name)))
 
     full = [
         (limit_end(limit), name, limit.used)
@@ -491,7 +494,7 @@ def decide(
     if full:
         until, name, value = max(full)
         reason = wording.text(
-            "quota_brake.full", title=_title(name), state=percent(value), limit=percent(FULL)
+            "quota_brake.full", title=title(name), state=percent(value), limit=percent(FULL)
         )
         return _no(until, reason)
 
@@ -522,7 +525,7 @@ def decide(
     if week >= thresholds.week_limit:
         reason = wording.text(
             "quota_brake.week_limit",
-            title=_title(week_name),
+            title=title(week_name),
             state=percent(week),
             limit=percent(thresholds.week_limit),
         )
@@ -533,7 +536,7 @@ def decide(
     if short >= thresholds.share_5h:
         reason = wording.text(
             "quota_brake.share_5h",
-            title=_title(short_name),
+            title=title(short_name),
             state=percent(short),
             limit=percent(thresholds.share_5h),
         )
@@ -615,15 +618,15 @@ def _limit_line(limit: LimitState, name: str, now: datetime) -> str:
     known = limit.used is not None or limit.rejected
     end = limit_end(limit) if known else None
     if end is None:
-        return wording.text("quota_brake.display.without_measure", title=_title(name))
+        return wording.text("quota_brake.display.without_measure", title=title(name))
     if end <= now:
         return wording.text(
-            "quota_brake.display.expired", title=_title(name), time=time_fact(end, now)
+            "quota_brake.display.expired", title=title(name), time=time_fact(end, now)
         )
     # A rejected limit without a reported state counts as full.
     occupied = FULL if limit.used is None else limit.used
     parts = [
-        wording.text("quota_brake.display.used", title=_title(name), percent=percent(occupied)),
+        wording.text("quota_brake.display.used", title=title(name), percent=percent(occupied)),
         wording.text("quota_brake.display.reset", time=time_fact(end, now)),
     ]
     if limit.rejected:

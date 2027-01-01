@@ -25,6 +25,8 @@ DEFAULTS: dict[str, object] = {
         r"(?<![\d.])(?P<day>\d{1,2})\.(?P<month>\d{1,2})\.(?P<year>\d{4}|\d{2})(?![\d.]\d)(?!\d)",
         r"(?<![\d.])(?P<day>\d{1,2})\.?\s+(?P<month_name>{month_name})\b\.?\s+(?P<year>\d{4})(?!\d)",
     ],
+    # Between the start and the end of a period without a year at its start; dashes always count.
+    "features.facts.range_words": ["bis", "bis zum"],
     "features.facts.keywords": ["Frist", "Termin", "Summe", "Betrag", "Datum"],
     "features.facts.total_from": ["Eigenes Angebot"],
     "features.facts.own_roles": ["Eigene Firma"],
@@ -961,6 +963,10 @@ TEXTS: dict[str, str] = {
     "permissions.reason.not_refused": (
         "Hier ausdrücklich ausgesperrt, am Gedächtnis aber nicht: {who}."
     ),
+    "permissions.reason.unknown_account": (
+        "Ein Konto ohne Namen kann der Scan-Benutzer selbst sein. Tragen Sie ihn dann hier auch"
+        " einzeln mit Leserecht ein; was danach noch gemeldet wird, ist jemand anderes."
+    ),
     "permissions.reason.exchange.uncovered": (
         "Kommen in den Briefkasten, dürfen das Gedächtnis aber nicht öffnen: {who}."
     ),
@@ -975,6 +981,21 @@ TEXTS: dict[str, str] = {
         "Am Briefkasten und am Gedächtnis stehen verschiedene Arten von Konten (örtliche und solche"
         " des Servers), sie lassen sich nicht vergleichen: {who}."
     ),
+    "permissions.reason.exchange.doubt.creator_group": (
+        "Neue Ordner im Briefkasten darf über den Eintrag ERSTELLERGRUPPE (S-1-3-1) auch die"
+        " Hauptgruppe des Scan-Benutzers lesen; wer dazugehört, ist von hier aus nicht bekannt."
+        " Entfernen Sie den Eintrag am Briefkasten, wenn er nicht gebraucht wird."
+    ),
+    "permissions.reason.exchange.doubt.order": (
+        "Am Gedächtnis ausgesperrt: {who}. Am Briefkasten steht diese Sperre hinter einer"
+        " Erlaubnis für andere; wer beiden angehört, kommt hinein. Setzen Sie die Sperre am Ordner"
+        " des Briefkastens selbst."
+    ),
+    "permissions.reason.exchange.doubt.files": (
+        "Dürfen das Gedächtnis auflisten, das Recht gilt aber nicht für die Dateien darin; ob sie"
+        " die Dateien öffnen können, ist nicht festzustellen. In den Briefkasten kommen sie:"
+        " {who}."
+    ),
     "permissions.reason.doubt.owner": (
         "Ein Eintrag gilt dem Eigentümer des Ordners, und der ist von hier aus nicht bekannt"
         " ({who})."
@@ -982,6 +1003,20 @@ TEXTS: dict[str, str] = {
     "permissions.reason.doubt.kinds": (
         "Am Gedächtnis und am Original stehen verschiedene Arten von Konten (örtliche und solche"
         " des Servers), sie lassen sich nicht vergleichen: {who}."
+    ),
+    "permissions.reason.doubt.creator_group": (
+        "Neue Ordner im Gedächtnis darf über den Eintrag ERSTELLERGRUPPE (S-1-3-1) auch die"
+        " Hauptgruppe des Scan-Benutzers lesen; wer dazugehört, ist von hier aus nicht bekannt."
+        " Entfernen Sie den Eintrag am Gedächtnis, wenn er nicht gebraucht wird."
+    ),
+    "permissions.reason.doubt.order": (
+        "Hier ausgesperrt: {who}. Am Gedächtnis steht diese Sperre hinter einer Erlaubnis für"
+        " andere; wer beiden angehört, kommt hinein. Setzen Sie die Sperre am Gedächtnisordner"
+        " selbst."
+    ),
+    "permissions.reason.doubt.files": (
+        "Dürfen diesen Ordner auflisten, das Recht gilt aber nicht für die Dateien darin; ob sie"
+        " die Dateien öffnen können, ist nicht festzustellen. Ins Gedächtnis kommen sie: {who}."
     ),
     "permissions.reason.closed_folder": (
         "Der Scan-Benutzer darf den Ordner nicht öffnen. Der Inhalt fehlt im Gedächtnis, der Name"
@@ -2547,6 +2582,11 @@ TEXTS: dict[str, str] = {
     "config.features.facts.months": (
         "Monatsnamen, an denen Datumsangaben im Text erkannt werden. Vorgabe: aus der Sprachdatei."
     ),
+    "config.features.facts.range_words": (
+        "Wörter zwischen Anfang und Ende eines Zeitraums, an denen ein Anfang ohne Jahr erkannt "
+        "wird, etwa „15.03. bis 17.03.2026“. Striche gelten immer; leer = nur Striche. "
+        "Vorgabe: aus der Sprachdatei."
+    ),
     "config.features.quote_search.enabled": (
         "Zu einem Nachfolger, etwa einem Auftrag, sucht der Scan-Rechner den Vorgänger, etwa das "
         "Angebot, und trägt den Verweis in die Akten ein. Dafür müssen beide Vorgangsarten "
@@ -3349,6 +3389,7 @@ TEXTS: dict[str, str] = {
     "admin.label.features.facts.case": "Wort für den Vorgang",
     "admin.label.features.facts.months": "Monatsnamen",
     "admin.label.features.facts.date_patterns": "Datumsformen",
+    "admin.label.features.facts.range_words": "Wörter für Zeiträume",
     # Page notices
     "admin.page.notices.title": "Rückmeldungen zu Anforderungen",
     "admin.page.notices.intro": (

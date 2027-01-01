@@ -2121,6 +2121,59 @@ def test_without_config_the_usual_place_is_compared(update_bench):
     assert "already runs with the config" not in _output(update_bench.run("--setup"))
 
 
+@pytest.mark.parametrize("trial", [True, False])
+@pytest.mark.parametrize(("area", "other"), [("", AREA), (AREA, ""), (AREA, "Other")])
+def test_setup_refuses_the_config_of_another_area(bench, area, other, trial):
+    """Two areas on one config: the service of the second would end at the lock of the first."""
+    assert bench.run("--setup", *(("--area", other) if other else ())).returncode == 0
+    before = _texts(bench)
+    bench.forget_calls()
+    link = bench.root / "link.json"
+    link.symlink_to(bench.location.config)
+    words = ["--setup", *(("--area", area) if area else ()), *(("--dry-run",) if trial else ())]
+
+    result = bench.run(*words, "--config", str(link), config=False)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "Nothing set up" in output
+    which = f"the area {other}" if other else "the area without a name"
+    assert f"{which} already uses the config {bench.location.config}." in output
+    assert (f"--setup --area {area} --config FILE" if area else "--setup --config FILE") in output
+    assert (f"--remove --area {other}." if other else "--remove.") in output
+    assert _texts(bench) == before
+    assert bench.calls("systemctl") == []
+
+
+def test_setup_of_a_further_area_without_config_is_refused_at_the_usual_place(update_bench):
+    usual = update_bench.bench.root / "_Config" / "pipeline" / "config.json"
+    usual.parent.mkdir(parents=True)
+    usual.symlink_to(update_bench.bench.location.config)
+    before = update_bench.unit_texts()
+
+    result = update_bench.run("--setup", "--area", AREA)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert f"already uses the config {update_bench.bench.location.config}." in output
+    assert update_bench.unit_texts() == before
+
+
+@pytest.mark.parametrize("case", ["no service", "other folder"])
+def test_only_an_own_service_unit_makes_an_area_with_a_config(bench, case):
+    """A reconcile unit added by hand is no area: a company without areas must not notice."""
+    assert bench.run("--setup").returncode == 0
+    kind = "reconcile" if case == "no service" else "service"
+    text = (bench.units / f"vbkb-{kind}.service").read_text(encoding="utf-8")
+    if case == "other folder":
+        text = text.replace(str(SCRIPT), "/elsewhere/vbkb_setup.sh")
+    (bench.units / f"vbkb-{kind}-noon.service").write_text(text, encoding="utf-8")
+
+    result = bench.run("--setup")
+
+    assert result.returncode == 0, _output(result)
+
+
 def test_new_kinds_are_switched_on_when_an_older_script_updates(bench):
     """It does not know them, so the setup it calls does it."""
     assert bench.run("--setup").returncode == 0
@@ -2176,7 +2229,7 @@ def test_remove_takes_one_area_and_the_shared_things_with_the_last(bench):
     assert _setup_area(bench).returncode == 0
     bench.forget_calls()
 
-    trial = bench.run("--remove", "--area", AREA, "--dry-run")
+    trial = bench.run("--remove", "--area", AREA, "--dry-run", config=False)
 
     output = _output(trial)
     assert trial.returncode == 0, output
@@ -2185,7 +2238,7 @@ def test_remove_takes_one_area_and_the_shared_things_with_the_last(bench):
     assert f"would take out: {bench.units}/vbkb-service-{AREA}.service" in would
     assert not any("vbkb-permissions" in line or line.endswith("bin/vbkb") for line in would)
 
-    result = bench.run("--remove", "--area", AREA)
+    result = bench.run("--remove", "--area", AREA, config=False)
 
     output = _output(result)
     assert result.returncode == 0, output
@@ -2206,6 +2259,100 @@ def test_remove_takes_one_area_and_the_shared_things_with_the_last(bench):
     assert "Other areas" not in _output(last)
     assert all(".removed-" in name for name in _texts(bench))
     assert not bench.link.is_symlink()
+
+
+@pytest.mark.parametrize("trial", [True, False])
+@pytest.mark.parametrize(("area", "named"), [("", AREA), (AREA, ""), ("Other", AREA)])
+def test_remove_refuses_the_config_of_another_area(bench, area, named, trial):
+    """A forgotten `--area` would stop the area without a name, though another one was meant."""
+    assert bench.run("--setup").returncode == 0
+    assert _setup_area(bench).returncode == 0
+    before = _texts(bench)
+    bench.forget_calls()
+    config = _area_config(bench) if named else bench.location.config
+    words = ["--remove", *(("--area", area) if area else ()), *(("--dry-run",) if trial else ())]
+
+    result = bench.run(*words, "--config", str(config), config=False)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert "Nothing taken out: " in output
+    assert ("is not set up" if area == "Other" else "does not run with the config") in output
+    lines = output.splitlines()
+    assert f"  (without a name): {bench.location.config}" in lines
+    assert f"  {AREA}: {_area_config(bench)}" in lines
+    assert "--remove --area NAME" in output
+    assert _texts(bench) == before
+    assert bench.calls("systemctl") == []
+
+
+def test_remove_names_the_call_that_sets_the_area_up_again(bench):
+    """Also with the config by another path; the printed call works as it stands there."""
+    assert bench.run("--setup").returncode == 0
+    old = _area_config(bench)
+    spaced = old.with_name("old config.json")
+    spaced.write_bytes(old.read_bytes())
+    words = ["--area", AREA, "--config"]
+    assert bench.run("--setup", *words, str(spaced), config=False).returncode == 0
+    before = _texts(bench)
+    link = bench.root / "link.json"
+    link.symlink_to(spaced)
+
+    result = bench.run("--remove", *words, str(link), config=False)
+
+    output = _output(result)
+    assert result.returncode == 0, output
+    start = "Set up again with "
+    last = output.splitlines()[-1]
+    assert last.startswith(f"{start}--setup --area {AREA} --config ")
+    again = subprocess.run(
+        ["bash", "-c", f'bash "$0" {last.removeprefix(start)}', str(SCRIPT)],
+        cwd=bench.root,
+        env=bench.environment(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=300,
+    )
+    assert again.returncode == 0, _output(again)
+    assert {n: t for n, t in _texts(bench).items() if ".removed-" not in n} == before
+
+    unnamed = bench.run("--remove", config=False)
+
+    assert unnamed.returncode == 0, _output(unnamed)
+    call = f"{start}--setup --config {bench.location.config}"
+    assert _output(unnamed).splitlines()[-1] == call
+
+
+@pytest.mark.parametrize("fails", ["daemon-reload", "link"])
+def test_remove_names_the_call_also_when_it_fails_after_the_units(bench, fails):
+    """The units are out then, so nothing else names the config any more."""
+    assert _setup_area(bench).returncode == 0
+    if fails == "link":
+        bench.link.parent.chmod(0o555)
+    else:
+        bench.rules("systemctl", [["daemon-reload", "", 1]])
+
+    try:
+        result = bench.run("--remove", "--area", AREA, config=False)
+    finally:
+        bench.link.parent.chmod(0o755)
+
+    output = _output(result)
+    assert result.returncode == 1, output
+    assert ("not renamed" if fails == "link" else "daemon-reload failed") in output
+    assert all(".removed-" in name for name in _texts(bench))
+    call = f"Set up again with --setup --area {AREA} --config {_area_config(bench)}"
+    assert result.stdout.splitlines()[-1].endswith(call)
+
+
+def test_remove_of_the_only_area_takes_any_config(bench):
+    assert bench.run("--setup").returncode == 0
+
+    result = bench.run("--remove", "--config", str(bench.root / "moved.json"), config=False)
+
+    assert result.returncode == 0, _output(result)
+    assert _output(result).splitlines()[-1] == "Set up again with --setup."
 
 
 def test_remove_takes_nothing_out_when_the_programs_cannot_be_stopped(bench):
@@ -2351,6 +2498,50 @@ def test_the_steps_by_hand_work_after_an_update_with_another_config(bench, area,
     assert str(new) not in update_bench.unit_texts()[service]
     enabled = [change for change in update_bench.changes() if change.startswith("enable --now")]
     assert service.replace(".service", ".timer") in enabled[-1]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_update_and_way_back_pass_with_two_areas_on_one_config(areas_bench, fails):
+    """With the real setup script, which refuses this when called by hand."""
+    for unit in areas_bench.bench.units.iterdir():
+        text = unit.read_text(encoding="utf-8")
+        text = text.replace(str(areas_bench.area_config), str(areas_bench.config))
+        unit.write_text(text, encoding="utf-8")
+    before = areas_bench.unit_texts()
+    areas_bench.release_with_the_script()
+
+    result = areas_bench.update(**({"STAND_IN_DOCS_CODE": "4"} if fails else {}))
+
+    output = _output(result)
+    assert result.returncode == (1 if fails else 0), output
+    assert ("old state is back" in output) is fails
+    assert "already uses" not in output
+    assert (areas_bench.head() == areas_bench.old) is fails
+    assert areas_bench.unit_texts() == before
+
+
+def test_the_steps_by_hand_work_with_several_areas(areas_bench):
+    before = areas_bench.unit_texts()
+    areas_bench.uv_fails_always.touch()
+    output = _output(areas_bench.update())
+    assert "The way back failed too" in output
+    lines = output[output.index("  1. ") : output.index("  5. ")].splitlines()
+    areas_bench.uv_fails_always.rename(areas_bench.bench.root / "uv_works_again")
+
+    for step in [line[5:] for line in lines]:
+        done = subprocess.run(
+            ["bash", "-c", step],
+            cwd=areas_bench.code,
+            env=areas_bench.environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=300,
+        )
+        assert done.returncode == 0, f"{step}\n{_output(done)}"
+
+    assert sum("--setup" in line for line in lines) == 2
+    assert areas_bench.unit_texts() == before
 
 
 @pytest.mark.parametrize("off", ["", AREA])

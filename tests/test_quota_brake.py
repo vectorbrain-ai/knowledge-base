@@ -919,3 +919,39 @@ def test_a_single_limit_carries_the_lower_mark(tmp_path, monkeypatch):
     brake.write(tmp_path, _state(_short(30.0, now + HOUR, measured=now)))
     (only,) = quota_brake.levels(settings)
     assert only.legacy_mark == min(marks.share_5h, marks.week_limit)
+
+
+# --- Names of the limits in the display -----------------------------------------------------
+
+_WEEK_TITLE = {
+    "de": "Grenze Woche",
+    "en": "Limit week",
+    "en_gb": "Limit week",
+    "es": "Límite semanal",
+}
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_week_limit_is_named_in_the_set_language(tmp_path, monkeypatch, language):
+    """The bars and the sentences show the same translated name; the stored key stays `week`,
+    and a name the brake does not know stays as reported."""
+    now = WEDNESDAY + 12 * HOUR
+    monkeypatch.setattr(clock, "now", lambda: now)
+    catalog.use(language)
+    settings = _Settings({}, work_dir=tmp_path)
+    limits = {
+        "week": _long(100.0, now + DAY, measured=now),
+        "opus_week": _limit(30.0, now + HOUR, measured=now, length=FIVE_HOURS),
+    }
+    brake.write(tmp_path, brake.State(limits=limits, day=None, legacy_used=0.0, series=None))
+
+    unknown, week = (level.label for level in quota_brake.levels(settings))
+    assert week == _WEEK_TITLE[language]
+    assert unknown.endswith(" opus_week")
+
+    shown = quota_brake.display(settings)
+    assert f"- {week}" in shown
+    assert f"- {unknown}" in shown
+    reason = _decide(CATEGORY.LEGACY, brake.read(tmp_path), now).reason
+    assert week in reason
+    assert set(brake.read(tmp_path).limits) == {"week", "opus_week"}

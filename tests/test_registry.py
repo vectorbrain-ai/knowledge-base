@@ -620,13 +620,13 @@ def test_facts_values_in_the_registry_with_the_defaults_of_the_features():
     assert default["features.facts.core_passage_after_char"] == room.after == 600
     assert default["features.facts.passages_char"] == documents.passages_char == 3000
     # Depend on the language: no fixed default, the task gets them from the loaded config.
-    for name in ("keywords", "total_from", "months", "date_patterns"):
+    for name in ("keywords", "total_from", "months", "date_patterns", "range_words"):
         assert registry.ENTRIES[f"features.facts.{name}"].language_defaults, name
         assert getattr(documents, name) == (), name
     assert default["features.facts.case"] == key_facts.DEFAULT.case
     assert default["features.facts.hints"] == key_facts.DEFAULT.hints
     assert default["features.facts.hint_dossier"] == ()
-    for name in ("hints", "hint_dossier", "keywords", "total_from", "months"):
+    for name in ("hints", "hint_dossier", "keywords", "total_from", "months", "range_words"):
         assert registry.ENTRIES[f"features.facts.{name}"].type is registry.Type.ITEMS, name
 
 

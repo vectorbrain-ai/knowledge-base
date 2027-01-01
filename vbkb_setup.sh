@@ -364,6 +364,11 @@ unit_config() {
     fi
 }
 
+config_path() {
+    # Which config is meant, to compare two of them: links resolved, without one the usual place.
+    realpath -m -- "${1:-$USUAL_CONFIG}"
+}
+
 area_config() {
     # The config of an area, from the first of its present units; 1 if it has none.
     local kind file
@@ -732,8 +737,9 @@ show_agent() {
 
 check_area() {
     # A forgotten --area would replace the units of another area without a word. Not when --update
-    # calls: there another config is meant.
-    local area kind file old new which="the area without a name"
+    # calls: there another config is meant. And two areas on one config: the service of the second
+    # would end at the lock of the first, the reconcile run twice.
+    local area kind file old new other which="the area without a name"
     if [[ -n $AREA ]]; then
         which="the area $AREA"
     fi
@@ -747,19 +753,33 @@ check_area() {
                 "in upper and lower case. Take --area $area or another name." 1
         fi
     done
-    new=$(realpath -m -- "${CONFIG:-$USUAL_CONFIG}")
+    new=$(config_path "$CONFIG")
     for kind in "${KINDS[@]}"; do
         file=$UNIT_DIR/$(unit_name "$kind" "$AREA").service
         if [[ ${SCOPES[$kind]} != area ]] || ! is_own "$file"; then
             continue
         fi
-        old=$(unit_config "$file")
-        old=$(realpath -m -- "${old:-$USUAL_CONFIG}")
+        old=$(config_path "$(unit_config "$file")")
         if [[ $old != "$new" ]]; then
             finish "Nothing set up: ${file##*/} already runs with the config $old, this call names" \
                 "$new. If this is to be a further area, give it a name of its own: --setup" \
                 "--area NAME. If $which is to change its config, first" \
-                "--remove${AREA:+ --area $AREA}, then --setup." 1
+                "--remove${AREA:+ --area $AREA}, then this call again." 1
+        fi
+    done
+    # Only the service unit counts, every area has one: a unit added by hand is no area.
+    for area in "${AREAS[@]}"; do
+        file=$UNIT_DIR/$(unit_name service "$area").service
+        if [[ $area == "$AREA" ]] || ! is_own "$file"; then
+            continue
+        fi
+        old=$(config_path "$(unit_config "$file")")
+        if [[ $old == "$new" ]]; then
+            other="the area ${area:-without a name}"
+            finish "Nothing set up${AREA:+ (area $AREA)}: $other already uses the config $old." \
+                "Every area needs a config of its own:" \
+                "--setup${AREA:+ --area $AREA} --config FILE. To give the area another name, first" \
+                "take the present one out: --remove${area:+ --area $area}." 1
         fi
     done
 }
@@ -851,7 +871,8 @@ do_setup() {
 }
 
 do_remove() {
-    local area name service target today others="" renamed=0
+    local area name service target today others="" renamed=0 config="" named reason="" list=""
+    local again="--setup."
     local -a units=() present=()
     own_areas
     for area in "${AREAS[@]}"; do
@@ -859,6 +880,32 @@ do_remove() {
             others+="${others:+, }${area:-the one without a name}"
         fi
     done
+    if [[ -n $CONFIG && -n $others ]]; then
+        # With --area forgotten the wrong area would stand still.
+        named=$(config_path "$CONFIG")
+        if ! config=$(area_config "$AREA"); then
+            reason="is not set up"
+        elif [[ $(config_path "$config") != "$named" ]]; then
+            reason="does not run with the config $named"
+        fi
+        if [[ -n $reason ]]; then
+            for area in "${AREAS[@]}"; do
+                list+="  ${area:-(without a name)}: $(config_path "$(area_config "$area")")"$'\n'
+            done
+            echo "Nothing taken out: the area ${AREA:-without a name} $reason. Set up are:"
+            printf '%s' "$list"
+            finish "Name the area instead of the config: --remove --area NAME, for the one without" \
+                "a name only --remove." 1
+        fi
+    fi
+    # The whole call, read before the units are gone.
+    if [[ -n $AREA || -n $others ]]; then
+        config=$(area_config "$AREA")
+        again="--setup${AREA:+ --area $AREA}"
+        if [[ -n $config ]]; then
+            again+=$(printf ' --config %q' "$config")
+        fi
+    fi
     add_units area "$AREA"
     # What the areas share goes with the last one.
     if [[ -z $others ]]; then
@@ -920,19 +967,19 @@ do_remove() {
     done
     if [[ $renamed -eq 1 ]]; then
         systemctl --user daemon-reload ||
-            finish "systemctl --user daemon-reload failed (exit code $?)." 1
+            finish "systemctl --user daemon-reload failed (exit code $?). Set up again with $again" 1
     fi
     if [[ -n $others ]]; then
-        finish "Set up again with --setup${AREA:+ --area $AREA}." 0
+        finish "Set up again with $again" 0
     fi
     if own_link; then
         target=$(free_name "$LINK.removed-$today")
-        mv -- "$LINK" "$target" || finish "$LINK not renamed." 1
+        mv -- "$LINK" "$target" || finish "$LINK not renamed. Set up again with $again" 1
         echo "Command vbkb taken out: $LINK (now $target)"
     elif [[ -e $LINK || -L $LINK ]]; then
         echo "$LINK is not a link to $STARTER: left as it is."
     fi
-    finish "Set up again with --setup${AREA:+ --area $AREA}." 0
+    finish "Set up again with $again" 0
 }
 
 wait_for_memory() {

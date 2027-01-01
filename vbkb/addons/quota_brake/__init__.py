@@ -102,7 +102,7 @@ def levels(settings) -> tuple[domain.QuotaLevel, ...]:
         used = brake.FULL if limit.used is None else limit.used
         result.append(
             domain.QuotaLevel(
-                label=wording.text("quota_brake.limit", name=name),
+                label=brake.title(name),
                 percent=0.0 if expired else used,
                 legacy_mark=min(marks, default=None),
                 until=None if expired else brake.limit_end(limit),

@@ -416,6 +416,7 @@ _ENTRIES: dict[str, Entry] = {
     "features.facts.total_from": _by_language(Type.ITEMS),
     "features.facts.months": _by_language(Type.ITEMS),
     "features.facts.date_patterns": _by_language(Type.DATE_PATTERNS),
+    "features.facts.range_words": _by_language(Type.ITEMS),
     "features.quote_search.enabled": _switch(False),
     "features.quote_search.from": _text(""),
     "features.quote_search.to": _text(""),

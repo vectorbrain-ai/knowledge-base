@@ -20,6 +20,7 @@ from vbkb.base.access_rights import Reader, Rights
 from vbkb.flows import permissions
 from vbkb.render import permissions_text, wording
 from vbkb.render.wording import de, en, en_gb, es
+from vbkb.rules import area_overlap
 from vbkb.storage import file_store, permissions_folder
 from vbkb.tasks import permissions_check
 
@@ -33,6 +34,7 @@ NOT_READ = permissions_text.Verdict.NOT_READ
 CHANGED = permissions_text.Verdict.CHANGED
 ALL = "S-1-5-32-545"
 OWNER = "S-1-3-4"
+CREATOR_GROUP = "S-1-3-1"
 BOOKS = "S-1-5-21-1-2-3-1102"
 BACKUP = "S-1-5-21-1-2-3-1009"
 STAFF = "S-1-5-21-1-2-3-1101"
@@ -708,6 +710,203 @@ def test_rights_passed_on_by_the_memory_count(world, one):
     assert [path.name for _, path, _ in results(one, question=3)] == ["Buchhaltung"]
 
 
+def allow(identity: str, flags: int = 3) -> str:
+    return f"ACL:{identity}:0x0/{flags:#x}/0x1200a9"
+
+
+def deny(identity: str, flags: int = 3) -> str:
+    return f"ACL:{identity}:0x1/{flags:#x}/0x1200a9"
+
+
+def set_entries(world, folder: Path, *entries: str) -> None:
+    """The folder has this access list, read as from a share under Linux."""
+    text = "\n".join(("DACL:", *entries, "No SACL"))
+    world.rights[folder] = access_rights.of_getcifsacl(text)
+    world.inside[folder] = access_rights.of_getcifsacl(text, inside=True)
+
+
+ONLY_HERE, FOLDERS, FILES_AND_FOLDERS = 0, 2, 3
+SHUT_OUT = "ausgesperrt, am Gedächtnis aber nicht: " + BOOKS
+TOO_LATE = "hinter einer Erlaubnis für andere"
+NAMES = "gilt aber nicht für die Dateien darin"
+
+
+@pytest.mark.parametrize(
+    ("memory", "original", "verdict", "said"),
+    [
+        # An entry of its own at the memory before the inherited refusal
+        ([allow(ALL), deny(BOOKS)], [deny(BOOKS), allow(ALL)], VIOLATION, [SHUT_OUT]),
+        ([allow(ALL, ONLY_HERE), deny(BOOKS)], [deny(BOOKS), allow(ALL)], VIOLATION, [SHUT_OUT]),
+        ([allow(STAFF), deny(BOOKS)], [deny(BOOKS), allow(ALL)], NOT_CHECKABLE, [TOO_LATE, BOOKS]),
+        ([deny(BOOKS), allow(ALL)], [deny(BOOKS), allow(ALL)], NOTHING, []),
+        # A refusal at the original that has no effect there
+        ([allow(ALL)], [allow(ALL), deny(BOOKS)], NOTHING, []),
+        # The group gets in before the refusal of all users, at the original it does not
+        (
+            [allow(STAFF), deny(ALL)],
+            [deny(ALL), allow(STAFF)],
+            VIOLATION,
+            ["dürfen diesen Ordner aber nicht öffnen: " + STAFF, TOO_LATE],
+        ),
+        ([allow(STAFF)], [allow(STAFF, ONLY_HERE), deny(ALL)], VIOLATION, [STAFF]),
+        # A refusal only for what is below, before the entry that lets them in
+        ([allow(ALL)], [deny(BOOKS, 11), allow(ALL), deny(BOOKS)], VIOLATION, [SHUT_OUT]),
+        # At both refused at the folder, at the original for its files too
+        (
+            [deny(BOOKS, ONLY_HERE), allow(ALL)],
+            [deny(BOOKS, 1), allow(ALL)],
+            VIOLATION,
+            [SHUT_OUT],
+        ),
+        # It keeps them from the files all the same: as before, a violation
+        ([allow(ALL)], [allow(ALL, ONLY_HERE), deny(BOOKS)], VIOLATION, [SHUT_OUT]),
+        ([allow(ALL)], [allow(ALL, FOLDERS), deny(BOOKS)], VIOLATION, [SHUT_OUT, NAMES]),
+        # Refused at the memory folder alone
+        ([deny(BOOKS, ONLY_HERE), allow(ALL)], [deny(BOOKS), allow(ALL)], VIOLATION, [SHUT_OUT]),
+        # That, and too late besides
+        (
+            [allow(STAFF), deny(BOOKS, ONLY_HERE)],
+            [deny(BOOKS), allow(ALL)],
+            VIOLATION,
+            [SHUT_OUT],
+        ),
+        # At the folder in time, for what is in it too late
+        (
+            [deny(BOOKS, ONLY_HERE), allow(STAFF), deny(BOOKS)],
+            [deny(BOOKS), allow(ALL)],
+            NOT_CHECKABLE,
+            [TOO_LATE],
+        ),
+        # Nobody gets further than the memory folder
+        ([deny(BOOKS, ONLY_HERE), allow(ALL, ONLY_HERE)], [deny(BOOKS), allow(ALL)], NOTHING, []),
+        # The original shows only the names
+        ([allow(ALL)], [allow(ALL, FOLDERS)], NOT_CHECKABLE, [NAMES, ALL]),
+        ([allow(ALL)], [allow(ALL, FOLDERS), allow(ALL, 9)], NOTHING, []),
+        ([allow(ALL)], [allow(ALL, ONLY_HERE)], NOTHING, []),
+        # Besides, all users may pass through
+        ([allow(STAFF)], [allow(ALL, ONLY_HERE), allow(STAFF, FOLDERS)], NOT_CHECKABLE, [NAMES]),
+        # That, and a refusal that comes too late at the memory
+        (
+            [allow(STAFF), deny(BOOKS)],
+            [deny(BOOKS), allow(ALL, FOLDERS)],
+            NOT_CHECKABLE,
+            [NAMES, TOO_LATE],
+        ),
+        (
+            [allow(ALL), deny(BOOKS)],
+            [deny(BOOKS), allow(ALL, FOLDERS)],
+            VIOLATION,
+            [SHUT_OUT, NAMES],
+        ),
+        # Whoever creates a folder in the memory brings his group along
+        ([allow(CREATOR_GROUP)], [allow(BOOKS)], NOT_CHECKABLE, ["ERSTELLERGRUPPE"]),
+        ([allow(CREATOR_GROUP)], [allow(ALL)], NOTHING, []),
+        ([allow(CREATOR_GROUP, ONLY_HERE)], [allow(BOOKS)], NOTHING, []),
+        (
+            [allow(CREATOR_GROUP), allow(STAFF)],
+            [allow(BOOKS)],
+            VIOLATION,
+            [STAFF, "ERSTELLERGRUPPE"],
+        ),
+    ],
+)
+def test_access_list_of_the_memory_against_the_original(
+    world, one, memory, original, verdict, said
+):
+    server = world.root / "server"
+    set_entries(world, world.root / "one" / "memory", *memory)
+    set_entries(world, server, *original)
+    (entry,) = [
+        e for e in permissions.running([one]).report.entries if e.question == 3 and e.path == server
+    ]
+    assert entry.verdict is verdict, entry.reason
+    assert [text for text in said if text not in entry.reason] == []
+    for text in (SHUT_OUT, TOO_LATE, NAMES, "ERSTELLERGRUPPE"):
+        assert text in said or text not in entry.reason
+
+
+SAME_LISTS = [
+    [allow(ALL), deny(BOOKS)],
+    [allow(STAFF), deny(BOOKS)],
+    [allow(ALL, ONLY_HERE), deny(BOOKS)],
+    [deny(BOOKS, ONLY_HERE), allow(ALL)],
+    [allow(STAFF), deny(BOOKS, ONLY_HERE)],
+    [allow(STAFF, 10), deny(BOOKS), allow(ALL)],  # before the refusal only below
+    [allow(ALL, FOLDERS)],
+    [allow(ALL, FOLDERS), deny(BOOKS)],
+    [deny(ALL), allow(STAFF)],
+    [allow(STAFF), deny(ALL)],
+    [deny(ALL, ONLY_HERE), allow(STAFF), deny(BOOKS)],
+    [deny(BOOKS, 11), allow(ALL), deny(BOOKS)],
+]
+
+
+@pytest.mark.parametrize("entries", SAME_LISTS)
+def test_the_same_access_list_at_memory_and_original_is_nothing(world, one, entries):
+    """Also where a refusal is too late or only for the folder itself: it is so at both."""
+    server = world.root / "server"
+    for folder in (world.root / "one" / "memory", server):
+        set_entries(world, folder, *entries)
+    found = [e for e in permissions.running([one]).report.entries if e.question == 3]
+    assert {e.verdict for e in found if e.path == server} == {NOTHING}
+
+
+def test_folder_that_shows_only_names_below_an_open_one_is_named(world, one):
+    """The same people as above, only the files are kept from them."""
+    folder = world.root / "server" / "A"
+    set_entries(world, world.root / "server", allow(ALL))
+    set_entries(world, folder, allow(ALL, FOLDERS))
+    found = results(one, question=3, verdict=NOT_CHECKABLE)
+    ((_, path, reason),) = [entry for entry in found if entry[1] == folder]
+    assert path == folder and NAMES in reason
+    assert results(one, question=3) == []
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o705])
+def test_local_rights_under_linux_as_before(world, one, mode):
+    """A local folder passes nothing on; its refusals count all the same."""
+    memory, server = world.root / "one" / "memory", world.root / "server"
+    world.rights[memory] = world.rights[server] = access_rights.of_mode(mode, 7, 8, own_uid=1000)
+    world.inside[memory] = world.inside[server] = Rights((), ())
+    assert results(one, question=3) == []
+    found = results(one, question=3, verdict=NOT_CHECKABLE)
+    assert server not in [path for _, path, _ in found]
+    world.rights[memory] = access_rights.of_mode(0o755, 7, 8, own_uid=1000)
+    violated = [path for _, path, _ in results(one, question=3)]
+    assert violated == [server]
+
+
+UNKNOWN = "kann der Scan-Benutzer selbst sein"
+
+
+def test_account_without_a_name_may_be_the_scan_user(world, one):
+    """Still a violation, with the entry that ends it if it is him."""
+    memory, server = world.root / "one" / "memory", world.root / "server"
+    world.rights[server] = rights(BOOKS)
+    for who, said in (
+        (Reader(BACKUP, BACKUP), True),
+        (Reader(BACKUP, "FIRM\\backup"), False),
+        (Reader(ALL, ALL), False),
+        (Reader("gid:7", "gid:7"), False),
+    ):
+        world.rights[memory] = Rights((who,), ())
+        found = results(one, question=3) + results(one, question=3, verdict=NOT_CHECKABLE)
+        (reason,) = [reason for _, path, reason in found if path == server]
+        assert (UNKNOWN in reason) is said
+    world.rights[memory] = rights(BACKUP, BOOKS)
+    world.rights[server] = rights(BOOKS, BACKUP)
+    assert results(one, question=3) == []
+
+
+def test_work_folder_with_creator_group(world, one):
+    """In a folder only for the scan user whoever else gets in is one too many."""
+    work = world.root / "one" / "work_dir"
+    set_entries(world, work, allow(CREATOR_GROUP, ONLY_HERE))
+    assert results(one, question=3) == []
+    set_entries(world, work, allow(CREATOR_GROUP))
+    assert [path for _, path, _ in results(one, question=3)] == [work]
+
+
 def test_excluded_subfolder_does_not_count(world):
     server = world.folder("server", "Buchhaltung").parent
     world.rights[server] = world.rights[world.root / "one" / "memory"] = rights(ALL)
@@ -902,6 +1101,58 @@ def test_exchange_folder_with_accounts_of_another_kind(world, moved):
     verdict, reason = of_the_inbox(config, inbox)
     assert verdict is NOT_CHECKABLE
     assert "Am Briefkasten und am Gedächtnis" in reason and BOOKS in reason
+
+
+@pytest.mark.parametrize(
+    ("inbox_list", "memory_list", "verdict", "said"),
+    [
+        ([allow(ALL), deny(BOOKS)], [deny(BOOKS), allow(ALL)], VIOLATION, "Briefkasten aber nicht"),
+        ([allow(STAFF), deny(BOOKS)], [deny(BOOKS), allow(ALL)], NOT_CHECKABLE, "Am Briefkasten"),
+        ([allow(ALL)], [allow(ALL, FOLDERS)], NOT_CHECKABLE, "In den Briefkasten kommen sie"),
+        ([allow(CREATOR_GROUP)], [allow(BOOKS)], NOT_CHECKABLE, "im Briefkasten"),
+        ([allow(STAFF), deny(ALL)], [deny(ALL), allow(STAFF)], VIOLATION, STAFF),
+        ([allow(STAFF)], [deny(ALL), allow(STAFF, 10), deny(ALL, 10)], VIOLATION, STAFF),
+        # Refused first at both, only differently far
+        ([deny(ALL), allow(STAFF, FOLDERS)], [deny(ALL, ONLY_HERE), allow(STAFF)], NOTHING, ""),
+        ([allow(ALL)], [deny(BOOKS, 11), allow(ALL), deny(BOOKS)], VIOLATION, BOOKS),
+        # Refused at the one folder alone, at either side
+        (
+            [deny(BOOKS, ONLY_HERE), allow(ALL)],
+            [deny(BOOKS), allow(ALL)],
+            VIOLATION,
+            "Briefkasten aber nicht",
+        ),
+        (
+            [allow(ALL)],
+            [deny(BOOKS, ONLY_HERE), allow(ALL)],
+            VIOLATION,
+            "Briefkasten aber nicht",
+        ),
+    ],
+)
+def test_access_list_of_the_exchange_folder(world, moved, inbox_list, memory_list, verdict, said):
+    config, memory, inbox = moved
+    set_entries(world, inbox, *inbox_list)
+    set_entries(world, memory, *memory_list)
+    found, reason = of_the_inbox(config, inbox)
+    assert found is verdict and said in reason
+    assert UNKNOWN not in reason
+
+
+@pytest.mark.parametrize("entries", [*SAME_LISTS, [allow(CREATOR_GROUP), allow(BOOKS)]])
+def test_exchange_folder_with_the_access_list_of_the_memory(world, moved, entries):
+    config, memory, inbox = moved
+    for folder in (memory, inbox):
+        set_entries(world, folder, *entries)
+    assert of_the_inbox(config, inbox) == (NOTHING, "")
+
+
+def test_exchange_folder_says_nothing_about_an_unknown_account(world, moved):
+    """There it is measured by the memory, and an entry at the memory would be the wrong advice."""
+    config, _, inbox = moved
+    world.rights[inbox] = rights(BOOKS, BACKUP)
+    verdict, reason = of_the_inbox(config, inbox)
+    assert verdict is VIOLATION and BACKUP in reason and UNKNOWN not in reason
 
 
 def test_exchange_folder_with_an_entry_for_the_owner(world, moved):
@@ -1165,6 +1416,15 @@ def test_nothing_is_called_safe(language):
     texts = {k: v for k, v in language.TEXTS.items() if k.startswith(("permissions.", "cli.permi"))}
     assert len(texts) > 60
     assert [key for key, text in texts.items() if word.search(text)] == []
+
+
+@pytest.mark.parametrize("language", [de, en, en_gb, es])
+@pytest.mark.parametrize("doubt", list(area_overlap.Doubt))
+def test_every_doubt_has_its_sentence_for_both_comparisons(language, doubt):
+    keys = [f"permissions.reason.doubt.{doubt.value}"]
+    if doubt is not area_overlap.Doubt.OWNER:  # names neither of the two folders
+        keys.append(f"permissions.reason.exchange.doubt.{doubt.value}")
+    assert [key for key in keys if key not in language.TEXTS] == []
 
 
 @pytest.mark.parametrize("language", [de, en, en_gb, es])
